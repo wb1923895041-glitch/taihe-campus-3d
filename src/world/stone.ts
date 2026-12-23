@@ -8,7 +8,9 @@ import { canvas, toTex, heightToNormal } from '../core/textures';
 const hash = (x: number, y: number, k = 0) => { const v = Math.sin(x * 127.1 + y * 311.7 + k * 74.7) * 43758.5453; return v - Math.floor(v); };
 const wrap = (a: number, n: number) => ((a % n) + n) % n;
 /** tileable value noise, n cells across */
-const vnoise = (u: number, v: number, n: number, k = 0) => { const x = u * n, y = v * n, i = Math.floor(x), j = Math.floor(y), s = (t: number) => t * t * (3 - 2 * t), fx = s(x - i), fy = s(y - j), h = (a: number, b: number) => hash(wrap(a, n), wrap(b, n), k); return (h(i, j) * (1 - fx) + h(i + 1, j) * fx) * (1 - fy) + (h(i, j + 1) * (1 - fx) + h(i + 1, j + 1) * fx) * fy; };
+const grids = new Map<number, Float64Array>(); // the random numbers at the corners of the cells, worked out once
+const grid = (n: number, k: number) => { const id = n * 1024 + k; let g = grids.get(id); if (!g) { grids.set(id, (g = new Float64Array(n * n))); for (let b = 0; b < n; b++) for (let a = 0; a < n; a++) g[b * n + a] = hash(a, b, k); } return g; };
+const vnoise = (u: number, v: number, n: number, k = 0) => { const x = u * n, y = v * n, i = Math.floor(x), j = Math.floor(y), dx = x - i, dy = y - j, fx = dx * dx * (3 - 2 * dx), fy = dy * dy * (3 - 2 * dy), g = grid(n, k), a = wrap(i, n), b = wrap(i + 1, n), c = wrap(j, n) * n, d = wrap(j + 1, n) * n; return (g[c + a] * (1 - fx) + g[c + b] * fx) * (1 - fy) + (g[d + a] * (1 - fx) + g[d + b] * fx) * fy; };
 const fractal = (u: number, v: number, n: number, o: number, k = 0) => { let a = 0.5, s = 0, w = 0; for (let i = 0; i < o; i++) { s += a * vnoise(u, v, n << i, k + i); w += a; a *= 0.55; } return s / w; };
 function paint(S: number, f: (u: number, v: number) => [number, number, number, number]) {
   const { c, g } = canvas(S), hc = canvas(S), im = g.createImageData(S, S), hm = hc.g.createImageData(S, S);

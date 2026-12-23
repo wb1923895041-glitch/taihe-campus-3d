@@ -39,39 +39,29 @@ export function toTex(c: HTMLCanvasElement, opts: { srgb?: boolean; repeat?: [nu
   return t;
 }
 
-/** Tileable value noise (period = size cells), returns 0..1 grid sampler. */
-function makeNoise(period: number, s: number) {
-  const g: number[] = [];
-  seed(s);
-  for (let i = 0; i < period * period; i++) g.push(rand());
-  return (x: number, y: number) => {
-    const xi = Math.floor(x), yi = Math.floor(y);
-    let fx = x - xi, fy = y - yi;
-    fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy);
-    const P = (a: number, b: number) => g[((b % period) + period) % period * period + (((a % period) + period) % period)];
-    const a = P(xi, yi), b = P(xi + 1, yi), c = P(xi, yi + 1), d = P(xi + 1, yi + 1);
-    return a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy;
-  };
+/** One axis of tileable value noise: for every pixel the two grid lines beside it and the eased way between them. */
+function axis(n: number, f: number, period: number, row: number) {
+  const a = new Int32Array(n), b = new Int32Array(n), t = new Float64Array(n);
+  for (let i = 0; i < n; i++) { const x = i / n * f, xi = Math.floor(x), fx = x - xi; a[i] = (xi % period) * row; b[i] = ((xi + 1) % period) * row; t[i] = fx * fx * (3 - 2 * fx); }
+  return { a, b, t };
 }
 
 /** Fill an ImageData with fractal noise tinted between two colours. */
 export function noiseFill(g: CanvasRenderingContext2D, w: number, h: number, c1: number[], c2: number[], scale = 8, octaves = 4, s = 7, contrast = 1) {
-  const img = g.getImageData(0, 0, w, h);
-  const ns: ((x: number, y: number) => number)[] = [];
-  for (let o = 0; o < octaves; o++) ns.push(makeNoise(scale << o, s + o * 31));
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    let v = 0, amp = 0.5, tot = 0;
-    for (let o = 0; o < octaves; o++) {
-      const f = (scale << o);
-      v += ns[o](x / w * f, y / h * f) * amp; tot += amp; amp *= 0.5;
+  const img = g.createImageData(w, h), px = img.data;
+  const ns = Array.from({ length: octaves }, (_, o) => { const p = scale << o, v = new Float64Array(p * p); seed(s + o * 31); for (let i = 0; i < v.length; i++) v[i] = rand(); return { v, x: axis(w, p, p, 1), y: axis(h, p, p, p) }; });
+  const sum = new Float64Array(w); let tot = 0; for (let o = 0, amp = 0.5; o < octaves; o++, amp *= 0.5) tot += amp;
+  for (let y = 0; y < h; y++) {
+    sum.fill(0); let amp = 0.5;
+    for (const { v, x: X, y: Y } of ns) {
+      const r0 = Y.a[y], r1 = Y.b[y], fy = Y.t[y], A = X.a, B = X.b, F = X.t;
+      for (let x = 0; x < w; x++) { const fx = F[x], a = v[r0 + A[x]], b = v[r0 + B[x]], c = v[r1 + A[x]], d = v[r1 + B[x]]; sum[x] += (a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy) * amp; }
+      amp *= 0.5;
     }
-    v = v / tot;
-    v = Math.min(1, Math.max(0, (v - 0.5) * contrast + 0.5));
-    const i = (y * w + x) * 4;
-    img.data[i] = c1[0] + (c2[0] - c1[0]) * v;
-    img.data[i + 1] = c1[1] + (c2[1] - c1[1]) * v;
-    img.data[i + 2] = c1[2] + (c2[2] - c1[2]) * v;
-    img.data[i + 3] = 255;
+    for (let x = 0, i = y * w * 4; x < w; x++, i += 4) {
+      const v = Math.min(1, Math.max(0, (sum[x] / tot - 0.5) * contrast + 0.5));
+      px[i] = c1[0] + (c2[0] - c1[0]) * v; px[i + 1] = c1[1] + (c2[1] - c1[1]) * v; px[i + 2] = c1[2] + (c2[2] - c1[2]) * v; px[i + 3] = 255;
+    }
   }
   g.putImageData(img, 0, 0);
 }
@@ -95,17 +85,14 @@ export function heightToNormal(src: HTMLCanvasElement, strength = 2) {
   const sd = sg.getImageData(0, 0, w, h).data;
   const { c, g } = canvas(w, h);
   const out = g.createImageData(w, h);
-  const H = (x: number, y: number) => sd[(((y + h) % h) * w + ((x + w) % w)) * 4] / 255;
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    const dx = (H(x + 1, y) - H(x - 1, y)) * strength;
-    const dy = (H(x, y + 1) - H(x, y - 1)) * strength;
-    let nx = -dx, ny = dy, nz = 1;
-    const l = Math.hypot(nx, ny, nz); nx /= l; ny /= l; nz /= l;
-    const i = (y * w + x) * 4;
-    out.data[i] = (nx * 0.5 + 0.5) * 255;
-    out.data[i + 1] = (ny * 0.5 + 0.5) * 255;
-    out.data[i + 2] = (nz * 0.5 + 0.5) * 255;
-    out.data[i + 3] = 255;
+  const H = new Float64Array(w * h), px = out.data; for (let i = 0; i < H.length; i++) H[i] = sd[i * 4] / 255;
+  for (let y = 0; y < h; y++) {
+    const row = y * w, up = (y ? y - 1 : h - 1) * w, down = (y + 1 < h ? y + 1 : 0) * w;
+    for (let x = 0; x < w; x++) {
+      const dx = (H[row + (x + 1 < w ? x + 1 : 0)] - H[row + (x ? x - 1 : w - 1)]) * strength, dy = (H[down + x] - H[up + x]) * strength;
+      const l = Math.sqrt(dx * dx + dy * dy + 1), i = (row + x) * 4;
+      px[i] = (-dx / l * 0.5 + 0.5) * 255; px[i + 1] = (dy / l * 0.5 + 0.5) * 255; px[i + 2] = (1 / l * 0.5 + 0.5) * 255; px[i + 3] = 255;
+    }
   }
   g.putImageData(out, 0, 0);
   return c;

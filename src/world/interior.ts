@@ -137,6 +137,23 @@ export type Interior = { group: THREE.Group; light: RoomLight; photos: RoomPhoto
 
 /** Loads public/interior.js (if needed) and builds the storey as modelled. It is not shown itself: src/world/kit.ts takes it apart and
     puts the furniture into the real rooms, with the traced light and the pictures. */
+/** Undoes pack() of scripts/pack-interior.mjs, bit for bit: numbers are stored as steps from the one before, lowest bytes first, then the next bytes. */
+function unpackGlb(buf: ArrayBuffer): ArrayBuffer {
+  const d = new Uint8Array(buf); if (d[0] === 0x67) return buf; // a plain glb ('g')
+  const v = new DataView(buf), tl = v.getUint32(4, true), list = JSON.parse(new TextDecoder().decode(d.subarray(8, 8 + tl))) as [at: number, count: number, items: number, width: number][];
+  const out = new Uint8Array(v.getUint32(0, true)); let from = 8 + tl;
+  for (const [at, n, items, width] of list) {
+    if (!width) { out.set(d.subarray(from, from + n), at); from += n; continue; }
+    const A = width === 2 ? new Uint16Array(out.buffer, at, n * items) : new Uint32Array(out.buffer, at, n * items);
+    for (let c = 0; c < items; c++) {
+      const p = from + c * width * n; let last = 0;
+      for (let i = 0, o = c; i < n; i++, o += items) { const z = width === 2 ? d[p + i] | d[p + n + i] << 8 : (d[p + i] | d[p + n + i] << 8 | d[p + 2 * n + i] << 16 | d[p + 3 * n + i] << 24) >>> 0; last = last + ((z >>> 1) ^ -(z & 1)) | 0; A[o] = last; }
+    }
+    from += n * items * width;
+  }
+  return out.buffer;
+}
+
 export async function loadInterior(renderer: THREE.WebGLRenderer, onStep: (s: string) => void): Promise<Interior> {
   const w = window as any;
   if (!w.__TAIHE_INTERIOR) {
@@ -149,7 +166,7 @@ export async function loadInterior(renderer: THREE.WebGLRenderer, onStep: (s: st
   for (let i = 0; i < bin.length; i++) gz[i] = bin.charCodeAt(i);
   const buf = await new Response(new Blob([gz]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
   onStep('正在布置教室…');
-  const gltf = await new GLTFLoader().parseAsync(buf, './');
+  const gltf = await new GLTFLoader().parseAsync(unpackGlb(buf), './');
   const group = gltf.scene; group.name = 'interior';
 
   const T: Record<string, THREE.Texture> = {};

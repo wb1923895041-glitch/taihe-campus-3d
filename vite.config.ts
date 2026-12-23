@@ -1,4 +1,5 @@
-import { readdirSync, statSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { defineConfig, type Plugin } from 'vite';
 
 // The build is a single classic script so index.html opens straight from disk (file://),
@@ -44,9 +45,14 @@ const shotSaver = (): Plugin => ({
   },
 });
 
+const data = readdirSync('public').filter(f => f.endsWith('.js'));
+
 export default defineConfig({
   base: './',
-  define: { __FILE_SIZES__: JSON.stringify(Object.fromEntries(readdirSync('public').filter(f => f.endsWith('.js')).map(f => [f.slice(0, -3), statSync(`public/${f}`).size]))) }, // for the download display
+  define: {
+    __FILE_SIZES__: JSON.stringify(Object.fromEntries(data.map(f => [f.slice(0, -3), statSync(`public/${f}`).size]))), // for the download display
+    __FILE_MARKS__: JSON.stringify(Object.fromEntries(data.map(f => [f.slice(0, -3), createHash('sha256').update(readFileSync(`public/${f}`)).digest('hex').slice(0, 12)]))), // for the copy kept in the browser
+  },
   plugins: [classicScript(), shotSaver()],
   build: {
     target: 'es2020',

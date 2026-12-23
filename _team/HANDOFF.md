@@ -33,3 +33,6 @@
 - 游戏里阴影贴图在目标移动 18 米后才重画（室内 6 米，environment.ts 的 slack），湖面倒影每 3 帧画一次（lake.ts 的 reflection.every）。
 - main.ts 的 warmRooms 在进入游戏的黑幕里先把各类房间画一遍，免得第一次看到教室时因编译着色器停顿。enter.ts 留着最近离开的 8 栋楼，回头不用重建。
 - 测画面时若屏蔽绘制，阴影会停留在旧的一次；要从开始前就真实绘制。
+- 加载：files.ts 的 ahead() 在搭建校园时依次提前下载后面要用的文件；下载过的存进浏览器 Cache（taihe-files），按 vite.config.ts 算出的内容指纹判断是否过期。
+- public/interior.js 的几何先做差分和字节重排再压缩（scripts/pack-interior.mjs，interior.ts 的 unpackGlb 还原，逐位无损）。图片试过无损重排，省 1.6 MB 但每次解码慢约半秒，没有采用。
+- 改贴图生成（textures.ts、stone.ts、vehicles.ts 的 melted）时，要与旧版逐张比对数据，结果应完全相同。

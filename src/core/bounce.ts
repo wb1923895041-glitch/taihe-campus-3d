@@ -14,8 +14,8 @@ export class Bounce {
     const p = new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
     const n = GRID.nx * GRID.ny * GRID.nz, blocks = 2 + 2 * GRID.hours.length; let at = 0;
     if (p.length !== n * (blocks * 3 + 1)) throw new Error('light data does not fit the grid');
-    this.d = new Uint8Array(n * 4 * blocks).fill(255);
-    for (let k = 0; k < blocks; k++) for (let c = 0; c < (k ? 3 : 4); c++) for (let i = 0, v = 0; i < n; i++) { v = i % GRID.nx ? (v + p[at++]) & 255 : p[at++]; this.d[(k * n + i) * 4 + c] = Math.min(255, v * 2); }
+    const d = this.d = new Uint8Array(n * 4 * blocks).fill(255), nx = GRID.nx;
+    for (let k = 0; k < blocks; k++) for (let c = 0; c < (k ? 3 : 4); c++) for (let i = 0, o = k * n * 4 + c; i < n; i += nx) for (let x = 0, v = 0; x < nx; x++, o += 4) { v = (v + p[at++]) & 255; d[o] = v > 127 ? 255 : v * 2; }
     const tex = (a: Uint8Array) => { const t = new THREE.Data3DTexture(a as any, GRID.nx, GRID.ny, GRID.nz); t.format = THREE.RGBAFormat; t.minFilter = t.magFilter = THREE.LinearFilter; t.unpackAlignment = 1; t.needsUpdate = true; return t; };
     this.uniforms.gSky.value = tex(this.d.subarray(0, n * 4)); this.uniforms.gBack.value = tex(this.d.subarray(n * 4, n * 8));
     this.uniforms.gSun.value = this.sun = tex(new Uint8Array(n * 4)); this.uniforms.gDir.value = this.dir = tex(new Uint8Array(n * 4));

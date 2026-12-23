@@ -87,14 +87,16 @@ export class RoomPhotos {
     const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), edge); quad.frustumCulled = false; const qs = new THREE.Scene(); qs.add(quad);
     this.draw(r, meshes, 0, W, H, THREE.FloatType, (rt, i) => { if (!data.pics[ROOM_VIEWS[i].id]) { r.setRenderTarget(dep, i); r.setClearColor(0, 0); r.clear(); return; } edge.uniforms.t.value = rt.texture; r.setRenderTarget(dep, i); r.render(qs, cam); });
     edge.dispose(); quad.geometry.dispose(); this.uniforms.fDep.value = dep.texture;
+    // all pictures are unpacked side by side, away from the page's own thread
+    const open = (src: string) => { const im = new Image(), there = new Promise<void>((a, b) => { im.onload = () => a(); im.onerror = b; }); im.src = src; const p = there.then(() => Promise.race([im.decode(), new Promise<void>(r => setTimeout(r, 2500))])).then(() => im); p.catch(() => {}); return p; };
+    const pics = ROOM_VIEWS.map(v => data.pics[v.id] ? open(data.pics[v.id]) : null), tiles = data.tiles.map(t => t ? open(t) : null);
     const px = new Uint8Array(W * H * 4 * N), c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d', { willReadFrequently: true })!;
     for (let i = 0; i < N; i++) {
-      if (!data.pics[ROOM_VIEWS[i].id]) continue;
-      const im = new Image(), ok = new Promise((a, b) => { im.onload = a; im.onerror = b; }); im.src = data.pics[ROOM_VIEWS[i].id]; await ok;
+      const im = await pics[i]; if (!im) continue;
       g.setTransform(1, 0, 0, -1, 0, H); g.drawImage(im, 0, 0, W, H); px.set(g.getImageData(0, 0, W, H).data, i * W * H * 4);
     }
     const Q = 512, tp = new Uint8Array(Q * Q * 4 * data.tiles.length), tc = document.createElement('canvas'); tc.width = tc.height = Q; const tg = tc.getContext('2d', { willReadFrequently: true })!;
-    for (let i = 0; i < data.tiles.length; i++) { const src = data.tiles[i]; if (!src) continue; const im = new Image(), ok = new Promise((a, b) => { im.onload = a; im.onerror = b; }); im.src = src; await ok; tg.drawImage(im, 0, 0); tp.set(tg.getImageData(0, 0, Q, Q).data, i * Q * Q * 4); }
+    for (let i = 0; i < data.tiles.length; i++) { const im = await tiles[i]; if (!im) continue; tg.drawImage(im, 0, 0); tp.set(tg.getImageData(0, 0, Q, Q).data, i * Q * Q * 4); }
     const tt = new THREE.DataArrayTexture(tp, Q, Q, data.tiles.length); tt.colorSpace = THREE.SRGBColorSpace; tt.wrapS = tt.wrapT = THREE.RepeatWrapping; tt.generateMipmaps = true; tt.minFilter = THREE.LinearMipmapLinearFilter; tt.magFilter = THREE.LinearFilter; tt.anisotropy = 8; tt.needsUpdate = true; this.uniforms.fTile.value = tt;
     const t = new THREE.DataArrayTexture(px, W, H, N); t.format = THREE.RGBAFormat; t.type = THREE.UnsignedByteType; t.colorSpace = THREE.SRGBColorSpace; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.anisotropy = 8; t.needsUpdate = true;
     t.onUpdate = () => { (t.image as any).data = null; t.onUpdate = null as any; }; // 160 MB the page need not keep
