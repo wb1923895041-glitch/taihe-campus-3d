@@ -186,8 +186,14 @@ export class Environment {
     this.renderer.shadowMap.needsUpdate = true;
   }
 
+  /** The casters have changed: draw the map anew, but keep its memory. */
+  redrawShadows() { this.renderer.shadowMap.needsUpdate = true; }
+
   /** Keep the shadow frustum centred where the camera looks (sharper shadows). */
-  followTarget(target: THREE.Vector3, span: number) {
+  private held = new THREE.Vector3(1e9, 0, 0);
+  /** `slack`: how far the target may stray before the whole campus is drawn into the shadow map again */
+  followTarget(target: THREE.Vector3, span: number, slack = 0) {
+    if (slack && Math.hypot(target.x - this.held.x, target.z - this.held.z) < slack) target = this.held; else this.held.copy(target);
     const s = THREE.MathUtils.clamp(span, this.indoor ? 24 : 70, 320);
     const cam = this.sun.shadow.camera as THREE.OrthographicCamera;
     if (Math.abs(cam.right - s) > 1) { cam.left = -s; cam.right = s; cam.top = s; cam.bottom = -s; cam.updateProjectionMatrix(); }

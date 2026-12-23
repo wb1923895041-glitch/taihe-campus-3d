@@ -97,6 +97,8 @@ function shoreMap() {
   const t = new THREE.DataTexture(d, W, H, THREE.RedFormat); t.minFilter = t.magFilter = THREE.LinearFilter; t.unpackAlignment = 1; t.needsUpdate = true; waterUniforms.tShore.value = t;
 }
 
+/** how often the reflection in the lake is drawn: every n-th picture */
+export const reflection = { every: 1 };
 export function buildLake(root: THREE.Group) {
   const b = new Batch();
   const mats = tmats();
@@ -109,9 +111,12 @@ export function buildLake(root: THREE.Group) {
   mirror.rotation.x = -Math.PI / 2; mirror.position.y = WATER_Y - 0.02; mirror.name = 'mirror';
   root.add(mirror);
   const paintMirror = mirror.onBeforeRender, clear = new THREE.Color(), inv = new THREE.Matrix4();
+  let last = -1, n = 0;
   mirror.onBeforeRender = function (this: any, r: THREE.WebGLRenderer, sc: THREE.Scene, ...rest: any[]) {
+    // once per picture at most, in the game every third: the matrix kept with it puts the older reflection in the right place
+    const now = globalUniforms.uTime.value; if (now === last) return; last = now; if (n++ % reflection.every && waterUniforms.tMirror.value) return;
     // the sky is left out: where nothing stands behind the lake the water shows the painted sky
-    const hide: THREE.Object3D[] = sc.children.filter(o => o.visible && (o as any).isObject3D && (o.type === 'Points' || (o as THREE.Mesh).isMesh)); hide.forEach(o => (o.visible = false)); r.getClearColor(clear); const a = r.getClearAlpha(); r.setClearColor(0x8fa4b8, 0);
+    const hide: THREE.Object3D[] = sc.children.filter(o => o.visible && (o as any).isObject3D && (o.type === 'Points' || (o as THREE.Mesh).isMesh)); if (reflection.every > 1) for (const k of ['rooms', 'closeup', 'grass', 'hedge', 'props', 'city-near']) { const o = sc.getObjectByName(k); if (o?.visible) hide.push(o); } hide.forEach(o => (o.visible = false)); r.getClearColor(clear); const a = r.getClearAlpha(); r.setClearColor(0x8fa4b8, 0);
     (paintMirror as any).call(this, r, sc, ...rest); r.setClearColor(clear, a); hide.forEach(o => (o.visible = true));
     waterUniforms.mirrorM.value.copy((mirror.material as THREE.ShaderMaterial).uniforms.textureMatrix.value).multiply(inv.copy(mirror.matrixWorld).invert()); waterUniforms.tMirror.value = mirror.getRenderTarget().texture;
   } as any;
