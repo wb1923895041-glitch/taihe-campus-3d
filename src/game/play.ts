@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { LivePass } from '../core/live';
 import type { Levels } from '../core/levels';
+import type { PlayLook } from '../core/renderer';
 import type { Roofs } from '../core/roofs';
 import { stepOn, type Grid } from '../core/walk';
 import { CAMPUS_POLY, POIS, wx, wz } from '../world/layout';
@@ -16,7 +17,7 @@ import { Ride } from './ride';
 
 /* The campus as an open world: a pupil seen from behind, e-bikes and cars to borrow, a map with the way drawn in, and jobs to do.
    There is no fighting in it and nobody can be run over. */
-export type World = { camera: THREE.PerspectiveCamera; dom: HTMLElement; live: LivePass; people: People; traffic: Traffic; levels: Levels; grid: Grid; roofs: Roofs; enter: Enter; hour: () => number; setTime: (h: number) => void; season: (s: 'summer' | 'autumn' | 'winter') => void; leave: () => void };
+export type World = { camera: THREE.PerspectiveCamera; dom: HTMLElement; live: LivePass; people: People; traffic: Traffic; levels: Levels; grid: Grid; roofs: Roofs; enter: Enter; hour: () => number; setTime: (h: number) => void; season: (s: 'summer' | 'autumn' | 'winter') => void; leave: () => void; /** how the picture is drawn: asks, or sets it */ look: (p?: PlayLook) => PlayLook };
 type Saved = { credit: number; done: Record<string, number>; who: number };
 const el = (html: string) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild as HTMLElement; };
 const clock = (s: number) => `${Math.floor(Math.max(0, s) / 60)}:${String(Math.floor(Math.max(0, s) % 60)).padStart(2, '0')}`;
@@ -198,16 +199,18 @@ export class Play {
       <button id="g-use" type="button"></button><button id="g-more" type="button">菜单</button>
       <div id="g-chart" hidden><canvas></canvas><p>点地图定一个目的地，黄线会带你过去。按 M 关闭</p></div>
       <div id="g-menu" hidden><section><h2>暂停</h2><div id="g-now"></div>
-        <button data-a="go" class="main">继续</button><button data-a="map">地图</button><button data-a="drop">放弃当前任务</button><button data-a="gate">回到西大门</button>
+        <button data-a="go" class="main">继续</button><button data-a="map">地图</button><button data-a="drop">放弃当前任务</button><button data-a="gate">回到西大门</button><button data-a="quit">退出游戏</button>
         <div class="g-set"><span>时辰</span><button data-t="6.4">清晨</button><button data-t="14">下午</button><button data-t="17.2">黄昏</button><button data-t="20.2">夜晚</button></div>
         <div class="g-set"><span>时节</span><button data-s="summer">盛夏</button><button data-s="autumn">金秋</button><button data-s="winter">瑞雪</button></div>
         <div class="g-set"><span>人物</span><button data-w="${BOY}">男生</button><button data-w="${GIRL}">女生</button></div>
+        <div class="g-set"><span>画质</span><button data-q="auto">自动</button><button data-q="smooth">流畅</button><button data-q="fine">精细</button></div>
         <div class="g-set"><span>声音</span><button data-a="mute">开</button></div>
         <dl><dt>W A S D</dt><dd>移动、驾驶</dd><dt>Shift</dt><dd>冲刺</dd><dt>F</dt><dd>上车、下车</dd><dt>E</dt><dd>接任务</dd><dt>V</dt><dd>切换远近和第一人称</dd><dt>H</dt><dd>喇叭、车铃</dd><dt>M</dt><dd>地图</dd></dl>
-        <button data-a="quit">退出游戏</button></section></div></div>`);
+        </section></div></div>`);
     for (const id of ['stars', 'time', 'ask', 'task', 'toast', 'speed']) u.querySelector('#g-' + id)!.classList.add('empty'); document.body.append(u); return u;
   }
-  private menu(on: boolean) { if (!this.on) return; this.paused = on; this.keys.clear(); this.$('#g-menu').hidden = !on; if (on) { this.showMap(false); this.noise.drive(null, 0, 0); if (document.pointerLockElement) document.exitPointerLock(); const n = Object.keys(this.saved.done).length; this.$('#g-now').textContent = `${this.job ? '正在做：' + this.job.name : '自由活动'}　已完成 ${n} / ${MISSIONS.length}`; (this.$('[data-a=drop]') as HTMLButtonElement).disabled = !this.job; } }
+  private looks() { const now = this.w.look(); this.ui.querySelectorAll<HTMLElement>('[data-q]').forEach(b => b.classList.toggle('on', b.dataset.q === now)); }
+  private menu(on: boolean) { if (!this.on) return; if (on) this.looks(); this.paused = on; this.keys.clear(); this.$('#g-menu').hidden = !on; if (on) { this.showMap(false); this.noise.drive(null, 0, 0); if (document.pointerLockElement) document.exitPointerLock(); const n = Object.keys(this.saved.done).length; this.$('#g-now').textContent = `${this.job ? '正在做：' + this.job.name : '自由活动'}　已完成 ${n} / ${MISSIONS.length}`; (this.$('[data-a=drop]') as HTMLButtonElement).disabled = !this.job; } }
   private showMap(on: boolean) { this.mapOpen = on; this.$('#g-chart').hidden = !on; if (on) { if (document.pointerLockElement) { this.locked = false; document.exitPointerLock(); } this.map.big(this.$('#g-chart canvas') as HTMLCanvasElement, this.pos.x, this.pos.z, this.yaw + Math.PI, this.way, this.blips()); } }
   private use() { if (this.ride) this.dismount(); else this.mount(); }
 
@@ -229,7 +232,7 @@ export class Play {
     this.$('#g-use').onclick = () => { const m = this.near(); if (m && !this.ride) this.begin(m); else this.use(); }; this.$('#g-more').onclick = () => this.menu(true);
     this.$('#g-chart canvas').onclick = e => { const b = (e.target as HTMLElement).getBoundingClientRect(); if (this.job) { this.toast('做任务时，黄线只指向任务地点', 3); this.showMap(false); return; } this.pin = this.map.spot(e.clientX - b.left, e.clientY - b.top); this.route(); this.showMap(true); };
     this.$('#g-menu').addEventListener('click', e => {
-      const b = (e.target as HTMLElement).closest('button'); if (!b) return; const { a, t, s, w } = b.dataset; if (t) this.w.setTime(+t); if (s) this.w.season(s as 'summer');
+      const b = (e.target as HTMLElement).closest('button'); if (!b) return; const { a, t, s, w, q } = b.dataset; if (q) { this.w.look(q as PlayLook); this.looks(); } if (t) this.w.setTime(+t); if (s) this.w.season(s as 'summer');
       if (w && +w !== this.saved.who) { this.saved.who = +w; this.save(); this.hero = this.w.people.make(+w, { pose: 'idle', clip: 'idle', size: SIZE, glasses: false, tint: 0.5 }, 77); this.hero.pos.copy(this.pos); this.hero.yaw = this.yaw; if (this.ride) this.hero.clip = 'ride'; }
       if (a === 'mute') { this.noise.on = !this.noise.on; b.textContent = this.noise.on ? '开' : '关'; } if (a === 'go') this.menu(false); if (a === 'map') { this.menu(false); this.showMap(true); } if (a === 'drop') { this.cancel(); this.menu(false); } if (a === 'gate') { if (this.ride) this.leaveRide(this.ride); this.cancel(); this.menu(false); this.start(); } if (a === 'quit') this.w.leave();
     });

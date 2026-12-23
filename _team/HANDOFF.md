@@ -29,3 +29,7 @@
 - 桥两端柱子后面的夹角用 lake.ts 的 bridgeNook 封住；不要改窄 bridgeDeck，会在桥面正中造成新的卡点。
 - 新增动作：node scripts/people/addclip.mjs 名称（需要 assets_src/rocketbox，不在仓库里）。
 - 逃课大作战：patrol.ts 管巡逻、视线、追赶；missions.ts 里 sneak: true 的任务才会出现巡逻的人，任务结束即移除。
+- 游戏流畅度：renderer.ts 的 setBrisk/keepUp 只在游戏里生效，目标 60 帧，先降环境遮蔽和树的精度，再降分辨率（最低 0.6 倍），降了没用就还原；菜单“画质”可选自动/流畅/精细。
+- 游戏里阴影贴图在目标移动 18 米后才重画（室内 6 米，environment.ts 的 slack），湖面倒影每 3 帧画一次（lake.ts 的 reflection.every）。
+- main.ts 的 warmRooms 在进入游戏的黑幕里先把各类房间画一遍，免得第一次看到教室时因编译着色器停顿。enter.ts 留着最近离开的 8 栋楼，回头不用重建。
+- 测画面时若屏蔽绘制，阴影会停留在旧的一次；要从开始前就真实绘制。

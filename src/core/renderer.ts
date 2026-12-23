@@ -40,6 +40,9 @@ const GradeShader = {
 };
 
 export type Quality = 'high' | 'medium';
+/** the player's choice in the game: by itself, always light, always fine */
+export type PlayLook = 'auto' | 'smooth' | 'fine';
+const FLOOR = 0.5;
 
 export class Renderer {
   renderer: THREE.WebGLRenderer;
@@ -101,16 +104,32 @@ export class Renderer {
 
   /** Finer screens than the graphics card can keep up with are drawn a little coarser, step by step, never below one picture point per CSS pixel. */
   private give = 1; private paces: number[] = []; private slow = 0;
+  /** In the game even motion comes first: it aims at 60 pictures a second and may go below one picture point per CSS pixel. */
+  brisk = false; lean = false; play: PlayLook = (localStorage.getItem('taihe.play') as PlayLook) || 'auto';
+  private tried: { give: number; ms: number }[] = []; private done = false;
+  get plain() { return this.quality !== 'high' || (this.brisk && (this.play === 'smooth' || (this.play === 'auto' && this.lean))); }
+  setBrisk(on: boolean) { if (this.brisk === on) return; this.brisk = on; this.renew(); }
+  setPlay(p: PlayLook) { this.play = p; localStorage.setItem('taihe.play', p); this.renew(); }
+  private renew() { this.give = 1; this.lean = false; this.tried = []; this.done = false; this.paces = []; this.slow = 0; if (this.brisk && this.play === 'auto') { const g = +(localStorage.getItem('taihe.give') ?? 1) / 0.85; /* one step better than last time: a passing slowness is not held against the machine */ if (g < 1) { this.give = Math.max(FLOOR, g); this.lean = true; } } this.applyQuality(); }
+  private keepUp() { // called with 45 pictures' worth of times
+    const l = this.paces.sort((a, b) => a - b).slice(0, 41), ms = l.reduce((a, b) => a + b, 0) / l.length; this.paces = []; if (this.play !== 'auto' || this.done) return;
+    this.slow = ms > 20.5 ? this.slow + 1 : 0; if (this.slow < 2 && ms < 34) return; if (ms <= 20.5) return; this.slow = 0;
+    if (!this.lean) { this.lean = true; this.applyQuality(); return; }
+    // fewer picture points have not helped twice running: the graphics card is not what is slow, so the picture stays sharp
+    const t = this.tried; if (t.length >= 2 && ms > t[t.length - 2].ms * 0.95) { this.give = t[t.length - 2].give; this.done = true; }
+    else if (this.give <= FLOOR) { this.done = true; return; } else { t.push({ give: this.give, ms }); this.give = Math.max(FLOOR, this.give * 0.85); }
+    localStorage.setItem('taihe.give', String(this.give)); this.applyQuality();
+  }
   pace(ms: number) {
-    if (ms > 400 || document.hidden) { this.paces = []; return; } if (this.paces.push(ms) < 45) return;
+    if (ms > 400 || document.hidden) { this.paces = []; return; } if (this.paces.push(ms) < 45) return; if (this.brisk) return this.keepUp();
     const mid = this.paces.sort((a, b) => a - b)[22]; this.paces = []; this.slow = mid > 29 ? this.slow + 1 : 0;
     if (this.slow < 2 || this.renderer.getPixelRatio() <= 1.001) return; this.slow = 0; this.give *= 0.84; this.applyQuality();
   }
   applyQuality() {
-    const hi = this.quality === 'high';
+    const hi = !this.plain;
     this.gtao.enabled = true;
     this.gtao.updateGtaoMaterial({ samples: hi ? 16 : 8 });
-    const own = window.devicePixelRatio || 1, full = Math.min(own, hi ? 2 : 1.25), pr = Math.max(Math.min(full, 1), full * this.give);
+    const own = window.devicePixelRatio || 1, full = Math.min(own, this.quality === 'high' ? (this.brisk && this.play !== 'fine' ? 1.5 : 2) : 1.25), pr = this.brisk && this.play !== 'fine' ? Math.min(full, Math.max(0.6, full * (this.play === 'smooth' ? 0.65 : this.give))) : Math.max(Math.min(full, 1), full * this.give);
     this.renderer.setPixelRatio(pr);
     this.composer.setPixelRatio(pr);
     localStorage.setItem('taihe.quality', this.quality);
@@ -132,6 +151,7 @@ export class Renderer {
     (this.grade.uniforms as any).uTime.value += dt;
     this.photo.time += dt; this.photo.frame++;
     const el = this.renderer.domElement; this.settle.begin(el.width, el.height);
-    this.composer.render(dt); this.settle.end();
+    // the scene is drawn several times over (shadows, reflection, picture): its places are worked out once
+    this.scene.updateMatrixWorld(); this.scene.matrixWorldAutoUpdate = false; this.composer.render(dt); this.scene.matrixWorldAutoUpdate = true; this.settle.end();
   }
 }

@@ -19,7 +19,7 @@ import { buildSpray } from './world/fountain';
 import { People } from './world/people';
 import { Traffic } from './world/traffic';
 import { populate } from './world/crowd';
-import { LAKE, buildLake, shorePoints } from './world/lake';
+import { LAKE, buildLake, reflection, shorePoints } from './world/lake';
 import type { PhotoView } from './core/photoproject';
 import { exportGLB } from './core/exportglb';
 import { Sound } from './core/sound';
@@ -133,15 +133,29 @@ async function stopWalk() {
 
 /* ------------------------------ the game ------------------------------ */
 let play: Play | null = null;
+let warmed = false;
+/** Behind the black curtain every sort of room is drawn once: the first look into a classroom would otherwise halt the game while its shaders are made. */
+function warmRooms() {
+  if (warmed || !enter) return; warmed = true; const at = camera.position.clone(), turn = camera.quaternion.clone(), from = enter.plans.map(p => ({ p, d: Math.hypot(p.hull.x - at.x, p.hull.z - at.z) })).sort((a, b) => a.d - b.d);
+  for (const kind of ['class', 'lab', 'office'] as const) {
+    const cell = from.map(({ p }) => p.floors[0]?.find(c => c.kind === kind)).find(Boolean); if (!cell) continue;
+    for (const [off, way] of [[0, 1], [9, -1]]) { // from the middle of the room, and in through its windows
+      camera.position.copy(cell.mid).addScaledVector(cell.out, off * (cell.flip ? -1 : 1)); camera.position.y = cell.mid.y; camera.lookAt(cell.mid.clone().addScaledVector(cell.out, (off + way * 5) * (cell.flip ? -1 : 1))); camera.updateMatrixWorld();
+      enter.update(camera, true); env.redrawShadows(); kit?.cull(camera); R.render(0.016);
+    }
+  }
+  camera.position.copy(at); camera.quaternion.copy(turn); camera.updateMatrixWorld();
+}
 async function startPlay() {
   if (busy || play?.on || !people.ready || !roofs) return;
   busy = true; setTour(false); flight = null; dodge.set(0, 0, 0); await fade(true, '正在进入校园…'); while (!enter) await nextFrame(); await nextFrame();
   walkLevels(); if (mode === 'walk') walker.stop(); setMode('walk');
-  play ??= new Play({ camera, dom: R.renderer.domElement, live: R.live, people, traffic: traffic!, levels: levels!, grid: ground(), roofs, enter, hour: () => env.hour, setTime: h => { timeAnim = null; setTime(h); }, season: s => { applySeason(s); env.setTime(env.hour); }, leave: stopPlay });
-  play.start(); camera.updateMatrixWorld(); enter.update(camera, true); if (!sound.on) $('#sound').classList.toggle('on', sound.toggle()); busy = false; await fade(false);
+  play ??= new Play({ camera, dom: R.renderer.domElement, live: R.live, people, traffic: traffic!, levels: levels!, grid: ground(), roofs, enter, hour: () => env.hour, setTime: h => { timeAnim = null; setTime(h); }, season: s => { applySeason(s); env.setTime(env.hour); }, leave: stopPlay, look: p => { if (p) R.setPlay(p); return R.play; } });
+  R.setBrisk(true); reflection.every = 3; enter.rest = 5;
+  play.start(); warmRooms(); camera.updateMatrixWorld(); enter.update(camera, true); if (!sound.on) $('#sound').classList.toggle('on', sound.toggle()); busy = false; await fade(false);
 }
 function stopPlay() {
-  if (!play?.on) return; const p = play.pos.clone(); play.stop(); setMode('orbit'); camera.fov = 42; camera.near = 0.5; camera.updateProjectionMatrix(); controls.target.set(p.x, 0, p.z); camera.position.set(p.x + 40, 70, p.z + 80); controls.update();
+  if (!play?.on) return; const p = play.pos.clone(); play.stop(); R.setBrisk(false); reflection.every = 1; if (enter) enter.rest = 1; setMode('orbit'); camera.fov = 42; camera.near = 0.5; camera.updateProjectionMatrix(); controls.target.set(p.x, 0, p.z); camera.position.set(p.x + 40, 70, p.z + 80); controls.update();
 }
 
 /* the menu jumps to a room in its real building; walking there works just as well */
@@ -448,9 +462,9 @@ function frame(now = 0) {
     // shadows follow the view for crisp detail close up
     const span = Math.ceil((camera.position.distanceTo(controls.target) * 0.9 + 40) / 12) * 12;
     env.followTarget(controls.target, span);
-  } else env.followTarget(play?.on ? play.ahead(enter?.here?.cell ? 4 : 22) : walker.lookPoint(enter?.here?.cell ? 6 : 25), 0);
+  } else env.followTarget(play?.on ? play.ahead(enter?.here?.cell ? 4 : 8) : walker.lookPoint(enter?.here?.cell ? 6 : 8), 90, enter?.here?.cell ? 6 : 18);
 
-  if (enter && !flight) { enter.update(camera); if (enter.changed) { enter.changed = false; env.resetShadows(); R.settle.still = 0; } }
+  if (enter && !flight) { enter.update(camera); if (enter.changed || enter.refit) { if (enter.changed || enter.here?.cell) env.redrawShadows(); enter.changed = enter.refit = false; R.settle.still = 0; } }
   if (props) {
     const wn = (props.water.material as THREE.MeshPhysicalMaterial).normalMap!;
     wn.offset.set(t * 0.02, t * 0.013);
@@ -464,7 +478,7 @@ function frame(now = 0) {
   for (const l of accents) l.intensity = photoLook ? 0 : l.userData.k * Math.pow(globalUniforms.uNight.value, 1.6);
   setGlow(photoLook ? 0 : env.night * 0.9 + Math.max(0, globalUniforms.uNight.value - env.night) * 0.4);
   updateTags();
-  if (trees) trees.update(camera, R.quality === 'high');
+  if (trees) trees.update(camera, !R.plain);
   if (drawing) near.update(camera.position, mode === 'walk');
   if (site) site.grass.update(camera.position), props?.hedge.update(camera.position);
   people.update(dt, t, camera);

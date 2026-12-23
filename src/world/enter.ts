@@ -9,7 +9,7 @@ import { roomOf, type Kit, type RoomSort } from './kit';
    nothing stops while walking up to them. Inside, rooms are cells and doors and windows the portals between them: only what an opening
    lets the visitor see is furnished (the cell-and-portal scheme of Teller and Funkhouser's architectural walkthroughs). */
 type Active = { plan: Plan; group: THREE.Group; next: number; plate?: { tex: THREE.CanvasTexture; mat: THREE.Material }; at: number };
-const NEAR = 46, FAR = 62, MOST = 4;
+const NEAR = 46, FAR = 62, MOST = 4, KEPT = 8; // KEPT: houses left behind whose walls are kept for the way back
 const _p = new THREE.Vector3(), _q = new THREE.Vector3(), _s = new THREE.Sphere(), _f = new THREE.Frustum(), _m = new THREE.Matrix4();
 
 /** windows with nothing but solid building behind them: a dark pane keeps the eye from looking through the house */
@@ -21,9 +21,9 @@ function blind(plan: Plan) {
 }
 
 export class Enter {
-  readonly group = new THREE.Group(); readonly plans: Plan[]; private active: Active[] = [];
+  readonly group = new THREE.Group(); readonly plans: Plan[]; private active: Active[] = []; private kept: Active[] = []; private beat = 0; /** pictures between two storeys being built */ rest = 1;
   /** the furnished rooms in view, nearest first */
-  rooms: Cell[] = []; here: { plan: Plan; cell: Cell | null } | null = null; changed = true;
+  rooms: Cell[] = []; here: { plan: Plan; cell: Cell | null } | null = null; changed = true; /** the rooms to be furnished are others, the walls are the same */ refit = false;
   onRooms: ((rooms: Cell[]) => void) | null = null;
   private key = '';
   constructor(private kit: Kit) { this.plans = HULLS.map(h => makePlan(h)); this.group.name = 'rooms'; this.group.add(kit.group); }
@@ -40,8 +40,10 @@ export class Enter {
     const p = cam.position, near = this.plans.map(plan => ({ plan, d: Math.hypot(Enter.far(plan, p), Math.max(0, p.y - plan.hull.floors * plan.hull.fh - 2) * 1.5) })).sort((a, b) => a.d - b.d);
     const keep = near.filter((n, i) => i < MOST && n.d < (this.active.some(a => a.plan === n.plan) ? FAR : NEAR));
     for (const a of [...this.active]) if (!keep.some(k => k.plan === a.plan)) this.close(a);
-    for (const k of keep) if (!this.active.some(a => a.plan === k.plan)) { const g = new THREE.Group(); g.name = 'rooms ' + k.plan.hull.id; g.visible = false; this.group.add(g); this.active.push({ plan: k.plan, group: g, next: 0, at: 0 }); }
-    do { const todo = this.active.find(a => a.next < a.plan.floors.length); if (!todo) break; this.raise(todo); } while (all);
+    for (const k of keep) if (!this.active.some(a => a.plan === k.plan)) {
+      const old = this.kept.findIndex(a => a.plan === k.plan); if (old >= 0) { const [a] = this.kept.splice(old, 1); this.group.add(a.group); this.active.push(a); if (a.next === a.plan.floors.length) { a.group.visible = true; this.swap(); this.changed = true; } continue; }
+      const g = new THREE.Group(); g.name = 'rooms ' + k.plan.hull.id; g.visible = false; this.group.add(g); this.active.push({ plan: k.plan, group: g, next: 0, at: 0 }); }
+    if (all || ++this.beat % this.rest === 0) do { const todo = this.active.find(a => a.next < a.plan.floors.length); if (!todo) break; this.raise(todo); } while (all);
     this.look(cam);
   }
 
@@ -52,7 +54,8 @@ export class Enter {
     if (sh.prints.length) this.hang(a, sh.prints.map(p => ({ ...p, uv: boardUV(p.name) })), f, (this.sheet ??= this.kit.textured(boardSheet())));
     if (a.next === a.plan.floors.length) { a.group.add(blind(a.plan)); a.group.visible = true; this.swap(); this.changed = true; }
   }
-  private close(a: Active) { this.active.splice(this.active.indexOf(a), 1); this.group.remove(a.group); a.group.traverse(o => (o as THREE.Mesh).geometry?.dispose()); a.plate?.tex.dispose(); a.plate?.mat.dispose(); this.swap(); this.changed = true; }
+  private close(a: Active) { this.active.splice(this.active.indexOf(a), 1); this.group.remove(a.group); const stood = a.group.visible; a.group.visible = false; this.kept.push(a); if (this.kept.length > KEPT) this.drop(this.kept.shift()!); if (stood) { this.swap(); this.changed = true; } }
+  private drop(a: Active) { a.group.traverse(o => (o as THREE.Mesh).geometry?.dispose()); a.plate?.tex.dispose(); a.plate?.mat.dispose(); }
   private swap() {
     const up = this.active.filter(a => a.group.visible); for (const c of cores) c.mesh.visible = !up.some(a => a.plan.hull.id === c.hull);
     for (let i = 0; i < 4; i++) { const h = up[i]?.plan.hull; openHulls.uOpen.value[i].set(h?.x ?? 0, h?.z ?? 0, h ? h.w / 2 + 0.3 : -1, h ? h.d / 2 + 0.3 : -1); openHulls.uOpenR.value[i].set(h ? Math.cos(h.ry) : 1, h ? Math.sin(h.ry) : 0); }
@@ -91,7 +94,7 @@ export class Enter {
     let list = [...seen].filter(([c]) => { _s.center.copy(c.mid); _s.radius = 6.6; return c === inside || _f.intersectsSphere(_s); }).sort((a, b) => a[1] - b[1]).map(e => e[0]); const cap: Record<string, number> = { class: 12, lab: 4, office: 5 }; list = list.filter(c => cap[c.kind]-- > 0);
     const key = list.map(c => c.hull.id + c.f + '.' + c.x0.toFixed(1) + (c.turn ? 'b' : 'a')).join(' '); if (key === this.key) return; this.key = key; this.rooms = list;
     for (const kind of ['class', 'lab', 'office'] as const) { const l = list.filter(c => c.kind === kind); this.kit.place(kind, l.map(c => roomOf(kind as RoomSort, c)), l.filter(c => c.mid.distanceTo(p) < 16).length > 1 ? 2 : Math.min(1, l.length)); }
-    this.changed = true; this.onRooms?.(list);
+    this.refit = true; this.onRooms?.(list);
   }
   /** rooms to jump to from the menu */
   find(id: string, kind: Cell['kind'], f = 0) { return this.plans.find(p => p.hull.id === id)?.floors[f]?.find(c => c.kind === kind); }
