@@ -115,10 +115,18 @@ function melted(L: Blob[], cell: number) {
   const ext = (i: number, s: number) => Math[s < 0 ? 'min' : 'max'](...L.flatMap(b => { const e = b.box ? b.flat![i] + 0.12 : b.flat?.[i] ?? Math.max(b.r, b.s); return [b.a[i] + s * e, b.b[i] + s * e]; })) + s * cell * 2.2, lo = [0, 1, 2].map(i => ext(i, -1)), hi = [0, 1, 2].map(i => ext(i, 1)), n = lo.map((l, i) => Math.ceil((hi[i] - l) / cell) + 1);
   const boxes = L.map(b => { const m = Math.max(b.r, b.s), e = b.box ? b.flat!.map(v => v + 0.12) : b.flat ?? [m, m, m]; return [0, 1, 2].flatMap(i => [Math.min(b.a[i], b.b[i]) - e[i] - 0.08, Math.max(b.a[i], b.b[i]) + e[i] + 0.08]); });
   const field = (x: number, y: number, z: number) => { let d = 0.2; for (let i = 0; i < L.length; i++) { const q = boxes[i]; if (x < q[0] || x > q[1] || y < q[2] || y > q[3] || z < q[4] || z > q[5]) continue; const e = away(L[i], x, y, z), k = 0.022, h = Math.max(k - Math.abs(d - e), 0) / k; d = Math.min(d, e) - h * h * k * 0.25; } return d; };
-  const f = new Float32Array(n[0] * n[1] * n[2]), at = (i: number, j: number, k: number) => i + n[0] * (j + n[1] * k); for (let k = 0; k < n[2]; k++) for (let j = 0; j < n[1]; j++) for (let i = 0; i < n[0]; i++) f[at(i, j, k)] = field(lo[0] + i * cell, lo[1] + j * cell, lo[2] + k * cell);
+  const f = new Float32Array(n[0] * n[1] * n[2]), at = (i: number, j: number, k: number) => i + n[0] * (j + n[1] * k); f.fill(0.2);
+  const all = L.map((_, i) => i); for (let k = 0; k < n[2]; k++) { // only the shapes whose box this line of points runs through
+    const z = lo[2] + k * cell, slab = all.filter(i => z >= boxes[i][4] && z <= boxes[i][5]); if (!slab.length) continue;
+    for (let j = 0; j < n[1]; j++) {
+      const y = lo[1] + j * cell; if (!slab.some(i => y >= boxes[i][2] && y <= boxes[i][3])) continue;
+      for (let i = 0; i < n[0]; i++) f[at(i, j, k)] = field(lo[0] + i * cell, y, z);
+    }
+  }
   const id = new Int32Array(f.length).fill(-1), P: number[] = [], N: number[] = [], corners = [0, 1, 2, 3, 4, 5, 6, 7].map(c => [c & 1, (c >> 1) & 1, c >> 2]), edges = [[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6], [5, 7], [0, 4], [1, 5], [2, 6], [3, 7]];
   for (let k = 0; k < n[2] - 1; k++) for (let j = 0; j < n[1] - 1; j++) for (let i = 0; i < n[0] - 1; i++) { // one point per cell the surface passes through
-    const v = corners.map(c => f[at(i + c[0], j + c[1], k + c[2])]); if (v.every(q => q > 0) || v.every(q => q <= 0)) continue; let x = 0, y = 0, z = 0, m = 0; for (const [a, b] of edges) if (v[a] > 0 !== v[b] > 0) { const t = v[a] / (v[a] - v[b]), A = corners[a], B = corners[b]; x += A[0] + (B[0] - A[0]) * t; y += A[1] + (B[1] - A[1]) * t; z += A[2] + (B[2] - A[2]) * t; m++; }
+    const o = at(i, j, k), first = f[o] > 0, X = 1, Y = n[0], Z = n[0] * n[1]; if (f[o + X] > 0 === first && f[o + Y] > 0 === first && f[o + X + Y] > 0 === first && f[o + Z] > 0 === first && f[o + X + Z] > 0 === first && f[o + Y + Z] > 0 === first && f[o + X + Y + Z] > 0 === first) continue;
+    const v = corners.map(c => f[at(i + c[0], j + c[1], k + c[2])]); let x = 0, y = 0, z = 0, m = 0; for (const [a, b] of edges) if (v[a] > 0 !== v[b] > 0) { const t = v[a] / (v[a] - v[b]), A = corners[a], B = corners[b]; x += A[0] + (B[0] - A[0]) * t; y += A[1] + (B[1] - A[1]) * t; z += A[2] + (B[2] - A[2]) * t; m++; }
     const p = [lo[0] + (i + x / m) * cell, lo[1] + (j + y / m) * cell, lo[2] + (k + z / m) * cell], e = 0.004, g = [field(p[0] + e, p[1], p[2]) - field(p[0] - e, p[1], p[2]), field(p[0], p[1] + e, p[2]) - field(p[0], p[1] - e, p[2]), field(p[0], p[1], p[2] + e) - field(p[0], p[1], p[2] - e)], l = Math.hypot(...g) || 1, d = field(p[0], p[1], p[2]);
     id[at(i, j, k)] = P.length / 3; for (let q = 0; q < 3; q++) { P.push(p[q] - g[q] / l * d); N.push(g[q] / l); }
   }

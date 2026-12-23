@@ -1,4 +1,4 @@
-import { arrived, file } from './core/files';
+import { ahead, arrived, file } from './core/files';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { Renderer } from './core/renderer';
@@ -200,7 +200,7 @@ const steps: [string, () => void][] = [
 ];
 
 async function build() {
-  void file('photos'); void file('light'); // fetched while the campus is being put together
+  void Promise.allSettled([file('photos'), file('light')]).then(() => ahead('people', 'interior', 'room', 'roompics')); // fetched while the campus is being put together
   const fill = $('#ld-fill'), label = $('#ld-step');
   for (let i = 0; i < steps.length; i++) {
     label.textContent = steps[i][0];

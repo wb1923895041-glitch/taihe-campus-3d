@@ -2,7 +2,7 @@
 
 用 Vite、TypeScript 和 three.js 做的学校网站与可步行的 3D 校园。**个人作品，不是学校官方网站。**
 
-**在线浏览：https://wb1923895041-glitch.github.io/taihe-campus-3d/** （建议用电脑；首次进入 3D 需下载约 25 MB）
+**在线浏览：https://wb1923895041-glitch.github.io/taihe-campus-3d/** （建议用电脑；首次进入 3D 需下载约 50 MB，之后存在浏览器里）
 
 ![全校精修](效果图/全校精修-2026-12-23.jpg)
 
