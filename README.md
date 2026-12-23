@@ -44,4 +44,6 @@ node scripts/check-textures.mjs   # 多次加载，比对贴图是否稳定
 - [three.js](https://github.com/mrdoob/three.js)、[three-mesh-bvh](https://github.com/gkjohnson/three-mesh-bvh)、[EZ-Tree](https://github.com/dgreenheck/ez-tree)：MIT
 - 人物模型来自 [Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox)：MIT，已修改
 
-他人拍摄的参考照片没有收入本仓库。
+- 部分扫描贴图来自 [Poly Haven](https://polyhaven.com)：CC0
+
+许可全文见 [THIRD_PARTY.md](THIRD_PARTY.md)。他人拍摄的参考照片没有收入本仓库。
