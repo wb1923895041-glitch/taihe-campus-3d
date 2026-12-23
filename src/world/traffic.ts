@@ -189,14 +189,15 @@ export class Traffic {
   private on(l: Lane, at: number, out: THREE.Vector3) { const s = Math.min(Math.max(at, 0), l.total); let lo = 0, hi = l.len.length - 1; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (l.len[m] <= s) lo = m; else hi = m; } const a = l.pts[lo], b = l.pts[hi]; out.lerpVectors(a, b, (s - l.len[lo]) / (l.len[hi] - l.len[lo])); return Math.atan2(b.x - a.x, b.z - a.z); }
 
   private seen = new THREE.Frustum(); private pm = new THREE.Matrix4(); private ball = new THREE.Sphere(); private m = new THREE.Matrix4(); private sc = new THREE.Vector3();
-  /** walker: where a visitor on foot stands; nobody drives into him */
-  update(dt: number, cam: THREE.PerspectiveCamera, night: number, walker: THREE.Vector3 | null = null, girth = 0) {
+  /** walker: where a visitor stands; nobody drives into him. ride: what he sits in, half its length and width */
+  update(dt: number, cam: THREE.PerspectiveCamera, night: number, walker: THREE.Vector3 | null = null, ride: { body: { yaw: number }; half: number; wide: number } | null = null) {
     dt = Math.min(dt, 0.1);
     for (const l of this.lanes) {
       const n = l.list.length; l.list.sort((a, b) => a.at - b.at);
       for (let i = 0; i < n; i++) {
         const c = l.list[i], f = l.list[(i + 1) % n]; let gap = f.at - c.at - f.half - c.half, dv = c.v - f.v; if (i === n - 1) gap += l.total;
-        if (walker && walker.y < 4) { const dx = walker.x - c.pos.x, dz = walker.z - c.pos.z, fx = Math.sin(c.yaw), fz = Math.cos(c.yaw), ahead = dx * fx + dz * fz - c.half - 1 - girth, side = Math.abs(dx * fz - dz * fx); if (ahead > -1 && ahead < 40 && side < (c.kind > 2 ? 0.9 : 1.6) + girth * 0.5 && ahead < gap) { gap = Math.max(ahead, 0.3); dv = c.v; } }
+        if (walker && walker.y < 4) { const dx = walker.x - c.pos.x, dz = walker.z - c.pos.z, fx = Math.sin(c.yaw), fz = Math.cos(c.yaw), t = ride ? ride.body.yaw - c.yaw : 0, co = Math.abs(Math.cos(t)), si = Math.abs(Math.sin(t)), long = ride ? ride.half * co + ride.wide * si : 0, broad = ride ? ride.half * si + ride.wide * co : 0,
+          along = dx * fx + dz * fz, ahead = along - c.half - 1 - long, side = Math.abs(dx * fz - dz * fx); if (along > 0 && ahead < 40 && side < (c.kind > 2 ? 0.9 : ride ? 1.35 : 1.6) + broad && ahead < gap) { gap = Math.max(ahead, 0.3); dv = c.v; } }
         const want = (c.kind > 2 ? 1.6 : 2.6) + Math.max(0, c.v * 1.35 + c.v * dv / 3.9), a = THREE.MathUtils.clamp(1.3 * (1 - (c.v / c.want) ** 4 - (want / Math.max(gap, 0.2)) ** 2), -6, 1.3);
         c.v = Math.max(0, c.v + a * dt); c.brake += ((a < -0.7 ? 1 : 0) - c.brake) * Math.min(1, dt * 8); c.at += c.v * dt; c.roll += c.v * dt; if (c.at > l.total) c.at -= l.total;
         c.yaw = this.on(l, c.at, c.pos); c.pos.x -= Math.cos(c.yaw) * c.off; c.pos.z += Math.sin(c.yaw) * c.off; c.pos.y = 0.012;

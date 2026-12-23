@@ -468,7 +468,7 @@ function frame(now = 0) {
   if (drawing) near.update(camera.position, mode === 'walk');
   if (site) site.grass.update(camera.position), props?.hedge.update(camera.position);
   people.update(dt, t, camera);
-  traffic?.update(dt, camera, env.night, play?.on ? play.pos : mode === 'walk' ? camera.position : null, play?.ride ? play.ride.half : 0);
+  traffic?.update(dt, camera, env.night, play?.on ? play.pos : mode === 'walk' ? camera.position : null, play?.ride ?? null);
   if (mode === 'walk') { const d = Math.hypot(camera.position.x - lastStep.x, camera.position.z - lastStep.z); if (d < 1) walked += d; lastStep.copy(camera.position); }
   sound.update(dt, camera, { fountain: spring, hour: env.hour, season, inside: indoors(), walked: play?.on ? play.walked : walked, floor: enter?.here?.cell ? 'tile' : 'stone' });
   // reflections catch up once the light has settled

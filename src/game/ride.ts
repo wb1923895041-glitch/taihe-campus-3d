@@ -10,7 +10,7 @@ import { CARS } from '../world/vehicles';
    in front of people it brakes by itself. */
 export type Pedals = { go: number; steer: number; stop: boolean };
 export class Ride {
-  v = 0; private wheel = 0; readonly car: boolean; readonly half: number; readonly wide: number; private rim: [number, number][] = []; yielding = false; bump = 0;
+  v = 0; private wheel = 0; private aside = 1; readonly car: boolean; readonly half: number; readonly wide: number; private rim: [number, number][] = []; yielding = false; bump = 0;
   constructor(readonly body: Vehicle, private grid: Grid, private levels: Levels, private people: People, private traffic: Traffic) {
     this.car = body.kind < 3; const c = CARS[Math.min(body.kind, 2)]; this.half = this.car ? c.L / 2 : 0.88; this.wide = this.car ? c.W / 2 : 0.3;
     const w = this.wide + 0.02, h = this.half, n = this.car ? 6 : 3; for (let i = 0; i <= n; i++) for (const s of [-1, 1]) this.rim.push([s * w * (i === 0 || i === n ? 0.8 : 1), -h + 2 * h * i / n]); this.rim.push([0, h], [0, -h]);
@@ -35,11 +35,22 @@ export class Ride {
       if (this.fits(x, z, yaw)) { b.pos.x = x; b.pos.z = z; b.yaw = yaw; continue; }
       // along a wall it scrapes and turns away, head-on it stops
       let ok = false; for (const a of [0.12, -0.12, 0.3, -0.3, 0.55, -0.55]) { const y2 = b.yaw + a * 0.35, w = v * Math.cos(a) * h, x2 = b.pos.x + Math.sin(b.yaw + a) * w, z2 = b.pos.z + Math.cos(b.yaw + a) * w; if (!this.fits(x2, z2, y2)) continue; b.pos.x = x2; b.pos.z = z2; b.yaw = y2; v *= 1 - Math.min(0.5, Math.abs(a) * 0.35); ok = true; break; }
-      if (!ok) { if (Math.abs(v) > 1.2) this.bump = Math.abs(v); v = Math.abs(v) > 1.5 ? -v * 0.18 : 0; break; }
+      if (!ok) { if (Math.abs(v) > 1.2) this.bump = Math.abs(v); else if (p.go) this.free(dt, p); v = Math.abs(v) > 1.5 ? -v * 0.18 : 0; break; }
     }
     this.v = v; this.others();
     b.roll += this.v * dt; b.brake += ((p.stop || p.go * this.v < 0 || this.yielding ? 1 : 0) - b.brake) * Math.min(1, dt * 10); b.v = this.v; b.yaw = Math.atan2(Math.sin(b.yaw), Math.cos(b.yaw));
     const y = Math.max(0.012, this.people.ground(b.pos.x, b.pos.z, 0.4), this.car ? 0 : bridgeDeck(b.pos.x, b.pos.z) ?? 0); b.pos.y += (y - b.pos.y) * Math.min(1, dt * 12);
+  }
+  /** wedged in or up against something: it turns on the spot to the nearest heading with room ahead, on the side one steers to if any */
+  private free(dt: number, p: Pedals) {
+    const b = this.body, dir = Math.sign(p.go), side = Math.sign(p.steer * p.go) || this.aside, turn = dt * 1.8;
+    const room = (yaw: number) => { for (const d of [0.25, 0.6, 1]) if (!this.fits(b.pos.x + Math.sin(yaw) * d * dir, b.pos.z + Math.cos(yaw) * d * dir, yaw)) return false; return true; };
+    for (let a = 0.1; a < 1.7; a += 0.1) for (const s of p.steer ? [side] : [side, -side]) if (room(b.yaw + a * s)) {
+      this.aside = s; const yaw = b.yaw + s * Math.min(a, turn); if (this.fits(b.pos.x, b.pos.z, yaw)) { b.yaw = yaw; return; }
+      // its ends touch while turning: shuffled aside or back a little
+      const f = Math.sin(b.yaw), c = Math.cos(b.yaw), step = dt * 0.8;
+      for (const m of [1, 3, 8, 20]) for (const [u, l] of [[-dir, 0], [0, s], [0, -s], [-dir, s], [-dir, -s]]) { const x = b.pos.x + (f * u + c * l) * step * m, z = b.pos.z + (c * u - f * l) * step * m; if (this.fits(x, z, yaw)) { b.pos.x = x; b.pos.z = z; b.yaw = yaw; return; } }
+    }
   }
   /** pushed away from other vehicles, each taken as a row of discs */
   private others() {

@@ -28,7 +28,7 @@ export const MISSIONS: Mission[] = [
     { do: 'go', to: [299, 261.8], say: '第三件：送到花戏楼' }, { do: 'go', to: [197, 266], say: '第四件：送到综合楼' }] },
   { id: 'race', name: '环校骑行赛', brief: '比赛期间校内不限速，按顺序穿过每一道光门。遇到同学车会自己刹住，绕着走更快。', start: [226, 346], needs: 'bell', medals: [62, 80, 110], credit: 60, open: true, steps: [
     { do: 'ride', what: 'bike', say: '骑上电动车，骑上去就开始计时' },
-    ...([[212, 372], [210, 344], [208.3, 326], [217.7, 303], [204.3, 283], [198, 266], [152, 268], [113, 274.6], [91.5, 294], [74, 340]] as Spot[]).map((to, i, a): Step => ({ do: 'go', to, r: i === 3 ? 2.6 : 3.6, ride: true, say: `光门 ${i + 1} / ${a.length}` }))] },
+    ...([[212, 372], [210, 344], [208.3, 326], [193.5, 303], [187.7, 280], [176, 267.5], [152, 268], [113, 274.6], [91.5, 294], [88, 333]] as Spot[]).map((to, i, a): Step => ({ do: 'go', to, r: i === 3 ? 2.6 : 3.6, ride: true, say: `光门 ${i + 1} / ${a.length}` }))] },
   { id: 'town', name: '城里兜一圈', brief: '开车从西大门出去，沿国泰路跑一趟，再平安回到校门口。路上车多，注意避让。', start: [58, 341], needs: 'bell', limit: 210, credit: 60, steps: [
     { do: 'ride', what: 'car', say: '坐进门内停着的车（按 F）' }, { do: 'go', to: [9, 337], r: 5, ride: true, say: '从西大门开出去，到国泰路' },
     { do: 'go', to: [9, 520], r: 6, ride: true, say: '靠右行驶，往南开' }, { do: 'go', to: [19, 180], r: 6, ride: true, say: '掉头，往北开' }, { do: 'go', to: [31, 337], r: 5, ride: true, say: '回到西大门前' }] },

@@ -1,5 +1,5 @@
 import type { Grid } from './walk';
-import { deck } from '../world/lake';
+import { bridgeNook, deck } from '../world/lake';
 import { stairOf, type Cell, type Gap, type Kind, type Plan } from '../world/plan';
 
 /* Where a visitor can stand. Outdoors that is the occupancy grid of the campus, indoors the floor plans: walls are the plan's
@@ -106,7 +106,7 @@ export class Levels {
   /** Can somebody of radius r stand here, coming from floor height y? */
   free(x: number, y: number, z: number, r: number): boolean {
     const on = this.look(x, z, y); if (on === 'none' || this.h > y + UP || this.h < y - DOWN) return false;
-    if (on === 'deck') return true; // the deck ends where the balustrades begin
+    if (on === 'deck') return !bridgeNook(x, z); // the deck ends where the balustrades begin
     const H = this.house, h = this.h, f = this.f, px = this.px, pz = this.pz, G = this.outdoor;
     if (H) {
       const S = H.storeys[f], k = this.bin(H, px, pz);

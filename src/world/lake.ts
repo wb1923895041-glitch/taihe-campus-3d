@@ -196,6 +196,11 @@ const FLOORS: number[][] = [
   ...ZIG.slice(1).map((p, i) => [...ZIG[i], ...p, 0.6, 0.3, i ? 0.6 : 1.1]),
   [130.5, 296.3, 129.2, 296.6, 0.5, 0.45, 0.3], [129.2, 296.6, 130.5, 299, 0.55, 0.45, 0.2], [130.4, 299, 130.6, 299, 1.4, 0.45, 0], // round the corner post, in on the open side
 ];
+/** beside the end posts of the bridge: nobody walks in there, or he would be caught behind them on leaving */
+export function bridgeNook(x: number, z: number): boolean {
+  const { x0, z0, x1, z1, width } = BRIDGE, len = Math.hypot(x1 - x0, z1 - z0), dx = (x1 - x0) / len, dz = (z1 - z0) / len, px = x - (x0 + x1) / 2, pz = z - (z0 + z1) / 2, u = Math.abs(px * dx + pz * dz) - len / 2, v = Math.abs(pz * dx - px * dz);
+  return u > 0 && u < 3 && v < width / 2 - 0.42 && v > width / 2 - 0.42 - 0.12 * u;
+}
 /** Height of the bridge, corridor, stone walkway or pavilion floor at a point, null beside them. */
 export function deck(x: number, z: number): number | null {
   const sx = x + 215, sy = z + 330; if (sx < 105 || sx > 170 || sy < 285 || sy > 370) return null; let h = bridgeDeck(x, z);
