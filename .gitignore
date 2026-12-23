@@ -1,0 +1,28 @@
+node_modules/
+dist/
+edgeprof*/
+*.log
+__pycache__/
+
+# 历史备份与测试截图
+_merge_backup/
+_src_before*/
+shots/
+
+# 体积太大：Blender / UE 工程、原始人物模型、视频
+blender/
+ue/
+assets_src/
+video/
+
+# 他人拍摄的照片、视频截图和卫星图，只在本机作建模参考，不分发
+_ref.jpg
+research/*
+!research/README.md
+flow/原图/
+flow/参考/*-photo.jpg
+flow/教学楼/照片*
+
+# 内部协作草稿
+_team/*
+!_team/HANDOFF.md

@@ -1,0 +1,200 @@
+import * as THREE from 'three';
+import { Levels } from './levels';
+
+/**
+ * 2-D occupancy grid for walking: a cell is blocked when some surface crosses body height there.
+ * Horizontal triangles between yMin and yMax are filled (desk tops, benches, water via `fill`);
+ * other triangles are sliced at a few heights and the slice segments are rasterised (walls, legs, rails).
+ * Bit 1: blocked; bit 2: by something higher than TALL, which also stands in the way of somebody on a flight of steps.
+ */
+const TALL = 1.02;
+export class Grid {
+  data: Uint8Array; w: number; h: number;
+  constructor(public x0: number, public z0: number, x1: number, z1: number, public cell: number) {
+    this.w = Math.ceil((x1 - x0) / cell); this.h = Math.ceil((z1 - z0) / cell);
+    this.data = new Uint8Array(this.w * this.h);
+  }
+  private idx(x: number, z: number) {
+    const i = Math.floor((x - this.x0) / this.cell), j = Math.floor((z - this.z0) / this.cell);
+    if (i < 0 || j < 0 || i >= this.w || j >= this.h) return -1;
+    return j * this.w + i;
+  }
+  blocked(x: number, z: number) { const k = this.idx(x, z); return k < 0 || this.data[k] !== 0; }
+  tall(x: number, z: number) { const k = this.idx(x, z); return k < 0 || (this.data[k] & 2) !== 0; }
+  mark(x: number, z: number, v = 1) { const k = this.idx(x, z); if (k >= 0) this.data[k] |= v; }
+  segment(ax: number, az: number, bx: number, bz: number, v = 1) {
+    const n = Math.ceil(Math.hypot(bx - ax, bz - az) / (this.cell * 0.5)) + 1;
+    for (let s = 0; s <= n; s++) { const t = s / n; this.mark(ax + (bx - ax) * t, az + (bz - az) * t, v); }
+  }
+  triangle(a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3, w = 1) {
+    const minx = Math.min(a.x, b.x, c.x), maxx = Math.max(a.x, b.x, c.x), minz = Math.min(a.z, b.z, c.z), maxz = Math.max(a.z, b.z, c.z);
+    const i0 = Math.max(0, Math.floor((minx - this.x0) / this.cell)), i1 = Math.min(this.w - 1, Math.floor((maxx - this.x0) / this.cell));
+    const j0 = Math.max(0, Math.floor((minz - this.z0) / this.cell)), j1 = Math.min(this.h - 1, Math.floor((maxz - this.z0) / this.cell));
+    const d = (b.x - a.x) * (c.z - a.z) - (c.x - a.x) * (b.z - a.z);
+    if (Math.abs(d) < 1e-9) return;
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const px = this.x0 + (i + 0.5) * this.cell, pz = this.z0 + (j + 0.5) * this.cell;
+      const u = ((b.x - px) * (c.z - pz) - (c.x - px) * (b.z - pz)) / d;
+      const v = ((c.x - px) * (a.z - pz) - (a.x - px) * (c.z - pz)) / d;
+      if (u >= -0.05 && v >= -0.05 && u + v <= 1.05) this.data[j * this.w + i] |= w;
+    }
+    this.segment(a.x, a.z, b.x, b.z, w); this.segment(b.x, b.z, c.x, c.z, w); this.segment(c.x, c.z, a.x, a.z, w);
+  }
+  /** Adds every mesh under `root`. `fill(mesh)` forces whole-footprint blocking (e.g. water). */
+  add(root: THREE.Object3D, yMin: number, yMax: number, fill?: (m: THREE.Mesh) => boolean, skip?: (m: THREE.Mesh) => boolean) {
+    const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), mtx = new THREE.Matrix4();
+    const slices = [yMin + 0.05, (yMin + yMax) / 2, yMax - 0.05];
+    const bx0 = this.x0, bz0 = this.z0, bx1 = this.x0 + this.w * this.cell, bz1 = this.z0 + this.h * this.cell;
+    root.updateMatrixWorld(true);
+    root.traverseVisible(o => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh || (skip && skip(m))) return;
+      const g = m.geometry; const p = g.attributes.position as THREE.BufferAttribute; if (!p) return;
+      const inst = (m as unknown as THREE.InstancedMesh).isInstancedMesh ? (m as unknown as THREE.InstancedMesh) : null;
+      if (!g.boundingBox) g.computeBoundingBox();
+      const full = fill?.(m) ?? false;
+      const index = g.index;
+      const n = index ? index.count : p.count;
+      const copies = inst ? inst.count : 1;
+      for (let k = 0; k < copies; k++) {
+        if (inst) { inst.getMatrixAt(k, mtx); mtx.premultiply(m.matrixWorld); } else mtx.copy(m.matrixWorld);
+        const bb = g.boundingBox!.clone().applyMatrix4(mtx);
+        if (bb.max.x < bx0 || bb.min.x > bx1 || bb.max.z < bz0 || bb.min.z > bz1) continue;
+        if (!full && (bb.max.y < yMin || bb.min.y > yMax)) continue;
+        for (let t = 0; t < n; t += 3) {
+          const ia = index ? index.getX(t) : t, ib = index ? index.getX(t + 1) : t + 1, ic = index ? index.getX(t + 2) : t + 2;
+          a.fromBufferAttribute(p, ia).applyMatrix4(mtx); b.fromBufferAttribute(p, ib).applyMatrix4(mtx); c.fromBufferAttribute(p, ic).applyMatrix4(mtx);
+          if (full) { this.triangle(a, b, c); continue; }
+          const lo = Math.min(a.y, b.y, c.y), hi = Math.max(a.y, b.y, c.y);
+          if (hi < yMin || lo > yMax) continue;
+          if (hi - lo < 0.04) { this.triangle(a, b, c, hi > TALL ? 3 : 1); continue; }
+          for (const y of slices) {
+            if (y < lo || y > hi) continue;
+            // intersection of the triangle with the plane at height y
+            const pts: number[] = [];
+            const cut = (p0: THREE.Vector3, p1: THREE.Vector3) => {
+              if ((p0.y - y) * (p1.y - y) > 0 || p0.y === p1.y) return;
+              const s = (y - p0.y) / (p1.y - p0.y); pts.push(p0.x + (p1.x - p0.x) * s, p0.z + (p1.z - p0.z) * s);
+            };
+            cut(a, b); cut(b, c); cut(c, a);
+            if (pts.length >= 4) this.segment(pts[0], pts[1], pts[2], pts[3], y > TALL ? 3 : 1);
+          }
+        }
+      }
+    });
+  }
+  /** Nearest free cell centre to (x, z), searching outward. */
+  nearestFree(x: number, z: number, r = 0.3): [number, number] {
+    for (let ring = 0; ring < 200; ring++) {
+      const d = ring * this.cell;
+      for (let k = 0; k < Math.max(1, ring * 8); k++) {
+        const a = (k / Math.max(1, ring * 8)) * Math.PI * 2;
+        const px = x + Math.cos(a) * d, pz = z + Math.sin(a) * d;
+        if (this.free(px, pz, r)) return [px, pz];
+      }
+    }
+    return [x, z];
+  }
+  free(x: number, z: number, r: number) {
+    if (this.blocked(x, z)) return false;
+    for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4; if (this.blocked(x + Math.cos(a) * r, z + Math.sin(a) * r)) return false; }
+    return true;
+  }
+}
+
+/** First-person walking: pointer-lock (or drag) mouse look, WASD / arrows, Shift to hurry; on a touch screen the left half walks, the right half looks. */
+export class Walker {
+  active = false;
+  yaw = 0; pitch = 0;
+  pos = new THREE.Vector3();
+  levels: Levels | null = null;
+  eye = 1.62; radius = 0.24; tight = 0.2; floorY = 0; // tight: how far the body gives way in a doorway
+  private keys = new Set<string>();
+  private dragging = false;
+  private bob = 0; private side = 1; private y = 0; // the eye follows the floor a little late: `y` is the smoothed floor height
+  private touch = new Map<number, { x: number; y: number; dx: number; dy: number; walk: boolean }>();
+  onLockChange: (locked: boolean) => void = () => {};
+
+  constructor(private camera: THREE.PerspectiveCamera, private dom: HTMLElement) {
+    addEventListener('keydown', e => { if (this.active) { this.keys.add(e.code); if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault(); } });
+    addEventListener('keyup', e => this.keys.delete(e.code));
+    addEventListener('blur', () => this.keys.clear());
+    dom.addEventListener('click', e => { if (this.active && (e as PointerEvent).pointerType !== 'touch' && document.pointerLockElement !== dom) dom.requestPointerLock?.(); });
+    document.addEventListener('pointerlockchange', () => this.onLockChange(document.pointerLockElement === dom));
+    dom.addEventListener('pointerdown', e => {
+      if (!this.active) return; if (e.pointerType !== 'touch') { this.dragging = true; return; }
+      const b = dom.getBoundingClientRect(); this.touch.set(e.pointerId, { x: e.clientX, y: e.clientY, dx: 0, dy: 0, walk: e.clientX - b.left < b.width / 2 });
+    });
+    const up = (e: PointerEvent) => { this.dragging = false; this.touch.delete(e.pointerId); }; addEventListener('pointerup', up); addEventListener('pointercancel', up);
+    addEventListener('pointermove', e => {
+      const t = this.touch.get(e.pointerId); if (!t || !this.active) return;
+      if (t.walk) { t.dx = e.clientX - t.x; t.dy = e.clientY - t.y; } else { this.turn(e.clientX - t.x, e.clientY - t.y, 0.005); t.x = e.clientX; t.y = e.clientY; }
+    });
+    addEventListener('mousemove', e => {
+      if (!this.active) return;
+      const locked = document.pointerLockElement === dom;
+      if (locked || this.dragging) this.turn(e.movementX, e.movementY, locked ? 0.0022 : 0.004);
+    });
+  }
+  private turn(dx: number, dy: number, k: number) { this.yaw -= dx * k; this.pitch = THREE.MathUtils.clamp(this.pitch - dy * k, -1.35, 1.35); }
+
+  /** Starts at a point on the floor at height floorY; a plain grid stands for one flat floor. */
+  start(x: number, z: number, lookX: number, lookZ: number, where: Levels | Grid | null, floorY = 0) {
+    this.levels = where instanceof Grid ? new Levels(where, []) : where; this.active = true; this.keys.clear(); this.touch.clear();
+    this.teleport(new THREE.Vector3(x, floorY, z), new THREE.Vector3(lookX, floorY + this.eye, lookZ)); this.pitch = -0.04; this.apply();
+  }
+  stop() {
+    this.active = false; this.keys.clear(); this.touch.clear();
+    if (document.pointerLockElement === this.dom) document.exitPointerLock();
+  }
+  /** Puts the visitor on the floor at `pos` (y = floor height, roughly), facing `look`; moves aside when something stands there. */
+  teleport(pos: THREE.Vector3, look: THREE.Vector3) {
+    const L = this.levels; let { x, z } = pos, y = pos.y;
+    if (L) { y = L.ground(x, z, y); if (!L.free(x, y, z, this.radius)) [x, z] = L.nearestFree(x, y, z, this.radius); y = L.ground(x, z, y); }
+    this.floorY = this.y = y; this.pos.set(x, y + this.eye, z); this.bob = 0;
+    this.yaw = Math.atan2(-(look.x - x), -(look.z - z)); this.pitch = THREE.MathUtils.clamp(Math.atan2(look.y - this.pos.y, Math.hypot(look.x - x, look.z - z)), -1.35, 1.35);
+    this.apply();
+  }
+  private apply() {
+    this.camera.position.copy(this.pos);
+    this.camera.position.y += Math.sin(this.bob) * 0.025;
+    this.camera.quaternion.setFromEuler(new THREE.Euler(this.pitch, this.yaw, 0, 'YXZ'));
+  }
+  /** Where the camera looks, a few metres ahead (for orbit hand-off and shadows). */
+  lookPoint(d = 6) { return new THREE.Vector3(0, 0, -d).applyQuaternion(this.camera.quaternion).add(this.camera.position); }
+
+  /** One short move (at most 8 cm, so no wall is jumped). Along a wall it turns aside just far enough to slide, whatever way the wall runs. */
+  private step(dx: number, dz: number): boolean {
+    const L = this.levels; if (!L) { this.pos.x += dx; this.pos.z += dz; return true; }
+    const at = (x: number, z: number, r: number) => { if (!L.free(x, this.floorY, z, r)) return false; this.pos.x = x; this.pos.z = z; this.floorY = L.ground(x, z, this.floorY); return true; };
+    for (const r of [this.radius, this.tight]) for (let i = 0; i < SLIDE.length; i++) for (const s of i ? [this.side, -this.side] : [1]) {
+      const a = SLIDE[i] * s, c = Math.cos(a), n = Math.sin(a), k = i ? c : 1; if (at(this.pos.x + (dx * c - dz * n) * k, this.pos.z + (dx * n + dz * c) * k, r)) { if (i) this.side = s; return true; }
+    }
+    return false;
+  }
+
+  update(dt: number) {
+    if (!this.active) return;
+    const k = this.keys;
+    let f = 0, s = 0, hurry = k.has('ShiftLeft') || k.has('ShiftRight');
+    if (k.has('KeyW') || k.has('ArrowUp')) f += 1;
+    if (k.has('KeyS') || k.has('ArrowDown')) f -= 1;
+    if (k.has('KeyA')) s -= 1;
+    if (k.has('KeyD')) s += 1;
+    if (k.has('ArrowLeft')) this.yaw += dt * 1.6;
+    if (k.has('ArrowRight')) this.yaw -= dt * 1.6;
+    let gain = 1; for (const t of this.touch.values()) if (t.walk) { const l = Math.hypot(t.dx, t.dy); if (l > 8) { f -= t.dy / l; s += t.dx / l; gain = Math.min(1, l / 50); hurry ||= l > 110; } }
+    const speed = (hurry ? 4.2 : 1.7) * gain;
+    if (f || s) {
+      const l = Math.hypot(f, s); f /= l; s /= l;
+      const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw), way = speed * Math.min(dt, 0.25), n = Math.max(1, Math.ceil(way / 0.08)), dx = (fx * f - fz * s) * way / n, dz = (fz * f + fx * s) * way / n, x0 = this.pos.x, z0 = this.pos.z;
+      for (let i = 0; i < n; i++) if (!this.step(dx, dz)) break;
+      this.bob += dt * 4.2 * speed * Math.min(1, Math.hypot(this.pos.x - x0, this.pos.z - z0) / (way || 1));
+    } else this.bob *= 0.9;
+    this.y += (this.floorY - this.y) * (1 - Math.exp(-dt * 14)); if (Math.abs(this.y - this.floorY) > 0.6) this.y = this.floorY + Math.sign(this.y - this.floorY) * 0.6;
+    this.pos.y = this.y + this.eye;
+    this.apply();
+  }
+}
+/** how far a blocked step may turn aside (radians) */
+const SLIDE = [0, 0.15, 0.35, 0.6, 0.85, 1.1, 1.3, 1.45];

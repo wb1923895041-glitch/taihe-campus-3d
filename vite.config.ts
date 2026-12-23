@@ -1,0 +1,58 @@
+import { defineConfig, type Plugin } from 'vite';
+
+// The build is a single classic script so index.html opens straight from disk (file://),
+// where browsers refuse ES-module scripts.
+const classicScript = (): Plugin => ({
+  name: 'classic-script',
+  enforce: 'post',
+  transformIndexHtml(html) {
+    return html
+      .replace(/<script type="module" crossorigin/g, '<script defer')
+      .replace(/<link rel="stylesheet" crossorigin/g, '<link rel="stylesheet"');
+  },
+});
+
+// Dev-only: POST /__shot?name=x with a JPEG data URL body writes shots/x.jpg (for render review).
+const shotSaver = (): Plugin => ({
+  name: 'shot-saver',
+  apply: 'serve',
+  configureServer(server) {
+    server.middlewares.use('/__shot', (req, res) => {
+      let body = '';
+      req.on('data', (c) => (body += c));
+      req.on('end', async () => {
+        const fs = await import('node:fs');
+        const name = new URL(req.url ?? '', 'http://x').searchParams.get('name')?.replace(/[^\w-]/g, '') || 'shot';
+        fs.mkdirSync('shots', { recursive: true });
+        fs.writeFileSync(`shots/${name}.jpg`, Buffer.from(body.split(',')[1] ?? '', 'base64'));
+        res.end('ok');
+      });
+    });
+    // Dev-only: POST /__save?name=x.glb with a raw body writes blender/export/x.glb (scene export for Blender).
+    server.middlewares.use('/__save', (req, res) => {
+      const chunks: Buffer[] = [];
+      req.on('data', (c) => chunks.push(c));
+      req.on('end', async () => {
+        const fs = await import('node:fs');
+        const name = new URL(req.url ?? '', 'http://x').searchParams.get('name')?.replace(/[^\w.-]/g, '') || 'scene.glb';
+        fs.mkdirSync('blender/export', { recursive: true });
+        fs.writeFileSync(`blender/export/${name}`, Buffer.concat(chunks));
+        res.end('ok');
+      });
+    });
+  },
+});
+
+export default defineConfig({
+  base: './',
+  plugins: [classicScript(), shotSaver()],
+  build: {
+    target: 'es2020',
+    modulePreload: false,
+    chunkSizeWarningLimit: 4000,
+    rollupOptions: {
+      output: { format: 'iife', inlineDynamicImports: true, entryFileNames: 'assets/campus.js', assetFileNames: 'assets/[name][extname]' },
+    },
+  },
+  server: { port: 5199, host: '127.0.0.1' },
+});

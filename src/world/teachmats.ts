@@ -1,0 +1,143 @@
+import * as THREE from 'three';
+import { std, globalUniforms } from '../core/materials';
+import { roomPatch } from './rooms';
+import { T, canvas, toTex, heightToNormal, noiseFill, speckle, seed, rand, rr } from '../core/textures';
+
+/* Close-range materials for the 教学楼 court and the assembly plaza. Weathering is computed in world
+ * space, so no wall or floor ever repeats; windows show a ray-traced classroom box behind the glass. */
+
+type Patch = (sh: any) => void;
+function patch<M extends THREE.Material>(m: M, key: string, fn: Patch): M {
+  const a = m as any, prev = a.onBeforeCompile, pk = a.customProgramCacheKey?.bind(a);
+  a.onBeforeCompile = (sh: any, r: any) => { prev?.call(a, sh, r); fn(sh); };
+  a.customProgramCacheKey = () => (pk ? pk() : '') + '|' + key;
+  return m;
+}
+
+/** Large-scale tone drift, rain runs below each string course and splash-back at the foot of the wall. */
+const weatherWall: Patch = (sh) => {
+  sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+    if (abs(vSnowN.y) < 0.5) {
+      float al = abs(vSnowN.x) > abs(vSnowN.z) ? vSnowP.z : vSnowP.x;
+      float big = snowNoise(vec2(al, vSnowP.y) * 0.13) * 0.6 + snowNoise(vec2(al, vSnowP.y) * 0.47 + 9.0) * 0.4;
+      diffuseColor.rgb *= 0.9 + 0.2 * big;
+      float below = 1.0 - fract(vSnowP.y / 3.6);
+      float run = snowNoise(vec2(al * 2.6, vSnowP.y * 0.16)) * snowNoise(vec2(al * 7.0, vSnowP.y * 0.3) + 4.0);
+      diffuseColor.rgb *= 1.0 - 0.26 * smoothstep(0.22, 0.75, run) * (1.0 - 0.65 * below);
+      diffuseColor.rgb *= mix(vec3(0.72, 0.7, 0.66), vec3(1.0), smoothstep(0.0, 0.9, vSnowP.y + big * 0.5 - 0.2));
+    }`);
+};
+/** Tyre and foot traffic, damp patches and dust on paving. */
+const weatherFloor: Patch = (sh) => {
+  sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+    float fbig = snowNoise(vSnowP.xz * 0.09) * 0.55 + snowNoise(vSnowP.xz * 0.33 + 7.0) * 0.3 + snowNoise(vSnowP.xz * 1.4) * 0.15;
+    diffuseColor.rgb *= 0.8 + 0.36 * fbig;
+    diffuseColor.rgb *= 1.0 - 0.22 * smoothstep(0.62, 0.8, snowNoise(vSnowP.xz * 0.55 + 31.0));
+    float gum = snowHash(floor(vSnowP.xz * 5.0)); vec2 gp = fract(vSnowP.xz * 5.0) - 0.5;
+    diffuseColor.rgb *= 1.0 - 0.3 * step(0.985, gum) * (1.0 - smoothstep(0.1, 0.16, length(gp)));`)
+    .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor *= 0.82 + 0.3 * fbig;');
+};
+
+const cache = new Map<string, THREE.MeshStandardMaterial>();
+const memo = (k: string, f: () => THREE.MeshStandardMaterial) => { let m = cache.get(k); if (!m) { m = f(); m.name = k; cache.set(k, m); } return m; };
+
+let _pl: { map: THREE.Texture; normal: THREE.Texture } | null = null;
+/** Fine roller-textured masonry paint, tile = 2 m, neutral so the colour is set per material. */
+function paintTex() {
+  if (_pl) return _pl;
+  const S = 512, { c, g } = canvas(S), h = canvas(S);
+  noiseFill(g, S, S, [226, 226, 226], [250, 250, 250], 16, 5, 211, 1);
+  noiseFill(h.g, S, S, [70, 70, 70], [190, 190, 190], 64, 3, 57, 1.3);
+  return (_pl = { map: toTex(c), normal: toTex(heightToNormal(h.c, 0.7), { srgb: false }) });
+}
+export const plaster = (hex: number) => memo('plaster_' + hex.toString(16), () => {
+  const t = paintTex();
+  return patch(std({ map: t.map, normalMap: t.normal, normalScale: new THREE.Vector2(0.35, 0.35), color: hex, roughness: 0.88, envMapIntensity: 0.8, snow: 0.5 }), 'wall', weatherWall);
+});
+
+/** Honed granite cladding, 1.2 × 0.6 m panels with open joints; tile = 2.4 m. */
+export const cladding = (hex = 0x77756f) => memo('cladding_' + hex.toString(16), () => {
+  const S = 512, { c, g } = canvas(S), h = canvas(S);
+  noiseFill(g, S, S, [196, 194, 188], [232, 230, 226], 10, 5, 77, 1.1);
+  seed(33);
+  for (let y = 0; y < 4; y++) for (let x = -1; x < 2; x++) { const v = rr(-0.09, 0.09); g.fillStyle = v > 0 ? `rgba(255,255,255,${v})` : `rgba(0,0,0,${-v})`; g.fillRect(x * 256 + (y % 2) * 128, y * 128, 256, 128); }
+  speckle(g, S, S, 9000, ['#55524c', '#f4f2ec', '#8b8780'], 0.4, 1.0, 0.55);
+  h.g.fillStyle = '#fff'; h.g.fillRect(0, 0, S, S);
+  for (const [q, w, col] of [[g, 3, 'rgba(30,28,26,.8)'], [h.g, 4, '#000']] as [CanvasRenderingContext2D, number, string][]) {
+    q.strokeStyle = col; q.lineWidth = w; q.beginPath();
+    for (let y = 0; y <= 4; y++) { q.moveTo(0, y * 128); q.lineTo(S, y * 128); }
+    for (let y = 0; y < 4; y++) for (let x = 0; x <= 2; x++) { const k = x * 256 + (y % 2) * 128; q.moveTo(k, y * 128); q.lineTo(k, y * 128 + 128); }
+    q.stroke();
+  }
+  return patch(std({ map: toTex(c), normalMap: toTex(heightToNormal(h.c, 2), { srgb: false }), color: hex, roughness: 0.55, envMapIntensity: 0.9, snow: 0.4 }), 'wall', weatherWall);
+});
+
+/** Pale concrete pavers 0.6 m, tile = 4.8 m (8 × 8). tone: beige court slabs or the blue-grey bands. */
+export const pavers = (tone: 'beige' | 'band' | 'plaza') => memo('pavers_' + tone, () => {
+  const S = 1024, n = 8, q = S / n, { c, g } = canvas(S), h = canvas(S);
+  const col = { beige: [[176, 168, 152], [206, 198, 182]], band: [[102, 110, 120], [130, 138, 148]], plaza: [[158, 154, 145], [188, 184, 174]] }[tone];
+  noiseFill(g, S, S, col[0], col[1], 12, 5, 133, 1.1); seed(tone.length * 17);
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const v = rr(-0.1, 0.1); g.fillStyle = v > 0 ? `rgba(255,250,240,${v})` : `rgba(20,16,10,${-v})`; g.fillRect(x * q, y * q, q, q); }
+  speckle(g, S, S, 26000, ['#6e685c', '#efe9dc', '#8f8a80', '#4c4840'], 0.35, 1.0, 0.45);
+  h.g.fillStyle = '#d8d8d8'; h.g.fillRect(0, 0, S, S); speckle(h.g, S, S, 16000, ['#fff', '#999'], 0.4, 1.1, 0.4);
+  for (const [k, w, cs] of [[g, 2.2, 'rgba(58,52,44,.75)'], [h.g, 3, '#000']] as [CanvasRenderingContext2D, number, string][]) {
+    k.strokeStyle = cs; k.lineWidth = w; k.beginPath();
+    for (let i = 0; i <= n; i++) { k.moveTo(i * q, 0); k.lineTo(i * q, S); k.moveTo(0, i * q); k.lineTo(S, i * q); }
+    k.stroke();
+  }
+  // chipped corners
+  for (let i = 0; i < 22; i++) { const x = Math.floor(rand() * n) * q, y = Math.floor(rand() * n) * q; g.fillStyle = 'rgba(70,64,54,.55)'; g.beginPath(); g.moveTo(x, y); g.lineTo(x + rr(5, 16), y); g.lineTo(x, y + rr(5, 16)); g.fill(); }
+  return patch(std({ map: toTex(c), normalMap: toTex(heightToNormal(h.c, 1.6), { srgb: false }), roughness: 0.82, envMapIntensity: 0.9 }), 'floor', weatherFloor);
+});
+
+/* ---------------------------------- windows with rooms behind them ---------------------------------- */
+
+/** Materials that mirror their real surroundings; `zone` picks which reflection probe feeds them. */
+export type Zone = 'court' | 'plaza';
+export const reflective: { m: THREE.MeshStandardMaterial; zone: Zone }[] = [];
+const refl = <M extends THREE.MeshStandardMaterial>(m: M, zone: Zone) => { reflective.push({ m, zone }); return m; };
+
+/** Sliding-window glass for an opening w × h metres: parallax classroom, curtains, per-pane wobble. */
+export const roomGlass = (w: number, h: number, zone: Zone) => memo(`room_${w}_${h}_${zone}`, () => refl(patch(
+  std({ color: 0xffffff, roughness: 0.05, metalness: 0, envMapIntensity: 2.0, snow: 0 }), 'room', (sh) => roomPatch(sh, { kind: 'class', from: 'world', width: 9.6, storey: 3.6, win: [w, h] })), zone));
+
+/** Tinted curtain-wall glass: dark teal body, strong mirror of the surroundings, slightly uneven panes. */
+export const curtainGlass = (zone: Zone, hex = 0x5c6f70) => memo(`curtain_${zone}_${hex}`, () => refl(patch(
+  std({ color: hex, roughness: 0.06, metalness: 1, envMapIntensity: 0.85, snow: 0 }), 'cwall', (sh) => {
+    sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+      { vec3 pid = floor(vSnowP / vec3(1.0, 1.75, 1.0) + 0.01); vec2 wb = vec2(snowHash(pid.xz + pid.y), snowHash(pid.zx + pid.y * 3.0 + 7.0)) - 0.5;
+        wb += (vec2(snowNoise(vSnowP.xy * 0.9 + vSnowP.z), snowNoise(vSnowP.zy * 0.9 + 5.0)) - 0.5) * 0.6;
+        normal = normalize(normal + (viewMatrix * vec4(wb.x, wb.y, wb.x, 0.0)).xyz * 0.045); }`);
+  }), zone));
+
+export const darkPane = (zone: Zone) => memo('pane_' + zone, () => refl(std({ color: 0x0c1012, roughness: 0.07, metalness: 0, envMapIntensity: 2.4, snow: 0 }), zone));
+export const alu = () => memo('alu_white', () => std({ color: 0xe9ebea, roughness: 0.42, metalness: 0.15, envMapIntensity: 0.9, snow: 0.1 }));
+export const chrome = () => memo('chrome', () => refl(std({ color: 0xd6d8da, roughness: 0.2, metalness: 1, envMapIntensity: 1, snow: 0.3 }), 'court'));
+export const goldBall = () => memo('goldball', () => refl(std({ color: 0xe0a53a, roughness: 0.16, metalness: 1, envMapIntensity: 1.1, snow: 0 }), 'court'));
+export const redGranite = () => memo('redgranite', () => {
+  const S = 256, { c, g } = canvas(S); noiseFill(g, S, S, [84, 34, 28], [112, 48, 40], 16, 4, 3, 1.2); seed(8); speckle(g, S, S, 5000, ['#2a100c', '#b98a7c', '#6b2a22'], 0.4, 1.2, 0.7);
+  return std({ map: toTex(c), roughness: 0.42, envMapIntensity: 1, snow: 0.8 });
+});
+export const groove = () => memo('groove', () => std({ color: 0x3c3b3a, roughness: 0.95, envMapIntensity: 0.5, snow: 0 }));
+export const slabWhite = () => memo('slabwhite', () => patch(std({ map: paintTex().map, color: 0xcfcdc6, roughness: 0.8, envMapIntensity: 0.8, snow: 0.5 }), 'wall', weatherWall));
+void T;
+
+/** Real reflections: renders the surroundings from each zone once per lighting change. */
+export class Probes {
+  private pm: THREE.PMREMGenerator; private cams = new Map<Zone, THREE.CubeCamera>(); private out = new Map<Zone, THREE.WebGLRenderTarget>();
+  constructor(private r: THREE.WebGLRenderer, private scene: THREE.Scene, at: Record<Zone, [number, number, number]>) {
+    this.pm = new THREE.PMREMGenerator(r);
+    for (const z of Object.keys(at) as Zone[]) { const c = new THREE.CubeCamera(0.3, 4000, new THREE.WebGLCubeRenderTarget(512, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter })); c.position.set(...at[z]); this.cams.set(z, c); }
+  }
+  update(hide: THREE.Object3D[] = []) {
+    const vis = hide.map(o => o.visible); hide.forEach(o => (o.visible = false));
+    const tm = this.r.toneMapping; this.r.toneMapping = THREE.NoToneMapping;
+    for (const [z, c] of this.cams) {
+      for (const e of reflective) if (e.zone === z) e.m.envMap = null;
+      c.update(this.r, this.scene);
+      const rt = this.pm.fromCubemap(c.renderTarget.texture); this.out.get(z)?.dispose(); this.out.set(z, rt);
+      for (const e of reflective) if (e.zone === z) { e.m.envMap = rt.texture; e.m.needsUpdate = true; }
+    }
+    this.r.toneMapping = tm; hide.forEach((o, i) => (o.visible = vis[i]));
+  }
+}

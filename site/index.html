@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>太和中学校园导览</title>
+<meta name="description" content="安徽省太和中学校园导览：西大门、状元湖、教学楼、花戏楼与 3D 校园。">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="hero" id="top">
+  <img class="hero-photo" src="images/hero.jpg" alt="教学楼院子，中央是托着金球的不锈钢雕塑">
+  <h1 class="plaque"><span>太和中学</span></h1>
+  <nav class="menu" aria-label="页面导航">
+    <a href="#tour">校园导览</a>
+    <a href="3d/index.html">3D 校园</a>
+  </nav>
+  <div class="intro">
+    <p class="motto"><span>求真</span><span>务实</span><span>奋进</span></p>
+    <p class="lead">1938 年建校，在安徽太和县城关镇观音堂街 97 号。校园里有老护城河留下的湖，还有一座 1836 年的花戏楼。</p>
+    <a class="go" href="3d/index.html">进入 3D 校园</a>
+  </div>
+  <span class="kind" data-kind="hero"></span>
+</header>
+
+<main>
+<section class="tour" id="tour" aria-label="校园导览">
+  <div class="plan">
+    <div class="plan-head">
+      <h2>校园导览</h2>
+      <p class="hint">点地图上的地点看照片质感的画面，再从那里进入 3D。</p>
+    </div>
+    <div class="map" id="map"></div>
+  </div>
+  <div class="view">
+    <figure class="stage" id="stage"><span class="kind" id="stage-kind"></span></figure>
+    <div class="about" aria-live="polite">
+      <div class="about-head"><h3 id="p-name"></h3><p id="p-where"></p></div>
+      <p id="p-desc"></p>
+      <div class="step"><button id="prev" type="button">上一处</button><button id="next" type="button">下一处</button><a id="enter3d" href="3d/index.html">在 3D 里走进去</a></div>
+    </div>
+  </div>
+</section>
+
+<section class="walk">
+  <img src="images/campus3d.jpg" alt="3D 校园俯瞰" loading="lazy">
+  <div>
+    <h2>自己走一圈</h2>
+    <p>整个校园都铺上了实景质感，可以自由转动、步行游览，也可以走进教室。第一次打开需要等十几秒，建议用电脑浏览。</p>
+    <a class="go" href="3d/index.html">进入 3D 校园</a>
+  </div>
+</section>
+</main>
+
+<footer>
+  <p>个人制作的校园展示页，不是学校官方网站。</p>
+  <p>建筑位置依据卫星图和公开的实景影像整理。图片为效果图或 3D 示意图，不是实拍；教室内部、喷泉和新运动场的细节是推测的。</p>
+</footer>
+<script src="images.js"></script>
+<script src="photo3d.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

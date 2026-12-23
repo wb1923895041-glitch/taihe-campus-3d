@@ -1,0 +1,147 @@
+import * as THREE from 'three';
+import { stairOf, type Cell, type Gap, type Plan } from './plan';
+import { furnish } from './furn';
+import { bendsOf, fitOf, unfitPoint, type Fit, type RoomSort } from './kit';
+
+/* Floors, walls, ceilings, window reveals, doors and stairs of one storey, merged into one mesh per material (world coordinates).
+   Every vertex also knows its place in the Blender room it stands for (aKit), so traced light and pictures fall where they belong. */
+export type Surf = 'floor' | 'corridorFloor' | 'wall' | 'corridorWall' | 'ceiling' | 'door' | 'frame' | 'glass' | 'stair' | 'rail' | 'wc' | 'plain' | 'lamp' | 'plate';
+type Buf = { pos: number[]; nor: number[]; uv: number[]; kit: number[]; lit: number[]; turn: number[]; col: number[] };
+type P3 = [number, number, number];
+type SideId = 'W' | 'C' | 'A' | 'B';
+export const KIT = { class: { x: 0, L: 10 }, lab: { x: 20.48, L: 12 }, office: { x: 32.72, L: 8 } } as Record<string, { x: number; L: number }>;
+const HALF = 0.1, _v = new THREE.Vector3(), _k = new THREE.Vector3(), _c = new THREE.Color();
+export const isWay = (c: Cell) => c.kind === 'corr' || c.kind === 'hall' || c.kind === 'stair' || c.kind === 'gallery';
+const outer = (c: Cell, g: Gap, s: SideId) => !!(g as any).outer || 'door' in g || g.k === 'win' || (c.hull.use === 'wing' && c.kind === 'class' && s === 'C');
+/** how far an opening reaches from the inner lining to the window frame, or through the wall */
+const deep = (c: Cell, g: Gap, s: SideId) => !outer(c, g, s) ? HALF : g.k === 'win' ? (c.hull.id === 'wing' || c.hull.id === 'south' || c.hull.id === 'kejiE' ? 0.12 : 0.1) : c.hull.t + 0.04;
+
+export class Shell {
+  private map = new Map<Surf, Buf>(); private c!: Cell; private cs = 1; private sn = 0; private lit: number[] = [1, 1, 1, 0];
+  plates: { name: string; at: THREE.Matrix4; w: number; h: number }[] = [];
+  /** printed things on the walls (boards.ts) */
+  prints: { name: string; at: THREE.Matrix4; w: number; h: number }[] = [];
+  constructor(private plan: Plan) {}
+
+  private fit: Fit | null = null; private bend: number[] = [];
+  private kit(p: P3): P3 { if (!this.fit) return p; const v = unfitPoint(this.c.kind as RoomSort, this.fit, _k.set(...p)); return [v.x, v.y, v.z]; } // the same place in the Blender room
+  private vert(b: Buf, p: P3, n: P3, u: number, v: number, col: number) {
+    _v.set(...p).applyMatrix4(this.c.m); b.pos.push(_v.x, _v.y, _v.z); _v.set(...n).transformDirection(this.c.m); b.nor.push(_v.x, _v.y, _v.z); b.uv.push(u, v); b.kit.push(...this.kit(p)); b.lit.push(...this.lit); b.turn.push(this.cs, this.sn); _c.setHex(col); b.col.push(_c.r, _c.g, _c.b);
+  }
+  private buf(s: Surf) { let b = this.map.get(s); if (!b) this.map.set(s, b = { pos: [], nor: [], uv: [], kit: [], lit: [], turn: [], col: [] }); return b; }
+  /** a flat four-sided piece; the winding follows the wanted normal */
+  quad(s: Surf, a: P3, b: P3, c: P3, d: P3, n: P3, col = 0xffffff) {
+    const o = this.buf(s), ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = d[0] - a[0], vy = d[1] - a[1], vz = d[2] - a[2], f = (uy * vz - uz * vy) * n[0] + (uz * vx - ux * vz) * n[1] + (ux * vy - uy * vx) * n[2] > 0;
+    const uv = (p: P3): [number, number] => Math.abs(n[1]) > 0.6 ? [p[0], -p[2]] : Math.abs(n[0]) > Math.abs(n[2]) ? [p[2], p[1]] : [p[0], p[1]];
+    for (const p of f ? [a, b, c, a, c, d] : [a, c, b, a, d, c]) this.vert(o, p, n, ...uv(p), col);
+  }
+  box(s: Surf, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, col = 0xffffff, skip = '') {
+    const q = (n: P3, a: P3, b: P3, c: P3, d: P3) => this.quad(s, a, b, c, d, n, col);
+    if (!skip.includes('x')) q([-1, 0, 0], [x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0]); if (!skip.includes('X')) q([1, 0, 0], [x1, y0, z0], [x1, y0, z1], [x1, y1, z1], [x1, y1, z0]);
+    if (!skip.includes('y') && y0 > 0.02) q([0, -1, 0], [x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]); if (!skip.includes('Y')) q([0, 1, 0], [x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1]);
+    if (!skip.includes('z')) q([0, 0, -1], [x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0]); if (!skip.includes('Z')) q([0, 0, 1], [x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]);
+  }
+  geo(s: Surf, g: THREE.BufferGeometry, m: THREE.Matrix4, col = 0xffffff) {
+    const o = this.buf(s), q = g.index ? g.toNonIndexed() : g, p = q.attributes.position, n = q.attributes.normal, u = q.attributes.uv, a = new THREE.Vector3(), b = new THREE.Vector3();
+    for (let i = 0; i < p.count; i++) { a.fromBufferAttribute(p, i).applyMatrix4(m); b.fromBufferAttribute(n, i).transformDirection(m); this.vert(o, [a.x, a.y, a.z], [b.x, b.y, b.z], u.getX(i), u.getY(i), col); }
+  }
+
+  /** a point on a wall: s along it, y up, out = away from the room */
+  private pt(w: SideId, s: number, y: number, out = 0): P3 { const c = this.c; return w === 'W' ? [s, y, out] : w === 'C' ? [s, y, -c.D - out] : w === 'A' ? [-out, y, s] : [c.L + out, y, s]; }
+  private nrm(w: SideId): P3 { return w === 'W' ? [0, 0, -1] : w === 'C' ? [0, 0, 1] : w === 'A' ? [1, 0, 0] : [-1, 0, 0]; }
+  private bar(s: Surf, w: SideId, s0: number, s1: number, y0: number, y1: number, o0: number, o1: number, col = 0xffffff) { const a = this.pt(w, s0, y0, o0), b = this.pt(w, s1, y1, o1); this.box(s, Math.min(a[0], b[0]), y0, Math.min(a[2], b[2]), Math.max(a[0], b[0]), y1, Math.max(a[2], b[2]), col); }
+
+  private wall(w: SideId, y0: number, y1: number, s: Surf) {
+    const c = this.c, along = w === 'W' || w === 'C', lo = along ? 0 : -c.D, hi = along ? c.L : 0, n = this.nrm(w), gaps = c.gaps[w], uniq = (l: number[], a: number, b: number) => [...new Set(l.filter(v => v > a + 0.004 && v < b - 0.004).map(v => +v.toFixed(4)))].sort((p, q) => p - q);
+    const cut: number[] = []; if (KIT[c.kind]) { if (along) cut.push(...this.bend); }
+    const X = [lo, ...uniq([...gaps.flatMap(g => [g.a, g.b]), ...cut], lo, hi), hi], Y = [y0, ...uniq([...gaps.flatMap(g => [g.y0, g.y1]), ...(KIT[c.kind] ? [2.3] : [])], y0, y1), y1];
+    for (let i = 0; i < X.length - 1; i++) for (let j = 0; j < Y.length - 1; j++) { const mx = (X[i] + X[i + 1]) / 2, my = (Y[j] + Y[j + 1]) / 2; if (gaps.some(g => mx > g.a && mx < g.b && my > g.y0 && my < g.y1)) continue; this.quad(s, this.pt(w, X[i], Y[j]), this.pt(w, X[i + 1], Y[j]), this.pt(w, X[i + 1], Y[j + 1]), this.pt(w, X[i], Y[j + 1]), n); }
+    // skirting
+    if (y0 < 0.01 && s !== 'wc' && !(c.kind === 'stair' && c.f > 0 && w === 'W')) { const end = c.kind === 'stair' && !along ? stairOf(this.plan, c).foot : hi; let p = lo; for (const g of [...gaps.filter(g => g.y0 < 0.1).sort((a, b) => a.a - b.a), { a: end, b: end }]) { if (g.a - 0.07 > p) this.bar('stair', w, p, g.a - 0.07, 0, 0.1, 0, -0.012); p = Math.max(p, g.b + 0.07); } }
+    for (const g of gaps) {
+      const d = deep(c, g, w), up = Math.min(g.y1, y1), dn = Math.max(g.y0, y0), side = (at: number, dir: number) => this.quad(s, this.pt(w, at, dn), this.pt(w, at, dn, d), this.pt(w, at, up, d), this.pt(w, at, up), along ? [dir, 0, 0] : [0, 0, dir]);
+      side(g.a, 1); side(g.b, -1); if (g.y1 < y1) this.quad(s, this.pt(w, g.a, up), this.pt(w, g.b, up), this.pt(w, g.b, up, d), this.pt(w, g.a, up, d), [0, -1, 0]);
+      this.quad(g.y0 > 0.03 ? 'stair' : 'corridorFloor', this.pt(w, g.a, dn), this.pt(w, g.b, dn), this.pt(w, g.b, dn, d), this.pt(w, g.a, dn, d), [0, 1, 0]);
+      if (g.k === 'win') { this.bar('stair', w, g.a - 0.05, g.b + 0.05, dn - 0.03, dn + 0.012, d - 0.03, -0.035); this.quad('glass', this.pt(w, g.a, dn, d + 0.03), this.pt(w, g.b, dn, d + 0.03), this.pt(w, g.b, up, d + 0.03), this.pt(w, g.a, up, d + 0.03), n); }
+      const room = !isWay(c);
+      if (g.k === 'pane' && room) { // a sliding window toward the corridor
+        const m = (g.a + g.b) / 2, f = (a: number, b: number, y: number, z: number) => this.bar('frame', w, a, b, y, z, HALF - 0.03, HALF + 0.03);
+        f(g.a, g.b, g.y0, g.y0 + 0.05); f(g.a, g.b, g.y1 - 0.05, g.y1); f(g.a, g.a + 0.05, g.y0, g.y1); f(g.b - 0.05, g.b, g.y0, g.y1); f(m - 0.03, m + 0.03, g.y0, g.y1);
+        this.quad('glass', this.pt(w, g.a, g.y0, HALF), this.pt(w, g.b, g.y0, HALF), this.pt(w, g.b, g.y1, HALF), this.pt(w, g.a, g.y1, HALF), n);
+      }
+      const leaf = g.k === 'door' ? room || (c.kind === 'hall' && false) : g.k === 'open' && c.kind === 'class';
+      if (g.k === 'door' || leaf) { const t = 0.06; for (const [a, b, y, z] of [[g.a - t, g.a, 0, g.y1 + t], [g.b, g.b + t, 0, g.y1 + t], [g.a, g.b, g.y1, g.y1 + t]]) this.bar('door', w, a, b, y, z, 0.0, -0.022); }
+      if (leaf) { // the leaf stands open against the nearer side
+        const near = g.a - lo < hi - g.b, h0 = near ? g.a + 0.01 : g.b - 0.05, h1 = h0 + 0.04, len = g.b - g.a - 0.03, top = g.y1 - 0.02;
+        this.bar('door', w, h0, h1, 0.012, top, -0.03, -0.03 - len); for (const e of [h0 - 0.025, h1]) this.bar('rail', w, e, e + 0.025, 1.0, 1.05, -len + 0.07, -len - 0.02);
+      }
+      if (room && w !== 'A' && w !== 'B' && g.k === 'door' && c.board && g === gaps.find(q => q.k === 'door')) { const m = new THREE.Matrix4().makeRotationY(w === 'C' ? Math.PI : 0).setPosition(...this.pt(w, (g.a + g.b) / 2, 2.39, 2 * HALF + 0.022)); this.plates.push({ name: c.board, at: c.m.clone().multiply(m), w: 0.56, h: 0.2 }); }
+    }
+  }
+
+  private flat(s: Surf, y: number, up: boolean, z0: number, z1: number) {
+    const c = this.c, X = [0, ...this.bend, c.L]; for (let i = 0; i < X.length - 1; i++) this.quad(s, [X[i], y, z0], [X[i + 1], y, z0], [X[i + 1], y, z1], [X[i], y, z1], [0, up ? 1 : -1, 0]);
+  }
+
+  private stairs() {
+    const c = this.c, s = stairOf(this.plan, c), { foot, land, mid, gap, rise } = s, L = c.L; if (rise > 0) {
+      const n = Math.max(6, Math.round(rise / 2 / 0.158)), rh = rise / 2 / n, tr = (land - foot) / (n - 1), th = 0.16;
+      for (const [x0, x1, y, z, dir] of [[0, mid - gap, 0, foot, 1], [mid + gap, L, rise / 2, land, -1]]) {
+        for (let i = 0; i < n; i++) { const za = z + dir * i * tr, zb = za + dir * tr, yy = y + (i + 1) * rh; this.quad('stair', [x0, yy - rh, za], [x1, yy - rh, za], [x1, yy, za], [x0, yy, za], [0, 0, -dir]); if (i < n - 1) { this.quad('stair', [x0, yy, za], [x1, yy, za], [x1, yy, zb], [x0, yy, zb], [0, 1, 0]); this.box('rail', x0 + 0.05, yy, Math.min(za + dir * 0.03, za + dir * 0.06), x1 - 0.05, yy + 0.003, Math.max(za + dir * 0.03, za + dir * 0.06), 0xffffff, 'xXzZ'); }
+          for (const [x, nx] of [[x0, -1], [x1, 1]]) if (Math.abs(x - mid) < 0.2 && i < n - 1) this.quad('stair', [x, yy - rh - th, za], [x, yy - rh - th + rh, zb], [x, yy, zb], [x, yy, za], [nx, 0, 0]); }
+        const e = z + dir * (n - 1) * tr; this.quad('ceiling', [x0, y - th, z], [x1, y - th, z], [x1, y + (n - 1) * rh - th + 0.02, e], [x0, y + (n - 1) * rh - th + 0.02, e], [0, -1, 0]);
+        // balustrade on the open side
+        const x = dir > 0 ? x1 - 0.05 : x0 + 0.05; for (let i = 0; i < n - 1; i++) { const zz = z + dir * (i + 0.5) * tr, yy = y + (i + 1) * rh; this.box('rail', x - 0.01, yy, zz - 0.01, x + 0.01, yy + 0.92, zz + 0.01); }
+        const a = new THREE.Vector3(x, y + rh + 0.92, z), b = new THREE.Vector3(x, y + n * rh + 0.92, z + dir * (n - 1) * tr), len = a.distanceTo(b); this.geo('door', new THREE.BoxGeometry(0.06, 0.05, len + 0.1), new THREE.Matrix4().lookAt(b, a, new THREE.Vector3(0, 1, 0)).setPosition(a.clone().add(b).multiplyScalar(0.5)));
+      }
+      const y = rise / 2; this.quad('stair', [0, y, land], [L, y, land], [L, y, 0], [0, y, 0], [0, 1, 0]); this.quad('ceiling', [0, y - 0.16, land], [L, y - 0.16, land], [L, y - 0.16, 0], [0, y - 0.16, 0], [0, -1, 0]); this.quad('stair', [0, y - 0.16, land], [L, y - 0.16, land], [L, y, land], [0, y, land], [0, 0, -1]);
+      if (c.f === 0) this.quad('corridorWall', [mid, 0, foot], [L, 0, foot], [L, c.H, foot], [mid, c.H, foot], [0, 0, -1]); // the space under the upper flight is closed off
+    }
+    if (c.f > 0) { const x1 = rise > 0 ? 0 : mid; if (x1) { for (let x = 0.08; x < x1; x += 0.13) this.box('rail', x - 0.01, 0, foot + 0.02, x + 0.01, 1.02, foot + 0.04); this.box('door', 0, 1.02, foot, x1 + 0.05, 1.07, foot + 0.06); } }
+  }
+
+  private print(name: string, w: SideId, s: number, y: number, pw: number, ph: number, out = 0.012, deepBox = 0) {
+    if (deepBox) this.bar('plain', w, s - pw / 2 - 0.012, s + pw / 2 + 0.012, y - ph / 2 - 0.012, y + ph / 2 + 0.012, 0, -deepBox, 0x8f9596);
+    const m = new THREE.Matrix4().makeRotationY({ C: 0, W: Math.PI, A: Math.PI / 2, B: -Math.PI / 2 }[w]).setPosition(...this.pt(w, s, y, -(deepBox || out) - 0.004)); this.prints.push({ name, at: this.c.m.clone().multiply(m), w: pw, h: ph });
+  }
+  /** what hangs on the walls and ceilings of the ways through the house */
+  private dress() {
+    const c = this.c, st = c.kind === 'stair', F = 'F' + Math.min(6, c.f + 1);
+    if (st) { this.print(F, 'A', -c.D + 0.75, 1.75, 0.34, 0.34); this.bar('plain', 'A', -c.D + 1.35, -c.D + 1.65, 2.34, 2.42, 0, -0.07, 0xe8eae6); for (const e of [-1, 1]) this.bar('lamp', 'A', -c.D + 1.5 + e * 0.1 - 0.035, -c.D + 1.5 + e * 0.1 + 0.035, 2.42, 2.49, -0.02, -0.07); return; }
+    if (c.L < 3 || c.D < 1.6 || c.L < c.D) return;
+    // free stretches of wall at eye height
+    const free = (w: 'W' | 'C') => { const g = c.gaps[w].filter(q => q.y1 > 0.7 && q.y0 < 2.2).sort((a, b) => a.a - b.a), r: [number, number][] = []; let p = 0.12; for (const q of [...g, { a: c.L - 0.12, b: c.L }]) { if (q.a - p > 0.6) r.push([p, q.a]); p = Math.max(p, q.b); } return r; };
+    let i = Math.round(c.x0 / 7) + c.f, hyd = 0, big = 0; const every = Math.max(1, Math.round(c.L / 30));
+    for (const w of ['C', 'W'] as const) for (const [a, b] of free(w)) { const len = b - a - 0.24, m = (a + b) / 2;
+      if (len > 2.7 && big < 2) { big++; const k = i++ % 3; if (k === 0) this.print('notice', w, m, 1.55, 2.4, 1.2, 0, 0.045); else this.print(k === 1 ? 'motto' : 'study', w, m, 1.95, 2.1, 0.525, 0, 0.03); }
+      else if (hyd < every && len > 0.8 && a > hyd * 30) { hyd++; this.print('hydrant', w, m, 0.95, 0.6, 0.75, 0, 0.06); }
+    }
+    // cable trunking, emergency lights, a camera dome, smoke heads
+    this.bar('plain', 'C', 0.05, c.L - 0.05, c.H - 0.2, c.H - 0.14, 0, -0.06, 0xe3e5e1); const clear = (x: number, w: 'C' | 'W') => c.gaps[w].every(g => g.y1 < 2.5 || x < g.a - 0.25 || x > g.b + 0.25);
+    for (let x = 5; x < c.L - 1; x += 11) if (clear(x, 'C') && c.H > 2.9) { this.bar('plain', 'C', x - 0.15, x + 0.15, 2.56, 2.64, 0, -0.07, 0xe8eae6); for (const e of [-1, 1]) this.bar('lamp', 'C', x + e * 0.1 - 0.035, x + e * 0.1 + 0.035, 2.64, 2.71, -0.02, -0.07); }
+    const z = -c.D / 2, disc = (x: number, r: number, h: number, col: number) => this.geo('plain', new THREE.CylinderGeometry(r, r * 0.8, h, 14), new THREE.Matrix4().makeTranslation(x, c.H - h / 2, z), col); for (let x = 2.4; x < c.L - 1; x += 7) disc(x + 0.9, 0.05, 0.045, 0xeeeeea); disc(c.L * 0.5 + 1.2, 0.07, 0.05, 0xe8eae6); this.geo('plain', new THREE.SphereGeometry(0.055, 14, 8), new THREE.Matrix4().makeTranslation(c.L * 0.5 + 1.2, c.H - 0.05, z), 0x16181a);
+    // the sign over the way out, seen from both sides
+    if (c.H > 2.9) for (const x of c.L > 14 ? [2.0, c.L - 2.0] : [c.L / 2]) { const y = 2.62; for (const e of [-0.2, 0.2]) this.box('rail', x - 0.006, y + 0.09, z + e - 0.006, x + 0.006, c.H, z + e + 0.006); this.box('plain', x - 0.018, y - 0.095, z - 0.27, x + 0.018, y + 0.095, z + 0.27, 0xdadedc); for (const e of [-1, 1]) this.prints.push({ name: 'exit', at: c.m.clone().multiply(new THREE.Matrix4().makeRotationY(e * Math.PI / 2).setPosition(x + e * 0.021, y, z)), w: 0.52, h: 0.18 }); }
+  }
+
+  add(c: Cell) {
+    this.c = c; this.fit = KIT[c.kind] ? fitOf(c.kind as RoomSort, c.L, c.D, c.H) : null; this.bend = this.fit ? bendsOf(c.kind as RoomSort, this.fit).x : []; const e = c.m.elements; this.cs = e[0]; this.sn = -e[2]; const way = isWay(c); this.lit = [...c.light, way || !KIT[c.kind] ? 2 : c.flip ? 1 : 0]; if (c.kind === 'gallery') return;
+    const st = c.kind === 'stair', s = st ? stairOf(this.plan, c) : null, wall: Surf = c.kind === 'wc' ? 'wc' : way ? 'corridorWall' : 'wall', z1 = s && c.f > 0 ? s.foot : 0, high = st && !c.top ? c.rise : c.H;
+    this.flat(c.kind === 'wc' ? 'wc' : way ? 'corridorFloor' : 'floor', 0, true, -c.D, z1); this.flat('ceiling', c.H, false, -c.D, s && !c.top ? s.foot : 0);
+    if (s && c.f > 0) this.quad('stair', [0, -0.17, s.foot], [c.L, -0.17, s.foot], [c.L, 0, s.foot], [0, 0, s.foot], [0, 0, 1]);
+    this.wall('W', 0, high, wall); this.wall('C', 0, c.H, wall); this.wall('A', 0, high, wall); this.wall('B', 0, high, wall);
+    if (s) this.stairs();
+    if (c.kind === 'corr' || c.kind === 'hall' || c.kind === 'stair') this.dress();
+    if (!KIT[c.kind]) { // lamps
+      const n = Math.max(1, Math.round(c.L / (way ? 4.5 : 3.2))), zs = c.D > 4.2 && !st ? [-c.D * 0.28, -c.D * 0.72] : [st ? -c.D + 1.2 : -c.D / 2], along = way && c.L > c.D;
+      for (let i = 0; i < n; i++) for (const z of zs) { const x = (i + 0.5) * c.L / n, a = along || !way ? 0.6 : 0.6; this.box('frame', x - a, c.H - 0.05, z - 0.07, x + a, c.H, z + 0.07, 0xffffff, 'Y'); this.box('lamp', x - a + 0.03, c.H - 0.075, z - 0.025, x + a - 0.03, c.H - 0.05, z + 0.025, 0xffffff, 'Y'); }
+      for (const b of furnish(c)) this.box('plain', ...b);
+    }
+  }
+
+  build(): Map<Surf, THREE.BufferGeometry> {
+    const out = new Map<Surf, THREE.BufferGeometry>();
+    for (const [k, b] of this.map) { const g = new THREE.BufferGeometry(), at = (n: string, a: number[], i: number) => g.setAttribute(n, new THREE.Float32BufferAttribute(a, i)); at('position', b.pos, 3); at('normal', b.nor, 3); at('uv', b.uv, 2); at('aKit', b.kit, 3); at('aLit', b.lit, 4); at('aTurn', b.turn, 2); if (k === 'plain') at('color', b.col, 3); g.computeBoundingSphere(); out.set(k, g); }
+    this.map.clear(); return out;
+  }
+}

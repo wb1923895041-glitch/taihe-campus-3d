@@ -1,0 +1,1 @@
+window.PICTURES = {"hero": "ai", "westgate": "ai", "lake": "ai", "park": "ai", "zonghe": "ai", "dome": "ai", "teaching": "ai", "plaza": "ai", "newblock": "ai", "oldhall": "ai", "eastgate": "ai", "track": "ai"};

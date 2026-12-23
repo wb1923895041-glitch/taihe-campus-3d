@@ -1,0 +1,416 @@
+import * as THREE from 'three';
+import { Pass, FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
+import { Bounce, BOUNCE_GLSL } from './bounce';
+import { ROOM_FILM, roomView } from './roomlight';
+import { LAMP_GLSL, lampUniforms } from './lamplight';
+import { WATER_GLSL, waterUniforms } from './water';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+
+/** A picture and the camera it was taken with (it was made from a render of this very model, so it lines up). */
+export type PhotoView = {
+  id: string; pos: THREE.Vector3; target: THREE.Vector3; fov: number;
+  /** things in the picture that do not stand in the model (cars, people, water): shown only from the picture's own spot. Ellipses (u, v from the top left, ru, rv) */
+  mask?: [number, number, number, number][];
+};
+
+const VERT = /* glsl */ `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
+// level 0 is asked for outright: with implied gradients the Windows shader translator unrolls every loop, which takes many seconds
+const LEVEL0 = '#undef texture2D\n#define texture2D(t, u) textureLod(t, u, 0.0)\n';
+const raw = (fragmentShader: string, uniforms: Record<string, THREE.IUniform>, defines = {}) =>
+  new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: LEVEL0 + fragmentShader, uniforms, defines, depthTest: false, depthWrite: false, toneMapped: false, blending: THREE.NoBlending });
+
+/** AgX tone curve for greys, as it leaves the base render (three's own fit) */
+const agx = (v: number) => { const x = THREE.MathUtils.clamp((Math.log2(Math.max(v, 1e-10)) + 12.47393) / 16.5, 0, 1), y = 15.5 * x ** 6 - 40.14 * x ** 5 + 31.96 * x ** 4 - 6.868 * x ** 3 + 0.4298 * x * x + 0.1191 * x - 0.00232, l = Math.max(y, 0) ** 2.2; return l < 0.0031308 ? l * 12.92 : 1.055 * l ** 0.41666 - 0.055; };
+/** after dark the base render is faint: `recovered` gives back the colour a surface has by day, `glowing` what shines by itself */
+const dayBack = { key: '', uniforms: { back: { value: Array(65).fill(0) as number[] }, dimOn: { value: 0 }, dimCap: { value: 1 } } };
+function setDim(dim: number, exposure: number) {
+  const key = dim.toFixed(4) + exposure.toFixed(4); if (key === dayBack.key) return; dayBack.key = key; const white = 1.7; let j = 0; // white: as bright as paint gets in the day's flat light
+  for (let i = 0; i < 65; i++) { while (j < 4000 && agx(1e-4 * 1.0035 ** j * exposure * dim) < (i / 64) ** 1.5) j++; dayBack.uniforms.back.value[i] = i ? agx(Math.min(1e-4 * 1.0035 ** j, white) * 0.9) : 0; }
+  dayBack.uniforms.dimOn.value = dim < 0.995 ? 1 : 0; dayBack.uniforms.dimCap.value = agx(white * exposure * dim);
+}
+const BACK_GLSL = /* glsl */ `uniform float back[65], dimOn, dimCap;
+      float back1(float v){ v = pow(clamp(v, 0.0, 1.0), 0.6667) * 63.999; int i = int(v); return mix(back[i], back[i + 1], fract(v)); }
+      vec3 recovered(vec3 c){ if (dimOn < 0.5) return c; return vec3(back1(c.r), back1(c.g), back1(c.b)); }
+      vec3 glowing(vec3 c){ return max(pow(clamp(c, 0.0, 1.0), vec3(2.2)) - pow(dimCap, 2.2) * dimOn, 0.0); }`;
+
+/** RenderPass that keeps the depth of the beauty render, so later passes know where each pixel lies. */
+export class DepthRenderPass extends RenderPass {
+  rt: THREE.WebGLRenderTarget;
+  private quad = new FullScreenQuad(raw(`uniform sampler2D t; varying vec2 vUv; void main(){ gl_FragColor = vec4(texture2D(t, vUv).rgb, 1.0); }`, { t: { value: null } }));
+  constructor(scene: THREE.Scene, camera: THREE.Camera) {
+    super(scene, camera);
+    this.rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthTexture: new THREE.DepthTexture(4, 4, THREE.UnsignedIntType) });
+  }
+  override setSize(w: number, h: number) { this.rt.setSize(w, h); }
+  override render(renderer: THREE.WebGLRenderer, writeBuffer: THREE.WebGLRenderTarget, readBuffer: THREE.WebGLRenderTarget, dt: number, mask: boolean) {
+    super.render(renderer, writeBuffer, this.rt, dt, mask);
+    (this.quad.material as THREE.ShaderMaterial).uniforms.t.value = this.rt.texture;
+    renderer.setRenderTarget(readBuffer); this.quad.render(renderer);
+  }
+}
+
+const PW = 2560, PH = 1440, DW = 2048, DH = 1152;
+
+/**
+ * Paints the pictures onto the model. For every pixel the world position is rebuilt from depth and looked up in each
+ * picture; a picture only counts where its own camera could really see that point. Surfaces no picture shows keep the
+ * modelled material, shifted to the colour the nearby pictures have.
+ */
+export class PhotoPass extends Pass {
+  strength = 1;
+  ready = false;
+  debug = 0;
+  private photos!: THREE.WebGLArrayRenderTarget;
+  private depths!: THREE.WebGLArrayRenderTarget;
+  private paint = new THREE.WebGLRenderTarget(4, 4, { depthBuffer: false, count: 2, type: THREE.HalfFloatType }); // colour + cover (for rooms: their finished light), and how finely the pictures resolve the spot
+  private ratio = new THREE.WebGLRenderTarget(4, 4, { depthBuffer: false, type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
+  private project!: THREE.ShaderMaterial; private measure!: THREE.ShaderMaterial; private mix!: THREE.ShaderMaterial;
+  private quad = new FullScreenQuad();
+
+  constructor(private source: DepthRenderPass, private camera: THREE.PerspectiveCamera, private ao: () => THREE.Texture) { super(); this.enabled = false; }
+
+  /** the sun over the campus: direction, its colour, sky light, horizon and zenith; set by the environment */
+  light = { dir: new THREE.Vector3(0, 1, 0), sun: new THREE.Color(), sky: new THREE.Color(), horizon: new THREE.Color(), zenith: new THREE.Color(), lamps: 0, dim: 1, lift: 0.9 };
+  sun: THREE.DirectionalLight | null = null;
+  time = 0; frame = 0;
+  season: 'summer' | 'autumn' | 'winter' = 'summer';
+  /** where leaves have come down: ginkgo yellow, brown, willow (400 × 260 m around the campus) */
+  fallen: THREE.Texture = new THREE.DataTexture(new Uint8Array(4), 1, 1);
+  rim = 1; // darker picture corners
+  relief = 1; // how far joints and grain stand out
+  /** Rooms in the picture (alpha mark, see roomlight.ts). exposure: 1 for an eye that has settled indoors, less by day from outside;
+      inside: 0 outdoors .. 1 in a room; view: how much brighter the campus then looks through the window. look() moves them. */
+  room = { exposure: 1, inside: 0, view: 1 };
+  /** call once a frame; inside: does the visitor stand in a room, corridor or stair? dt = Infinity settles at once */
+  look(inside: boolean, dt: number) {
+    const r = this.room, dark = THREE.MathUtils.smoothstep(this.light.lamps, 0.02, 0.55), to = (v: number, w: number, s: number) => Math.abs(w - v) < 0.002 ? w : v + (w - v) * (1 - Math.exp(-dt * s));
+    r.inside = to(r.inside, inside ? 1 : 0, 2.6); r.exposure = to(r.exposure, inside ? 1 : THREE.MathUtils.lerp(0.42, 1, dark), 2.2); r.view = 1 + (THREE.MathUtils.lerp(1.7, 0.85, dark) - 1) * r.inside;
+    roomView.exposure.value = r.exposure; roomView.inside.value = r.inside;
+  }
+  /** people walking about: their shadow map (same view as the sun's) */
+  folk: THREE.Texture | null = null; folkOn = false; before: (r: THREE.WebGLRenderer) => void = () => {};
+  get wideMap() { return this.wide.depthTexture; } get wideMatrix() { return this.wideMat; }
+  readonly bounce = new Bounce();
+  private wide = new THREE.WebGLRenderTarget(4096, 4096, { depthTexture: new THREE.DepthTexture(4096, 4096, THREE.UnsignedIntType) });
+  private wideMat = new THREE.Matrix4();
+  /** one shadow map over the whole town, for everything outside the sharp one around the view */
+  bakeShadows(renderer: THREE.WebGLRenderer, scene: THREE.Scene, hide: THREE.Object3D[]) {
+    const cam = new THREE.OrthographicCamera(-620, 620, 620, -620, 10, 3000); cam.position.copy(this.light.dir).multiplyScalar(1400); cam.lookAt(0, 0, 0); cam.updateMatrixWorld();
+    const was = hide.map(o => o.visible), prev = renderer.getRenderTarget(); hide.forEach(o => (o.visible = false));
+    this.wide.depthTexture!.minFilter = this.wide.depthTexture!.magFilter = THREE.NearestFilter;
+    renderer.setRenderTarget(this.wide); renderer.clear(); renderer.render(scene, cam); renderer.setRenderTarget(prev);
+    hide.forEach((o, i) => (o.visible = was[i]));
+    this.wideMat.set(.5, 0, 0, .5, 0, .5, 0, .5, 0, 0, .5, .5, 0, 0, 0, 1).multiply(cam.projectionMatrix).multiply(cam.matrixWorldInverse);
+  }
+
+  async load(renderer: THREE.WebGLRenderer, scene: THREE.Scene, views: PhotoView[], uris: Record<string, string>) {
+    const list = views.filter(v => uris[v.id]), n = list.length; if (!n) return;
+    const t0 = performance.now(), took = (k: string) => ((window as any).__load ??= []).push(['  ' + k, Math.round(performance.now() - t0)]);
+    const pics = await Promise.all(list.map(async v => { const im = new Image(), there = new Promise<void>((ok, no) => { im.onload = () => ok(); im.onerror = no; }); im.src = uris[v.id]; await there; await Promise.race([im.decode(), new Promise(r => setTimeout(r, 2500))]); return im; /* decode() never ends while the tab is in the background */ })); took('decode');
+    const prev = renderer.getRenderTarget();
+    this.photos = new THREE.WebGLArrayRenderTarget(PW, PH, n, { depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter });
+    this.depths = new THREE.WebGLArrayRenderTarget(DW, DH, n, { depthBuffer: false, format: THREE.RGFormat, type: THREE.HalfFloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
+
+    const copy = raw(`uniform sampler2D t; varying vec2 vUv; void main(){ gl_FragColor = vec4(texture2D(t, vUv).rgb, 1.0); }`, { t: { value: null } });
+    for (let i = 0; i < n; i++) {
+      const tx = new THREE.Texture(pics[i]); tx.generateMipmaps = false; tx.minFilter = THREE.LinearFilter; tx.colorSpace = THREE.NoColorSpace; tx.needsUpdate = true;
+      copy.uniforms.t.value = tx; this.quad.material = copy;
+      renderer.setRenderTarget(this.photos, i); this.quad.render(renderer); tx.dispose();
+    }
+
+    renderer.getContext().finish(); took('upload');
+    // what each picture's camera sees: distance per pixel; negative right behind an outline, where colours of the thing in front spill over
+    const cam = new THREE.PerspectiveCamera(42, 16 / 9, 0.5, 6000);
+    const shot = new THREE.WebGLRenderTarget(DW, DH, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthTexture: new THREE.DepthTexture(DW, DH, THREE.UnsignedIntType) });
+    const bake = raw(/* glsl */ `uniform sampler2D d, col; uniform vec4 m[8]; varying vec2 vUv;
+      float z(vec2 u){ float k = texture2D(d, u).r; return k >= 0.9999999 ? 20000.0 : 0.5 * 6000.0 / (6000.0 - k * 5999.5); }
+      void main(){
+        float c = z(vUv), near = c; vec2 px = 1.0 / vec2(${DW}.0, ${DH}.0);
+        for (int i = 0; i < 12; i++) { float a = float(i) * 0.5236; near = min(near, z(vUv + vec2(cos(a), sin(a)) * px * (i % 2 == 0 ? 3.0 : 1.7))); }
+        bool spill = near < c * 0.97 - 0.35;
+        // the trees in the picture are not the trees that stand here: nothing they touch may be taken from it
+        for (int i = 0; i < 40; i++) { float a = float(i) * 2.39996, r = sqrt((float(i) + 0.5) / 40.0) * 13.0; vec2 q = vUv + vec2(cos(a), sin(a)) * px * r; float k = texture2D(col, q).a; if (k > 0.35 && k < 0.75 && z(q) < c + 0.5) c = 30000.0; }
+        float solid = 1.0;
+        for (int i = 0; i < 8; i++) if (m[i].z > 0.0) solid *= smoothstep(0.85, 1.15, length((vec2(vUv.x, 1.0 - vUv.y) - m[i].xy) / m[i].zw));
+        gl_FragColor = vec4(spill ? -c : c, solid, 0.0, 1.0);
+      }`, { d: { value: shot.depthTexture }, col: { value: shot.texture }, m: { value: [] } });
+    const vp: THREE.Matrix4[] = [], pos: THREE.Vector3[] = [], fw: THREE.Vector3[] = [], fl: number[] = [];
+    for (let i = 0; i < n; i++) {
+      const v = list[i];
+      cam.fov = v.fov; cam.position.copy(v.pos); cam.lookAt(v.target); cam.updateProjectionMatrix(); cam.updateMatrixWorld();
+      renderer.setRenderTarget(shot); renderer.clear(); renderer.render(scene, cam);
+      bake.uniforms.m.value = Array.from({ length: 8 }, (_, k) => new THREE.Vector4(...(v.mask?.[k] ?? [0, 0, 0, 0])));
+      this.quad.material = bake; renderer.setRenderTarget(this.depths, i); this.quad.render(renderer); if (!i) { renderer.getContext().finish(); took('first depth'); }
+      vp.push(new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)); pos.push(v.pos.clone());
+      fw.push(cam.getWorldDirection(new THREE.Vector3())); fl.push(PH / 2 / Math.tan(THREE.MathUtils.degToRad(v.fov / 2)));
+    }
+    renderer.getContext().finish(); took('depths');
+    shot.depthTexture!.dispose(); shot.dispose(); renderer.setRenderTarget(prev);
+
+    this.project = raw(/* glsl */ `precision highp float; precision highp sampler2DArray; layout(location = 1) out highp vec4 fineness;
+      uniform sampler2D tDepth, tShore, tScene; uniform sampler2DArray photos, depths; uniform mat4 inv, vp[N]; uniform vec3 pos[N], fw[N], eye; uniform float fl[N], focal, winter; varying vec2 vUv;
+      vec3 world(vec2 u, float d){ vec4 p = inv * vec4(vec3(u, d) * 2.0 - 1.0, 1.0); return p.xyz / p.w; }
+      void main(){
+        vec4 own = texture2D(tScene, vUv); if (own.a > 0.8 && own.a < 0.93) { gl_FragColor = vec4(own.rgb, 0.0); fineness = vec4(0.0, 0.0, own.a, 1.0); return; } // a room: no picture shows it
+        float d = texture2D(tDepth, vUv).r; bool sky = d >= 0.9999999;
+        vec3 w = world(vUv, min(d, 0.9999)), ray = normalize(w - eye); if (sky) w = eye + ray * 4000.0;
+        // surface direction from neighbouring depths, taking the side that lies on the same surface
+        vec2 px = 1.0 / vec2(textureSize(tDepth, 0));
+        vec3 xa = world(vUv + vec2(px.x, 0.0), texture2D(tDepth, vUv + vec2(px.x, 0.0)).r) - w, xb = w - world(vUv - vec2(px.x, 0.0), texture2D(tDepth, vUv - vec2(px.x, 0.0)).r);
+        vec3 ya = world(vUv + vec2(0.0, px.y), texture2D(tDepth, vUv + vec2(0.0, px.y)).r) - w, yb = w - world(vUv - vec2(0.0, px.y), texture2D(tDepth, vUv - vec2(0.0, px.y)).r);
+        vec3 nor = normalize(cross(dot(xa, xa) < dot(xb, xb) ? xa : xb, dot(ya, ya) < dot(yb, yb) ? ya : yb));
+        if (dot(nor, ray) > 0.0) nor = -nor; // toward the viewer: a picture of the other side of a thin wall must not show through
+        float dist = length(w - eye); vec3 sum = vec3(0.0); float tot = 0.0, best = 0.0, res = 0.0;
+        for (int i = 0; i < N; i++) {
+          vec4 q = vp[i] * vec4(w, 1.0); if (q.w < 0.5) continue;
+          vec2 u = q.xy / q.w * 0.5 + 0.5; if (u.x < 0.0 || u.x > 1.0 || u.y < 0.0 || u.y > 1.0) continue;
+          float home = exp(-dot(pos[i] - eye, pos[i] - eye) / 6.0);
+          vec2 e = smoothstep(vec2(0.0), vec2(mix(0.06, 0.012, home)), min(u, 1.0 - u)); float frame = e.x * e.y; if (frame <= 0.0) continue;
+          vec3 to = w - pos[i]; float r = length(to); to /= r;
+          float seen = 0.0, tol = 0.12 + q.w * 0.006;
+          for (int k = 0; k < 4; k++) {
+            vec2 o = (vec2(float(k % 2), float(k / 2)) - 0.5) / vec2(${DW}.0, ${DH}.0); vec2 zs = textureLod(depths, vec3(u + o, float(i)), 0.0).rg; float z = zs.r, solid = max(zs.g, home * (1.0 - winter));
+            if (sky) seen += z > 9000.0 ? 1.0 : z < -9000.0 ? home : 0.0; else seen += abs(abs(z) - q.w) < tol ? (z > 0.0 ? 1.0 : home) * solid : 0.0;
+          }
+          seen = smoothstep(0.2, 1.0, seen * 0.25); if (seen <= 0.0) continue;
+          float face = sky ? 1.0 : mix(smoothstep(0.03, 0.2, -dot(nor, to)), 1.0, home);
+          // how finely the picture shows this spot compared with the screen, and how similar the viewing direction is
+          float sharp = (fl[i] / r) / (focal / dist) * mix(clamp(-dot(nor, to) / max(-dot(nor, ray), 0.05), 0.15, 1.0), 1.0, home), // a wall the picture saw at a slant is stretched
+             same = max(0.0, dot(to, ray));
+          if (sky) { sharp = 1.0; same = 1.0; face = exp(-dot(pos[i] - eye, pos[i] - eye) / 400.0); }
+          float fine = smoothstep(0.03, 0.2, sharp), ok = seen * face * frame * fine; if (ok <= 0.001) continue;
+          float wt = ok * (0.05 + pow(same, 6.0)) * min(sharp, 2.0); wt *= wt;
+          sum += textureLod(photos, vec3(u, float(i)), max(0.0, log2(sharp) - 0.35)).rgb * wt; tot += wt; best = max(best, ok); res += max(home, min(sharp, 1.5) / 1.5) * wt;
+        }
+        gl_FragColor = tot > 0.0 ? vec4(sum / tot, smoothstep(0.0, 0.6, best)) : vec4(0.0); fineness = vec4(tot > 0.0 ? res / tot : 0.0, texture2D(tShore, (w.xz - vec2(-102.0, -47.0)) / vec2(52.0, 81.0)).r, texture2D(tScene, vUv).a, 1.0); // what kind of surface it is travels along: the relighting has no texture unit to spare
+      }`, { tScene: { value: this.source.rt.texture }, tDepth: { value: this.source.rt.depthTexture }, tShore: waterUniforms.tShore, photos: { value: this.photos.texture }, depths: { value: this.depths.texture }, inv: { value: new THREE.Matrix4() }, vp: { value: vp }, pos: { value: pos }, fw: { value: fw }, fl: { value: fl }, eye: { value: new THREE.Vector3() }, focal: { value: 1 }, winter: { value: 0 } }, { N: n });
+    this.measure = raw(/* glsl */ `uniform sampler2D tDiffuse, tPaint, tDepth; varying vec2 vUv; ${BACK_GLSL} void main(){
+        vec4 p = texture2D(tPaint, vUv); float a = texture2D(tDepth, vUv).r >= 0.9999999 ? 0.0 : p.a * p.a;
+        vec3 c = clamp(recovered(texture2D(tDiffuse, vUv).rgb), 0.04, 0.96), q = clamp(p.rgb, 0.04, 0.96);
+        gl_FragColor = vec4(clamp(log(q * (1.0 - c) / (c * (1.0 - q))), -1.6, 1.6) * a, a); }`,
+      { tDiffuse: { value: null }, tPaint: { value: this.paint.texture }, tDepth: { value: this.source.rt.depthTexture }, ...dayBack.uniforms });
+    this.mix = raw(/* glsl */ `precision highp float; precision highp sampler2DShadow;
+      uniform sampler2D tDiffuse, tPaint, tRatio, tDepth, tAO, tWide, tFine, tFolk; uniform float folkOn; uniform sampler2DShadow tNear; uniform mat4 inv, nearM, wideM, view; uniform vec3 eye, dir, sunC, skyC, horizon, zenith;
+      uniform float autumn, winter, rim, relief; uniform sampler2D tFall; uniform vec3 room; uniform float strength, lamps, time, frame, nearOn, nearSize; uniform int debug; varying vec2 vUv;
+      ${BOUNCE_GLSL} ${LAMP_GLSL} ${BACK_GLSL}
+      ${ROOM_FILM}
+      vec3 world(vec2 u){ vec4 p = inv * vec4(vec3(u, min(texture2D(tDepth, u).r, 0.99999)) * 2.0 - 1.0, 1.0); return p.xyz / p.w; }
+      float ign(vec2 p){ return fract(52.9829189 * fract(dot(p + 5.588238 * frame, vec2(0.06711056, 0.00583715)))); }
+      float h2(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+      float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h2(i), h2(i + vec2(1, 0)), f.x), mix(h2(i + vec2(0, 1)), h2(i + vec2(1, 1)), f.x), f.y); }
+      float fbm(vec2 p){ float a = 0.5, v = 0.0; for (int i = 0; i < 6; i++) { v += a * vn(p); p = mat2(1.6, 1.2, -1.2, 1.6) * p; a *= 0.5; } return v; }
+      vec3 skyAt(vec3 r){
+        float up = max(r.y, 0.0), s = max(dot(r, dir), 0.0);
+        vec3 c = mix(horizon, zenith, 1.0 - exp(-up * 3.2)); c += sunC * (0.05 * pow(s, 6.0) + 0.16 * pow(s, 60.0) + 2.5 * smoothstep(0.99985, 0.99995, s));
+        vec2 q = r.xz / (up + 0.16) * 1.15 + time * 0.0016; float n = fbm(q + 0.6 * fbm(q * 1.7)), n2 = fbm(q + dir.xz * 0.12 + 0.6 * fbm(q * 1.7));
+        float cover = smoothstep(mix(0.50, 0.18, winter), mix(0.78, 0.62, winter), n) * smoothstep(0.02, 0.2, up); vec3 cl = skyC * 0.95 + sunC * (0.34 + 0.9 * clamp((n - n2) * 2.2 + 0.12, 0.0, 0.55));
+        return mix(c, cl, cover * 0.85);
+      }
+      ${WATER_GLSL}
+      /* ---- seasons: worked on the finished surface colour, so autumn and winter keep every detail of the pictures ---- */
+      float veg(vec3 c){ float g = (c.g - max(c.r, c.b)) / max(c.g, 0.05); return smoothstep(0.015, 0.10, g) * smoothstep(-0.05, 0.06, (c.r - c.b) / max(c.g, 0.05)); } // foliage and grass, not green glazed tiles
+      float swept(vec3 w){ vec2 q = (w.xz + vec2(200.0, 130.0) + (vec2(vn(w.xz * 0.6), vn(w.xz * 0.6 + 9.0)) - 0.5) * 0.35 + (vec2(vn(w.xz * 7.0), vn(w.xz * 7.0 + 9.0)) - 0.5) * 0.16) / vec2(400.0, 260.0); return q.x < 0.0 || q.x > 1.0 || q.y < 0.0 || q.y > 1.0 ? 0.0 : texture2D(tFall, vec2(q.x, max(0.5 + q.y * 0.5, 0.5015))).r; } // ways that are walked and cleared
+      vec4 litter(vec3 w, float dist){ // fallen leaves: colour, cover
+        vec2 q = (w.xz + vec2(200.0, 130.0)) / vec2(400.0, 260.0); if (q.x < 0.0 || q.x > 1.0 || q.y < 0.0 || q.y > 1.0) return vec4(0.0);
+        vec3 k = texture2D(tFall, vec2(q.x, min(q.y * 0.5, 0.4985))).rgb * (1.0 - 0.75 * swept(w)); float all = k.r + k.g + k.b; if (all < 0.01) return vec4(0.0);
+        float heap = 0.55 + 0.9 * vn(w.xz * 0.7) * vn(w.xz * 2.3 + 7.0), dens = clamp(all * heap, 0.0, 0.92);
+        vec3 mean = (k.r * vec3(0.86, 0.66, 0.13) + k.g * vec3(0.60, 0.38, 0.17) + k.b * vec3(0.66, 0.60, 0.25)) / all; float px1 = dist * 0.0011;
+        vec4 o = vec4(mean, dens * 0.62); float near = 1.0 - smoothstep(0.02, 0.075, px1); if (near <= 0.0) return o;
+        vec4 one = vec4(mean, 0.0); float top = -1.0;
+        for (int l = 0; l < 2; l++) { vec2 g = w.xz * (l == 0 ? 8.5 : 6.1) + float(l) * 3.7, id = floor(g);
+          for (int i = 0; i < 9; i++) { vec2 c = id + vec2(float(i % 3), float(i / 3)) - 1.0; float r1 = h2(c + 0.37 + float(l) * 11.0), r2 = h2(c * 1.7 + 3.1), r3 = h2(c * 2.3 + 9.2); if (r1 > dens * 1.05) continue;
+            vec2 d = g - c - 0.2 - 0.6 * vec2(r2, r3); float a = r3 * 6.2832; d = mat2(cos(a), -sin(a), sin(a), cos(a)) * d; float lobe = r2 * all < k.r ? 0.40 * (0.72 + 0.28 * smoothstep(-0.9, 0.7, d.y / 0.4)) : 0.36 * (0.82 + 0.18 * cos(5.0 * atan(d.y, d.x)));
+            float e = lobe * (0.7 + 0.5 * r3) - length(d * vec2(1.0, 1.35)), s = smoothstep(-0.02, 0.04 + px1 * 6.0, e); if (s > 0.0 && r3 + float(l) > top) { top = r3 + float(l); vec3 t = r2 * all < k.r ? vec3(0.90, 0.68, 0.12) : r2 * all < k.r + k.g ? vec3(0.62, 0.37, 0.15) : vec3(0.68, 0.62, 0.26);
+              one = vec4(t * (0.62 + 0.6 * r1 / max(dens, 0.2)) * (0.86 + 0.14 * smoothstep(0.0, 0.05, abs(d.x))), s); } } }
+        return mix(o, one, near);
+      }
+      float snowOn(vec3 w, vec3 n, float open, vec3 c, float dist){ // how much snow lies on a surface that sees that much of the sky
+        float rough = vn(w.xz * 0.35) * 0.5 + vn(w.xz * 1.3) * 0.3 + vn(w.xz * 5.0) * 0.2, lum = dot(c, vec3(0.3, 0.5, 0.2)), a = smoothstep(0.42, 0.78, n.y + (rough - 0.5) * 0.3);
+        a *= smoothstep(0.16, 0.46, open + (rough - 0.5) * 0.2);
+        if (n.y < 0.93 && w.y > 0.6) a *= mix(1.0, smoothstep(0.02, 0.22, rough + 0.12 - lum * 0.35), 0.5); // pitched roofs: tile ridges show through
+        else if (w.y < 0.6 || (w.y < 3.6 && w.z > -31.0 && w.z < 0.0 && w.x > -122.0 && w.x < -18.0)) { // paving: untouched it stays white, walked ways are swept down to the wet stone with a dusting in the joints
+          float s = swept(w), px = dist * 0.0011, dust = mix(0.16, smoothstep(0.45, 0.95, vn(w.xz * 2.1) * 0.35 + vn(w.xz * 19.0) * 0.30 + vn(w.xz * 53.0) * 0.35), 1.0 - smoothstep(0.02, 0.09, px)); a *= mix(1.0, 0.10 + 0.30 * dust, smoothstep(0.35, 0.65, s));
+          float rx = abs(w.x + 201.0); if (rx < 10.9) { float tr = min(min(abs(rx - 3.4), abs(rx - 7.5)), 9.0), rut = abs(tr - 0.78) + (rough - 0.5) * 0.5; a *= mix(0.04, mix(0.42, 1.0, smoothstep(9.3, 10.4, rx + (rough - 0.5) * 1.6)), smoothstep(0.20, 0.55, rut)); } } // 国泰路: wheels keep the lanes open, slush between them, snow along the kerb
+        return a;
+      }
+      float shade(vec3 w, vec3 n, float leaf){
+        float turn = ign(gl_FragCoord.xy) * 6.2831853, lit = 0.0, wlit = 0.0, folk = 0.0;
+        vec4 a = nearM * vec4(w + dir * mix(0.06, 0.7, leaf) + n * mix(0.10, 0.0, leaf), 1.0), b = wideM * vec4(w + dir * mix(0.5, 1.2, leaf) + n * mix(0.35, 0.0, leaf), 1.0);
+        for (int i = 0; i < 10; i++) {
+          float t = float(i) * 2.3999632 + turn; vec2 o = vec2(cos(t), sin(t)) * sqrt((float(i) + 0.5) / 10.0);
+          lit += textureLod(tNear, vec3(a.xy + o * 1.8 / nearSize, a.z), 0.0); if (folkOn > 0.5) folk += a.z - 0.00006 <= texture2D(tFolk, a.xy + o * 1.3 / 2048.0).r ? 0.0 : 0.1; wlit += b.z - 0.0002 <= texture2D(tWide, b.xy + o * 1.5 / 4096.0).r ? 1.0 : 0.0;
+        }
+        vec2 e = abs(a.xy - 0.5), f = abs(b.xy - 0.5); wlit = mix(wlit * 0.1, 0.8, smoothstep(0.46, 0.5, max(f.x, f.y)));
+        return mix(wlit, lit * 0.1, nearOn * (1.0 - smoothstep(0.44, 0.49, max(e.x, e.y)))) * (1.0 - folk * nearOn * step(max(e.x, e.y), 0.499));
+      }
+      void main(){
+        float mark = texture2D(tFine, vUv).b; // indoors the light is finished already and only needs developing
+        if (mark > 0.8 && mark < 0.93) { gl_FragColor = vec4(roomFilm(texture2D(tPaint, vUv).rgb * mix(1.0, texture2D(tAO, vUv).r, 0.85), room.x, vUv - 0.5), 1.0); return; }
+        vec4 p = texture2D(tPaint, vUv); vec3 base = texture2D(tDiffuse, vUv).rgb, c = recovered(base), day = c, lit; float d = texture2D(tDepth, vUv).r;
+        if (strength <= 0.0) { gl_FragColor = vec4(base, 1.0); return; } // photo look off: the outdoor picture stays as rendered
+        vec3 w = world(vUv), ray = normalize(w - eye);
+        if (d >= 0.9999999) lit = skyAt(ray);
+        else {
+          vec2 px = 1.0 / vec2(textureSize(tDepth, 0)); float glass = step(mark, 0.35), leaf = step(mark, 0.75) - glass, dist = length(w - eye);
+          vec4 s = vec4(0.0105, 0.01, 0.0095, 0.02); float k = 1.0; // with no picture around: the pictures' usual step up in brightness
+          for (int l = leaf > 0.5 ? 3 : 4; l < 11; l++) { s += textureLod(tRatio, vUv, float(l)) * k; k *= 0.5; }
+          vec3 t = clamp(s.rgb / s.a, -0.6, 0.8); float g = dot(t, vec3(0.333)); t = exp(vec3(g) + clamp(t - g, w.y < 0.30 ? -0.20 : -9.0, w.y < 0.30 ? 0.20 : 9.0) * (leaf > 0.5 ? 0.6 * (1.0 - max(autumn, winter)) : 0.7)); /* on the ground a trace of the pictures' hue, never a stain */
+          c = clamp(c, 0.0, 1.0); c = t * c / (1.0 + (t - 1.0) * c); // tone curve that keeps black and white
+          // a little more bite in the pictures
+          vec4 q = vec4(0.0); for (int i = 0; i < 4; i++) { vec2 o = (i < 2 ? vec2(1.3, 0.0) : vec2(0.0, 1.3)) * (i % 2 == 0 ? 1.0 : -1.0); vec4 y = texture2D(tPaint, vUv + o * px); q += vec4(y.rgb * y.a, y.a); }
+          if (q.a > 3.6) p.rgb = clamp(p.rgb + clamp((p.rgb - q.rgb / q.a) * 0.55, -0.09, 0.09), 0.0, 1.0);
+          // where a picture is too coarse for this distance, the model's own crisp joints, frames and tiles carry the detail in the picture's colours
+          float fine = smoothstep(0.32, 0.62, texture2D(tFine, vUv).r); float spring = 1.0 - smoothstep(8.75, 8.95, length(w.xz - fountainAt)); spring *= step(0.30, w.y) * step(w.y, 6.0); p.a *= 1.0 - spring; { float town = max(max(step(w.x, -181.0), step(192.0, w.x)), max(step(112.0, w.z), step(w.z, -85.0) * step(-172.0, w.z))) * step(0.3, w.y); p.a *= 1.0 - town * (1.0 - smoothstep(90.0, 190.0, dist)); } /* the town is only a blur in the pictures: from nearby its own windows show */ c = mix(c, p.rgb, p.a * fine * (1.0 - leaf));
+          if (spring > 0.5) { c = mix(day, c, 0.35); float wetS = smoothstep(1.35, 0.5, w.y + 0.5 * vn(vec2(atan(w.z - fountainAt.y, w.x - fountainAt.x) * 14.0, w.y * 1.5))); c *= 1.0 - 0.30 * wetS * (1.0 - winter); }
+          if (w.y > -0.54 && w.y < 0.05 && w.x > -102.0 && w.x < -51.0 && w.z > -47.0 && w.z < 34.0) c *= mix(0.50, 1.0, smoothstep(-0.46, -0.34, w.y + 0.07 * vn(w.xz * 2.3))); // the stone is wet just above the water
+          // surface direction from the neighbouring depths
+          vec3 xa = world(vUv + vec2(px.x, 0.0)) - w, xb = w - world(vUv - vec2(px.x, 0.0)), ya = world(vUv + vec2(0.0, px.y)) - w, yb = w - world(vUv - vec2(0.0, px.y));
+          vec3 n = normalize(cross(dot(xa, xa) < dot(xb, xb) ? xa : xb, dot(ya, ya) < dot(yb, yb) ? ya : yb)); if (dot(n, ray) > 0.0) n = -n;
+          vec3 flatN = n;
+          if (glass < 0.5 && leaf < 0.5 && dist < 48.0) { // joints, grain and pointing stand out: the material's own light and dark is read as height, a few millimetres at most
+            vec3 sx = xa + xb, sy = ya + yb; float plane = max(max(abs(dot(xa, n)), abs(dot(xb, n))) / max(length(sx), 1e-5), max(abs(dot(ya, n)), abs(dot(yb, n))) / max(length(sy), 1e-5));
+            float k0 = relief * (1.0 - smoothstep(16.0, 48.0, dist)) * (1.0 - smoothstep(0.03, 0.10, plane)); if (k0 > 0.001) {
+              vec3 L = vec3(0.3, 0.55, 0.15); float hx = dot(texture2D(tDiffuse, vUv + vec2(px.x, 0.0)).rgb - texture2D(tDiffuse, vUv - vec2(px.x, 0.0)).rgb, L), hy = dot(texture2D(tDiffuse, vUv + vec2(0.0, px.y)).rgb - texture2D(tDiffuse, vUv - vec2(0.0, px.y)).rgb, L);
+              float deepest = 0.034 * k0; hx = clamp(hx, -0.35, 0.35) * deepest; hy = clamp(hy, -0.35, 0.35) * deepest;
+              vec3 r1 = cross(sy, n), r2 = cross(n, sx); float det = dot(sx, r1); vec3 gr = sign(det) * (hx * r1 + hy * r2) / max(abs(det), 1e-9); float gl = length(gr); gr *= min(1.0, 0.55 / max(gl, 1e-5)); n = normalize(n - gr); } }
+          vec3 gs, gb; float gk = bounce(w, flatN, leaf, gs, gb); // traced light: deep courts and eaves get less sky, shade beside sunny walls glows in their colour
+          float open = mix(0.9, dot(gs, vec3(0.333)), gk), pond = step(abs(w.y + 0.57), 0.02 + dist * 0.0003) * step(0.9, n.y) * step(-100.0, w.x) * step(w.x, -53.0) * step(-45.0, w.z) * step(w.z, 32.0), snowy = 0.0, wet = 0.0;
+          if (autumn + winter < 0.5 && w.y < 0.40 && w.y > 0.02 && (leaf > 0.5 || flatN.y > 0.85)) { // a real lawn: less vivid, paler and yellower in patches, darker where it stays damp
+            float v = leaf > 0.5 ? 1.0 : veg(c), l = dot(c, vec3(0.3, 0.55, 0.15)), a1 = vn(w.xz * 0.23 + 2.0) * 0.55 + vn(w.xz * 0.9 + 8.0) * 0.3 + vn(w.xz * 3.7) * 0.15;
+            c = mix(c, l * mix(vec3(0.88, 1.16, 0.56), vec3(1.20, 1.18, 0.66), smoothstep(0.35, 0.72, a1)) * mix(0.84, 1.06, smoothstep(0.2, 0.7, a1)), 0.80 * v); }
+          if (autumn > 0.0 && glass < 0.5 && leaf < 0.5) {
+            float v = veg(c) * (1.0 - pond) * step(-128.0, w.z), l = dot(c, vec3(0.3, 0.55, 0.15)), pick = vn(w.xz * 0.11 + 5.0) * 0.6 + vn(w.xz * 0.9) * 0.4; bool lawn = n.y > 0.85 && w.y < 0.36;
+            vec3 dry = l * (lawn ? mix(vec3(1.10, 1.14, 0.50), vec3(1.38, 1.22, 0.66), pick) : vec3(1.02, 1.08, 0.52)); // grass yellows; clipped hedges are evergreen here
+            c = mix(c, dry, v * autumn * (lawn ? 0.62 : 0.25));
+            if (n.y > 0.8 && w.y < 1.0 && pond < 0.5) { vec4 f = litter(w, dist); c = mix(c, f.rgb, f.a * autumn * smoothstep(0.15, 0.5, open)); }
+          }
+          if (winter > 0.0 && glass < 0.5 && leaf < 0.5) {
+            float v = veg(c), l = dot(c, vec3(0.3, 0.55, 0.15)); c = mix(c, l * vec3(1.12, 1.0, 0.76), v * winter * 0.75); snowy = snowOn(w, n, open, c, dist) * winter;
+            if (pond > 0.5) { float crust = vn(w.xz * 0.16 + 3.0) * 0.6 + vn(w.xz * 0.7) * 0.3 + vn(w.xz * 3.1) * 0.1; c = mix(c, vec3(0.50, 0.57, 0.60) + 0.05 * vn(w.xz * 1.9), 0.55); snowy = smoothstep(0.50, 0.66, crust) * 0.8; }
+            else { wet = step(0.8, n.y) * step(w.y, 4.0) * smoothstep(0.12, 0.4, open) * (1.0 - snowy) * winter; c = mix(c, c * mix(0.60, 0.9, snowy), step(0.8, n.y) * smoothstep(0.2, 0.5, open)); } // melt water darkens what lies bare
+            vec2 g1 = w.xz * 2.2, g2 = w.xz * 9.0; float soft = 1.0 / (1.0 + dist * 0.03); vec2 b2 = vec2(vn(g1 + vec2(0.3, 0.0)) - vn(g1), vn(g1 + vec2(0.0, 0.3)) - vn(g1)) + 0.45 * vec2(vn(g2 + vec2(0.3, 0.0)) - vn(g2), vn(g2 + vec2(0.0, 0.3)) - vn(g2));
+            n = normalize(n - vec3(b2.x, 0.0, b2.y) * 0.55 * soft * snowy); c = mix(c, vec3(0.905, 0.925, 0.955) - 0.05 * vn(w.xz * 0.8), snowy);
+          }
+          if (leaf > 0.5) c = mix(c, c * 1.25 + 0.03, winter);
+          float nl = mix(max(dot(n, dir), 0.0), mix(0.10, 0.92, smoothstep(0.12, 0.95, (mark - 0.40) / 0.30)), leaf), up = mix(n.y * 0.5 + 0.5, 0.72, leaf);
+          float sh = nl > 0.0 ? shade(w, flatN, leaf) * smoothstep(0.0, 0.08, nl) : 0.0;
+          float ao = mix(texture2D(tAO, vUv).r, 1.0, mix(0.25, 0.7, leaf));
+          vec3 alb = pow(c, vec3(2.2));
+          vec3 amb = skyC * mix(0.62, 1.0, up) * ao + sunC * 0.09 * (1.0 - up); // sky from above, light bounced off the ground from below
+          if (gk > 0.0) amb = mix(amb, skyC * skyShare(gs) * ao + sunC * gb * BACK * mix(ao, 1.0, 0.4), gk);
+          lit = alb * (amb + sunC * nl * sh);
+          lit += alb * vec3(1.0, 0.95, 0.4) * sunC * leaf * sh * 0.35 * pow(max(dot(ray, dir), 0.0), 3.0); // sun through the leaves
+          if (wet > 0.0) { vec3 rr = reflect(ray, normalize(n + vec3(vn(w.xz * 3.0) - 0.5, 0.0, vn(w.xz * 3.0 + 5.0) - 0.5) * 0.10)); lit += min(skyAt(vec3(rr.x, abs(rr.y), rr.z)), vec3(1.0)) * (0.03 + 0.97 * pow(1.0 - max(dot(-ray, n), 0.0), 5.0)) * wet * 0.42 * smoothstep(0.1, 0.7, open); } // wet stone shines
+          if (leaf > 0.5) lit = mix(vec3(dot(lit, vec3(0.2126, 0.7152, 0.0722))), lit, 0.82);
+          vec3 b = pow(clamp(base, 0.0, 1.0), vec3(2.2));
+          if (lamps > 0.0) { // after dark: the lamps round about, what they and the lit windows throw back from walls and ground, and things that shine by themselves
+            float shut = gk > 0.0 ? clamp(1.0 - open, 0.0, 1.0) : 0.35, low = exp(-max(w.y, 0.0) * 0.07);
+            lit += alb * lamps * (lampLight(w, n, leaf) * mix(ao, 1.0, 0.4) + vec3(1.0, 0.79, 0.56) * (0.022 + 0.095 * shut * low + 0.045 * low * (1.0 - abs(n.y))) * ao) + mix(glowing(base), b, glass) * lamps; }
+          if (glass > 0.5) { // windows: the room behind, the sky on the pane; from high up the picture's own windows
+            vec3 rr = reflect(ray, n); float fr = 0.04 + 0.96 * pow(1.0 - max(dot(-ray, n), 0.0), 5.0), near = 1.0 - smoothstep(110.0, 230.0, dist) * p.a * fine;
+            vec3 room = b * 1.35 + min(skyAt(vec3(rr.x, abs(rr.y), rr.z)), vec3(1.2)) * fr * 0.7 + sunC * sh * pow(max(dot(rr, dir), 0.0), 900.0) * 3.0;
+            lit = mix(lit, room, near);
+          }
+          // the lake: it mirrors the sky and whatever stands behind it, stronger at a low angle, and glitters towards the sun
+          if (abs(w.y + 0.57) < 0.02 + dist * 0.0003 && n.y > 0.9 && w.x > -100.0 && w.x < -53.0 && w.z > -45.0 && w.z < 32.0) {
+            if (winter > 0.5) {
+            vec2 f1 = w.xz * 1.1 + time * vec2(0.22, 0.16), f2 = w.xz * 2.9 - time * vec2(0.3, 0.1); float calm = 1.0 / (1.0 + dist * 0.012);
+            vec3 wn = normalize(vec3((vn(f1) - vn(f1 + vec2(0.35, 0.0)) + 0.4 * (vn(f2) - vn(f2 + vec2(0.35, 0.0)))) * 0.10 * calm, 1.0, (vn(f1) - vn(f1 + vec2(0.0, 0.35)) + 0.4 * (vn(f2) - vn(f2 + vec2(0.0, 0.35)))) * 0.10 * calm));
+            vec3 rr = reflect(ray, wn); rr.y = abs(rr.y); float fr = 0.03 + 0.97 * pow(1.0 - max(dot(-ray, wn), 0.0), 5.0);
+            float clear = smoothstep(0.10, 0.34, dot(b, vec3(0.333)) * 2.2); // the modelled mirror tells where trees and roofs stand in the way of the sky
+            fr *= 1.0 - winter * mix(0.55, 1.0, snowy); lit = lit * (1.0 - fr) + mix(alb * skyC, min(skyAt(rr), vec3(1.2)), mix(0.35, 1.0, clear)) * (fr + 0.07 * (1.0 - winter)) + sunC * sh * 1.6 * (1.0 - winter * 0.8) * pow(max(dot(rr, dir), 0.0), 420.0);
+            } else lit = pond3(w, ray, dist, sh, alb, p.a * fine, amb);
+          }
+          if (winter < 0.5 && spring > 0.5 && abs(w.y - 0.45) < 0.012 + dist * 0.0003 && n.y > 0.9 && length(w.xz - fountainAt) > 3.3) lit = basin3(w, ray, dist, sh, amb);
+          vec3 far = mix(horizon, skyAt(normalize(vec3(ray.x, 0.03, ray.z))), 0.4); lit = mix(lit, far, (1.0 - exp(-max(dist - mix(260.0, 110.0, winter), 0.0) * mix(0.00042, 0.0011, winter))) * 0.85); // air
+        }
+        lit = max(lit, 0.0) * room.z; vec3 hi = max(lit - 0.55, 0.0); lit = min(lit, 0.55) + 0.45 * (1.0 - exp(-hi / 0.45)); // soft shoulder
+        lit = pow(lit, vec3(1.0 / 2.2)); lit = mix(vec3(dot(lit, vec3(0.2126, 0.7152, 0.0722))), lit, mix(1.12, 0.94, clamp(lamps, 0.0, 1.0)));
+        lit = mix(lit, lit * lit * (3.0 - 2.0 * lit), 0.22);
+        vec2 v = vUv - 0.5; lit *= 1.0 - dot(v, v) * 0.28 * rim;
+        if (debug == 2 && d < 0.9999999) { vec3 a, b; vec3 xa = dFdx(w), ya = dFdy(w), nn = normalize(cross(xa, ya)); if (dot(nn, ray) > 0.0) nn = -nn; bounce(w, nn, 0.0, a, b); lit = pow(a * 0.5 + b * 1.5, vec3(1.0 / 2.2)); }
+        if (debug == 1) lit = mix(vec3(1.0, 0.0, 0.6), p.rgb, p.a);
+        gl_FragColor = vec4(mix(base, clamp(lit, 0.0, 1.0), strength), 1.0);
+      }`, { tDiffuse: { value: null }, tPaint: { value: this.paint.texture }, tRatio: { value: this.ratio.texture }, tDepth: { value: this.source.rt.depthTexture }, tFine: { value: this.paint.textures[1] }, tAO: { value: null }, tWide: { value: this.wide.depthTexture }, tNear: { value: null },
+        rim: { value: 1 }, relief: { value: 1 }, autumn: { value: 0 }, winter: { value: 0 }, tFall: { value: this.fallen }, room: { value: new THREE.Vector3(1, 0, 1) }, strength: { value: 1 }, debug: { value: 0 }, time: { value: 0 }, frame: { value: 0 }, nearOn: { value: 0 }, nearSize: { value: 4096 }, nearM: { value: new THREE.Matrix4() }, wideM: { value: this.wideMat }, view: { value: new THREE.Matrix4() },
+        dir: { value: this.light.dir }, sunC: { value: this.light.sun }, skyC: { value: this.light.sky }, horizon: { value: this.light.horizon }, zenith: { value: this.light.zenith }, lamps: { value: 0 }, inv: this.project.uniforms.inv, eye: this.project.uniforms.eye, tFolk: { value: null }, folkOn: { value: 0 }, tMirror: waterUniforms.tMirror, mirrorM: waterUniforms.mirrorM, mirrorGain: waterUniforms.mirrorGain, fountainAt: waterUniforms.fountainAt, jetsOn: waterUniforms.jetsOn, ...this.bounce.uniforms, ...lampUniforms, ...dayBack.uniforms });
+    this.ready = this.enabled = true;
+  }
+
+  override setSize(w: number, h: number) { this.paint.setSize(w, h); this.ratio.setSize(w >> 1, h >> 1); }
+
+  override render(renderer: THREE.WebGLRenderer, writeBuffer: THREE.WebGLRenderTarget, readBuffer: THREE.WebGLRenderTarget) {
+    const u = this.project.uniforms, c = this.camera;
+    u.inv.value.multiplyMatrices(c.matrixWorld, c.projectionMatrixInverse); u.eye.value.setFromMatrixPosition(c.matrixWorld);
+    u.winter.value = this.season === 'winter' ? 1 : 0; u.focal.value = this.paint.height / 2 / Math.tan(THREE.MathUtils.degToRad(c.fov / 2));
+    this.before(renderer);
+    const run = (m: THREE.ShaderMaterial, t: THREE.WebGLRenderTarget | null) => { this.quad.material = m; renderer.setRenderTarget(t); this.quad.render(renderer); };
+    run(this.project, this.paint); /* also with the photo look off: it hands on the rooms and what kind of surface each pixel is */
+    this.measure.uniforms.tDiffuse.value = this.mix.uniforms.tDiffuse.value = readBuffer.texture;
+    setDim(this.light.dim, this.light.lift); if (this.strength > 0) run(this.measure, this.ratio);
+    this.mix.uniforms.room.value.set(this.room.exposure, this.room.inside, this.room.view);
+    const m = this.mix.uniforms, sh = this.sun?.shadow, near = sh?.map?.depthTexture; m.tAO.value = this.ao(); m.nearOn.value = near ? 1 : 0;
+    if (near) { m.tNear.value = near; m.nearM.value.copy(sh!.matrix); m.nearSize.value = sh!.mapSize.x; }
+    m.tFolk.value = this.folk; m.folkOn.value = this.folkOn && this.folk ? 1 : 0;
+    m.autumn.value = this.season === 'autumn' ? 1 : 0; m.winter.value = this.season === 'winter' ? 1 : 0; m.rim.value = this.rim; m.relief.value = this.relief; m.tFall.value = this.fallen;
+    m.lamps.value = this.light.lamps; m.time.value = this.time; m.frame.value = this.frame % 64;
+    this.mix.uniforms.strength.value = this.strength; this.mix.uniforms.debug.value = this.debug;
+    run(this.mix, this.renderToScreen ? null : writeBuffer);
+  }
+}
+
+/** Falling snow in front of the finished picture; it knows how far away everything is, so flakes pass behind walls and trees. */
+export class FlakePass extends Pass {
+  private quad = new FullScreenQuad(); private t = 0;
+  private m = raw(/* glsl */ `uniform sampler2D tDiffuse, tDepth, tScene, tFolk; uniform mat4 inv; uniform vec3 eye; uniform float time, bright, res, from, within; varying vec2 vUv;
+    float h2(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+    void main(){
+      vec4 p = inv * vec4(vec3(vUv, min(texture2D(tDepth, vUv).r, 0.99999)) * 2.0 - 1.0, 1.0); vec3 w = p.xyz / p.w - eye; float dist = length(w); vec3 r = w / dist; float sum = 0.0;
+      float mark = texture2D(tScene, vUv).a; bool room = mark > 0.8 && mark < 0.93; // snow falls outside: not in the room one stands in, nor behind the panes one looks into
+      if (room) dist *= 0.6 * (1.0 - within); if (within > 0.5 && texture2D(tFolk, vUv).a > 0.5) dist = 0.0;
+      vec2 a = vec2(atan(r.x, r.z), r.y / max(length(r.xz), 0.25));
+      for (int i = 0; i < 8; i++) {
+        float D = 2.2 * pow(1.55, float(i)); if (dist < D) break; if (D < max(from, within * 6.0)) continue; float cell = 0.55 + float(i) * 0.10, n = max(3.0, floor(6.2831853 * D / cell)), k = n / 6.2831853;
+        vec2 g = a * k; g.y += time * (1.05 + 0.12 * float(i % 3)) / cell; g.x += sin(time * 0.35 + float(i) * 2.1 + g.y * 0.25) * 0.35; vec2 id = floor(g), f = fract(g) - 0.5; id.x = mod(id.x, n);
+        float r1 = h2(id + float(i) * 17.3), r2 = h2(id * 1.31 + 4.7), r3 = h2(id * 0.77 + 8.1); vec2 o = (vec2(r1, r2) - 0.5) * 0.7 + 0.08 * vec2(sin(time * 1.3 + r1 * 40.0), cos(time * 1.1 + r2 * 40.0));
+        float size = (0.007 + 0.010 * r3) / cell, blur = max(1.2 * D / res / cell, size * (i < 2 ? 0.9 : 0.4)), d = length(f - o); sum += smoothstep(size + blur, max(size - blur, 0.0), d) * min(1.0, size / blur * 1.4) * (i < 2 ? 0.45 : 0.85) * step(r1 * 0.5 + r3 * 0.5, 0.72);
+      }
+      gl_FragColor = vec4(mix(texture2D(tDiffuse, vUv).rgb, vec3(0.97, 0.98, 1.0) * bright, min(sum, 0.9) * (1.0 - smoothstep(0.8, 1.6, abs(a.y)))), 1.0);
+    }`, { tDiffuse: { value: null }, tDepth: { value: null }, inv: { value: new THREE.Matrix4() }, eye: { value: new THREE.Vector3() }, time: { value: 0 }, bright: { value: 1 }, res: { value: 1000 }, from: { value: 0 }, tScene: { value: null }, tFolk: { value: null }, within: roomView.inside });
+  bright = 1; from = 0; /** the picture of the people (LivePass) */ folk: THREE.Texture | null = null;
+  constructor(private source: DepthRenderPass, private camera: THREE.PerspectiveCamera) { super(); this.enabled = false; }
+  override setSize(_w: number, h: number) { this.m.uniforms.res.value = h; }
+  override render(renderer: THREE.WebGLRenderer, writeBuffer: THREE.WebGLRenderTarget, readBuffer: THREE.WebGLRenderTarget, dt: number) {
+    const u = this.m.uniforms, c = this.camera; this.t += Math.min(dt, 0.1); u.time.value = this.t; u.tDiffuse.value = readBuffer.texture; u.tDepth.value = this.source.rt.depthTexture; u.bright.value = this.bright; u.from.value = this.from; u.tScene.value = this.source.rt.texture; u.tFolk.value = this.folk;
+    u.inv.value.multiplyMatrices(c.matrixWorld, c.projectionMatrixInverse); u.eye.value.setFromMatrixPosition(c.matrixWorld);
+    this.quad.material = this.m; renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer); this.quad.render(renderer);
+  }
+}
+
+/** While the camera rests, frames shifted by parts of a pixel are averaged: edges, leaves and shadow rims settle into a clean picture. */
+export class SettlePass extends Pass {
+  private a = new THREE.WebGLRenderTarget(4, 4, { depthBuffer: false, type: THREE.HalfFloatType });
+  private b = this.a.clone();
+  private quad = new FullScreenQuad();
+  private mixer = raw(`uniform sampler2D now, past, marks; uniform float k; varying vec2 vUv; void main(){ float m = texture2D(marks, vUv).a, leaf = step(0.35, m) * step(m, 0.75); gl_FragColor = vec4(mix(texture2D(past, vUv).rgb, texture2D(now, vUv).rgb, max(k, leaf * 0.16)), 1.0); }`, { marks: { value: null }, now: { value: null }, past: { value: null }, k: { value: 1 } });
+  private show = raw(`uniform sampler2D t; varying vec2 vUv; void main(){ gl_FragColor = vec4(texture2D(t, vUv).rgb, 1.0); }`, { t: { value: null } });
+  private last = new THREE.Matrix4(); private lastP = new THREE.Matrix4(); still = 0;
+  constructor(private camera: THREE.PerspectiveCamera, private marks: () => THREE.Texture) { super(); }
+  override setSize(w: number, h: number) { this.a.setSize(w, h); this.b.setSize(w, h); this.still = 0; }
+  /** before drawing: is the view at rest? then shift it by part of a pixel */
+  begin(w: number, h: number) {
+    const c = this.camera; c.updateMatrixWorld(); if (c.view) c.clearViewOffset();
+    let moved = 0; for (let i = 0; i < 16; i++) moved = Math.max(moved, Math.abs(c.matrixWorld.elements[i] - this.last.elements[i]) * (i > 11 ? 0.02 : 1), Math.abs(c.projectionMatrix.elements[i] - this.lastP.elements[i]));
+    this.still = moved > 2e-5 ? 0 : this.still + 1; this.last.copy(c.matrixWorld); this.lastP.copy(c.projectionMatrix);
+    if (!this.still) return;
+    const halton = (i: number, b: number) => { let f = 1, r = 0; while (i) { f /= b; r += f * (i % b); i = Math.floor(i / b); } return r; }, i = this.still % 32 + 1;
+    c.setViewOffset(w, h, halton(i, 2) - 0.5, halton(i, 3) - 0.5, w, h);
+  }
+  end() { if (this.camera.view) this.camera.clearViewOffset(); }
+  override render(renderer: THREE.WebGLRenderer, writeBuffer: THREE.WebGLRenderTarget, readBuffer: THREE.WebGLRenderTarget) {
+    const m = this.mixer.uniforms; m.now.value = readBuffer.texture; m.marks.value = this.marks(); m.past.value = this.b.texture; m.k.value = this.still ? Math.max(1 / 24, 1 / (this.still + 1)) : 1;
+    this.quad.material = this.mixer; renderer.setRenderTarget(this.a); this.quad.render(renderer);
+    this.show.uniforms.t.value = this.a.texture; this.quad.material = this.show; renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer); this.quad.render(renderer);
+    [this.a, this.b] = [this.b, this.a];
+  }
+}

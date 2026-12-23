@@ -1,0 +1,23 @@
+# 可走进的校园：现状（2026-12-23）
+室内（light）、室外（outdoor）、行走（walk）三部分都已并入 src/，桌面版（Desktop/太和中学网站）已更新，`diff -rq dist 桌面/3d` 一致。
+并入前的备份：_merge_backup/src_before_walk、src_before_light、src_before_outdoor。_team/light、_team/outdoor、_team/walk 是合并前的旧副本，仅供查阅。
+
+结构
+- plan.ts 按每栋楼的真实门窗分房间 → shell.ts 造墙体门窗楼梯 → enter.ts 只加载近处的楼 → kit.ts 家具与室内光 → pupils.ts 师生就座。
+- 走动：core/walk.ts + core/levels.ts；家具占地来自 kit.solids()。
+- 室内像素：渲染目标 alpha 约 0.875，photoproject.ts 的 project 通道把室内颜色放进 tPaint、表面类别放进 tFine.b（重打光着色器已用满 16 个贴图单元，新增贴图前先腾位）。
+- 夜灯 core/lamplight.ts；车流 world/traffic.ts + vehicles.ts；雪地清扫的路 world/ways.ts。
+- 帧率：main.ts due() 高刷屏隔帧画；renderer.ts pace() 连续低于约 34 帧时降低分辨率，最低到标准清晰度。
+
+检查：node scripts/check-plans.mjs（无 FAIL）；_team/snap.mjs 无头浏览器截图；从楼外按键走进新教学楼三楼、综合楼三楼、教学楼二层外廊均走通。
+已知不足：圆形楼体、部分塔楼不能进；触屏操作未在真机上试过；首次打开约 15–28 秒，主要是着色器编译。
+推测内容：楼内格局、房间用途与门牌、校服样式、人物长相、街上车辆。
+部署：bash scripts/deploy_site.sh，再 diff -rq。
+
+精修与真实性修正（2026-12-23）
+- 新文件：world/closeup.ts（近景细节，52 m 内且视点低于 7 m 或步行时显示）、world/fittings.ts（灯、长椅、垃圾桶、伸缩门、隔扇门、参考图替身）、world/boards.ts（走廊印刷物）。改动前备份：_merge_backup/src_before_fine。
+- flow/成图 是 AI 图，不能当建模依据：黑灯笼、石狮、银色伸缩门都是它编的。以 flow/参考/*-photo.jpg 和 research/ 的实拍为准：庭院灯=白杆金臂玉兰灯；西门花坛=绿篱圈+土+一棵圆冠灌木；伸缩门=黑色尖头。
+- AI 图里有而现实没有的东西，加进 fittings.ts 的 pictured，否则会被印到模型上。
+- photoproject.ts 的着色器写在一行里：行尾加 // 会注释掉后面的代码（曾因此丢掉调色，画面整体变假）。只用 /* */。
+- 地砖偶发变黑：未能复现，怀疑是 GPU 画布丢底色，已改用内存画布；scripts/check-textures.mjs 可多次加载比对。
+- 改画面后必须与旧版同机位对比，不能只看新图。

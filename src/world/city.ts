@@ -1,0 +1,185 @@
+import * as THREE from 'three';
+import { Batch, mat4 } from '../core/batch';
+import { std, globalUniforms } from '../core/materials';
+import { seed, rand, rr, pick, T } from '../core/textures';
+import { tower, bmats, building, hipRoof, towerDetail } from './buildings';
+import { CAMPUS_POLY, wx, wz } from './layout';
+
+/**
+ * Surrounding 太和县城, traced from the satellite mosaic: high-rise compounds to the
+ * north-west and north, six-storey slabs to the east, dense low-rise with blue steel and
+ * red tile roofs to the south, and a procedural ring beyond the surveyed tile.
+ */
+type Box = [number, number, number, number]; // survey sx0, sy0, sx1, sy1
+
+const HIGH: [number, number, number, number, number][] = [
+  // NW compound
+  [65, 0, 105, 13, 26], [115, 0, 150, 13, 24], [55, 38, 100, 53, 26], [107, 35, 150, 50, 24], [55, 80, 100, 95, 26],
+  [103, 78, 147, 93, 24], [52, 125, 97, 140, 22], [100, 125, 145, 140, 22], [50, 170, 100, 186, 18], [50, 215, 120, 233, 20],
+  // N compound west of the sports ground
+  [180, 8, 210, 24, 26], [215, 5, 250, 22, 28], [185, 45, 215, 62, 24], [240, 45, 275, 62, 26], [180, 80, 220, 97, 24],
+  [235, 80, 275, 97, 26], [175, 117, 215, 135, 22], [225, 117, 270, 135, 24],
+];
+const MID: [number, number, number, number, number, string][] = [
+  [156, 176, 186, 220, 6, 'cityC'], [196, 187, 220, 206, 1, 'cityA'], [226, 214, 262, 230, 4, 'cityD'], [224, 240, 262, 254, 4, 'cityB'], [226, 162, 262, 182, 3, 'cityB'],
+  [226, 186, 262, 206, 4, 'cityD'], [268, 234, 321, 245.5, 6, 'cityA'], [326, 232, 348, 245, 3, 'cityB'], [350, 224, 395, 237, 6, 'cityA'], [326, 200, 392, 212, 5, 'cityC'],
+  [340, 170, 378, 181, 3, 'cityB'], [382, 166, 398, 176, 2, 'cityD'], [82, 246, 110, 259, 3, 'cityD'], [52, 245, 78, 257, 3, 'cityD'],
+];
+
+const KEEP_OUT: Box[] = [
+  [-9, -2000, 33, 2000],        // 国泰路
+  [393, -2000, 421, 332],       // 观音堂街
+  [24, 155, 160, 165],          // compound road
+  [146, -2000, 163, 152],       // lane between compounds
+  [100, 250, 400, 271],         // north lane
+  [279, 0, 401, 152],           // sports ground
+  [24, 398, 180, 424], [180, 414, 356, 446], [356, 434, 760, 478], [355, 324, 410, 362], [346, 356, 368, 800],
+  [-2000, 293, -6, 307], [-2000, 53, -6, 67], [401, 193, 2000, 207], [401, 33, 2000, 47],
+];
+
+function inPoly(x: number, y: number, poly: [number, number][]) {
+  let c = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, yi] = poly[i], [xj, yj] = poly[j];
+    if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c;
+  }
+  return c;
+}
+
+export function buildCity(root: THREE.Group) {
+  const near = new Batch(), far = new Batch();
+  const M = bmats();
+  seed(2026);
+  const roofs = {
+    blue: std({ color: 0x3f6fa6, roughness: 0.45, metalness: 0.35 }),
+    red: std({ color: 0xa4462e, roughness: 0.7, map: T.roofTiles('grey').map }),
+    grey: std({ map: T.roofTiles('grey').map, color: 0xb0b0b0, roughness: 0.85 }),
+  };
+  roofs.blue.name = 'cityroof_blue'; roofs.red.name = 'cityroof_red'; roofs.grey.name = 'cityroof_grey';
+  const placed: Box[] = [];
+  const hit = (bx: Box, pad = 2) => placed.some(p => bx[0] < p[2] + pad && bx[2] > p[0] - pad && bx[1] < p[3] + pad && bx[3] > p[1] - pad)
+    || KEEP_OUT.some(k => bx[0] < k[2] && bx[2] > k[0] && bx[1] < k[3] && bx[3] > k[1])
+    || [[bx[0], bx[1]], [bx[2], bx[1]], [bx[0], bx[3]], [bx[2], bx[3]], [(bx[0] + bx[2]) / 2, (bx[1] + bx[3]) / 2]].some(([x, y]) => inPoly(x, y, CAMPUS_POLY))
+    || (bx[0] < 372 && bx[2] > 346 && bx[1] < 445 && bx[3] > 336); // street bend by the SE corner
+  // faded massing silhouettes: plain matte volumes washed toward the haze colour
+  const sil = new THREE.MeshStandardMaterial({ color: 0xaab1b7, roughness: 1, envMapIntensity: 1 });
+  sil.onBeforeCompile = (sh) => {
+    sh.fragmentShader = sh.fragmentShader.replace('#include <fog_fragment>', '#include <fog_fragment>\n#ifdef USE_FOG\n gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, 0.3);\n#endif');
+  };
+  sil.customProgramCacheKey = () => 'silhouette';
+  const PAL = [0xd8cfbd, 0xcbb597, 0xb9bcbc, 0xe2dccd, 0xb98d73, 0xc9c2b4, 0xd6c3a2, 0xa9adab].map((hex, i) => {
+    const m = new THREE.MeshStandardMaterial({ color: hex, roughness: 0.92, envMapIntensity: 1 });
+    m.name = 'city_' + i;
+    m.onBeforeCompile = (sh) => {
+      sh.uniforms.uNight = globalUniforms.uNight;
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vCp; varying vec3 vCn;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvCp = (modelMatrix * vec4(position, 1.0)).xyz; vCn = normalize(mat3(modelMatrix) * normal);');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+        varying vec3 vCp; varying vec3 vCn; uniform float uNight; float cityGlass = 0.0; vec3 cityLit = vec3(0.0);
+        float ch(vec2 p){ return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }`)
+        .replace('#include <color_fragment>', `#include <color_fragment>
+        if (abs(vCn.y) < 0.5) {
+          bool sideX = abs(vCn.x) > abs(vCn.z);
+          vec2 q = vec2(sideX ? vCp.z : vCp.x, vCp.y) / vec2(3.3, 3.0);
+          vec2 id = floor(q), f = fract(q), aa = fwidth(q) + 1e-4;
+          float wide = ch(vec2(id.x, sideX ? 1.0 : 2.0)) < 0.5 ? 0.18 : 0.27;
+          vec2 a = smoothstep(vec2(wide, 0.3) - aa, vec2(wide, 0.3) + aa, f) * (1.0 - smoothstep(vec2(1.0 - wide, 0.82) - aa, vec2(1.0 - wide, 0.82) + aa, f));
+          float win = a.x * a.y * step(1.0, id.y + 1.0);
+          float mull = 1.0 - smoothstep(0.012, 0.012 + aa.x, abs(f.x - 0.5));
+          float fade = 1.0 - clamp(max(aa.x, aa.y) * 1.6 - 0.35, 0.0, 1.0);
+          float r = ch(id + floor(vCp.xz * 0.02));
+          float dirt = 0.93 + 0.07 * ch(floor(vec2(q.x * 6.0, 1.0)));
+          diffuseColor.rgb *= dirt * (1.0 - 0.1 * (1.0 - smoothstep(0.0, 0.05 + aa.y, f.y)));
+          diffuseColor.rgb *= 0.86 + 0.14 * smoothstep(0.0, 5.0, vCp.y);
+          vec3 glass = mix(vec3(0.07, 0.09, 0.1), vec3(0.3, 0.33, 0.33), r * r);
+          glass = mix(glass, diffuseColor.rgb * 1.1, mull * 0.8);
+          cityGlass = win * mix(0.55, 1.0, fade);
+          diffuseColor.rgb = mix(diffuseColor.rgb, glass, cityGlass * 0.9);
+          float home = ch(id * 1.7 + 3.0), tone = ch(id * 2.3 + 11.0), drape = ch(id * 3.1 + 5.0); // some at home, each with lamps of its own, many behind curtains
+          vec3 lampC = tone < 0.5 ? vec3(1.0, 0.70, 0.38) : tone < 0.82 ? vec3(1.0, 0.86, 0.66) : tone < 0.95 ? vec3(0.80, 0.92, 1.0) : vec3(0.42, 0.55, 0.85);
+          float cloth = drape < 0.45 ? 0.55 + 0.12 * sin(f.x * 70.0) * fade : drape < 0.7 && f.x < 0.5 ? 0.5 : 1.0, glowIn = mix(1.0, 0.72 + 0.5 * smoothstep(0.3, 0.8, f.y), fade);
+          cityLit = win * step(0.66, home) * uNight * lampC * cloth * glowIn * (0.45 + 0.75 * ch(id * 1.3 + 7.0)) * (1.0 - mull * 0.85 * fade);
+        }`)
+        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.25, cityGlass);')
+        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += cityLit * 1.05;')
+        .replace('#include <fog_fragment>', '#include <fog_fragment>\n#ifdef USE_FOG\n gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, 0.1);\n#endif');
+    };
+    m.customProgramCacheKey = () => 'citywin';
+    return m;
+  });
+  const silTop = sil.clone(); silTop.color.set(0x9aa1a7); silTop.onBeforeCompile = sil.onBeforeCompile; silTop.customProgramCacheKey = () => 'silhouette';
+  const put = (bx: Box, floors: number, style: string, _roofKind?: 'blue' | 'red' | 'grey' | 'flat') => {
+    placed.push(bx);
+    const [sx0, sy0, sx1, sy1] = bx;
+    const x = wx((sx0 + sx1) / 2), z = wz((sy0 + sy1) / 2), w = sx1 - sx0, d = sy1 - sy0;
+    const H = floors * (style === 'shop' ? 4 : 3);
+    const target = Math.hypot(x, z) > 560 ? far : near;
+    target.add(new THREE.BoxGeometry(w, H, d), pick(PAL), mat4(x, H / 2, z));
+    target.add(new THREE.BoxGeometry(w + 0.4, 0.8, d + 0.4), silTop, mat4(x, H + 0.4, z), { cast: false });
+    if (floors > 10) target.add(new THREE.BoxGeometry(w * 0.4, 3.6, d * 0.45), silTop, mat4(x, H + 1.8, z), { cast: false });
+    if (target !== near) return;
+    // pitched blue steel / red tile roofs on the old low-rise town, as in the aerial footage
+    if (_roofKind && _roofKind !== 'flat' && floors <= 5) hipRoof(near, roofs[_roofKind], x, H + 0.8, z, w + 0.6, d + 0.6, Math.min(w, d) * 0.22);
+    else towerDetail(near, x, z, w, d, floors, style === 'shop' ? 4 : 3, style !== 'shop', 0);
+    if (style === 'shop') { // shopfront awnings and signboards
+      const sign = std({ color: pick([0xb3140e, 0x1d4f9a, 0xe8b020, 0x2a7a3a]), roughness: 0.5, snow: 0 });
+      near.add(new THREE.BoxGeometry(w - 0.6, 0.9, 0.12), sign, mat4(x, 4.6, z + d / 2 + 0.1), { cast: false });
+      near.add(new THREE.BoxGeometry(w - 0.6, 0.06, 1.4), M.darkRail, mat4(x, 3.6, z + d / 2 + 0.7, 0, 1, 1, 1, 0.12), { cast: false });
+    }
+  };
+
+  for (const [a, b2, c, d, f] of HIGH) put([a, b2, c, d], f, pick(['cityA', 'cityA', 'cityC']));
+  for (const [a, b2, c, d, f, st] of MID) put([a, b2, c, d], f, st, f <= 3 ? pick(['blue', 'grey']) : 'flat');
+  // east six-storey slabs (rows E–W)
+  for (let y = 20; y <= 320; y += 44) for (const [x0, x1] of [[423, 466], [471, 512]]) if (!hit([x0, y - 6, x1, y + 6])) put([x0, y - 6, x1, y + 6], 6, pick(['cityA', 'cityD']), 'flat');
+  // dense low-rise fill: south, south-east, south-west, beyond the tile
+  // dense fill laid out in rows of blocks separated by narrow lanes, like the old town
+  const fill = (area: Box, _n: number, fl: [number, number], styles: string[], roofsP: ('blue' | 'red' | 'grey' | 'flat')[], occ = 0.86) => {
+    for (let y = area[1]; y < area[3]; ) {
+      const d = rr(9, 14);
+      for (let x = area[0] + rr(0, 4); x < area[2]; ) {
+        const w = rr(9, 26);
+        const bx: Box = [x, y, Math.min(x + w, area[2]), y + d];
+        if (bx[2] - bx[0] > 6 && rand() < occ && !hit(bx, 0.8)) put(bx, Math.round(rr(fl[0], fl[1])), pick(styles), pick(roofsP));
+        x += w + rr(1.5, 4);
+      }
+      y += d + rr(3, 7);
+    }
+  };
+  fill([30, 404, 600, 620], 0, [2, 5], ['cityB', 'cityD', 'shop', 'old', 'cityA', 'cityC'], ['blue', 'blue', 'red', 'grey', 'flat']);
+  fill([360, 336, 600, 404], 0, [2, 4], ['cityB', 'cityD', 'old'], ['red', 'red', 'blue', 'grey']);
+  fill([-320, -250, -10, 760], 0, [4, 8], ['cityA', 'cityB', 'cityC', 'shop', 'cityD'], ['flat', 'blue', 'grey'], 0.7);
+  fill([515, -250, 800, 336], 0, [5, 8], ['cityA', 'cityD', 'cityC'], ['flat', 'blue', 'grey'], 0.7);
+  fill([30, 620, 800, 800], 0, [3, 7], ['cityB', 'cityD', 'old', 'shop'], ['blue', 'red', 'flat'], 0.75);
+  fill([160, -260, 400, -10], 0, [5, 9], ['cityA', 'cityC', 'cityD'], ['flat', 'grey'], 0.6);
+  fill([-320, -420, 800, -260], 0, [6, 12], ['cityA', 'cityC', 'cityD'], ['flat'], 0.55);
+
+  // high-rise clusters further out (skyline)
+  const clusters = [
+    { cx: 600, cy: -260, n: 10, f: [22, 32] }, { cx: 180, cy: -320, n: 12, f: [22, 33] }, { cx: -200, cy: -260, n: 10, f: [20, 30] },
+    { cx: -380, cy: 360, n: 8, f: [16, 26] }, { cx: 820, cy: 420, n: 10, f: [18, 28] }, { cx: 360, cy: 900, n: 8, f: [16, 26] },
+    { cx: -420, cy: 900, n: 8, f: [14, 22] }, { cx: 980, cy: 60, n: 10, f: [20, 30] },
+  ];
+  for (const c of clusters) {
+    for (let i = 0, tries = 0; i < c.n && tries < 300; tries++) {
+      const slab = rand() < 0.4;
+      const w = slab ? rr(40, 60) : rr(18, 26), d = slab ? rr(13, 16) : rr(16, 22);
+      const sx = c.cx + rr(-150, 150), sy = c.cy + rr(-120, 120);
+      const bx: Box = [sx, sy, sx + w, sy + d];
+      if (hit(bx, 8)) continue;
+      put(bx, Math.round(rr(c.f[0], c.f[1]) * (slab ? 0.7 : 1)), pick(['cityA', 'cityA', 'cityC', 'cityD']));
+      i++;
+    }
+  }
+  // distant haze silhouettes
+  const hazeMat = std({ color: 0xbfc6cc, roughness: 0.9 });
+  for (let i = 0; i < 180; i++) {
+    const a = rand() * Math.PI * 2, r = rr(1100, 1900);
+    const w = rr(20, 50), h = rr(20, 90);
+    far.add(new THREE.BoxGeometry(w, h, rr(15, 30)), hazeMat, mat4(Math.cos(a) * r, h / 2, Math.sin(a) * r, rand() * 3), { cast: false });
+  }
+  const nearG = near.build('city-near'), farG = far.build('city-far');
+  farG.traverse(o => { (o as THREE.Mesh).castShadow = false; });
+  root.add(nearG, farG);
+  void M; void building; void tower; void hipRoof; void roofs;
+}

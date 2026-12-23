@@ -1,0 +1,102 @@
+/**
+ * Real plan of 安徽省太和中学 (太和县城关镇观音堂街97号), measured from a Google z20
+ * satellite mosaic (0.125 m/px, WGS84) with the Baidu campus outline, and checked against
+ * drone footage on 抖音 / B站 (see research/README.md).
+ *
+ * "Survey" coordinates (sx, sy) are metres in that image: sx east, sy south.
+ * World coordinates: x = sx - OX (east), z = sy - OY (south), y up.
+ */
+
+export const OX = 215, OY = 330;
+export const wx = (sx: number) => sx - OX;
+export const wz = (sy: number) => sy - OY;
+export const W = (sx: number, sy: number): [number, number] => [sx - OX, sy - OY];
+
+/** Baidu AOI outline of the campus (survey metres, simplified). */
+export const CAMPUS_POLY: [number, number][] = [
+  [36, 262], [55, 262], [82, 268], [114, 268], [114, 253], [151, 253], [152, 236], [221, 236], [221, 262], [264, 262],
+  [268, 247], [322, 247], [324, 246], [386, 246], [399, 243], [399, 324], [392, 332], [372, 327], [340, 332], [308, 347], [359, 354],
+  [352, 436], [341, 437], [210, 426], [39, 405], [34, 396],
+];
+
+/**
+ * New sports ground north of campus (2025). The satellite tile shows the poured slab: round at the north
+ * end, square at the south, long grandstand on the west. A 300 m oval fits that slab exactly.
+ */
+export const TRACK = { sx: 345.5, sy: 81, straight: 52, r: 33.2, lanes: 6, laneW: 1.22, ry: Math.PI / 2 - 0.08 };
+
+/** New teaching complex (2024–2026) sits on the old track, rotated with the south street. */
+export const NEW_BLOCK = { sx: 292, sy: 391, ry: -0.112 };
+
+export type POI = {
+  id: string; name: string; sub?: string; desc: string;
+  target: [number, number, number];   // look-at (world)
+  cam: [number, number, number];      // camera position (world)
+  label?: [number, number, number];   // floating label anchor (world)
+  fov?: number;
+};
+
+const p = (sx: number, y: number, sy: number): [number, number, number] => [sx - OX, y, sy - OY];
+
+export const POIS: POI[] = [
+  {
+    id: 'overview', name: '校园全景', sub: 'Panorama',
+    desc: '安徽省太和中学，位于太和县城关镇观音堂街97号，1938年建校，校训“求真 务实 奋进”。校园西临国泰路，东接观音堂街，北面是2025年新建的运动场。',
+    target: [10, 0, -10], cam: [-130, 170, 190],
+  },
+  {
+    id: 'westgate', name: '西大门', sub: '2025年10月启用',
+    desc: '面向国泰路的新校门：两座白色方塔，嵌黑色竖向格栅，顶上是金属框架；白色横梁上是红色校名“安徽省太和中学”。门前铺黄色网格线。',
+    target: p(50, 8, 337), cam: p(-3, 8, 324), label: p(48, 18, 337),
+  },
+  {
+    id: 'zonghe', name: '综合楼', sub: '公园北侧',
+    desc: '公园北面的灰色大楼，顶层南面是一整条通长的蓝色玻璃带，右上角有金色楼名。楼前是大片硬质场地，隔树林与公园相望。',
+    target: p(196, 9, 256), cam: p(214, 23, 306), label: p(194, 28, 250),
+  },
+  {
+    id: 'lake', name: '状元湖', sub: '老城护城河遗迹',
+    desc: '太和老城护城河的一段遗迹。三孔白石拱桥由西向东横跨湖面，把水面分成南北两片；北池中有绿瓦六角亭，以曲折栈桥连到东北岸；南池东南岸是弧形的绿瓦红柱长廊，中段升起重檐亭。',
+    target: p(138, 0, 325), cam: p(117, 29, 375), label: p(138, 9, 320),
+  },
+  {
+    id: 'park', name: '公园 · 喷泉', sub: '湖东北侧',
+    desc: '湖东北面的公园：密林、修剪过的绿篱和圆形喷泉。小径向北通往综合楼，向南通往集会广场，向西通往状元湖拱桥。',
+    target: p(205.5, 3, 300), cam: p(208, 9, 331), label: p(206, 8, 303),
+  },
+  {
+    id: 'dome', name: '科技楼', sub: '屋顶天文台',
+    desc: '喷泉以东的五层楼，屋顶东南角是银色的天文观测圆顶。东面朝向教学楼院落，底层石材门厅上是金色“科技楼”三字；西面中段为白色墙面。',
+    target: p(266, 8, 301), cam: p(325, 5.6, 299), fov: 52, label: p(254, 30, 311),
+  },
+  {
+    id: 'teaching', name: '教学楼', sub: '主楼 · 北翼 · 南翼',
+    desc: '主楼中央开有贯通的大门洞，两侧是玻璃幕墙，右侧是金色竖排“教学楼”三字；北翼六层，外廊朝向院落，挂着竖幅标语；南翼三层，檐口一圈红底标语。院中立着托金球的不锈钢雕塑。',
+    target: p(328, 8.5, 298), cam: p(271, 2, 298.5), fov: 52, label: p(334, 28, 298),
+  },
+  {
+    id: 'plaza', name: '集会广场', sub: '升旗 · 集会',
+    desc: '教学楼南翼与科技楼南面的大片硬质广场，是升旗和年级集会的地方。南边是新教学楼。',
+    target: p(290, 4, 336), cam: p(207, 20, 344), label: p(290, 6, 338),
+  },
+  {
+    id: 'newblock', name: '新教学楼', sub: '2024–2026 建成',
+    desc: '建在原老操场位置上的新教学楼：两组U形楼对合成回字形，五层，灰色仿石材立面，宽壁柱、阳台栏杆，连廊顶上有山花。',
+    target: p(292, 10, 392), cam: p(214, 40, 452), label: p(292, 24, 392),
+  },
+  {
+    id: 'eastgate', name: '东大门', sub: '观音堂街',
+    desc: '校园北路东端的传统牌楼式大门，面向观音堂街：朱红柱，重檐橙色琉璃瓦，两层屋檐之间嵌着LED字幕屏，中间是蓝底金字“太和中学”匾额；两侧八字墙上写着“以人为本”“自主发展”。',
+    target: p(389, 6, 256), cam: p(420, 11, 262), label: p(389, 17, 256),
+  },
+  {
+    id: 'track', name: '新运动场', sub: '2025年暑期建设',
+    desc: '校园北面的新运动场。场地轮廓、西侧长看台按卫星图建模；卫星图拍摄时跑道尚未铺设，跑道和草坪的样式是推测的。',
+    target: p(343, 0, 80), cam: p(352, 78, 186), label: p(343, 6, 81),
+  },
+  {
+    id: 'oldhall', name: '花戏楼', sub: '太和山西会馆 · 1836',
+    desc: '清道光十六年（1836）旅居太和的山西商人所建，太和县县级文物保护单位，位于校园北路北侧。正中是橙色琉璃瓦硬山殿：青砖墙、圆窗、红门；东西两侧是平顶矮厅，檐口镶一圈橙瓦。',
+    target: p(299, 3, 253), cam: p(262, 11, 262.5), label: p(299, 12, 252),
+  },
+];

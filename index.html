@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>安徽省太和中学 · 三维校园全景</title>
+  <link rel="stylesheet" href="./src/style.css" />
+</head>
+<body>
+  <div id="app"></div>
+
+  <div id="loader">
+    <div class="ld-seal">太中</div>
+    <h1 class="ld-title">安徽省太和中学</h1>
+    <p class="ld-sub">三维校园全景 · 始建于一九三八年</p>
+    <div class="ld-bar"><i id="ld-fill"></i></div>
+    <p class="ld-step" id="ld-step">正在铺设校园地面…</p>
+  </div>
+
+  <header id="brand" class="ui hidden">
+    <div class="seal">太中</div>
+    <div>
+      <h1>安徽省太和中学</h1>
+      <p>求真 · 务实 · 奋进 <span>｜ 观音堂街97号 · 1938</span></p>
+    </div>
+  </header>
+
+  <aside id="controls" class="ui hidden">
+    <div class="row">
+      <label>时辰</label>
+      <input id="time" type="range" min="5.4" max="21" step="0.05" value="14" />
+      <output id="time-out">14:00</output>
+    </div>
+    <div class="row chips" id="time-presets">
+      <button data-t="6.4">晨曦</button><button data-t="11.5">正午</button><button data-t="17.2">黄昏</button><button data-t="20.2">夜色</button>
+    </div>
+    <div class="row chips" id="season">
+      <label>时节</label>
+      <button data-s="summer">盛夏</button><button data-s="autumn" class="on">金秋</button><button data-s="winter">瑞雪</button>
+    </div>
+    <div class="row chips">
+      <a id="home" href="../index.html">← 返回首页</a>
+    </div>
+    <div class="row chips go">
+      <button id="photo" title="把实景质感的图铺到三维校园上">实景质感</button>
+      <button id="walk" title="以学生视角在校园里走动">步行游览</button>
+      <button id="enter" title="走进教学楼北翼的教室">进入教室</button>
+    </div>
+    <div class="row chips">
+      <button id="tour">▶ 自动漫游</button>
+      <button id="labels" class="on">标注</button>
+      <button id="sound" title="水声、鸟鸣、脚步声（合成音）">声音</button>
+      <button id="quality">画质</button>
+      <button id="shot" title="保存当前画面">截图</button>
+      <button id="fs" title="全屏">⛶</button>
+    </div>
+  </aside>
+
+  <section id="card" class="ui hidden">
+    <p class="sub" id="card-sub"></p>
+    <h2 id="card-title"></h2>
+    <p id="card-desc"></p>
+  </section>
+
+  <nav id="spots" class="ui hidden"></nav>
+  <nav id="rooms" class="hidden"></nav>
+  <div id="walk-hud" class="hidden">
+    <div class="keys"><b>W A S D</b> 行走 <i></i> <b>鼠标</b> 转向 <i></i> <b>Shift</b> 快走 <i></i> <b>Esc</b> 释放鼠标</div>
+    <p id="walk-lock">点击画面开始（锁定鼠标）</p>
+    <button id="walk-exit">返回空中视角</button>
+  </div>
+  <div id="crosshair" class="hidden"></div>
+  <div id="fade"><p id="fade-msg"></p></div>
+  <div id="tags"></div>
+  <p id="note" class="ui hidden">校园布局按卫星图和实景影像整理，表面质感为 AI 效果图，不是实拍 · 拖动环视，滚轮缩放，右键平移</p>
+
+  <script type="module" src="./src/main.ts"></script>
+</body>
+</html>

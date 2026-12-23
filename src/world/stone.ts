@@ -1,0 +1,64 @@
+import * as THREE from 'three';
+import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { std } from '../core/materials';
+import { canvas, toTex, heightToNormal } from '../core/textures';
+
+/* Stone work for the lake, the bridge and the fountain. Joints, chips and dirt are in the colour map, because the relit
+   picture takes its shape from the geometry and only its colour from the material. */
+const hash = (x: number, y: number, k = 0) => { const v = Math.sin(x * 127.1 + y * 311.7 + k * 74.7) * 43758.5453; return v - Math.floor(v); };
+const wrap = (a: number, n: number) => ((a % n) + n) % n;
+/** tileable value noise, n cells across */
+const vnoise = (u: number, v: number, n: number, k = 0) => { const x = u * n, y = v * n, i = Math.floor(x), j = Math.floor(y), s = (t: number) => t * t * (3 - 2 * t), fx = s(x - i), fy = s(y - j), h = (a: number, b: number) => hash(wrap(a, n), wrap(b, n), k); return (h(i, j) * (1 - fx) + h(i + 1, j) * fx) * (1 - fy) + (h(i, j + 1) * (1 - fx) + h(i + 1, j + 1) * fx) * fy; };
+const fractal = (u: number, v: number, n: number, o: number, k = 0) => { let a = 0.5, s = 0, w = 0; for (let i = 0; i < o; i++) { s += a * vnoise(u, v, n << i, k + i); w += a; a *= 0.55; } return s / w; };
+function paint(S: number, f: (u: number, v: number) => [number, number, number, number]) {
+  const { c, g } = canvas(S), hc = canvas(S), im = g.createImageData(S, S), hm = hc.g.createImageData(S, S);
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) { const [r, gr, b, h] = f(x / S, y / S), o = (y * S + x) * 4; im.data[o] = r; im.data[o + 1] = gr; im.data[o + 2] = b; hm.data[o] = hm.data[o + 1] = hm.data[o + 2] = h * 255; im.data[o + 3] = hm.data[o + 3] = 255; }
+  g.putImageData(im, 0, 0); hc.g.putImageData(hm, 0, 0); return { map: toTex(c), normal: toTex(heightToNormal(hc.c, 2.2), { srgb: false }) };
+}
+/** irregular rubble with recessed mortar; one tile = 2 m */
+function rubble() {
+  const N = 5; return paint(512, (u, v) => {
+    let d1 = 9, d2 = 9, id = 0; const wu = u + (vnoise(u, v, 12, 3) - 0.5) * 0.02, wv = v + (vnoise(u, v, 12, 4) - 0.5) * 0.02, x = wu * N, y = wv * N * 1.5;
+    for (let j = Math.floor(y) - 1; j <= Math.floor(y) + 1; j++) for (let i = Math.floor(x) - 1; i <= Math.floor(x) + 1; i++) { const a = wrap(i, N), b = wrap(j, N * 1.5 | 0), px = i + 0.15 + 0.7 * hash(a, b, 1), py = j + 0.15 + 0.7 * hash(a, b, 2), d = Math.max(Math.abs(px - x), Math.abs(py - y)) * 0.6 + Math.hypot(px - x, py - y) * 0.4; if (d < d1) { d2 = d1; d1 = d; id = hash(a, b, 5); } else if (d < d2) d2 = d; }
+    const e = THREE.MathUtils.smoothstep(d2 - d1, 0.03, 0.17), f = fractal(u, v, 10, 4, 9), l = (0.62 + 0.38 * id) * (0.72 + 0.5 * f), warm = hash(id * 91, 3), k = 0.28 + 0.72 * e; return [186 * l * k * (0.96 + 0.1 * warm), 178 * l * k, 163 * l * k * (1.05 - 0.14 * warm), e * 0.8 + f * 0.2];
+  });
+}
+/** dressed granite, bush-hammered: salt and pepper with faint streaks; one tile = 1.2 m */
+function dressed(col: [number, number, number], grain: number, vein = 0) {
+  return paint(512, (u, v) => { const f = fractal(u, v, 6, 5, 21), p = hash(Math.floor(u * 512), Math.floor(v * 512), 7), q = vnoise(u, v, 128, 5), s = fractal(u, v * 0.999, 3, 5, 33), ve = vein * Math.pow(1 - Math.abs(2 * s - 1), 18), st = fractal(u, v, 4, 3, 51); const l = 0.86 + 0.20 * (f - 0.5) + grain * ((p - 0.5) * 0.7 + (q - 0.5)) - ve * 0.22 - Math.max(0, st - 0.62) * 0.45; return [col[0] * l, col[1] * l, col[2] * l * (1 - Math.max(0, st - 0.6) * 0.15), 0.5 + (q - 0.5) * 0.6]; });
+}
+let made: { rubble: THREE.Material; granite: THREE.Material; marble: THREE.Material; warm: THREE.Material; rock: THREE.Material; brass: THREE.Material; dark: THREE.Material } | null = null;
+export function stones() {
+  if (made) return made; const r = rubble(), g = dressed([205, 200, 190], 0.20), m = dressed([236, 232, 222], 0.05, 1), w = dressed([200, 178, 150], 0.18), k = dressed([168, 164, 154], 0.16, 1.6);
+  return (made = { rubble: std({ map: r.map, normalMap: r.normal, roughness: 0.95 }), granite: std({ map: g.map, normalMap: g.normal, roughness: 0.75 }), marble: std({ map: m.map, normalMap: m.normal, roughness: 0.5 }), warm: std({ map: w.map, normalMap: w.normal, roughness: 0.55 }), rock: std({ map: k.map, normalMap: k.normal, roughness: 0.95, vertexColors: false }), brass: std({ color: 0x9a7a3c, roughness: 0.35, metalness: 0.7 }), dark: std({ color: 0x23272a, roughness: 0.6 }) });
+}
+
+/** One block of a kerb: a profile [outwards, up] pulled from one mitred joint to the next, open joint `gap` wide. */
+export function block(ax: number, az: number, bx: number, bz: number, na: THREE.Vector2, nb: THREE.Vector2, prof: [number, number][], gap = 0.012) {
+  const L = Math.hypot(bx - ax, bz - az), t = gap / 2 / L, n = prof.length, P: number[] = [], I: number[] = [];
+  const at = (k: number, o: number, y: number) => { const x = ax + (bx - ax) * k, z = az + (bz - az) * k, nx = na.x + (nb.x - na.x) * k, nz = na.y + (nb.y - na.y) * k; P.push(x + nx * o, y, z + nz * o); };
+  for (let i = 0; i < n; i++) { const [o0, y0] = prof[i], [o1, y1] = prof[(i + 1) % n], b = P.length / 3; at(t, o0, y0); at(1 - t, o0, y0); at(1 - t, o1, y1); at(t, o1, y1); I.push(b, b + 1, b + 2, b, b + 2, b + 3); }
+  const tri = THREE.ShapeUtils.triangulateShape(prof.map(([x, y]) => new THREE.Vector2(x, y)), []);
+  for (const [k, f] of [[t, 0], [1 - t, 1]]) { const b = P.length / 3; for (const [o, y] of prof) at(k, o, y); for (const q of tri) f ? I.push(b + q[0], b + q[1], b + q[2]) : I.push(b + q[2], b + q[1], b + q[0]); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setIndex(I); return outward(g);
+}
+/** turns the faces outwards (seen from the middle of the body) and gives flat normals */
+function outward(g: THREE.BufferGeometry) {
+  g.computeBoundingBox(); const c = g.boundingBox!.getCenter(new THREE.Vector3()), p = g.attributes.position, I = g.index!.array as Uint16Array | Uint32Array, a = new THREE.Vector3(), b = new THREE.Vector3(), d = new THREE.Vector3(); let vol = 0;
+  for (let i = 0; i < I.length; i += 3) { a.fromBufferAttribute(p, I[i]).sub(c); b.fromBufferAttribute(p, I[i + 1]).sub(c); d.fromBufferAttribute(p, I[i + 2]).sub(c); vol += a.dot(b.cross(d)); }
+  if (vol < 0) for (let i = 0; i < I.length; i += 3) { const t = I[i]; I[i] = I[i + 2]; I[i + 2] = t; } const f = g.toNonIndexed(); f.computeVertexNormals(); return f;
+}
+/** a weathered lake stone: folded, hollowed, standing on a broad foot */
+export function boulder(seed: number, tall = 1) {
+  const g = mergeVertices(new THREE.IcosahedronGeometry(1, 14).deleteAttribute('uv').deleteAttribute('normal')), p = g.attributes.position, v = new THREE.Vector3();
+  const n3 = (x: number, y: number, z: number) => { const i = Math.floor(x), j = Math.floor(y), k = Math.floor(z), s = (t: number) => t * t * (3 - 2 * t), a = s(x - i), b = s(y - j), c = s(z - k), h = (q: number, r: number, w: number) => hash(q + w * 57, r + w * 131, seed); const l = (m: number) => (h(i, j, m) * (1 - a) + h(i + 1, j, m) * a) * (1 - b) + (h(i, j + 1, m) * (1 - a) + h(i + 1, j + 1, m) * a) * b; return l(k) * (1 - c) + l(k + 1) * c; };
+  for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); const q = v.clone(); const big = n3(q.x * 1.3 + 9, q.y * 1.1 + 5, q.z * 1.3 + 2), mid = n3(q.x * 2.9 + 4, q.y * 2.2, q.z * 2.9 + 8), ridge = 1 - Math.abs(2 * n3(q.x * 2.4 + 3, q.y * 5.2 + 1, q.z * 2.4) - 1), fine = n3(q.x * 8, q.y * 9, q.z * 8);
+    v.multiplyScalar(0.62 + 0.62 * big + 0.24 * (mid - 0.5) - 0.17 * ridge * ridge * ridge + 0.06 * (fine - 0.5)); v.y *= tall; const cut = 0.10; for (const [x, y, z, d] of [[0.8, 0.3, 0.5, 0.70], [-0.6, 0.5, 0.6, 0.68], [0.1, 0.55, -0.83, 0.66]]) { const o = v.x * x + v.y * y / tall + v.z * z - d - cut * (mid - 0.5); if (o > 0) v.addScaledVector(new THREE.Vector3(x, y, z), -o * 0.8); }
+    if (v.y < 0) { v.y *= 0.45; v.x *= 1.08; v.z *= 1.08; } p.setXYZ(i, v.x, v.y, v.z); }
+  g.computeVertexNormals(); return g;
+}
+export const lathe = (pts: [number, number][], n = 48, from = 0, len = Math.PI * 2) => new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), n, from, len);
+/** sharp turns stay sharp: every span of the profile gets its own ring of normals */
+export function turned(pts: [number, number][], n = 64, crease = 0.6) {
+  const out: [number, number][][] = [[pts[0]]]; for (let i = 1; i < pts.length; i++) { out[out.length - 1].push(pts[i]); if (i < pts.length - 1) { const a = Math.atan2(pts[i][1] - pts[i - 1][1], pts[i][0] - pts[i - 1][0]), b = Math.atan2(pts[i + 1][1] - pts[i][1], pts[i + 1][0] - pts[i][0]); if (Math.abs(Math.atan2(Math.sin(b - a), Math.cos(b - a))) > crease) out.push([pts[i]]); } } return out.map(s => lathe(s, n));
+}

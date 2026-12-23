@@ -1,0 +1,93 @@
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+
+/**
+ * Collects many small transformed geometries per material and merges them into one
+ * mesh per material, so a campus of thousands of parts draws in a few hundred calls.
+ *
+ * uv mode:
+ *  - 'keep'  : keep the geometry's own uvs (scaled by uvScale)
+ *  - 'box'   : world-space box projection in metres / uvScale (tiles align across parts)
+ */
+export type UVMode = 'keep' | 'box';
+type Entry = { geos: THREE.BufferGeometry[]; cast: boolean; receive: boolean };
+
+const _m = new THREE.Matrix4();
+const _q = new THREE.Quaternion();
+const _e = new THREE.Euler();
+const _s = new THREE.Vector3();
+const _p = new THREE.Vector3();
+const _n = new THREE.Vector3();
+const _v = new THREE.Vector3();
+
+export function mat4(x = 0, y = 0, z = 0, ry = 0, sx = 1, sy = 1, sz = 1, rx = 0, rz = 0) {
+  _e.set(rx, ry, rz, 'YXZ');
+  _q.setFromEuler(_e);
+  return new THREE.Matrix4().compose(_p.set(x, y, z), _q, _s.set(sx, sy, sz));
+}
+
+export class Batch {
+  private map = new Map<THREE.Material, Entry>();
+
+  add(geo: THREE.BufferGeometry, mat: THREE.Material, matrix?: THREE.Matrix4, opt: { uv?: UVMode; uvScale?: number | [number, number]; cast?: boolean; receive?: boolean; uvRot?: number } = {}) {
+    let g = geo.index ? geo.toNonIndexed() : geo.clone();
+    if (!g.attributes.uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
+    for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k);
+    if (!g.attributes.normal) g.computeVertexNormals();
+    if (matrix) g.applyMatrix4(matrix);
+    const mode = opt.uv ?? 'keep';
+    const [su, sv] = Array.isArray(opt.uvScale) ? opt.uvScale : [opt.uvScale ?? 1, opt.uvScale ?? 1];
+    const pos = g.attributes.position, nor = g.attributes.normal, uv = g.attributes.uv;
+    if (mode === 'box') {
+      const cr = Math.cos(opt.uvRot ?? 0), sr = Math.sin(opt.uvRot ?? 0);
+      for (let i = 0; i < pos.count; i++) {
+        _v.fromBufferAttribute(pos, i); _n.fromBufferAttribute(nor, i);
+        if (opt.uvRot) {
+          // project in the frame of a building rotated by uvRot about Y
+          const vx = _v.x * cr - _v.z * sr, vz = _v.x * sr + _v.z * cr; _v.x = vx; _v.z = vz;
+          const nx = _n.x * cr - _n.z * sr, nz = _n.x * sr + _n.z * cr; _n.x = nx; _n.z = nz;
+        }
+        const ax = Math.abs(_n.x), ay = Math.abs(_n.y), az = Math.abs(_n.z);
+        let u: number, v: number;
+        if (ay >= ax && ay >= az) { u = _v.x; v = _v.z; }
+        else if (ax >= az) { u = _n.x > 0 ? -_v.z : _v.z; v = _v.y; }
+        else { u = _n.z > 0 ? _v.x : -_v.x; v = _v.y; }
+        uv.setXY(i, u / su, v / sv);
+      }
+    } else if (su !== 1 || sv !== 1) {
+      for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * su, uv.getY(i) * sv);
+    }
+    uv.needsUpdate = true;
+    let e = this.map.get(mat);
+    if (!e) { e = { geos: [], cast: opt.cast ?? true, receive: opt.receive ?? true }; this.map.set(mat, e); }
+    if (opt.cast === false) e.cast = false;
+    e.geos.push(g);
+    return this;
+  }
+
+  /** Convenience: an axis-aligned box centred at (x, y+h/2, z) sitting on y. */
+  box(mat: THREE.Material, x: number, y: number, z: number, w: number, h: number, d: number, ry = 0, opt: { uv?: UVMode; uvScale?: number | [number, number]; cast?: boolean } = {}) {
+    const geo = new THREE.BoxGeometry(w, h, d);
+    const m = mat4(x, y + h / 2, z, ry);
+    return this.add(geo, mat, m, { uv: opt.uv ?? 'box', uvScale: opt.uvScale ?? 1, cast: opt.cast });
+  }
+
+  build(name = 'batch') {
+    const group = new THREE.Group(); group.name = name;
+    for (const [mat, e] of this.map) {
+      if (!e.geos.length) continue;
+      const merged = mergeGeometries(e.geos, false);
+      if (!merged) continue;
+      merged.computeBoundingSphere();
+      const mesh = new THREE.Mesh(merged, mat);
+      mesh.castShadow = e.cast; mesh.receiveShadow = e.receive;
+      mesh.matrixAutoUpdate = false;
+      group.add(mesh);
+      e.geos.forEach(g => g.dispose());
+    }
+    this.map.clear();
+    return group;
+  }
+}
+
+export const _tmp = { m: _m };

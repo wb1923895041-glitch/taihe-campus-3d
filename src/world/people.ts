@@ -1,0 +1,109 @@
+import * as THREE from 'three';
+import { MeshoptSimplifier } from 'three/examples/jsm/libs/meshopt_simplifier.module.js';
+import { LIVE_LIGHT, LivePass } from '../core/live';
+
+/* People: bodies, faces and motion-captured movement from the Microsoft Rocketbox avatar library (MIT licence, see
+   scripts/people/build.mjs), dressed in an invented navy and white uniform. Nobody here is a real pupil or teacher. */
+
+type Raw = { name: string; sex: 'm' | 'f'; nv: number; H: number; hip: number; hairAt: number; hairN: number; p: string; n: string; u: string; bi: string; bw: string; f: string; rest: string; inv: string; img: string; nm: string; hair: string };
+type ClipRaw = { n: number; len: number; speed: number; q: string; p: string };
+type Clip = { at: number; n: number; len: number; speed: number };
+type Body = { raw: { name: string; H: number; sex: 'm' | 'f' }; clips: Record<string, Clip>; lods: Lod[] };
+/** near people keep every triangle; from a few metres on a fifth of them does */
+type Lod = { data: THREE.InstancedBufferAttribute[]; meshes: THREE.Mesh[]; count: number };
+const CLOSE = 7;
+export type Pose = 'walk' | 'idle' | 'talk' | 'listen' | 'sit' | 'chair' | 'teach' | 'lean';
+const VARIANTS: Record<Pose, string[]> = { walk: ['walk', 'walk2'], idle: ['idle', 'idle2'], talk: ['talk', 'talk2'], listen: ['listen', 'listen2'], sit: ['sit', 'sit2', 'think', 'sit3', 'look'], chair: ['chair'], teach: ['teach', 'talk'], lean: ['idle'] };
+export type Someone = { body: number; pose: Pose; clip: string; pos: THREE.Vector3; yaw: number; size: number; tint: number; phase: number; rate: number; route?: Route; at: number; dirn: number; side: number; seed: number; glasses: boolean; seat: number; /** somebody indoors: the light where they are and the way it comes from (world), see Kit.sample */ glow?: THREE.Color; way?: THREE.Vector3 };
+export type Route = { pts: THREE.Vector3[]; len: number[]; total: number; closed: boolean };
+const MAX = 420, bytes = (s: string) => Uint8Array.from(atob(s), c => c.charCodeAt(0)).buffer;
+
+export class People {
+  readonly group = new THREE.Group(); readonly list: Someone[] = []; /** people in the rooms near the visitor, see pupils.ts */ guests: Someone[] = []; private bodies: Body[] = []; private feet!: THREE.InstancedMesh; reach = 260;
+  get ready() { return !!this.feet; }
+
+  async load(live: LivePass) {
+    await MeshoptSimplifier.ready; const w = window as any; await new Promise((ok, no) => { const s = document.createElement('script'); s.src = './people.js'; s.onload = ok; s.onerror = no; document.head.append(s); });
+    const D = w.__PEOPLE as { bones: string[]; parents: number[]; bodies: Raw[]; clips: Record<'m' | 'f', Record<string, ClipRaw>> }; delete w.__PEOPLE; const nb = D.bones.length, clips = { m: {}, f: {} } as Record<'m' | 'f', Record<string, { q: Int16Array; p: Float32Array; raw: ClipRaw }>>;
+    for (const s of ['m', 'f'] as const) for (const [k, c] of Object.entries(D.clips[s])) clips[s][k] = { q: new Int16Array(bytes(c.q)), p: new Float32Array(bytes(c.p)), raw: c };
+    const pic = async (b: string, type: string, color: boolean) => { const im = new Image(); im.src = `data:image/${type};base64,` + b; await im.decode().catch(() => new Promise(r => (im.onload = r))); const t = new THREE.Texture(im); t.colorSpace = THREE.NoColorSpace; t.anisotropy = color ? 8 : 2; t.premultiplyAlpha = false; t.needsUpdate = true; return t; };
+    for (const r of D.bodies) {
+      // every frame of every motion becomes one line of a picture: the finished bone matrices, ready for the graphics card
+      const own = clips[r.sex], names = Object.keys(own), frames = names.reduce((s, k) => s + own[k].raw.n, 0), data = new Uint16Array(frames * nb * 3 * 4), rest = new Float32Array(bytes(r.rest)), inv = new Float32Array(bytes(r.inv)), table: Record<string, Clip> = {}; let row = 0;
+      const W = Array.from({ length: nb }, () => new THREE.Matrix4()), L = new THREE.Matrix4(), I = Array.from({ length: nb }, (_, i) => new THREE.Matrix4().fromArray(inv, i * 16)), q = new THREE.Quaternion(), p = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1), H16 = THREE.DataUtils.toHalfFloat, S = new THREE.Matrix4(), base = own.idle.p[1], k = r.hip / base;
+      for (const name of names) {
+        const c = own[name]; table[name] = { at: row, n: c.raw.n, len: c.raw.len, speed: c.raw.speed * k };
+        for (let f = 0; f < c.raw.n; f++, row++) for (let i = 0; i < nb; i++) {
+          const o = (f * nb + i) * 4; q.set(c.q[o], c.q[o + 1], c.q[o + 2], c.q[o + 3]).normalize(); if (i === 0) p.fromArray(c.p, f * 3).multiplyScalar(k); else p.fromArray(rest, i * 7);
+          L.compose(p, q, one); if (D.parents[i] < 0) W[i].copy(L); else W[i].multiplyMatrices(W[D.parents[i]], L); const e = S.multiplyMatrices(W[i], I[i]).elements, d = (row * nb + i) * 12;
+          for (let a = 0; a < 3; a++) { data[d + a * 4] = H16(e[a]); data[d + a * 4 + 1] = H16(e[4 + a]); data[d + a * 4 + 2] = H16(e[8 + a]); data[d + a * 4 + 3] = H16(e[12 + a] * 0.01); }
+        }
+      }
+      const bones = new THREE.DataTexture(data, nb * 3, frames, THREE.RGBAFormat, THREE.HalfFloatType); bones.needsUpdate = true;
+      const [map, nm, hair] = await Promise.all([pic(r.img, 'jpeg', true), pic(r.nm, 'jpeg', false), pic(r.hair, 'webp', true)]);
+      const shape: Record<string, THREE.BufferAttribute> = {}, A = (n: string, a: any, s: number, norm = false) => { shape[n] = new THREE.BufferAttribute(a, s, norm); }; A('position', new Int16Array(bytes(r.p)), 3); A('nk', new Int8Array(bytes(r.n)), 4); A('uv', new Uint16Array(bytes(r.u)), 2, true); A('bi', new Uint8Array(bytes(r.bi)), 4); A('bw', new Uint8Array(bytes(r.bw)), 4, true);
+      const vertexShader = /* glsl */ `precision highp float; precision highp int; uniform highp sampler2D bones; attribute vec4 nk, bi, bw, place, anim, look, glow, way; varying vec3 vN, vW, vL, vWay; varying vec4 vGlow; varying vec2 vUv; varying float vK, vT;
+        mat3x4 bone(int b, int f){ b *= 3; return mat3x4(texelFetch(bones, ivec2(b, f), 0), texelFetch(bones, ivec2(b + 1, f), 0), texelFetch(bones, ivec2(b + 2, f), 0)); }
+        void main(){ vec4 p = vec4(position / 160.0, 1.0); int a = int(anim.x + 0.5), b = int(anim.y + 0.5); mat3x4 m = mat3x4(0.0);
+          for (int i = 0; i < 4; i++) { if (bw[i] <= 0.0) continue; int k = int(bi[i] + 0.5); mat3x4 s = bone(k, a) * (1.0 - anim.z) + bone(k, b) * anim.z; m += s * bw[i]; }
+          vec3 w = vec3(dot(m[0].xyz, p.xyz), dot(m[1].xyz, p.xyz), dot(m[2].xyz, p.xyz)) * 0.01 + vec3(m[0].w, m[1].w, m[2].w), n = nk.xyz / 127.0; n = vec3(dot(m[0].xyz, n), dot(m[1].xyz, n), dot(m[2].xyz, n));
+          float c = cos(place.w), s = sin(place.w); mat3 R = mat3(c, 0.0, -s, 0.0, 1.0, 0.0, s, 0.0, c); vK = floor(nk.w / 20.0 + 0.5); vT = look.x; if (vK > 3.5 && look.y < 0.5) w = vec3(0.0); vL = w; w = R * w * anim.w + place.xyz; vN = R * n; vUv = uv; vW = w; vGlow = glow; vWay = way.xyz; gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0); }`;
+      const make = (pass: 0 | 1) => {
+        const m = new THREE.ShaderMaterial({ uniforms: { ...live.uniforms, map: { value: map }, nm: { value: nm }, hair: { value: hair }, bones: { value: bones } }, toneMapped: false, side: THREE.DoubleSide, vertexShader,
+          fragmentShader: /* glsl */ `#define HAIR ${pass}
+          ${LIVE_LIGHT} uniform sampler2D map, nm, hair; varying vec3 vN, vW, vL, vWay; varying vec4 vGlow; varying vec2 vUv; varying float vK, vT;
+          void main(){
+            float gone = hidden(0.03); if (gone <= 0.01) discard; vec3 n = normalize(vN), ray = normalize(vW - eye), c; float a = 1.0; if (dot(n, ray) > 0.0) n = -n; bool face = vK > 1.5 && vK < 2.5, strand = vK > 2.5 && vK < 3.5, skin = vK > 0.5 && vK < 1.5;
+            if (strand) { vec4 h = texture2D(hair, vUv); c = h.rgb; a = h.a; } else if (vK > 3.5) c = vec3(0.10); else { vec2 q = vec2(clamp(vUv.x, 0.002, 0.998) * 0.5 + (face ? 0.5 : 0.0), vUv.y); c = texture2D(map, q).rgb;
+              vec3 t = texture2D(nm, q).xyz * 2.0 - 1.0, dx = dFdx(vW), dy = dFdy(vW); vec2 ux = dFdx(vUv), uy = dFdy(vUv); vec3 T = dx * uy.y - dy * ux.y, B = dy * ux.x - dx * uy.x; float det = ux.x * uy.y - ux.y * uy.x, s = det < 0.0 ? -1.0 : 1.0, len = max(dot(T, T), dot(B, B)); if (len > 0.0) { float k = s / sqrt(len); n = normalize(n * max(t.z, 0.2) + T * k * t.x * 0.9 + B * k * t.y * 0.9); } }
+            if (HAIR == 0) { if (strand && a < 0.62) discard; a = 1.0; } else { if (a < 0.03) discard; a = smoothstep(0.03, 0.62, a); }
+            float warm = c.r - c.b; bool flesh = skin || (face && warm > 0.13 && c.r > 0.32); vec3 alb = pow(clamp(c, 0.0, 1.0), vec3(2.2)); if (flesh) alb *= mix(vec3(0.98, 1.02, 1.16), vec3(1.10, 1.17, 1.38), vT); else if (face || strand) alb *= mix(0.75, 1.5, fract(vT * 7.3)); else alb *= mix(0.92, 1.06, fract(vT * 3.7));
+            float wrap = flesh ? 0.28 : strand ? 0.30 : 0.10, ndl = dot(n, dir), nl = max((ndl + wrap) / (1.0 + wrap), 0.0), gk = 0.0, sh = 0.0; vec3 gs, gb, amb, sun = sunC;
+            if (vGlow.w > 0.5) { if (flesh) alb *= 1.28; amb = glowOn(vGlow.rgb, vWay, n); sh = nl > 0.0 ? sunny3(vW, normalize(vN)) : 0.0; } else { sh = nl > 0.0 ? sunny3(vW, normalize(vN)) : 0.0; amb = skyC * mix(0.58, 1.0, n.y * 0.5 + 0.5) + sunC * 0.09 * (0.5 - 0.5 * n.y); gk = bounce(vW + vec3(0.0, 0.3, 0.0), n, 0.0, gs, gb); if (gk > 0.0) amb = mix(amb, skyC * skyShare(gs) + sunC * gb * BACK, gk); if (lamps > 0.0) amb += lamps * (lampLight(vW, n, 0.15) + vec3(0.9, 0.76, 0.58) * 0.045); amb *= mix(0.62, 1.0, smoothstep(-0.05, 0.8, vL.y)); }
+            float under = face || strand ? mix(0.62, 1.0, smoothstep(-0.75, 0.15, n.y)) : 1.0; amb *= under; // chin and brow shade themselves
+            vec3 lit = alb * (amb + sun * nl * sh); if (flesh) lit += alb * vec3(0.32, 0.07, 0.03) * sun * sh * smoothstep(0.35, 0.0, abs(ndl - 0.08)) * 0.55;
+            vec3 h = normalize(dir - ray); float gloss = flesh ? 26.0 : strand || face ? 40.0 : 9.0, amt = flesh ? 0.05 : strand || face ? 0.05 : 0.018, fr = pow(1.0 - max(dot(-ray, n), 0.0), 4.0); lit += sun * sh * pow(max(dot(n, h), 0.0), gloss) * amt * max(ndl, 0.0) * 3.0 + amb * fr * 0.05;
+            a *= gone; gl_FragColor = vec4((vGlow.w > 0.5 ? roomFinish(lit) : film(lit)) * a, a); }` });
+        m.blending = THREE.CustomBlending; m.blendSrc = THREE.OneFactor; m.blendDst = THREE.OneMinusSrcAlphaFactor; m.transparent = pass === 1; m.depthWrite = pass === 0; return m;
+      };
+      const full = new Uint16Array(bytes(r.f)), at3 = Float32Array.from(shape.position.array as Int16Array), less = (from: number, n: number, share: number) => MeshoptSimplifier.simplify(Uint32Array.from(full.subarray(from, from + n)), at3, 3, Math.floor(n * share / 3) * 3, 0.03, ['LockBorder'])[0];
+      const cut = [less(0, r.hairAt, 0.2), less(r.hairAt, r.hairN, 0.5)], far = new Uint16Array(cut[0].length + cut[1].length); far.set(cut[0]); far.set(cut[1], cut[0].length);
+      const lods = [{ f: full, at: r.hairAt, n: r.hairN }, { f: far, at: cut[0].length, n: cut[1].length }].map((L): Lod => {
+        const data = ['place', 'anim', 'look', 'glow', 'way'].map(() => { const a = new THREE.InstancedBufferAttribute(new Float32Array(MAX * 4), 4); a.setUsage(THREE.DynamicDrawUsage); return a; }), idx = new THREE.BufferAttribute(L.f, 1);
+        const geo = () => { const g = new THREE.InstancedBufferGeometry(); for (const [k, a] of Object.entries(shape)) g.setAttribute(k, a); ['place', 'anim', 'look', 'glow', 'way'].forEach((k, i) => g.setAttribute(k, data[i])); g.setIndex(idx); g.instanceCount = 0; return g; };
+        const solid = new THREE.Mesh(geo(), make(0)), soft = geo(); soft.setDrawRange(L.at, L.n); const wisp = new THREE.Mesh(soft, make(1)); solid.frustumCulled = wisp.frustumCulled = false; solid.renderOrder = 1; wisp.renderOrder = 2; wisp.name = 'wisps'; this.group.add(solid, wisp); return { data, meshes: [solid, wisp], count: 0 };
+      });
+      this.bodies.push({ raw: { name: r.name, H: r.H, sex: r.sex }, clips: table, lods });
+    }
+    const blob = new THREE.ShaderMaterial({ uniforms: live.uniforms, transparent: true, depthWrite: false, toneMapped: false, vertexShader: `varying vec2 q; void main(){ q = position.xz; gl_Position = projectionMatrix * viewMatrix * instanceMatrix * vec4(position, 1.0); }`,
+      fragmentShader: `${LIVE_LIGHT} varying vec2 q; void main(){ float k = max(0.0, 1.0 - dot(q, q)); if (hidden(0.02) <= 0.0) discard; gl_FragColor = vec4(0.0, 0.0, 0.0, k * k * 0.55); }`, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor });
+    this.feet = new THREE.InstancedMesh(new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), blob, MAX); this.feet.frustumCulled = false; this.feet.renderOrder = 0;
+    live.scene.add(this.group, this.feet); live.casters.push(this.group);
+  }
+
+  add(body: number, o: Partial<Someone> & { pose: Pose }) { if (this.list.length < MAX) this.list.push(this.make(body, o, this.list.length)); }
+  make(body: number, o: Partial<Someone> & { pose: Pose }, i: number): Someone {
+    const r = (k: number) => { const v = Math.sin(i * 127.1 + k * 311.7) * 43758.5453; return v - Math.floor(v); }, set = VARIANTS[o.pose];
+    return { body, clip: set[Math.floor(r(1) * set.length)], pos: new THREE.Vector3(), yaw: 0, size: 0.945 + r(2) * 0.05, tint: r(3), phase: r(5), rate: 0.94 + r(6) * 0.12, at: 0, dirn: 1, side: 0, seed: r(7) * 100, glasses: body < 5 && r(8) < 0.42, seat: 0, ...o };
+  }
+
+  private seen = new THREE.Frustum(); private pm = new THREE.Matrix4(); private ball = new THREE.Sphere(new THREE.Vector3(), 1.4); private m = new THREE.Matrix4();
+  update(dt: number, time: number, cam: THREE.PerspectiveCamera) {
+    if (!this.ready) return; dt = Math.min(dt, 0.1); for (const b of this.bodies) for (const l of b.lods) l.count = 0; let blobs = 0; this.seen.setFromProjectionMatrix(this.pm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
+    for (const l of [this.list, this.guests]) for (const s of l) {
+      const b = this.bodies[s.body], c = b.clips[s.clip];
+      if (s.route) {
+        const L = s.route, v = c.speed * s.size * s.rate; s.at += v * dt * s.dirn; if (L.closed) s.at = (s.at + L.total) % L.total; else if (s.at > L.total - 0.3) s.dirn = -1; else if (s.at < 0.3) s.dirn = 1;
+        const p = along(L, s.at), q = along(L, s.at + s.dirn * 0.7), dx = q.x - p.x, dz = q.z - p.z, want = Math.atan2(dx, dz); let turn = want - s.yaw; turn = Math.atan2(Math.sin(turn), Math.cos(turn)); if (dx * dx + dz * dz > 0.01) s.yaw += turn * Math.min(1, dt * 4);
+        s.pos.set(p.x - Math.cos(want) * s.side, p.y, p.z + Math.sin(want) * s.side);
+      }
+      const d = s.pos.distanceTo(cam.position); const b2 = b.lods[d < CLOSE ? 0 : 1]; if (d > this.reach || b2.count >= MAX) continue; this.ball.center.copy(s.pos).y += 0.9; this.ball.radius = d < 60 ? 8 : 1.6; if (!this.seen.intersectsSphere(this.ball)) continue; // near ones may still throw a shadow into view
+      const f = ((time * s.rate / c.len + s.phase) % 1) * c.n, f0 = Math.floor(f) % c.n, i = b2.count++, [place, anim, look, glow, way] = b2.data; if (s.glow) { glow.setXYZW(i, s.glow.r, s.glow.g, s.glow.b, 1); way.setXYZW(i, s.way!.x, s.way!.y, s.way!.z, 0); } else glow.setW(i, 0); place.setXYZW(i, s.pos.x, s.pos.y, s.pos.z, s.yaw); anim.setXYZW(i, c.at + f0, c.at + (f0 + 1) % c.n, f - Math.floor(f), s.size); look.setXYZW(i, s.tint, s.glasses ? 1 : 0, 0, 0);
+      if (d < 70 && s.pose !== 'sit' && s.pose !== 'chair') this.feet.setMatrixAt(blobs++, this.m.makeRotationY(s.yaw).scale(new THREE.Vector3(0.27, 1, s.route ? 0.34 : 0.22)).setPosition(s.pos.x, s.pos.y + 0.014, s.pos.z));
+    }
+    for (const b of this.bodies) for (const l of b.lods) { for (const m of l.meshes) { (m.geometry as THREE.InstancedBufferGeometry).instanceCount = l.count; m.visible = l.count > 0; } for (const a of l.data) { a.clearUpdateRanges(); a.addUpdateRange(0, l.count * 4); a.needsUpdate = true; } }
+    this.feet.count = blobs; this.feet.instanceMatrix.needsUpdate = true; this.feet.visible = blobs > 0;
+  }
+}
+function along(r: Route, at: number) { const s = r.closed ? (at + r.total) % r.total : THREE.MathUtils.clamp(at, 0, r.total); let i = 1; while (i < r.len.length - 1 && r.len[i] < s) i++; const a = r.pts[i - 1], b = r.pts[i], k = (s - r.len[i - 1]) / Math.max(r.len[i] - r.len[i - 1], 1e-5); return a.clone().lerp(b, k); }
+export function makeRoute(pts: THREE.Vector3[], closed: boolean): Route { const p = closed ? [...pts, pts[0].clone()] : pts, len = [0]; for (let i = 1; i < p.length; i++) len.push(len[i - 1] + p[i].distanceTo(p[i - 1])); return { pts: p, len, total: len[len.length - 1], closed }; }
