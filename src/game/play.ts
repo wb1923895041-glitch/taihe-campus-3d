@@ -11,6 +11,7 @@ import { Beacon, Noises, Things } from './fx';
 import { CityMap, type Blip } from './map';
 import { MISSIONS, READY, type Mission, type Spot, type Step } from './missions';
 import { Nav, type XZ } from './nav';
+import { Patrol } from './patrol';
 import { Ride } from './ride';
 
 /* The campus as an open world: a pupil seen from behind, e-bikes and cars to borrow, a map with the way drawn in, and jobs to do.
@@ -31,12 +32,12 @@ export class Play {
   private yaw = 0; private look = 0; private tilt = -0.16; private away = 1; private arm = 3.4; private idleLook = 9; private hero!: Someone; private head = new THREE.Vector3(); private speed = 0;
   private keys = new Set<string>(); private touch = new Map<number, { x: number; y: number; dx: number; dy: number; walk: boolean }>(); private drag = false; private locked = false;
   private ui: HTMLElement; private $ = <T extends HTMLElement>(s: string) => this.ui.querySelector(s) as T; private text = new Map<string, string>();
-  readonly noise = new Noises(); private beacon: Beacon; private starts: Beacon[]; private things: Things; private map: CityMap; readonly nav: Nav; private way: XZ[] = []; private wayAt = 0; private goal: { x: number; z: number; y: number; r: number } | null = null; private pin: XZ | null = null; private left: { x: number; z: number; mesh: THREE.Mesh }[] = [];
+  readonly noise = new Noises(); private beacon: Beacon; private starts: Beacon[]; private things: Things; private map: CityMap; readonly nav: Nav; readonly patrol: Patrol; private way: XZ[] = []; private wayAt = 0; private goal: { x: number; z: number; y: number; r: number } | null = null; private pin: XZ | null = null; private left: { x: number; z: number; mesh: THREE.Mesh }[] = [];
   private heat = 0; private free = new Map<string, XZ>(); private mapOpen = false; private saved: Saved; private toastT = 0; private bigT = 0; private frame = 0; private running = false;
 
   constructor(private w: World) {
     try { this.saved = { credit: 0, done: {}, who: BOY, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') }; } catch { this.saved = { credit: 0, done: {}, who: BOY }; }
-    this.nav = new Nav(w.grid); this.map = new CityMap(w.roofs); this.beacon = new Beacon(w.live); this.starts = MISSIONS.map(() => new Beacon(w.live)); this.things = new Things(w.live);
+    this.nav = new Nav(w.grid); this.patrol = new Patrol(w.people, w.levels, w.grid, this.nav); this.map = new CityMap(w.roofs); this.beacon = new Beacon(w.live); this.starts = MISSIONS.map(() => new Beacon(w.live)); this.things = new Things(w.live);
     this.ui = this.build(); this.listen(); for (const [kind, sx, sy, deg, color] of READY) this.park(kind, sx, sy, deg / 180 * Math.PI, color);
   }
 
@@ -47,7 +48,7 @@ export class Play {
   }
   private nearest(reach = 2.4): Vehicle | null { let best: Vehicle | null = null, bd = reach; for (const v of this.w.traffic.all) { if (v.flags & 1 || v.kind === 3) continue; const dx = this.pos.x - v.pos.x, dz = this.pos.z - v.pos.z, s = Math.sin(v.yaw), c = Math.cos(v.yaw), a = Math.max(0, Math.abs(dx * s + dz * c) - v.half), b = Math.max(0, Math.abs(dx * c - dz * s) - (v.kind < 3 ? 0.9 : 0.3)), d = Math.hypot(a, b); if (d < bd) { bd = d; best = v; } } return this.floorY < 0.6 ? best : null; }
   private mount() {
-    const v = this.nearest(); if (!v) return; this.ride = new Ride(v, this.w.grid, this.w.levels, this.w.people, this.w.traffic); v.flags |= 1; this.away = Math.max(this.away, 1); this.idleLook = 9; this.noise.ping(); this.route();
+    const v = this.nearest(); if (!v) return; if (this.job?.sneak) { this.toast('骑车太显眼了，走着溜出去', 2.5); return; } this.ride = new Ride(v, this.w.grid, this.w.levels, this.w.people, this.w.traffic); v.flags |= 1; this.away = Math.max(this.away, 1); this.idleLook = 9; this.noise.ping(); this.route();
     this.toast(this.ride.car ? '<b>W S</b> 油门 刹车　<b>A D</b> 转向　<b>空格</b> 急刹　<b>H</b> 喇叭　<b>F</b> 下车' : '<b>W S</b> 加速 刹车　<b>A D</b> 转向　<b>H</b> 车铃　<b>F</b> 下车', 6);
   }
   private dismount(force = false) {
@@ -73,7 +74,7 @@ export class Play {
   private place(s: Spot): XZ { const k = s.join(); let p = this.free.get(k); if (!p) this.free.set(k, p = this.w.levels.nearestFree(wx(s[0]), this.w.levels.ground(wx(s[0]), wz(s[1]), 3), wz(s[1]), 0.3)); return p; }
   private marks() { MISSIONS.forEach((m, i) => { const [x, z] = this.place(m.start); if (this.job || !this.open(m)) this.starts[i].off(); else this.starts[i].at(x, this.w.people.ground(x, z), z, 1.3, 1.7, m.id in this.saved.done ? '#8fd3ff' : '#ffcf3f'); }); }
   private near(): Mission | null { if (this.job) return null; for (const m of MISSIONS) if (this.open(m)) { const [x, z] = this.place(m.start); if (Math.hypot(x - this.pos.x, z - this.pos.z) < 1.8 && this.floorY < 1) return m; } return null; }
-  begin(m: Mission) { this.job = m; this.time = 0; this.running = !!m.limit; this.pin = null; this.marks(); this.title(m.name, m.brief); this.noise.ping(); this.aim(0); }
+  begin(m: Mission) { this.job = m; this.time = 0; this.running = !!m.limit; this.pin = null; this.marks(); this.title(m.name, m.brief); this.noise.ping(); if (m.sneak) { this.patrol.begin(); this.noise.bell(); } this.aim(0); }
   private aim(i: number) {
     this.step = i; this.things.clear(); this.left = []; this.goal = null; this.beacon.off(); const s = this.job!.steps[i]; if (!s) return this.finish();
     if (s.do === 'fact') { this.fact(s.title, s.text); return this.aim(i + 1); }
@@ -95,10 +96,10 @@ export class Play {
     const m = this.job!, t = this.time, best = this.saved.done[m.id], first = best === undefined; let medal = '', pay = first ? m.credit : Math.round(m.credit / 4);
     if (m.medals) { const k = m.medals.findIndex(q => t <= q); medal = k < 0 ? '跑完全程' : ['金牌', '银牌', '铜牌'][k]; if (k >= 0) pay += [30, 15, 5][k]; }
     this.saved.done[m.id] = first ? t : Math.min(best, t); this.saved.credit += pay; this.save(); this.noise.pass(); const timed = m.medals || m.limit;
-    this.title('任务完成', `${medal ? medal + '　' : ''}${timed ? '用时 ' + clock(t) + '　' : ''}学分 +${pay}`); this.job = null; this.goal = null; this.way = []; this.beacon.off(); this.put('#g-task', ''); this.marks();
+    this.title('任务完成', `${medal ? medal + '　' : ''}${timed ? '用时 ' + clock(t) + '　' : ''}学分 +${pay}`); this.job = null; this.goal = null; this.way = []; this.beacon.off(); this.put('#g-task', ''); this.patrol.end(); this.marks();
     const fresh = MISSIONS.filter(q => q.needs === m.id); if (first && fresh.length) setTimeout(() => this.on && this.toast(`新任务：${fresh.map(q => q.name).join('、')}　按 <b>M</b> 看地图`, 6), 4200);
   }
-  cancel() { this.job = null; this.goal = null; this.way = []; this.running = false; this.things.clear(); this.left = []; this.beacon.off(); this.put('#g-task', ''); if (this.on) this.marks(); }
+  cancel() { this.job = null; this.goal = null; this.way = []; this.running = false; this.things.clear(); this.left = []; this.beacon.off(); this.put('#g-task', ''); this.patrol.end(); if (this.on) this.marks(); }
   private target(): XZ | null { if (this.goal) return [this.goal.x, this.goal.z]; if (this.left.length) { const c = this.left.reduce((a, b) => Math.hypot(a.x - this.pos.x, a.z - this.pos.z) < Math.hypot(b.x - this.pos.x, b.z - this.pos.z) ? a : b); return [c.x, c.z]; } return this.pin; }
   private route() { const t = this.target(); this.wayAt = 0; this.way = t ? this.nav.route(this.pos.x, this.pos.z, t[0], t[1], !!this.ride) : []; }
   /** what has been walked already goes from the line; far off it a new one is looked for */
@@ -113,7 +114,7 @@ export class Play {
     const k = this.keys, has = (...c: string[]) => c.some(x => k.has(x)); let f = (has('KeyW', 'ArrowUp') ? 1 : 0) - (has('KeyS', 'ArrowDown') ? 1 : 0), s = (has('KeyD', 'ArrowRight') ? 1 : 0) - (has('KeyA', 'ArrowLeft') ? 1 : 0), fast = has('ShiftLeft', 'ShiftRight'), gain = 1;
     for (const q of this.touch.values()) if (q.walk) { const l = Math.hypot(q.dx, q.dy); if (l > 8) { f -= q.dy / Math.max(l, 60); s += q.dx / Math.max(l, 60); gain = Math.min(1, l / 60); fast ||= l > 110; } }
     const x0 = this.pos.x, z0 = this.pos.z; if (this.ride) this.drive(dt, THREE.MathUtils.clamp(f, -1, 1), THREE.MathUtils.clamp(s, -1, 1), has('Space')); else this.run(dt, f, s, fast, gain);
-    this.walked += this.ride ? 0 : Math.hypot(this.pos.x - x0, this.pos.z - z0); this.guards(dt); this.jobUpdate(dt); this.follow(dt); this.steer(dt); this.draw(dt);
+    this.walked += this.ride ? 0 : Math.hypot(this.pos.x - x0, this.pos.z - z0); this.guards(dt); if (this.job?.sneak) this.sneak(dt); this.jobUpdate(dt); this.follow(dt); this.steer(dt); this.draw(dt);
   }
   private run(dt: number, f: number, s: number, fast: boolean, gain: number) {
     const inside = !!this.w.levels.where(this.pos.x, this.floorY + 0.1, this.pos.z), l = Math.hypot(f, s), want = l > 0.05 ? (inside ? (fast ? 3.3 : 1.75) : fast ? 5.0 : 3.1) * gain : 0; this.speed += (want - this.speed) * (1 - Math.exp(-dt * (want > this.speed ? 7 : 11)));
@@ -132,6 +133,11 @@ export class Play {
     const r = this.ride!; r.update(dt, { go, steer: -turn, stop }); if (r.bump > 1.5) this.noise.bump(r.bump); if (r.yielding && r.v < 1 && this.toastT <= 0) this.toast('前面有人，等一等或者绕过去', 1.5);
     this.pos.copy(r.body.pos); this.floorY = r.body.pos.y > 0.3 ? r.body.pos.y : 0; this.yaw = r.body.yaw; this.speed = Math.abs(r.v); const h = this.hero; h.clip = 'ride'; h.rate = 0; h.phase = 0; h.yaw = r.body.yaw; h.pos.copy(r.body.pos); if (r.car) h.pos.y = -50;
     const kp = this.w.people.keep; kp.x = this.pos.x; kp.z = this.pos.z; kp.r = r.car ? 2.5 : 1; this.noise.drive(r.car ? 'car' : 'bike', r.v, Math.max(0, go));
+  }
+  /** slipping out: what the people on patrol make of it */
+  private sneak(dt: number) {
+    const n = this.patrol.update(dt, this.pos, this.floorY, this.speed); if (n === 'spotted') { this.noise.bump(6); this.toast('被发现了！快跑，躲到他们看不见的地方', 3); } else if (n === 'shaken') this.toast('甩掉了，继续溜', 2.5);
+    else if (n === 'caught') { const cost = Math.min(this.saved.credit, 15); this.saved.credit -= cost; this.save(); this.noise.fail(); this.title('被抓到了', `逃课未遂，学分 −${cost}。回到光圈可以再试一次`); this.cancel(); }
   }
   /** riding too fast inside the school */
   private guards(dt: number) {
@@ -174,13 +180,13 @@ export class Play {
   }
   private blips(): Blip[] {
     const out: Blip[] = this.w.traffic.all.filter(v => !(v.flags & 1) && v !== this.ride?.body).slice(-READY.length - 1).map(v => ({ x: v.pos.x, z: v.pos.z, kind: v.kind < 3 ? 'car' : 'bike' }));
-    if (!this.job) for (const m of MISSIONS) if (this.open(m) && !(m.id in this.saved.done)) { const [x, z] = this.place(m.start); out.push({ x, z, kind: 'start' }); } for (const c of this.left) out.push({ x: c.x, z: c.z, kind: 'item' }); if (this.pin) out.push({ x: this.pin[0], z: this.pin[1], kind: 'pin' }); if (this.goal) out.push({ x: this.goal.x, z: this.goal.z, kind: 'goal' }); return out;
+    if (!this.job) for (const m of MISSIONS) if (this.open(m) && !(m.id in this.saved.done)) { const [x, z] = this.place(m.start); out.push({ x, z, kind: 'start' }); } for (const c of this.left) out.push({ x: c.x, z: c.z, kind: 'item' }); for (const w of this.patrol.list) out.push({ x: w.pos.x, z: w.pos.z, kind: 'watch', yaw: w.body.yaw }); if (this.pin) out.push({ x: this.pin[0], z: this.pin[1], kind: 'pin' }); if (this.goal) out.push({ x: this.goal.x, z: this.goal.z, kind: 'goal' }); return out;
   }
   private draw(dt: number) {
     if (this.toastT > 0 && (this.toastT -= dt) <= 0) this.put('#g-toast', ''); if (this.bigT > 0 && (this.bigT -= dt) <= 0) this.$('#g-big').classList.remove('on');
     if (this.frame % 2) this.map.small(this.$('#g-map canvas') as HTMLCanvasElement, this.pos.x, this.pos.z, this.look, this.yaw + Math.PI, this.ride?.car ? 1.0 : this.ride ? 1.35 : 1.8, this.way, this.blips()); if (this.frame % 6) return;
     const r = this.ride, m = this.near(), v = r ? null : this.nearest(); this.put('#g-place', this.where()); this.put('#g-credit', String(this.saved.credit)); const h = this.w.hour(); this.put('#g-clock', `${String(Math.floor(h)).padStart(2, '0')}:${String(Math.floor(h % 1 * 60)).padStart(2, '0')}`);
-    this.put('#g-stars', this.heat > 0.02 ? [0, 1, 2].map(i => `<i class="${this.heat > i ? 'on' : ''}"></i>`).join('') : ''); this.put('#g-time', this.job && (this.job.limit || (this.job.medals && this.running)) ? clock(this.job.limit ? this.job.limit - this.time : this.time) : ''); this.$('#g-time').classList.toggle('late', !!this.job?.limit && this.job.limit - this.time < 20);
+    const heat = this.job?.sneak ? this.patrol.alert * 3 : this.heat; this.put('#g-stars', heat > 0.02 ? [0, 1, 2].map(i => `<i class="${heat > i ? 'on' : ''}"></i>`).join('') : ''); this.put('#g-time', this.job && (this.job.limit || (this.job.medals && this.running)) ? clock(this.job.limit ? this.job.limit - this.time : this.time) : ''); this.$('#g-time').classList.toggle('late', !!this.job?.limit && this.job.limit - this.time < 20);
     this.put('#g-speed', r ? `<b>${Math.round(Math.abs(r.v) * 3.6)}</b> 公里/时` : ''); this.put('#g-ask', m && !r ? `<kbd>E</kbd> ${m.id in this.saved.done ? '再做一次' : '开始任务'}：${m.name}` : v ? `<kbd>F</kbd> ${v.kind < 3 ? '开车' : '骑电动车'}` : ''); this.$('#g-use').textContent = r ? '下车' : m ? '接任务' : v ? '上车' : '';
   }
   private build() {

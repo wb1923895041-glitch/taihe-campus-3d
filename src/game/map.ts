@@ -2,11 +2,12 @@ import type { Roofs } from '../core/roofs';
 import { LAKE } from '../world/lake';
 import { CAMPUS_POLY, POIS, TRACK, wx, wz } from '../world/layout';
 import { ROADS, type XZ } from './nav';
+import { SIGHT } from './patrol';
 
 /* The round-the-corner map and the big one (M). Drawn once from the real outlines of the model, then only turned and moved. */
 const HALF = 470, K = 1.7, S = Math.round(HALF * 2 * K), px = (v: number) => (v + HALF) * K;
-export type Blip = { x: number; z: number; kind: 'goal' | 'start' | 'bike' | 'car' | 'item' | 'pin'; };
-const INK = { goal: '#ffcf3f', start: '#ffcf3f', bike: '#8fd3ff', car: '#8fd3ff', item: '#8be08b', pin: '#ff6b5e' };
+export type Blip = { x: number; z: number; kind: 'goal' | 'start' | 'bike' | 'car' | 'item' | 'pin' | 'watch'; yaw?: number };
+const INK = { goal: '#ffcf3f', start: '#ffcf3f', bike: '#8fd3ff', car: '#8fd3ff', item: '#8be08b', pin: '#ff6b5e', watch: '#ff5a4d' };
 
 export class CityMap {
   private base = document.createElement('canvas');
@@ -23,6 +24,10 @@ export class CityMap {
     g.putImageData(im, 0, 0);
   }
 
+  /** what somebody on patrol can see */
+  private sight(g: CanvasRenderingContext2D, b: Blip, at: (x: number, z: number) => XZ) {
+    if (b.kind !== 'watch') return; g.beginPath(); g.moveTo(...at(b.x, b.z)); for (let i = -4; i <= 4; i++) { const a = b.yaw! + SIGHT.half * i / 4; g.lineTo(...at(b.x + Math.sin(a) * SIGHT.far, b.z + Math.cos(a) * SIGHT.far)); } g.closePath(); g.fillStyle = 'rgba(255,90,77,.38)'; g.fill();
+  }
   private pin(g: CanvasRenderingContext2D, x: number, y: number, b: Blip, r = 5) {
     g.beginPath(); if (b.kind === 'goal' || b.kind === 'start') { g.arc(x, y, r + (b.kind === 'goal' ? 1.5 : 0), 0, 7); } else if (b.kind === 'car') g.roundRect(x - r, y - r * 0.7, r * 2, r * 1.4, 2); else if (b.kind === 'item') { g.moveTo(x, y - r); g.lineTo(x + r, y); g.lineTo(x, y + r); g.lineTo(x - r, y); g.closePath(); } else g.arc(x, y, r * 0.72, 0, 7);
     g.fillStyle = INK[b.kind]; g.fill(); g.lineWidth = 1.6; g.strokeStyle = 'rgba(12,16,24,.9)'; g.stroke();
@@ -38,6 +43,7 @@ export class CityMap {
     g.setTransform(dpr, 0, 0, dpr, 0, 0); g.fillStyle = '#3b4149'; g.fillRect(0, 0, w, h);
     g.save(); g.translate(cx, cy); g.rotate(look); g.scale(scale / K, scale / K); g.drawImage(this.base, -px(x), -px(z)); g.restore();
     this.line(g, way, at, 4.5);
+    for (const b of blips) this.sight(g, b, at);
     for (const b of blips) { let [bx, by] = at(b.x, b.z); const m = 9, out = bx < m || by < m || bx > w - m || by > h - m; if (out && b.kind !== 'goal' && b.kind !== 'pin') continue; if (out) { const f = Math.min((bx > cx ? w - m - cx : cx - m) / Math.max(Math.abs(bx - cx), 1e-3), (by > cy ? h - m - cy : cy - m) / Math.max(Math.abs(by - cy), 1e-3)); bx = cx + (bx - cx) * f; by = cy + (by - cy) * f; } this.pin(g, bx, by, b); }
     this.arrow(g, cx, cy, look - heading, 8);
     const [nx, ny] = [cx - s * -200, cy - k * 200], f = Math.min((w / 2 - 11) / Math.max(Math.abs(nx - cx), 1e-3), (ny > cy ? h - 11 - cy : cy - 11) / Math.max(Math.abs(ny - cy), 1e-3)); g.font = '700 12px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineWidth = 3; g.strokeStyle = 'rgba(12,16,24,.85)'; g.fillStyle = '#fff'; g.strokeText('北', cx + (nx - cx) * f, cy + (ny - cy) * f); g.fillText('北', cx + (nx - cx) * f, cy + (ny - cy) * f);
@@ -49,6 +55,7 @@ export class CityMap {
     g.setTransform(dpr, 0, 0, dpr, 0, 0); g.fillStyle = '#3b4149'; g.fillRect(0, 0, w, h); const [ox, oy] = at(-HALF, -HALF); g.imageSmoothingQuality = 'high'; g.drawImage(this.base, ox, oy, HALF * 2 * v.k, HALF * 2 * v.k);
     this.line(g, way, at, 5); g.font = '600 14px "Microsoft YaHei", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
     for (const p of POIS) if (p.label) { const [a, b] = at(p.label[0], p.label[2]); g.lineWidth = 4; g.strokeStyle = 'rgba(16,24,40,.85)'; g.strokeText(p.name, a, b - 14); g.fillStyle = '#fff'; g.fillText(p.name, a, b - 14); }
+    for (const b of blips) this.sight(g, b, at);
     for (const b of blips) this.pin(g, ...at(b.x, b.z), b, 7); this.arrow(g, ...at(x, z), -heading, 11);
   }
   /** the spot under a point of the big map */

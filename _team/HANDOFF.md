@@ -28,3 +28,4 @@
 - 车流按玩家车辆的朝向和尺寸让行（traffic.ts 的 ride 参数），否则横停的车会被一路推走。
 - 桥两端柱子后面的夹角用 lake.ts 的 bridgeNook 封住；不要改窄 bridgeDeck，会在桥面正中造成新的卡点。
 - 新增动作：node scripts/people/addclip.mjs 名称（需要 assets_src/rocketbox，不在仓库里）。
+- 逃课大作战：patrol.ts 管巡逻、视线、追赶；missions.ts 里 sneak: true 的任务才会出现巡逻的人，任务结束即移除。
