@@ -1,3 +1,4 @@
+import { readdirSync, statSync } from 'node:fs';
 import { defineConfig, type Plugin } from 'vite';
 
 // The build is a single classic script so index.html opens straight from disk (file://),
@@ -45,6 +46,7 @@ const shotSaver = (): Plugin => ({
 
 export default defineConfig({
   base: './',
+  define: { __FILE_SIZES__: JSON.stringify(Object.fromEntries(readdirSync('public').filter(f => f.endsWith('.js')).map(f => [f.slice(0, -3), statSync(`public/${f}`).size]))) }, // for the download display
   plugins: [classicScript(), shotSaver()],
   build: {
     target: 'es2020',

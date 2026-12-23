@@ -1,3 +1,4 @@
+import { arrived, file } from './core/files';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { Renderer } from './core/renderer';
@@ -168,10 +169,6 @@ const steps: [string, () => void][] = [
   ['正在映照玻璃与不锈钢…', () => { probes = new Probes(R.renderer, scene, { court: [292 - OX, 5, 303.5 - OY], plaza: [270 - OX, 6, 342 - OY] }); env.followTarget(new THREE.Vector3(300 - OX, 0, 305 - OY), 120); env.onChange.push(() => { probeDue = performance.now() + 350; }); }],
 ];
 
-/** the data files beside the page; asking twice waits for the same one */
-const files = new Map<string, Promise<void>>();
-const file = (name: string) => { let p = files.get(name); if (!p) { files.set(name, p = new Promise<void>((ok, no) => { const s = document.createElement('script'); s.async = true; s.src = `./${name}.js`; s.onload = () => ok(); s.onerror = () => no(new Error(name)); document.head.append(s); })); p.catch(() => {}); } return p; };
-
 async function build() {
   void file('photos'); void file('light'); // fetched while the campus is being put together
   const fill = $('#ld-fill'), label = $('#ld-step');
@@ -185,7 +182,12 @@ async function build() {
   const t0 = performance.now(), took = (n: string) => ((window as any).__load ??= []).push([n, Math.round(performance.now() - t0), (R.renderer.info.programs ?? []).length]);
   await trees.ready; took('trees'); R.photo.fallen = trees.fallen();
   roofs = new Roofs(R.renderer, scene, [trees.group, env.sky]);
-  took('roofs'); label.textContent = '正在准备画面…'; await warm(R); took('scene shaders'); label.textContent = '正在把实景图铺到校园上…'; await loadPhotos(); took('photos'); await loadLight(); took('light');
+  took('roofs'); label.textContent = '正在准备画面…'; await warm(R); took('scene shaders');
+  if (location.protocol !== 'file:') { // from the web the pictures take a while: say how far they are
+    const show = () => { const k = arrived('photos', 'light'); label.textContent = `正在下载实景图… ${Math.floor(k * 100)}%`; fill.style.width = `${k * 100}%`; };
+    show(); const tick = setInterval(show, 200); await Promise.allSettled([file('photos'), file('light')]); clearInterval(tick);
+  }
+  label.textContent = '正在把实景图铺到校园上…'; await loadPhotos(); took('photos'); await loadLight(); took('light');
   fill.style.width = '100%';
   label.textContent = '正在准备画面…'; await warm(R); took('shaders'); probes!.update(); probeDue = 0; if (wideDue) bakeWide(); took('reflections'); await warm(R, scene, false); drawing = true; await nextFrame(); await nextFrame(); took('first picture');
   $('#loader').classList.add('done');

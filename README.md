@@ -2,6 +2,8 @@
 
 用 Vite、TypeScript 和 three.js 做的学校网站与可步行的 3D 校园。**个人作品，不是学校官方网站。**
 
+**在线浏览：https://wb1923895041-glitch.github.io/taihe-campus-3d/** （建议用电脑；首次进入 3D 需下载约 25 MB）
+
 ![全校精修](效果图/全校精修-2026-12-23.jpg)
 
 ## 能做什么
@@ -17,6 +19,8 @@ npm run build      # 输出到 dist/
 ```
 `dist/index.html` 可以直接双击打开。学校网站在 `site/`，它从 `3d/` 子目录打开 3D 校园；
 `bash scripts/deploy_site.sh` 会把两者一起放到桌面的“太和中学网站”文件夹（另需 Python、Pillow、NumPy）。
+
+推送到 `main` 后，GitHub Actions 会自动构建并发布网站（`.github/workflows/pages.yml`）。
 
 检查脚本（使用 Windows 版 Edge）：
 ```bash

@@ -1,3 +1,4 @@
+import { file } from '../core/files';
 import * as THREE from 'three';
 import { MeshoptSimplifier } from 'three/examples/jsm/libs/meshopt_simplifier.module.js';
 import { LIVE_LIGHT, LivePass } from '../core/live';
@@ -23,7 +24,7 @@ export class People {
   get ready() { return !!this.feet; }
 
   async load(live: LivePass) {
-    await MeshoptSimplifier.ready; const w = window as any; await new Promise((ok, no) => { const s = document.createElement('script'); s.src = './people.js'; s.onload = ok; s.onerror = no; document.head.append(s); });
+    await MeshoptSimplifier.ready; const w = window as any; await file('people');
     const D = w.__PEOPLE as { bones: string[]; parents: number[]; bodies: Raw[]; clips: Record<'m' | 'f', Record<string, ClipRaw>> }; delete w.__PEOPLE; const nb = D.bones.length, clips = { m: {}, f: {} } as Record<'m' | 'f', Record<string, { q: Int16Array; p: Float32Array; raw: ClipRaw }>>;
     for (const s of ['m', 'f'] as const) for (const [k, c] of Object.entries(D.clips[s])) clips[s][k] = { q: new Int16Array(bytes(c.q)), p: new Float32Array(bytes(c.p)), raw: c };
     const pic = async (b: string, type: string, color: boolean) => { const im = new Image(); im.src = `data:image/${type};base64,` + b; await im.decode().catch(() => new Promise(r => (im.onload = r))); const t = new THREE.Texture(im); t.colorSpace = THREE.NoColorSpace; t.anisotropy = color ? 8 : 2; t.premultiplyAlpha = false; t.needsUpdate = true; return t; };

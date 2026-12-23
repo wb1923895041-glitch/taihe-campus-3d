@@ -1,3 +1,4 @@
+import { file } from '../core/files';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { RoomLight } from '../core/roomlight';
@@ -140,10 +141,7 @@ export async function loadInterior(renderer: THREE.WebGLRenderer, onStep: (s: st
   const w = window as any;
   if (!w.__TAIHE_INTERIOR) {
     onStep('正在载入教学楼室内模型…');
-    await new Promise<void>((res, rej) => {
-      const s = document.createElement('script'); s.src = './interior.js';
-      s.onload = () => res(); s.onerror = () => rej(new Error('interior.js 载入失败')); document.head.appendChild(s);
-    });
+    await file('interior');
   }
   onStep('正在解压课桌、黑板与实验台…');
   const bin = atob(w.__TAIHE_INTERIOR as string);
@@ -216,7 +214,7 @@ export async function loadInterior(renderer: THREE.WebGLRenderer, onStep: (s: st
   // light: traced beforehand, see src/core/roomlight.ts
   const light = new RoomLight();
   try {
-    if (!w.__ROOM) await new Promise((ok, no) => { const e = document.createElement('script'); e.src = './room.js'; e.onload = ok; e.onerror = no; document.head.append(e); });
+    if (!w.__ROOM) await file('room');
     await light.load(w.__ROOM);
   } catch (e) { console.warn('traced room light not available', e); }
   delete w.__ROOM;
@@ -224,7 +222,7 @@ export async function loadInterior(renderer: THREE.WebGLRenderer, onStep: (s: st
   const photos = new RoomPhotos();
   try {
     onStep('正在铺上实景材质…');
-    if (!w.__ROOMPICS) await new Promise((ok, no) => { const e = document.createElement('script'); e.src = './roompics.js'; e.onload = ok; e.onerror = no; document.head.append(e); });
+    if (!w.__ROOMPICS) await file('roompics');
     group.updateMatrixWorld(true); await photos.load(renderer, meshes, w.__ROOMPICS);
   } catch (e) { console.warn('room pictures not available', e); }
   delete w.__ROOMPICS;
