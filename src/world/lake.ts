@@ -23,6 +23,9 @@ const RAW: [number, number][] = [
 /** Centre line of the corridor (survey metres), north-east end to south-west end. */
 export const CORRIDOR: [number, number][] = [[160.5, 325], [164, 332.5], [165, 341], [162.5, 349.5], [157, 357.5], [148.5, 362.8], [138.5, 364.2]];
 
+/** the stone walkway to the pavilion in the water */
+const ZIG: [number, number][] = [[145.5, 294], [138.5, 294], [138.5, 290.3], [131, 290.3], [130.5, 296.4]];
+
 /** Smoothed lake outline in world coordinates (x, z). */
 export const LAKE: THREE.Vector2[] = (() => {
   const c = new THREE.CatmullRomCurve3(RAW.map(([x, y]) => new THREE.Vector3(wx(x), 0, wz(y))), true, 'centripetal');
@@ -145,14 +148,14 @@ export function buildLake(root: THREE.Group) {
   shoreMap();
 
   // three-arch stone bridge, west → east across the middle of the lake
-  bridge(b, wx(111.5), wz(322.2), wx(160), wz(317.2));
+  bridge(b, BRIDGE.x0, BRIDGE.z0, BRIDGE.x1, BRIDGE.z1);
 
   // hexagonal pavilion in the north pond with a zig-zag stone walkway from the north-east bank
   const hx = wx(130.5), hz = wz(299);
   const stone = mats.stone;
   b.add(new THREE.CylinderGeometry(3.4, 3.4, 1.4, 6), stone, mat4(hx, -0.7, hz, Math.PI / 6), { uv: 'box', uvScale: 2.4 });
   hexPavilion(b, { x: hx, z: hz, r: 2.3, colH: 3.1, tiles: 'glazedGreen', ry: Math.PI });
-  const zig: [number, number][] = [[145.5, 294], [138.5, 294], [138.5, 290.3], [131, 290.3], [130.5, 296.4]];
+  const zig = ZIG;
   for (let i = 0; i < zig.length - 1; i++) {
     const [ax, ay] = zig[i], [cx, cy] = zig[i + 1], len = Math.hypot(cx - ax, cy - ay), ry = Math.atan2(cx - ax, cy - ay);
     const m = mat4(wx((ax + cx) / 2), 0, wz((ay + cy) / 2), ry), A = (x: number, y: number, z: number) => m.clone().multiply(mat4(x, y, z));
@@ -180,11 +183,35 @@ export function buildLake(root: THREE.Group) {
   return { water, mirror };
 }
 
+const BRIDGE = { x0: wx(111.5), z0: wz(322.2), x1: wx(160), z1: wz(317.2), width: 3.4, rise: 2.9 };
+/** Height of the bridge deck at a point, null beside it: the hump and the slab at either end, between the balustrades. */
+export function bridgeDeck(x: number, z: number): number | null {
+  const { x0, z0, x1, z1, width, rise } = BRIDGE, len = Math.hypot(x1 - x0, z1 - z0), dx = (x1 - x0) / len, dz = (z1 - z0) / len, px = x - (x0 + x1) / 2, pz = z - (z0 + z1) / 2, u = px * dx + pz * dz, v = pz * dx - px * dz;
+  if (Math.abs(v) > width / 2 - 0.42 || Math.abs(u) > len / 2 + 3) return null;
+  return Math.abs(u) > len / 2 ? 0.345 : 0.36 + rise * Math.pow(Math.sin(Math.PI * (u / len + 0.5)), 2.6);
+}
+/** raised floors by the water that can be walked on: [ax, ay, bx, by, half width, height, how far it reaches past its ends], survey metres */
+const FLOORS: number[][] = [
+  ...CORRIDOR.slice(1).map((p, i) => [...CORRIDOR[i], ...p, 1.02, 0.35, 0.65]),
+  ...ZIG.slice(1).map((p, i) => [...ZIG[i], ...p, 0.6, 0.3, i ? 0.6 : 1.1]),
+  [130.5, 296.3, 129.2, 296.6, 0.5, 0.45, 0.3], [129.2, 296.6, 130.5, 299, 0.55, 0.45, 0.2], [130.4, 299, 130.6, 299, 1.4, 0.45, 0], // round the corner post, in on the open side
+];
+/** beside the end posts of the bridge: nobody walks in there, or he would be caught behind them on leaving */
+export function bridgeNook(x: number, z: number): boolean {
+  const { x0, z0, x1, z1, width } = BRIDGE, len = Math.hypot(x1 - x0, z1 - z0), dx = (x1 - x0) / len, dz = (z1 - z0) / len, px = x - (x0 + x1) / 2, pz = z - (z0 + z1) / 2, u = Math.abs(px * dx + pz * dz) - len / 2, v = Math.abs(pz * dx - px * dz);
+  return u > 0 && u < 3 && v < width / 2 - 0.42 && v > width / 2 - 0.42 - 0.12 * u;
+}
+/** Height of the bridge, corridor, stone walkway or pavilion floor at a point, null beside them. */
+export function deck(x: number, z: number): number | null {
+  const sx = x + 215, sy = z + 330; if (sx < 105 || sx > 170 || sy < 285 || sy > 370) return null; let h = bridgeDeck(x, z);
+  for (const [ax, ay, bx, by, half, y, past] of FLOORS) { const len = Math.hypot(bx - ax, by - ay), dx = (bx - ax) / len, dy = (by - ay) / len, u = (sx - ax) * dx + (sy - ay) * dy; if (u > -past && u < len + past && Math.abs((sy - ay) * dx - (sx - ax) * dy) < half && (h === null || y > h)) h = y; }
+  return h;
+}
 /** Humped multi-arch bridge: deck profile extruded with arch holes; balustrades follow the deck. */
 function bridge(b: Batch, x0: number, z0: number, x1: number, z1: number) {
   const len = Math.hypot(x1 - x0, z1 - z0), ry = Math.atan2(-(z1 - z0), x1 - x0);
   const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
-  const width = 3.4, rise = 2.9, base = WATER_Y - 1.0;
+  const { width, rise } = BRIDGE, base = WATER_Y - 1.0;
   const deckY = (u: number) => 0.35 + rise * Math.pow(Math.sin(Math.PI * (u / len + 0.5)), 2.6); // u in [-len/2, len/2]
   const shape = new THREE.Shape();
   const N = 60;

@@ -21,3 +21,11 @@
 - photoproject.ts 的着色器写在一行里：行尾加 // 会注释掉后面的代码（曾因此丢掉调色，画面整体变假）。只用 /* */。
 - 地砖偶发变黑：未能复现，怀疑是 GPU 画布丢底色，已改用内存画布；scripts/check-textures.mjs 可多次加载比对。
 - 改画面后必须与旧版同机位对比，不能只看新图。
+
+开放世界玩法（2026-12-23）
+- src/game/：play.ts 主控，missions.ts 任务，nav.ts 黄线导航，ride.ts 驾驶，map.ts 地图，fx.ts 光圈与声音。
+- 导航对车辆避开窄处和桥、在国泰路靠右；ride.ts 的 free() 负责卡住时自动转出来。
+- 车流按玩家车辆的朝向和尺寸让行（traffic.ts 的 ride 参数），否则横停的车会被一路推走。
+- 桥两端柱子后面的夹角用 lake.ts 的 bridgeNook 封住；不要改窄 bridgeDeck，会在桥面正中造成新的卡点。
+- 新增动作：node scripts/people/addclip.mjs 名称（需要 assets_src/rocketbox，不在仓库里）。
+- 逃课大作战：patrol.ts 管巡逻、视线、追赶；missions.ts 里 sneak: true 的任务才会出现巡逻的人，任务结束即移除。

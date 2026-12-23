@@ -1,0 +1,47 @@
+import type { Kind as Room } from '../world/plan';
+
+/* The jobs of the game. Places are survey metres of the real campus (see world/layout.ts); what happens there is made up.
+   Facts in `fact` steps come from research/README.md and the descriptions in layout.ts, nothing else. */
+export type Spot = [sx: number, sy: number];
+export type Step =
+  | { do: 'go'; to: Spot; r?: number; say: string; ride?: boolean }                 // ride: arrive in or on a vehicle
+  | { do: 'ride'; what: 'bike' | 'car' | 'any'; say: string }
+  | { do: 'room'; id: string; kind: Room; f: number; say: string }
+  | { do: 'collect'; at: Spot[]; say: string }
+  | { do: 'fact'; title: string; text: string };
+export type Mission = { id: string; name: string; brief: string; start: Spot; needs?: string; limit?: number; /** gold, silver, bronze in seconds */ medals?: [number, number, number]; steps: Step[]; credit: number; open?: boolean; /** teachers and guards are on their rounds */ sneak?: boolean };
+
+export const MISSIONS: Mission[] = [
+  { id: 'first', name: '新生报到', brief: '第一天来太和中学。先认认路，再去综合楼报到。', start: [62, 335.5], credit: 20, steps: [
+    { do: 'go', to: [206, 317.5], say: '沿着黄线走到公园的喷泉' },
+    { do: 'go', to: [197, 266], say: '绕过树林，到综合楼门前' },
+    { do: 'room', id: 'zonghe', kind: 'office', f: 1, say: '上二楼，找到办公室报到' }] },
+  { id: 'bell', name: '上课铃响前', brief: '快迟到了！借一辆电动车，赶在上课铃响之前坐进教室。', start: [70, 339], needs: 'first', limit: 170, credit: 40, steps: [
+    { do: 'ride', what: 'bike', say: '骑上旁边的电动车（按 F）' },
+    { do: 'go', to: [279, 304], r: 4, ride: true, say: '骑到教学楼院子' },
+    { do: 'room', id: 'wing', kind: 'class', f: 1, say: '停好车，跑上北翼二楼的教室' }] },
+  { id: 'lost', name: '失物招领', brief: '有同学丢了八张校园卡，散落在校园各处。捡齐后送回综合楼。', start: [214, 333], needs: 'first', credit: 40, steps: [
+    { do: 'collect', at: [[178, 291], [135.7, 319.7], [91.5, 293], [236, 341], [293, 303], [300, 262.5], [211, 380], [172, 328]], say: '捡起校园卡' },
+    { do: 'go', to: [197, 266], say: '把校园卡送回综合楼门前' }] },
+  { id: 'post', name: '校园快递', brief: '四个包裹要送到四栋楼，两分半钟内送完。骑车会快很多，但校内别超速。', start: [198, 341], needs: 'first', limit: 150, credit: 50, steps: [
+    { do: 'go', to: [291, 356.5], say: '第一件：送到新教学楼' }, { do: 'go', to: [277, 299], say: '第二件：送到科技楼东门' },
+    { do: 'go', to: [299, 261.8], say: '第三件：送到花戏楼' }, { do: 'go', to: [197, 266], say: '第四件：送到综合楼' }] },
+  { id: 'race', name: '环校骑行赛', brief: '比赛期间校内不限速，按顺序穿过每一道光门。遇到同学车会自己刹住，绕着走更快。', start: [226, 346], needs: 'bell', medals: [62, 80, 110], credit: 60, open: true, steps: [
+    { do: 'ride', what: 'bike', say: '骑上电动车，骑上去就开始计时' },
+    ...([[212, 372], [210, 344], [208.3, 326], [193.5, 303], [187.7, 280], [176, 267.5], [152, 268], [113, 274.6], [91.5, 294], [88, 333]] as Spot[]).map((to, i, a): Step => ({ do: 'go', to, r: i === 3 ? 2.6 : 3.6, ride: true, say: `光门 ${i + 1} / ${a.length}` }))] },
+  { id: 'town', name: '城里兜一圈', brief: '开车从西大门出去，沿国泰路跑一趟，再平安回到校门口。路上车多，注意避让。', start: [58, 341], needs: 'bell', limit: 210, credit: 60, steps: [
+    { do: 'ride', what: 'car', say: '坐进门内停着的车（按 F）' }, { do: 'go', to: [9, 337], r: 5, ride: true, say: '从西大门开出去，到国泰路' },
+    { do: 'go', to: [9, 520], r: 6, ride: true, say: '靠右行驶，往南开' }, { do: 'go', to: [19, 180], r: 6, ride: true, say: '掉头，往北开' }, { do: 'go', to: [31, 337], r: 5, ride: true, say: '回到西大门前' }] },
+  { id: 'skip', name: '逃课大作战', brief: '最后一节自习，你想溜出去。躲开巡逻的老师和保安的视线（看小地图上的扇形），别在他们身边跑。被发现就甩掉他们！', start: [279, 304], needs: 'first', limit: 300, credit: 40, sneak: true, steps: [
+    { do: 'go', to: [178, 291], r: 2.5, say: '避开视线，溜到公园的小路上' }, { do: 'go', to: [92, 330], r: 2.5, say: '绕过状元湖，摸到西大门里面' }, { do: 'go', to: [31, 337], r: 4, say: '等保安转身，溜出西大门' }] },
+  { id: 'old', name: '寻访校史', brief: '学校 1938 年建校，校园里还有更老的东西。去看看吧，不限时间。', start: [282, 338], needs: 'first', credit: 50, steps: [
+    { do: 'go', to: [299, 261.8], say: '去校园北路的花戏楼' }, { do: 'fact', title: '花戏楼', text: '太和山西会馆，清道光十六年（1836）由旅居太和的山西商人所建，是太和县县级文物保护单位。' },
+    { do: 'go', to: [135.75, 319.7], say: '到状元湖的石拱桥上' }, { do: 'fact', title: '状元湖', text: '老城护城河留下的一段。三孔白石桥横跨湖面，北池里有一座绿瓦六角亭。' },
+    { do: 'go', to: [279, 299], say: '去科技楼东门，抬头找圆顶' }, { do: 'fact', title: '科技楼', text: '屋顶东南角的银色圆顶是天文观测室。' },
+    { do: 'go', to: [378, 261.5], say: '最后去东大门' }, { do: 'fact', title: '东大门', text: '面向观音堂街的传统牌楼式大门，匾额“太和中学”，两侧墙上写着“以人为本”“自主发展”。' }] },
+];
+/** where vehicles stand ready: kind (4 e-bike, 1 suv, 0 sedan), place, heading in degrees (0 = south, 90 = east), colour */
+export const READY: [4 | 1 | 0, number, number, number, string][] = [
+  [4, 72, 336, 90, '#e9e9e6'], [4, 74, 337.5, 90, '#8e1b20'], [4, 213, 320, 0, '#2f4f7d'], [4, 208, 268, 90, '#d8d4c8'], [4, 284, 306, 270, '#17181b'], [4, 226, 341, 270, '#8e1b20'], [4, 228, 343, 270, '#e9e9e6'],
+  [4, 372, 263, 270, '#2f4f7d'], [4, 205, 336, 90, '#e9e9e6'], [4, 296, 345, 270, '#d8d4c8'], [0, 62, 343, 270, '#eceeee'], [1, 252, 349, 90, '#1c2c4c'],
+];

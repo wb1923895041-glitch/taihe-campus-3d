@@ -15,7 +15,7 @@ type Lod = { data: THREE.InstancedBufferAttribute[]; meshes: THREE.Mesh[]; count
 const CLOSE = 7;
 export type Pose = 'walk' | 'idle' | 'talk' | 'listen' | 'sit' | 'chair' | 'teach' | 'lean';
 const VARIANTS: Record<Pose, string[]> = { walk: ['walk', 'walk2'], idle: ['idle', 'idle2'], talk: ['talk', 'talk2'], listen: ['listen', 'listen2'], sit: ['sit', 'sit2', 'think', 'sit3', 'look'], chair: ['chair'], teach: ['teach', 'talk'], lean: ['idle'] };
-export type Someone = { body: number; pose: Pose; clip: string; pos: THREE.Vector3; yaw: number; size: number; tint: number; phase: number; rate: number; route?: Route; at: number; dirn: number; side: number; seed: number; glasses: boolean; seat: number; /** somebody indoors: the light where they are and the way it comes from (world), see Kit.sample */ glow?: THREE.Color; way?: THREE.Vector3 };
+export type Someone = { body: number; pose: Pose; clip: string; pos: THREE.Vector3; yaw: number; size: number; tint: number; phase: number; rate: number; route?: Route; at: number; dirn: number; side: number; seed: number; glasses: boolean; seat: number; /** somebody indoors: the light where they are and the way it comes from (world), see Kit.sample */ glow?: THREE.Color; way?: THREE.Vector3; /** fades from the frame shown last into a new motion */ fade?: number; row?: number; was?: string };
 export type Route = { pts: THREE.Vector3[]; len: number[]; total: number; closed: boolean };
 const MAX = 420, bytes = (s: string) => Uint8Array.from(atob(s), c => c.charCodeAt(0)).buffer;
 
@@ -30,16 +30,17 @@ export class People {
     const pic = async (b: string, type: string, color: boolean) => { const im = new Image(); im.src = `data:image/${type};base64,` + b; await im.decode().catch(() => new Promise(r => (im.onload = r))); const t = new THREE.Texture(im); t.colorSpace = THREE.NoColorSpace; t.anisotropy = color ? 8 : 2; t.premultiplyAlpha = false; t.needsUpdate = true; return t; };
     for (const r of D.bodies) {
       // every frame of every motion becomes one line of a picture: the finished bone matrices, ready for the graphics card
-      const own = clips[r.sex], names = Object.keys(own), frames = names.reduce((s, k) => s + own[k].raw.n, 0), data = new Uint16Array(frames * nb * 3 * 4), rest = new Float32Array(bytes(r.rest)), inv = new Float32Array(bytes(r.inv)), table: Record<string, Clip> = {}; let row = 0;
-      const W = Array.from({ length: nb }, () => new THREE.Matrix4()), L = new THREE.Matrix4(), I = Array.from({ length: nb }, (_, i) => new THREE.Matrix4().fromArray(inv, i * 16)), q = new THREE.Quaternion(), p = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1), H16 = THREE.DataUtils.toHalfFloat, S = new THREE.Matrix4(), base = own.idle.p[1], k = r.hip / base;
+      const own = clips[r.sex], names = Object.keys(own), frames = names.reduce((s, k) => s + own[k].raw.n, 0) + 2, data = new Uint16Array(frames * nb * 3 * 4), rest = new Float32Array(bytes(r.rest)), inv = new Float32Array(bytes(r.inv)), table: Record<string, Clip> = {}; let row = 0;
+      const W = Array.from({ length: nb }, () => new THREE.Matrix4()), L = new THREE.Matrix4(), I = Array.from({ length: nb }, (_, i) => new THREE.Matrix4().fromArray(inv, i * 16)), q = new THREE.Quaternion(), p = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1), H16 = THREE.DataUtils.toHalfFloat, S = new THREE.Matrix4(), base = own.idle.p[1], k = r.hip / base; let seat: THREE.Matrix4[] | null = null;
+      const write = () => { for (let i = 0; i < nb; i++) { const e = S.multiplyMatrices(W[i], I[i]).elements, d = (row * nb + i) * 12; for (let a = 0; a < 3; a++) { data[d + a * 4] = H16(e[a]); data[d + a * 4 + 1] = H16(e[4 + a]); data[d + a * 4 + 2] = H16(e[8 + a]); data[d + a * 4 + 3] = H16(e[12 + a] * 0.01); } } row++; };
       for (const name of names) {
         const c = own[name]; table[name] = { at: row, n: c.raw.n, len: c.raw.len, speed: c.raw.speed * k };
-        for (let f = 0; f < c.raw.n; f++, row++) for (let i = 0; i < nb; i++) {
+        for (let f = 0; f < c.raw.n; f++) { for (let i = 0; i < nb; i++) {
           const o = (f * nb + i) * 4; q.set(c.q[o], c.q[o + 1], c.q[o + 2], c.q[o + 3]).normalize(); if (i === 0) p.fromArray(c.p, f * 3).multiplyScalar(k); else p.fromArray(rest, i * 7);
-          L.compose(p, q, one); if (D.parents[i] < 0) W[i].copy(L); else W[i].multiplyMatrices(W[D.parents[i]], L); const e = S.multiplyMatrices(W[i], I[i]).elements, d = (row * nb + i) * 12;
-          for (let a = 0; a < 3; a++) { data[d + a * 4] = H16(e[a]); data[d + a * 4 + 1] = H16(e[4 + a]); data[d + a * 4 + 2] = H16(e[8 + a]); data[d + a * 4 + 3] = H16(e[12 + a] * 0.01); }
-        }
+          L.compose(p, q, one); if (D.parents[i] < 0) W[i].copy(L); else W[i].multiplyMatrices(W[D.parents[i]], L);
+        } if (name === 'chair' && !f) seat = W.map(m => m.clone()); write(); }
       }
+      if (seat) { mount(seat, D.bones, D.parents); W.forEach((m, i) => m.copy(seat![i])); } table.ride = { at: row, n: 2, len: 2, speed: 0 }; write(); write();
       const bones = new THREE.DataTexture(data, nb * 3, frames, THREE.RGBAFormat, THREE.HalfFloatType); bones.needsUpdate = true;
       const [map, nm, hair] = await Promise.all([pic(r.img, 'jpeg', true), pic(r.nm, 'jpeg', false), pic(r.hair, 'webp', true)]);
       const shape: Record<string, THREE.BufferAttribute> = {}, A = (n: string, a: any, s: number, norm = false) => { shape[n] = new THREE.BufferAttribute(a, s, norm); }; A('position', new Int16Array(bytes(r.p)), 3); A('nk', new Int8Array(bytes(r.n)), 4); A('uv', new Uint16Array(bytes(r.u)), 2, true); A('bi', new Uint8Array(bytes(r.bi)), 4); A('bw', new Uint8Array(bytes(r.bw)), 4, true);
@@ -82,29 +83,53 @@ export class People {
     live.scene.add(this.group, this.feet); live.casters.push(this.group);
   }
 
+  /** somebody on a way stops for what stands in front of him */
+  private waits(s: Someone) { const k = this.keep; if (!k.r) return false; const dx = k.x - s.pos.x, dz = k.z - s.pos.z, d = Math.hypot(dx, dz); return d < k.r + 0.9 && dx * Math.sin(s.yaw) + dz * Math.cos(s.yaw) > 0.25 * d; }
   add(body: number, o: Partial<Someone> & { pose: Pose }) { if (this.list.length < MAX) this.list.push(this.make(body, o, this.list.length)); }
   make(body: number, o: Partial<Someone> & { pose: Pose }, i: number): Someone {
     const r = (k: number) => { const v = Math.sin(i * 127.1 + k * 311.7) * 43758.5453; return v - Math.floor(v); }, set = VARIANTS[o.pose];
     return { body, clip: set[Math.floor(r(1) * set.length)], pos: new THREE.Vector3(), yaw: 0, size: 0.945 + r(2) * 0.05, tint: r(3), phase: r(5), rate: 0.94 + r(6) * 0.12, at: 0, dirn: 1, side: 0, seed: r(7) * 100, glasses: body < 5 && r(8) < 0.42, seat: 0, ...o };
   }
 
+  /** the figure the player steers, drawn in full; `ground`: height of paving, lawn or bridge at a point (set by populate) */
+  hero: Someone | null = null; private one: Someone[] = []; ground: (x: number, z: number, max?: number) => number = () => 0.03;
+  /** nobody walks into this place (a vehicle or the player); radius 0: off */
+  readonly keep = { x: 0, z: 0, r: 0 };
+
   private seen = new THREE.Frustum(); private pm = new THREE.Matrix4(); private ball = new THREE.Sphere(new THREE.Vector3(), 1.4); private m = new THREE.Matrix4();
   update(dt: number, time: number, cam: THREE.PerspectiveCamera) {
     if (!this.ready) return; dt = Math.min(dt, 0.1); for (const b of this.bodies) for (const l of b.lods) l.count = 0; let blobs = 0; this.seen.setFromProjectionMatrix(this.pm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
-    for (const l of [this.list, this.guests]) for (const s of l) {
-      const b = this.bodies[s.body], c = b.clips[s.clip];
-      if (s.route) {
+    this.one.length = 0; if (this.hero) this.one.push(this.hero);
+    for (const l of [this.list, this.guests, this.one]) for (const s of l) {
+      const b = this.bodies[s.body]; let c = b.clips[s.clip];
+      if (s.route && this.waits(s)) c = b.clips.idle; else if (s.route) {
         const L = s.route, v = c.speed * s.size * s.rate; s.at += v * dt * s.dirn; if (L.closed) s.at = (s.at + L.total) % L.total; else if (s.at > L.total - 0.3) s.dirn = -1; else if (s.at < 0.3) s.dirn = 1;
         const p = along(L, s.at), q = along(L, s.at + s.dirn * 0.7), dx = q.x - p.x, dz = q.z - p.z, want = Math.atan2(dx, dz); let turn = want - s.yaw; turn = Math.atan2(Math.sin(turn), Math.cos(turn)); if (dx * dx + dz * dz > 0.01) s.yaw += turn * Math.min(1, dt * 4);
         s.pos.set(p.x - Math.cos(want) * s.side, p.y, p.z + Math.sin(want) * s.side);
       }
       const d = s.pos.distanceTo(cam.position); const b2 = b.lods[d < CLOSE ? 0 : 1]; if (d > this.reach || b2.count >= MAX) continue; this.ball.center.copy(s.pos).y += 0.9; this.ball.radius = d < 60 ? 8 : 1.6; if (!this.seen.intersectsSphere(this.ball)) continue; // near ones may still throw a shadow into view
-      const f = ((time * s.rate / c.len + s.phase) % 1) * c.n, f0 = Math.floor(f) % c.n, i = b2.count++, [place, anim, look, glow, way] = b2.data; if (s.glow) { glow.setXYZW(i, s.glow.r, s.glow.g, s.glow.b, 1); way.setXYZW(i, s.way!.x, s.way!.y, s.way!.z, 0); } else glow.setW(i, 0); place.setXYZW(i, s.pos.x, s.pos.y, s.pos.z, s.yaw); anim.setXYZW(i, c.at + f0, c.at + (f0 + 1) % c.n, f - Math.floor(f), s.size); look.setXYZW(i, s.tint, s.glasses ? 1 : 0, 0, 0);
+      const f = ((time * s.rate / c.len + s.phase) % 1) * c.n, f0 = Math.floor(f) % c.n, i = b2.count++, now = c === b.clips.idle ? 'idle' : s.clip;
+      let r0 = c.at + f0, r1 = c.at + (f0 + 1) % c.n, mix = f - Math.floor(f); if (s.was && s.was !== now) { s.fade = 1; } s.was = now; if (s.fade) { s.fade = Math.max(0, s.fade - dt * 5.5); r1 = r0; r0 = s.row!; mix = 1 - s.fade; } else s.row = r0;
+      const [place, anim, look, glow, way] = b2.data; if (s.glow) { glow.setXYZW(i, s.glow.r, s.glow.g, s.glow.b, 1); way.setXYZW(i, s.way!.x, s.way!.y, s.way!.z, 0); } else glow.setW(i, 0); place.setXYZW(i, s.pos.x, s.pos.y, s.pos.z, s.yaw); anim.setXYZW(i, r0, r1, mix, s.size); look.setXYZW(i, s.tint, s.glasses ? 1 : 0, 0, 0);
       if (d < 70 && s.pose !== 'sit' && s.pose !== 'chair') this.feet.setMatrixAt(blobs++, this.m.makeRotationY(s.yaw).scale(new THREE.Vector3(0.27, 1, s.route ? 0.34 : 0.22)).setPosition(s.pos.x, s.pos.y + 0.014, s.pos.z));
     }
     for (const b of this.bodies) for (const l of b.lods) { for (const m of l.meshes) { (m.geometry as THREE.InstancedBufferGeometry).instanceCount = l.count; m.visible = l.count > 0; } for (const a of l.data) { a.clearUpdateRanges(); a.addUpdateRange(0, l.count * 4); a.needsUpdate = true; } }
     this.feet.count = blobs; this.feet.instanceMatrix.needsUpdate = true; this.feet.visible = blobs > 0;
   }
+}
+/** Turns the seated posture into somebody riding an e-bike (vehicles.ts): hands on the grips, feet on the footboard. In centimetres, +z ahead. */
+function mount(W: THREE.Matrix4[], names: string[], parents: number[]) {
+  const V = THREE.Vector3, k = 1 / 0.965, id = (n: string) => names.indexOf('Bip01_' + n), at = (i: number) => new V().setFromMatrixPosition(W[i]), below = (i: number) => { const r = [i]; for (let j = i + 1; j < W.length; j++) if (r.includes(parents[j])) r.push(j); return r; };
+  const turn = (i: number, q: THREE.Quaternion) => { const p = at(i), m = new THREE.Matrix4().makeTranslation(p).multiply(new THREE.Matrix4().makeRotationFromQuaternion(q)).multiply(new THREE.Matrix4().makeTranslation(p.negate())); for (const j of below(i)) W[j].premultiply(m); };
+  const spin = (i: number) => new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().extractRotation(W[i])), from = (a: THREE.Vector3, b: THREE.Vector3) => new THREE.Quaternion().setFromUnitVectors(a.normalize(), b.normalize());
+  const shift = new V(0, 87 * k, -30 * k).sub(at(id('Pelvis'))); for (const m of W) m.premultiply(new THREE.Matrix4().makeTranslation(shift));
+  turn(id('Spine'), new THREE.Quaternion().setFromAxisAngle(new V(1, 0, 0), 0.10));
+  const reach = (a: number, b: number, c: number, goal: THREE.Vector3, pole: THREE.Vector3) => { // two bones: a → b → c, the joint b bends towards the pole
+    const keep = spin(c), A = at(a), l1 = A.distanceTo(at(b)), l2 = at(b).distanceTo(at(c)), way = goal.clone().sub(A), d = Math.min(way.length(), (l1 + l2) * 0.995), dir = way.normalize(), x = (l1 * l1 - l2 * l2 + d * d) / (2 * d), h = Math.sqrt(Math.max(0, l1 * l1 - x * x));
+    const side = pole.clone().addScaledVector(dir, -pole.dot(dir)).normalize(), joint = A.clone().addScaledVector(dir, x).addScaledVector(side, h), end = A.clone().addScaledVector(dir, d);
+    turn(a, from(at(b).sub(A), joint.clone().sub(A))); turn(b, from(at(c).sub(at(b)), end.clone().sub(at(b)))); turn(c, keep.multiply(spin(c).invert()));
+  };
+  for (const s of ['L', 'R']) { const e = Math.sign(at(id(s + '_Thigh')).x); reach(id(s + '_Thigh'), id(s + '_Calf'), id(s + '_Foot'), new V(e * 11.5 * k, 41 * k, 9 * k), new V(e * 0.25, 0.5, 1)); reach(id(s + '_UpperArm'), id(s + '_Forearm'), id(s + '_Hand'), new V(e * 29.5 * k, 107 * k, 21 * k), new V(e * 0.8, -0.8, -0.4)); }
 }
 function along(r: Route, at: number) { const s = r.closed ? (at + r.total) % r.total : THREE.MathUtils.clamp(at, 0, r.total); let i = 1; while (i < r.len.length - 1 && r.len[i] < s) i++; const a = r.pts[i - 1], b = r.pts[i], k = (s - r.len[i - 1]) / Math.max(r.len[i] - r.len[i - 1], 1e-5); return a.clone().lerp(b, k); }
 export function makeRoute(pts: THREE.Vector3[], closed: boolean): Route { const p = closed ? [...pts, pts[0].clone()] : pts, len = [0]; for (let i = 1; i < p.length; i++) len.push(len[i - 1] + p[i].distanceTo(p[i - 1])); return { pts: p, len, total: len[len.length - 1], closed }; }

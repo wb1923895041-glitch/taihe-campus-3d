@@ -1,4 +1,5 @@
 import type { Grid } from './walk';
+import { bridgeNook, deck } from '../world/lake';
 import { stairOf, type Cell, type Gap, type Kind, type Plan } from '../world/plan';
 
 /* Where a visitor can stand. Outdoors that is the occupancy grid of the campus, indoors the floor plans: walls are the plan's
@@ -6,7 +7,7 @@ import { stairOf, type Cell, type Gap, type Kind, type Plan } from '../world/pla
 const UP = 0.5, DOWN = 0.65, BIN = 1, REACH = 0.3; // highest step up and down (m), lookup cell, largest body radius
 type Area = { x0: number; z0: number; x1: number; z1: number; cell: Cell };
 type Storey = { areas: Area[]; segs: number[][]; low: number[][]; solids: number[][]; at: Area[][]; walls: number[][][]; goods: number[][][] };
-type Foot = 'out' | 'porch' | 'in' | 'none'; // on the open ground, on a flight of steps, inside, in a wall
+type Foot = 'deck' | 'out' | 'porch' | 'in' | 'none'; // on the open ground, on a flight of steps, inside, in a wall
 type House = { plan: Plan; c: number; s: number; x: number; z: number; ox: number; oz: number; reach: number; nx: number; nz: number; storeys: Storey[] };
 /** Kit coordinates of the furnished rooms: x from, length, and the parts at the front (up to p) and back (last t) that keep their size when the
    room is longer; the same numbers as ROOM_SPEC in roomlight.ts. z runs 0..-8. Other rooms use their own metres. */
@@ -94,6 +95,7 @@ export class Levels {
       for (const p of P.porches) if (px >= p.x0 && px <= p.x1 && pz >= p.z0 && pz <= p.z1) { const d = this.outward(p, px, pz); if (d < -0.02 && P.hull.use !== 'wing') continue; let h = p.g; const s = p.steps; for (let i = 0; i < s.length; i++) { if (d < s[i][0]) { if (i) h = s[i - 1][1] + (s[i][1] - s[i - 1][1]) * (d - s[i - 1][0]) / (s[i][0] - s[i - 1][0]); break; } h = s[i][1]; } this.h = h; this.house = H; this.f = 0; return (this.on = 'porch'); }
       if (inside && !this.court(H, px, pz)) { this.h = -1e9; this.house = H; return (this.on = 'none'); }
     }
+    const d = deck(x, z); if (d !== null && this.outdoor && d <= y + UP) { this.h = d; return (this.on = 'deck'); }
     return this.on;
   }
   private outward(p: Plan['porches'][number], x: number, z: number) { return p.sign * (p.axis === 'z' ? z : x) - p.wall; }
@@ -104,6 +106,7 @@ export class Levels {
   /** Can somebody of radius r stand here, coming from floor height y? */
   free(x: number, y: number, z: number, r: number): boolean {
     const on = this.look(x, z, y); if (on === 'none' || this.h > y + UP || this.h < y - DOWN) return false;
+    if (on === 'deck') return !bridgeNook(x, z); // the deck ends where the balustrades begin
     const H = this.house, h = this.h, f = this.f, px = this.px, pz = this.pz, G = this.outdoor;
     if (H) {
       const S = H.storeys[f], k = this.bin(H, px, pz);
@@ -119,7 +122,7 @@ export class Levels {
     for (let i = 0; i < 9; i++) {
       const a = i * Math.PI / 4, qx = i < 8 ? x + Math.cos(a) * r : x, qz = i < 8 ? z + Math.sin(a) * r : z;
       if (!G.blocked(qx, qz)) continue; if (on === 'out' && i === 8) return false;
-      const q = this.look(qx, qz, y); if (q === 'in' || (q === 'none' && on === 'porch')) continue; if (q !== 'porch') return false;
+      const q = this.look(qx, qz, y); if (q === 'deck' || q === 'in' || (q === 'none' && on === 'porch')) continue; if (q !== 'porch') return false;
       const p = this.porch(); if (p && this.outward(p, this.px, this.pz) < 0.52 && this.house!.plan.hull.use !== 'wing') continue; if (G.tall(qx, qz)) return false;
     }
     return true;
@@ -131,6 +134,12 @@ export class Levels {
     for (const H of this.houses) { const dx = x - H.x, dz = z - H.z, px = H.c * dx - H.s * dz, pz = H.s * dx + H.c * dz; if (Math.abs(px) >= H.plan.hx || Math.abs(pz) >= H.plan.hz) continue;
       const P = H.plan; let f = P.floors.length - 1; while (f > 0 && P.levels[f] > y + 0.3) f--; const a = this.find(H, f, this.bin(H, px, pz), px, pz); if (a) return { plan: P, cell: a.cell }; }
     return null;
+  }
+  /** Is there air at this point (for a camera at the height of storey y)? Only walls count, not furniture. */
+  open(x: number, y: number, z: number): 'in' | 'out' | null {
+    const on = this.look(x, z, y); if (on === 'none') return null; const H = this.house; if (!H) return 'out';
+    const k = this.bin(H, this.px, this.pz); if (k >= 0) for (const g of H.storeys[this.f].walls[k]) if (near(this.px, this.pz, g) < 0.0225) return null;
+    return on === 'in' ? 'in' : 'out';
   }
   /** Nearest place to stand around a point, on the same floor. */
   nearestFree(x: number, y: number, z: number, r: number): [number, number] {
