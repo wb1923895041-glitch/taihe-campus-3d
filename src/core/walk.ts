@@ -22,6 +22,13 @@ export class Grid {
   blocked(x: number, z: number) { const k = this.idx(x, z); return k < 0 || this.data[k] !== 0; }
   tall(x: number, z: number) { const k = this.idx(x, z); return k < 0 || (this.data[k] & 2) !== 0; }
   mark(x: number, z: number, v = 1) { const k = this.idx(x, z); if (k >= 0) this.data[k] |= v; }
+  /** nobody walks inside this outline (the lake) */
+  fill(p: { x: number; y: number }[]) {
+    for (let j = Math.floor((Math.min(...p.map(q => q.y)) - this.z0) / this.cell); j < this.h; j++) {
+      const z = this.z0 + (j + 0.5) * this.cell, cut: number[] = []; for (let i = 0, k = p.length - 1; i < p.length; k = i++) if ((p[i].y > z) !== (p[k].y > z)) cut.push(p[i].x + (z - p[i].y) / (p[k].y - p[i].y) * (p[k].x - p[i].x));
+      if (!cut.length) break; cut.sort((a, b) => a - b); for (let i = 0; i + 1 < cut.length; i += 2) for (let x = cut[i]; x < cut[i + 1]; x += this.cell) this.mark(x, z);
+    }
+  }
   segment(ax: number, az: number, bx: number, bz: number, v = 1) {
     const n = Math.ceil(Math.hypot(bx - ax, bz - az) / (this.cell * 0.5)) + 1;
     for (let s = 0; s <= n; s++) { const t = s / n; this.mark(ax + (bx - ax) * t, az + (bz - az) * t, v); }
@@ -111,7 +118,7 @@ export class Walker {
   eye = 1.62; radius = 0.24; tight = 0.2; floorY = 0; // tight: how far the body gives way in a doorway
   private keys = new Set<string>();
   private dragging = false;
-  private bob = 0; private side = 1; private y = 0; // the eye follows the floor a little late: `y` is the smoothed floor height
+  private bob = 0; side = 1; private y = 0; // the eye follows the floor a little late: `y` is the smoothed floor height
   private touch = new Map<number, { x: number; y: number; dx: number; dy: number; walk: boolean }>();
   onLockChange: (locked: boolean) => void = () => {};
 
@@ -165,12 +172,8 @@ export class Walker {
 
   /** One short move (at most 8 cm, so no wall is jumped). Along a wall it turns aside just far enough to slide, whatever way the wall runs. */
   private step(dx: number, dz: number): boolean {
-    const L = this.levels; if (!L) { this.pos.x += dx; this.pos.z += dz; return true; }
-    const at = (x: number, z: number, r: number) => { if (!L.free(x, this.floorY, z, r)) return false; this.pos.x = x; this.pos.z = z; this.floorY = L.ground(x, z, this.floorY); return true; };
-    for (const r of [this.radius, this.tight]) for (let i = 0; i < SLIDE.length; i++) for (const s of i ? [this.side, -this.side] : [1]) {
-      const a = SLIDE[i] * s, c = Math.cos(a), n = Math.sin(a), k = i ? c : 1; if (at(this.pos.x + (dx * c - dz * n) * k, this.pos.z + (dx * n + dz * c) * k, r)) { if (i) this.side = s; return true; }
-    }
-    return false;
+    if (!this.levels) { this.pos.x += dx; this.pos.z += dz; return true; }
+    return stepOn(this.levels, this, dx, dz, [this.radius, this.tight]);
   }
 
   update(dt: number) {
@@ -198,3 +201,13 @@ export class Walker {
 }
 /** how far a blocked step may turn aside (radians) */
 const SLIDE = [0, 0.15, 0.35, 0.6, 0.85, 1.1, 1.3, 1.45];
+export type Stander = { pos: THREE.Vector3; floorY: number; side: number };
+/** Moves somebody by (dx, dz) if there is room, sliding along what is in the way; `radii`: first the usual girth, then how far the body gives way. */
+export function stepOn(L: Levels, who: Stander, dx: number, dz: number, radii: number[]): boolean {
+  for (const r of radii) for (let i = 0; i < SLIDE.length; i++) for (const s of i ? [who.side, -who.side] : [1]) {
+    const a = SLIDE[i] * s, c = Math.cos(a), n = Math.sin(a), k = i ? c : 1, x = who.pos.x + (dx * c - dz * n) * k, z = who.pos.z + (dx * n + dz * c) * k;
+    if (!L.free(x, who.floorY, z, r)) continue;
+    who.pos.x = x; who.pos.z = z; who.floorY = L.ground(x, z, who.floorY); if (i) who.side = s; return true;
+  }
+  return false;
+}

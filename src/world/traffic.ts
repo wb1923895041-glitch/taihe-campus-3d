@@ -110,14 +110,17 @@ const bikeShader = /* glsl */ `${LIVE_LIGHT} ${SHINE} varying vec3 vL, vN, vW, v
     float sh; vec3 light = daylight(vW, n, vL.y, sh); float nl = max(dot(n, dir), 0.0); vec3 r = reflect(ray, n), env = street(r, vL.y); if (lamps > 0.0) env += lamps * lampGlint(vW, r, 120.0); float fr = 0.04 + 0.96 * pow(1.0 - max(dot(-ray, n), 0.0), 5.0);
     vec3 lit = alb * (light + sunC * nl * sh) + min(env, vec3(1.6)) * fr * shine + sunC * sh * pow(max(dot(r, dir), 0.0), gloss) * shine * (gloss > 200.0 ? 1.8 : 0.10) + glow; gl_FragColor = vec4(finish(lit, vW) * gone, gone); }`;
 
-type Kind = 0 | 1 | 2 | 3 | 4; // sedan, suv, van, ridden e-bike, parked e-bike
+export type Kind = 0 | 1 | 2 | 3 | 4; // sedan, suv, van, ridden e-bike, parked e-bike
 type Lane = { pts: THREE.Vector3[]; len: number[]; total: number; list: Vehicle[] };
-type Vehicle = { kind: Kind; half: number; at: number; off: number; v: number; want: number; brake: number; roll: number; paint: THREE.Vector4; seed: number; flags: number; pos: THREE.Vector3; yaw: number; lane: Lane | null };
+export type Vehicle = { kind: Kind; half: number; at: number; off: number; v: number; want: number; brake: number; roll: number; paint: THREE.Vector4; seed: number; flags: number; pos: THREE.Vector3; yaw: number; lane: Lane | null };
 type Fleet = { meshes: THREE.Mesh[]; attrs: THREE.InstancedBufferAttribute[][]; count: number[] };
 
 /** what people here drive: mostly white, black, grey and silver; share, colour, how metallic */
 const PAINTS: [number, string, number][] = [[0.36, '#eceeee', 0.05], [0.17, '#0c0d10', 0.35], [0.14, '#6f747a', 0.8], [0.13, '#b3b7ba', 0.9], [0.07, '#5e1016', 0.35], [0.06, '#1c2c4c', 0.5], [0.04, '#8c7f6a', 0.7], [0.03, '#24463c', 0.4]];
 const BIKES = ['#e9e9e6', '#17181b', '#8e1b20', '#2f4f7d', '#d8d4c8', '#17181b', '#c9b4b4'];
+
+/** 观音堂街, survey metres */
+export const EAST: [number, number][] = [[413, -390], [410, 60], [406, 200], [402, 262], [399.5, 322], [384, 340], [368, 354], [363, 440], [356, 520], [350, 750]];
 
 export class Traffic {
   readonly group = new THREE.Group(); readonly all: Vehicle[] = []; private fleets: Fleet[] = []; private lanes: Lane[] = []; private blob: THREE.InstancedMesh; private beams: THREE.InstancedMesh; reach = 430;
@@ -162,6 +165,8 @@ export class Traffic {
   private make(kind: Kind, o: Partial<Vehicle>): Vehicle {
     const seed = this.rnd(), v: Vehicle = { kind, half: kind > 2 ? 0.9 : CARS[kind].L / 2, at: 0, off: 0, v: 0, want: 0, brake: 0, roll: this.rnd() * 9, paint: this.paint(kind), seed, flags: 0, pos: new THREE.Vector3(), yaw: 0, lane: null, ...o }; if (kind < 2 && seed > 0.70) v.flags += 2; this.all.push(v); return v; // flags: 1 on the road, 2 electric
   }
+  /** one more vehicle standing somewhere, for the player to use */
+  park(kind: Kind, x: number, z: number, yaw: number, color?: string) { const v = this.make(kind, { pos: new THREE.Vector3(x, 0.03, z), yaw }); if (color) { const c = new THREE.Color(color).convertLinearToSRGB(); v.paint.set(c.r, c.g, c.b, 0.2); } return v; }
   private body(): Kind { const r = this.rnd(); return r < 0.52 ? 0 : r < 0.88 ? 1 : 2; }
 
   private fill() {
@@ -169,7 +174,7 @@ export class Traffic {
     // 国泰路: two lanes each way and room for e-bikes along the kerb; everybody keeps to the right
     for (const [sx, south, gap, speed, bikes] of [[6.5, 1, 62, 9.5, 0], [10.6, 1, 74, 12, 0], [21.5, 0, 62, 9.5, 0], [17.4, 0, 74, 12, 0], [4.35, 1, 58, 5.6, 1], [23.65, 0, 58, 5.6, 1]]) flow(this.lane(south ? [[sx, -440], [sx, 230], [sx, 900]] : [[sx, 900], [sx, 230], [sx, -440]], 0), gap, speed, !!bikes);
     // 观音堂街: narrow, slow, parked cars down one side
-    const east: [number, number][] = [[413, -390], [410, 60], [406, 200], [402, 262], [399.5, 322], [384, 340], [368, 354], [363, 440], [356, 520], [350, 750]];
+    const east = EAST;
     flow(this.lane(east, 1.15), 130, 5.5); flow(this.lane([...east].reverse(), 1.9), 130, 5.5); flow(this.lane([...east].reverse(), 3.6), 95, 4.6, true);
     const side = this.lane(east.slice(0, 5), 3.35), p = new THREE.Vector3();
     for (let at = 40; at < side.total - 45; at += 5.3 + this.rnd() * this.rnd() * 7) {
@@ -185,13 +190,13 @@ export class Traffic {
 
   private seen = new THREE.Frustum(); private pm = new THREE.Matrix4(); private ball = new THREE.Sphere(); private m = new THREE.Matrix4(); private sc = new THREE.Vector3();
   /** walker: where a visitor on foot stands; nobody drives into him */
-  update(dt: number, cam: THREE.PerspectiveCamera, night: number, walker: THREE.Vector3 | null = null) {
+  update(dt: number, cam: THREE.PerspectiveCamera, night: number, walker: THREE.Vector3 | null = null, girth = 0) {
     dt = Math.min(dt, 0.1);
     for (const l of this.lanes) {
       const n = l.list.length; l.list.sort((a, b) => a.at - b.at);
       for (let i = 0; i < n; i++) {
         const c = l.list[i], f = l.list[(i + 1) % n]; let gap = f.at - c.at - f.half - c.half, dv = c.v - f.v; if (i === n - 1) gap += l.total;
-        if (walker && walker.y < 4) { const dx = walker.x - c.pos.x, dz = walker.z - c.pos.z, fx = Math.sin(c.yaw), fz = Math.cos(c.yaw), ahead = dx * fx + dz * fz - c.half - 1, side = Math.abs(dx * fz - dz * fx); if (ahead > -1 && ahead < 40 && side < (c.kind > 2 ? 0.9 : 1.6) && ahead < gap) { gap = Math.max(ahead, 0.3); dv = c.v; } }
+        if (walker && walker.y < 4) { const dx = walker.x - c.pos.x, dz = walker.z - c.pos.z, fx = Math.sin(c.yaw), fz = Math.cos(c.yaw), ahead = dx * fx + dz * fz - c.half - 1 - girth, side = Math.abs(dx * fz - dz * fx); if (ahead > -1 && ahead < 40 && side < (c.kind > 2 ? 0.9 : 1.6) + girth * 0.5 && ahead < gap) { gap = Math.max(ahead, 0.3); dv = c.v; } }
         const want = (c.kind > 2 ? 1.6 : 2.6) + Math.max(0, c.v * 1.35 + c.v * dv / 3.9), a = THREE.MathUtils.clamp(1.3 * (1 - (c.v / c.want) ** 4 - (want / Math.max(gap, 0.2)) ** 2), -6, 1.3);
         c.v = Math.max(0, c.v + a * dt); c.brake += ((a < -0.7 ? 1 : 0) - c.brake) * Math.min(1, dt * 8); c.at += c.v * dt; c.roll += c.v * dt; if (c.at > l.total) c.at -= l.total;
         c.yaw = this.on(l, c.at, c.pos); c.pos.x -= Math.cos(c.yaw) * c.off; c.pos.z += Math.sin(c.yaw) * c.off; c.pos.y = 0.012;

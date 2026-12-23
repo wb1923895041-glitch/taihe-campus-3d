@@ -1,0 +1,51 @@
+import * as THREE from 'three';
+import type { Levels } from '../core/levels';
+import type { Grid } from '../core/walk';
+import { bridgeDeck } from '../world/lake';
+import type { People } from '../world/people';
+import type { Traffic, Vehicle } from '../world/traffic';
+import { CARS } from '../world/vehicles';
+
+/* Driving: a simple model of a car or an e-bike on the walking grid. It cannot leave the ground, run through a wall or hit anybody:
+   in front of people it brakes by itself. */
+export type Pedals = { go: number; steer: number; stop: boolean };
+export class Ride {
+  v = 0; private wheel = 0; readonly car: boolean; readonly half: number; readonly wide: number; private rim: [number, number][] = []; yielding = false; bump = 0;
+  constructor(readonly body: Vehicle, private grid: Grid, private levels: Levels, private people: People, private traffic: Traffic) {
+    this.car = body.kind < 3; const c = CARS[Math.min(body.kind, 2)]; this.half = this.car ? c.L / 2 : 0.88; this.wide = this.car ? c.W / 2 : 0.3;
+    const w = this.wide + 0.02, h = this.half, n = this.car ? 6 : 3; for (let i = 0; i <= n; i++) for (const s of [-1, 1]) this.rim.push([s * w * (i === 0 || i === n ? 0.8 : 1), -h + 2 * h * i / n]); this.rim.push([0, h], [0, -h]);
+  }
+  get top() { return this.car ? 23 : 9.8; }
+  private solid(x: number, z: number) { if (!this.grid.blocked(x, z)) return this.levels.open(x, 0, z) !== 'out'; return this.car || bridgeDeck(x, z) === null; }
+  fits(x: number, z: number, yaw: number) { const s = Math.sin(yaw), c = Math.cos(yaw); for (const [a, b] of this.rim) if (this.solid(x + a * c + b * s, z - a * s + b * c)) return false; return true; }
+
+  update(dt: number, p: Pedals) {
+    const b = this.body, top = this.top, pull = this.car ? 5.2 : 3.6; let v = this.v; this.bump = 0;
+    if (p.stop) v -= Math.sign(v) * Math.min(Math.abs(v), 11 * dt);
+    else if (p.go > 0) v += (v < 0 ? 9 : pull * (1 - (v / top) ** 2)) * p.go * dt;
+    else if (p.go < 0) v += (v > 0.2 ? -9.5 : v > -(this.car ? 5 : 1.6) ? -3 : 0) * -p.go * dt;
+    v -= Math.sign(v) * Math.min(Math.abs(v), (p.go ? 0 : 0.9 + Math.abs(v) * 0.12) * dt);
+    // nobody gets hurt: brake early enough for whoever is ahead
+    const s = Math.sin(b.yaw), c = Math.cos(b.yaw); this.yielding = false;
+    if (v > 0) for (const q of this.people.list) { const dx = q.pos.x - b.pos.x, dz = q.pos.z - b.pos.z; if (Math.abs(dx) > 40 || Math.abs(dz) > 40) continue; const ahead = dx * s + dz * c - this.half - 0.9, side = Math.abs(dx * c - dz * s); if (ahead < -this.half - 1 || ahead > 36 || side > this.wide + 0.5) continue; const most = Math.sqrt(2 * 8.5 * Math.max(0, ahead)); if (v > most) { v = most; this.yielding = true; } }
+    const lim = this.car ? 0.62 : 0.7, want = p.steer * lim / (1 + (Math.abs(v) / (this.car ? 8.5 : 6)) ** 1.6); this.wheel += (want - this.wheel) * Math.min(1, dt * 7);
+    const base = this.car ? 2.72 : 1.25, n = Math.max(1, Math.ceil(Math.abs(v) * dt / 0.16)), h = dt / n;
+    for (let i = 0; i < n && v; i++) {
+      const yaw = b.yaw + v / base * Math.tan(this.wheel) * h, x = b.pos.x + Math.sin(yaw) * v * h, z = b.pos.z + Math.cos(yaw) * v * h;
+      if (this.fits(x, z, yaw)) { b.pos.x = x; b.pos.z = z; b.yaw = yaw; continue; }
+      // along a wall it scrapes and turns away, head-on it stops
+      let ok = false; for (const a of [0.12, -0.12, 0.3, -0.3, 0.55, -0.55]) { const y2 = b.yaw + a * 0.35, w = v * Math.cos(a) * h, x2 = b.pos.x + Math.sin(b.yaw + a) * w, z2 = b.pos.z + Math.cos(b.yaw + a) * w; if (!this.fits(x2, z2, y2)) continue; b.pos.x = x2; b.pos.z = z2; b.yaw = y2; v *= 1 - Math.min(0.5, Math.abs(a) * 0.35); ok = true; break; }
+      if (!ok) { if (Math.abs(v) > 1.2) this.bump = Math.abs(v); v = Math.abs(v) > 1.5 ? -v * 0.18 : 0; break; }
+    }
+    this.v = v; this.others();
+    b.roll += this.v * dt; b.brake += ((p.stop || p.go * this.v < 0 || this.yielding ? 1 : 0) - b.brake) * Math.min(1, dt * 10); b.v = this.v; b.yaw = Math.atan2(Math.sin(b.yaw), Math.cos(b.yaw));
+    const y = Math.max(0.012, this.people.ground(b.pos.x, b.pos.z, 0.4), this.car ? 0 : bridgeDeck(b.pos.x, b.pos.z) ?? 0); b.pos.y += (y - b.pos.y) * Math.min(1, dt * 12);
+  }
+  /** pushed away from other vehicles, each taken as a row of discs */
+  private others() {
+    const b = this.body, discs = (v: Vehicle): [number, number, number][] => { const car = v.kind < 3, r = car ? 0.98 : 0.36, o = car ? [-1.4, 0, 1.4] : [-0.45, 0.45]; return o.map(k => [v.pos.x + Math.sin(v.yaw) * k, v.pos.z + Math.cos(v.yaw) * k, r]); };
+    const mine = discs(b); for (const v of this.traffic.all) { if (v === b || Math.abs(v.pos.x - b.pos.x) > 6 || Math.abs(v.pos.z - b.pos.z) > 6) continue;
+      let px = 0, pz = 0, deep = 0; for (const [x, z, r] of mine) for (const [X, Z, q] of discs(v)) { const dx = x - X, dz = z - Z, d = Math.hypot(dx, dz) || 1e-3, k = r + q - d; if (k > deep) { deep = k; px = dx / d * k; pz = dz / d * k; } }
+      if (!deep) continue; if (this.fits(b.pos.x + px, b.pos.z + pz, b.yaw)) { b.pos.x += px; b.pos.z += pz; } if (Math.abs(this.v) > 1) this.bump = Math.max(this.bump, Math.abs(this.v)); this.v *= -0.12; }
+  }
+}
