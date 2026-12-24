@@ -263,9 +263,9 @@ export class PhotoPass extends Pass {
         if (d >= 0.9999999) lit = skyAt(ray);
         else {
           vec2 px = 1.0 / vec2(textureSize(tDepth, 0)); float glass = step(mark, 0.35), leaf = step(mark, 0.75) - glass, dist = length(w - eye);
-          vec4 s = vec4(0.0105, 0.01, 0.0095, 0.02); float k = 1.0; // with no picture around: the pictures' usual step up in brightness
+          vec4 s = vec4(0.0052, 0.005, 0.0048, 0.02); float k = 1.0; // with no picture around: the pictures' usual step up in brightness
           for (int l = leaf > 0.5 ? 3 : 4; l < 11; l++) { s += textureLod(tRatio, vUv, float(l)) * k; k *= 0.5; }
-          vec3 t = clamp(s.rgb / s.a, -0.6, 0.8); float g = dot(t, vec3(0.333)); t = exp(vec3(g) + clamp(t - g, w.y < 0.30 ? -0.20 : -9.0, w.y < 0.30 ? 0.20 : 9.0) * (leaf > 0.5 ? 0.6 * (1.0 - max(autumn, winter)) : 0.7)); /* on the ground a trace of the pictures' hue, never a stain */
+          vec3 t = clamp(s.rgb / s.a, -0.6, 0.8); float g = clamp(dot(t, vec3(0.333)), -0.30, 0.32); t = exp(vec3(g) + clamp(t - g, leaf > 0.5 ? -0.30 : -0.08, leaf > 0.5 ? 0.30 : 0.08) * (leaf > 0.5 ? 0.6 * (1.0 - max(autumn, winter)) : 0.7)); /* a trace of the pictures' hue, never a stain: spread out over whole walls it turned them pink and mint */
           c = clamp(c, 0.0, 1.0); c = t * c / (1.0 + (t - 1.0) * c); // tone curve that keeps black and white
           // a little more bite in the pictures
           vec4 q = vec4(0.0); for (int i = 0; i < 4; i++) { vec2 o = (i < 2 ? vec2(1.3, 0.0) : vec2(0.0, 1.3)) * (i % 2 == 0 ? 1.0 : -1.0); vec4 y = texture2D(tPaint, vUv + o * px); q += vec4(y.rgb * y.a, y.a); }
@@ -345,13 +345,13 @@ export class PhotoPass extends Pass {
             } else lit = pond3(w, ray, dist, sh, alb, p.a * fine, amb);
           }
           if (winter < 0.5 && spring > 0.5 && abs(w.y - 0.45) < 0.012 + dist * 0.0003 && n.y > 0.9 && length(w.xz - fountainAt) > 3.3) lit = basin3(w, ray, dist, sh, amb);
-          vec3 far = mix(horizon, skyAt(normalize(vec3(ray.x, 0.03, ray.z))), 0.4); lit = mix(lit, far, (1.0 - exp(-max(dist - mix(260.0, 110.0, winter), 0.0) * mix(0.00042, 0.0011, winter) - max(dist - 60.0, 0.0) * 0.00042 * (1.0 - winter))) * 0.85); // air: a plain in Anhui is never quite clear
+          vec3 far = mix(horizon, skyAt(normalize(vec3(ray.x, 0.03, ray.z))), 0.4); lit = mix(lit, far, (1.0 - exp(-max(dist - mix(260.0, 110.0, winter), 0.0) * mix(0.00042, 0.0011, winter) - max(dist - 60.0, 0.0) * 0.00065 * (1.0 - winter))) * 0.85); // air: a plain in Anhui is never quite clear
         }
         lit = max(lit, 0.0) * room.z; vec3 hi = max(lit - 0.55, 0.0); lit = min(lit, 0.55) + 0.45 * (1.0 - exp(-hi / 0.45)); // soft shoulder
         { float lead = lit.r - max(lit.g, lit.b); float k = smoothstep(0.10, 0.42, lead) * smoothstep(0.45, 0.85, lead / max(lit.r, 1e-3)); lit = mix(lit, vec3(dot(lit, vec3(0.34, 0.5, 0.16))), 0.24 * k) * (1.0 - 0.24 * k); } // sunlit red paint and cloth fade towards what a camera sees
-        lit = pow(lit, vec3(1.0 / 2.2)); lit = mix(vec3(dot(lit, vec3(0.2126, 0.7152, 0.0722))), lit, mix(1.12, 0.94, clamp(lamps, 0.0, 1.0)));
-        lit = mix(lit, lit * lit * (3.0 - 2.0 * lit), 0.22);
-        vec2 v = vUv - 0.5; lit *= 1.0 - dot(v, v) * 0.28 * rim;
+        lit = pow(lit, vec3(1.0 / 2.2)); lit = mix(vec3(dot(lit, vec3(0.2126, 0.7152, 0.0722))), lit, mix(1.0, 0.94, clamp(lamps, 0.0, 1.0)));
+        lit = mix(lit, lit * lit * (3.0 - 2.0 * lit), 0.14);
+        vec2 v = vUv - 0.5; lit *= 1.0 - dot(v, v) * 0.14 * rim;
         if (debug == 2 && d < 0.9999999) { vec3 a, b; vec3 xa = dFdx(w), ya = dFdy(w), nn = normalize(cross(xa, ya)); if (dot(nn, ray) > 0.0) nn = -nn; bounce(w, nn, 0.0, a, b); lit = pow(a * 0.5 + b * 1.5, vec3(1.0 / 2.2)); }
         if (debug == 1) lit = mix(vec3(1.0, 0.0, 0.6), p.rgb, p.a);
         gl_FragColor = vec4(mix(base, clamp(lit, 0.0, 1.0), strength), 1.0);

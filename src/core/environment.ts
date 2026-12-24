@@ -72,9 +72,9 @@ export class Environment {
   /** hour: 5 = dawn, 12 = noon, 18.3 = sunset, 21 = night */
   setTime(hour: number) {
     this.hour = hour;
-    // Taihe ~33°N in mid-autumn: approximate solar path.
+    // Taihe ~33°N, approximate solar path: high in summer (a noon shadow is less than half as long as the wall is tall), lower in autumn, low in winter.
     const dayFrac = (hour - 6) / 12; // 0 at 6:00, 1 at 18:00
-    const elevDeg = Math.sin(Math.PI * THREE.MathUtils.clamp(dayFrac, -0.25, 1.25)) * 48 - 2;
+    const elevDeg = Math.sin(Math.PI * THREE.MathUtils.clamp(dayFrac, -0.25, 1.25)) * ({ summer: 68, autumn: 50, winter: 38 })[this.season] - 2;
     const azDeg = -90 + dayFrac * 180; // east → south → west
     const elev = THREE.MathUtils.degToRad(elevDeg);
     const az = THREE.MathUtils.degToRad(azDeg);
@@ -119,6 +119,7 @@ export class Environment {
     this.hemi.intensity = this.indoor ? 0.02 : THREE.MathUtils.lerp(0.62, 0.42, this.night);
     const flat = this.overcast, dim = (this.painted.dim = flat ? Math.pow(1 / 12, THREE.MathUtils.smoothstep(this.night, 0, 0.9)) : 1); // the base picture stays evenly lit at night, only fainter: the relighting needs the colour of things, not their darkness
     if (flat) this.hemi.intensity = 2.6 * dim;
+    this.hemi.groundColor.set(flat ? 0xd2d2ce : 0x8a7a62); // the base picture stands for the colour of things: light nearly even from all sides, or what faces down is darkened twice
     this.hemi.color.set(flat ? 0xeef2f7 : this.night > 0.5 ? 0x5a6c9c : 0xffe9cc);
 
     // fog = horizon colour
@@ -144,9 +145,9 @@ export class Environment {
     const p = this.painted, n = this.night, y = this.sunDir.y, low = THREE.MathUtils.clamp(1 - (y - 0.03) / 0.42, 0, 1), up = THREE.MathUtils.smoothstep(y, -0.05, 0.12);
     p.dir.copy(this.sun.position).sub(this.sun.target.position).normalize();
     const C = (r: number, g: number, b: number) => new THREE.Color(r, g, b);
-    p.sun.copy(C(1.95, 1.72, 1.38)).lerp(C(2.1, 1.0, 0.42), low * low).multiplyScalar(up);
-    p.sky.copy(C(0.54, 0.60, 0.71)).lerp(C(0.44, 0.44, 0.55), low);
-    p.horizon.copy(C(0.62, 0.74, 0.86)).lerp(C(0.92, 0.66, 0.47), low); p.zenith.copy(C(0.085, 0.21, 0.50)).lerp(C(0.13, 0.20, 0.40), low);
+    p.sun.copy(C(1.84, 1.67, 1.40)).lerp(C(2.1, 1.0, 0.42), low * low).multiplyScalar(up);
+    p.sky.copy(C(0.80, 0.84, 0.90)).lerp(C(0.50, 0.49, 0.57), low); // the air over the plain is hazy: shade is a neutral grey about a third as bright as the sun, not a dark blue (measured on the photographs)
+    p.horizon.copy(C(0.78, 0.83, 0.87)).lerp(C(0.92, 0.66, 0.47), low); p.zenith.copy(C(0.20, 0.34, 0.58)).lerp(C(0.13, 0.20, 0.40), low);
     if (this.season === 'autumn') { p.sun.multiply(C(1.08, 0.98, 0.84)); p.horizon.lerp(C(0.80, 0.80, 0.78), 0.3); p.zenith.multiply(C(0.85, 0.95, 1.08)); } // clear, golden
     if (this.season === 'winter') { p.sun.multiplyScalar(0.42).lerp(C(0.62, 0.62, 0.62).multiplyScalar(up), 0.35); p.sky.copy(C(0.60, 0.645, 0.72)).lerp(C(0.46, 0.45, 0.54), low); p.horizon.lerp(C(0.70, 0.74, 0.79), 0.75 * up); p.zenith.lerp(C(0.42, 0.49, 0.58), 0.7 * up); } // snow clouds, thin sun
     if (n > 0) {

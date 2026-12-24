@@ -150,6 +150,7 @@ export class Renderer {
 
   render(dt: number) {
     this.occlusion();
+    this.gtao.blendIntensity = this.photo.enabled && this.photo.strength > 0 ? 0 : 0.85; // the relighting puts the contact shadows in itself: taken off the base picture as well, eaves and corners went black
     (this.grade.uniforms as any).uTime.value += dt;
     this.photo.time += dt; this.photo.frame++;
     this.settle.begin();
