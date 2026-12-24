@@ -24,9 +24,10 @@ export class Grid {
   mark(x: number, z: number, v = 1) { const k = this.idx(x, z); if (k >= 0) this.data[k] |= v; }
   /** nobody walks inside this outline (the lake) */
   fill(p: { x: number; y: number }[]) {
-    for (let j = Math.floor((Math.min(...p.map(q => q.y)) - this.z0) / this.cell); j < this.h; j++) {
+    const last = Math.min(this.h - 1, Math.ceil((Math.max(...p.map(q => q.y)) - this.z0) / this.cell));
+    for (let j = Math.max(0, Math.floor((Math.min(...p.map(q => q.y)) - this.z0) / this.cell)); j <= last; j++) {
       const z = this.z0 + (j + 0.5) * this.cell, cut: number[] = []; for (let i = 0, k = p.length - 1; i < p.length; k = i++) if ((p[i].y > z) !== (p[k].y > z)) cut.push(p[i].x + (z - p[i].y) / (p[k].y - p[i].y) * (p[k].x - p[i].x));
-      if (!cut.length) break; cut.sort((a, b) => a - b); for (let i = 0; i + 1 < cut.length; i += 2) for (let x = cut[i]; x < cut[i + 1]; x += this.cell) this.mark(x, z);
+      cut.sort((a, b) => a - b); for (let i = 0; i + 1 < cut.length; i += 2) for (let x = cut[i]; x < cut[i + 1]; x += this.cell) this.mark(x, z);
     }
   }
   segment(ax: number, az: number, bx: number, bz: number, v = 1) {
@@ -109,6 +110,8 @@ export class Grid {
   }
 }
 
+/** how fast the view turns, as chosen in the menu of the game: 0.6 slow, 1, 1.7 fast */
+export const mouseFeel = () => { try { return [0.6, 1, 1.7].find(v => v === +(localStorage.getItem('taihe.mouse') ?? 1)) ?? 1; } catch { return 1; } };
 /** First-person walking: pointer-lock (or drag) mouse look, WASD / arrows, Shift to hurry; on a touch screen the left half walks, the right half looks. */
 export class Walker {
   active = false;
@@ -135,12 +138,12 @@ export class Walker {
     const up = (e: PointerEvent) => { this.dragging = false; this.touch.delete(e.pointerId); }; addEventListener('pointerup', up); addEventListener('pointercancel', up);
     addEventListener('pointermove', e => {
       const t = this.touch.get(e.pointerId); if (!t || !this.active) return;
-      if (t.walk) { t.dx = e.clientX - t.x; t.dy = e.clientY - t.y; } else { this.turn(e.clientX - t.x, e.clientY - t.y, 0.005); t.x = e.clientX; t.y = e.clientY; }
+      if (t.walk) { t.dx = e.clientX - t.x; t.dy = e.clientY - t.y; } else { this.turn(e.clientX - t.x, e.clientY - t.y, 0.004 * mouseFeel()); t.x = e.clientX; t.y = e.clientY; }
     });
     addEventListener('mousemove', e => {
       if (!this.active) return;
       const locked = document.pointerLockElement === dom;
-      if (locked || this.dragging) this.turn(e.movementX, e.movementY, locked ? 0.0022 : 0.004);
+      if (locked || this.dragging) { const c = (v: number) => THREE.MathUtils.clamp(v, -160, 160); this.turn(c(e.movementX), c(e.movementY), (locked ? 0.0012 : 0.0026) * mouseFeel()); }
     });
   }
   private turn(dx: number, dy: number, k: number) { this.yaw -= dx * k; this.pitch = THREE.MathUtils.clamp(this.pitch - dy * k, -1.35, 1.35); }

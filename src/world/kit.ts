@@ -1,3 +1,4 @@
+import { LESSON_STEP, lessonSheet, lessonUV } from './lessons';
 import * as THREE from 'three';
 import { loadInterior } from './interior';
 import { RoomLight, fitDepth, roomView, ROOM_SPEC, ROOM_D, ROOM_H, SQUASH, PIVOT, type Fit, type RoomSort } from '../core/roomlight';
@@ -45,7 +46,7 @@ export function roomOf(kind: RoomSort, c: Cell): Placement {
 
 /* ---------------- taking the storey apart ---------------- */
 type Tag = 'big' | 'fine' | 'small' | 'curtain' | 'pot' | 'board';
-type Look = 'misc' | 'desk_top' | 'chair_seat' | 'podium' | 'chalkboard' | 'backboard' | 'floor_tile' | 'books' | 'vials' | 'glow' | 'text';
+type Look = 'misc' | 'desk_top' | 'chair_seat' | 'podium' | 'chalkboard' | 'backboard' | 'floor_tile' | 'books' | 'vials' | 'glow' | 'text' | 'lesson';
 const SHELL = /^(wall|corr_wall|ceiling|skirting|window_glass|corridor_tile|slab_edge|plate)$/, WOOD = /^(desk_top|chair_seat|podium|chalkboard|backboard|floor_tile)$/, VIAL = /^(beaker|brown_glass|liquid_|water|bottle)/;
 const sortAt = (x: number): RoomSort | null => x > -0.35 && x < 10.02 ? 'class' : x > 20.3 && x < 32.55 ? 'lab' : x > 32.65 && x < 40.85 ? 'office' : null;
 /** which part of a room a loose piece belongs to; null: the shell has its own */
@@ -129,9 +130,13 @@ export class Kit {
   private letters(text: Map<string, THREE.Mesh[]>, piles: Map<string, Pile>) {
     const W = 4096, H = 3072, r = this.renderer, was = r.getRenderTarget(), cc = r.getClearColor(new THREE.Color()), ca = r.getClearAlpha(), ac = r.autoClear;
     this.atlas = new THREE.WebGLRenderTarget(W, H, { depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, anisotropy: 8 });
-    const items = [...text].map(([key, list]) => {
+    const items = [...text].flatMap(([key, list]) => {
       const [kind, axis, s] = key.split('|'), b = new THREE.Box3(), q = new THREE.Box3(); let tall = 0; for (const m of list) { q.setFromObject(m, true); tall = Math.max(tall, q.max.y - q.min.y); b.union(q); } b.expandByScalar(0.012);
-      const wide = axis === 'x' ? b.max.z - b.min.z : b.max.x - b.min.x, high = b.max.y - b.min.y, ppm = Math.min(tall < 0.05 ? 1500 : tall < 0.12 ? 1000 : 620, 4080 / wide); return { kind: kind as RoomSort, axis, glow: s === 's', list, b, wide, high, w: Math.ceil(wide * ppm), h: Math.ceil(high * ppm), x: 0, y: 0 };
+      const wide = axis === 'x' ? b.max.z - b.min.z : b.max.x - b.min.x, high = b.max.y - b.min.y, ppm = Math.min(tall < 0.05 ? 1500 : tall < 0.12 ? 1000 : 620, 4080 / wide); 
+      // what stands on the blackboard of a classroom differs from room to room (lessons.ts)
+      if (kind === 'class' && axis === 'x' && b.min.x > 0 && b.min.x < 1 && b.min.y < 1.5) { const k = 'class|big|lesson', p = piles.get(k) ?? new Pile(); piles.set(k, p); const n = p.pos.length / 3, [u0, v0, u1, v1] = lessonUV(s === 's');
+        for (const [z, y, u, v] of [[b.max.z, b.min.y, u0, v0], [b.min.z, b.min.y, u1, v0], [b.min.z, b.max.y, u1, v1], [b.max.z, b.max.y, u0, v1]]) { p.pos.push(b.max.x - 0.012, y, z); p.nor.push(1, 0, 0); p.uv.push(u, v); p.col.push(1, 1, 1); p.rm.push(s === 's' ? 1 : 0, 0); } p.idx.push(n, n + 1, n + 2, n, n + 2, n + 3); return []; }
+      return { kind: kind as RoomSort, axis, glow: s === 's', list, b, wide, high, w: Math.ceil(wide * ppm), h: Math.ceil(high * ppm), x: 0, y: 0 };
     }).sort((a, b) => b.h - a.h);
     let x = 0, y = 0, row = 0; for (const i of items) { if (x + i.w > W) { x = 0; y += row + 8; row = 0; } i.x = x; i.y = y; x += i.w + 8; row = Math.max(row, i.h); }
     if (y + row > H) console.warn('writing does not fit its picture', y + row);
@@ -168,8 +173,20 @@ export class Kit {
     // bottles and beakers: clear face on, denser and shinier towards the rim
     L.set('vials', this.finish(cornered(this.std('beaker', { vertexColors: true, roughness: 0.06, transparent: true, envMapIntensity: 1 }), 'v', ['#include <opaque_fragment>', `{ float rim = 1.0 - abs(dot(normalize(vViewPosition), normal)); diffuseColor.a = clamp(vRm.x + 0.45 * pow(rim, 2.5) + dot(totalSpecular, vec3(0.6)) / max(1.0, dot(outgoingLight, vec3(0.6))), 0.0, 0.95); }\n#include <opaque_fragment>`]), false));
     L.set('glow', this.finish(cornered(this.std('screen', { color: 0x050505, vertexColors: true, emissive: 0xffffff, roughness: 0.3 }), 'g', ['#include <emissivemap_fragment>', 'totalEmissiveRadiance = vColor.rgb * vRm.x;\n#include <emissivemap_fragment>']), false));
+    L.set('lesson', this.lessons());
     L.set('text', this.finish(cornered(this.std('screen_text', { map: this.atlas.texture, transparent: true, emissive: 0xffffff, roughness: 0.95, envMapIntensity: 0.1, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }), 't',
       ['#include <map_fragment>', 'vec4 ink = texture2D(map, vMapUv); diffuseColor = vec4(ink.rgb / max(ink.a, 0.01), ink.a); diffuseColor.rgb *= diffuseColor.rgb;'], ['#include <emissivemap_fragment>', 'totalEmissiveRadiance = diffuseColor.rgb * vRm.x; diffuseColor.rgb *= 1.0 - vRm.x;\n#include <emissivemap_fragment>']), false));
+  }
+
+  /** one of ten lessons, chosen by where the room is: neighbours next door and above have others */
+  private lessons() {
+    const m = this.std('screen_text', { map: lessonSheet(), transparent: true, emissive: 0xffffff, roughness: 0.95, envMapIntensity: 0.1, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
+    m.onBeforeCompile = sh => {
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 aRm; varying vec2 vRm;').replace('#include <begin_vertex>', `#include <begin_vertex>
+        vRm = aRm; { vec3 at = instanceMatrix[3].xyz; float k = mod(floor(at.x / 9.9 + 0.5) + 3.0 * floor(at.y / 3.4 + 0.5) + 7.0 * floor(at.z / 7.9 + 0.5) + 1000.0, 10.0); ${LESSON_STEP} }`);
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vRm;').replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance = diffuseColor.rgb * vRm.x * 0.42; diffuseColor.rgb *= 1.0 - vRm.x;\n#include <emissivemap_fragment>');
+    };
+    m.customProgramCacheKey = () => 'lesson'; return this.finish(m, false);
   }
 
   /* ---------------- rooms ---------------- */
@@ -182,7 +199,7 @@ export class Kit {
       const s = this.sets.get(`${kind}|${tag}`), n = at.length; if (!s || !n) return; const [mats, fit, lit] = [16, 4, 4].map(w => new THREE.InstancedBufferAttribute(new Float32Array(n * w), w)); at.forEach((a, i) => { a.m.toArray(mats.array, i * 16); fit.set(a.fit, i * 4); lit.set(a.lit, i * 4); });
       for (const p of s.parts) {
         const g = new THREE.BufferGeometry(); for (const [k, a] of Object.entries(p.geo.attributes)) g.setAttribute(k, a); g.setIndex(p.geo.index); g.setAttribute('aFit', fit); g.setAttribute('aLit', lit);
-        const mesh = new THREE.InstancedMesh(g, this.looks.get(p.look)!, 0); mesh.instanceMatrix = mats; mesh.count = n; mesh.name = `kit_${kind}_${tag}_${p.look}`; mesh.frustumCulled = false; mesh.receiveShadow = true; mesh.castShadow = tag !== 'small' && tag !== 'board' && tag !== 'pot' && p.look !== 'text' && p.look !== 'glow'; mesh.customDepthMaterial = this.shade; mesh.renderOrder = p.look === 'text' ? 2 : p.look === 'vials' ? 3 : 1; /* after the facades: what they hide costs nothing */ s.meshes.push(mesh); this.group.add(mesh);
+        const mesh = new THREE.InstancedMesh(g, this.looks.get(p.look)!, 0); mesh.instanceMatrix = mats; mesh.count = n; mesh.name = `kit_${kind}_${tag}_${p.look}`; mesh.frustumCulled = false; mesh.receiveShadow = true; mesh.castShadow = tag !== 'small' && tag !== 'board' && tag !== 'pot' && p.look !== 'text' && p.look !== 'lesson' && p.look !== 'glow'; mesh.customDepthMaterial = this.shade; mesh.renderOrder = p.look === 'text' || p.look === 'lesson' ? 2 : p.look === 'vials' ? 3 : 1; /* after the facades: what they hide costs nothing */ s.meshes.push(mesh); this.group.add(mesh);
       }
     };
     const plain = rooms.map(r => ({ m: r.m, fit: r.fit, lit: [...r.lit, r.flip ? 1 : 0] })); put('big', plain); put('fine', plain); put('small', plain.slice(0, near)); put('board', plain.filter((_, i) => rooms[i].board));

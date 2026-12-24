@@ -100,7 +100,8 @@ walker.onLockChange = l => $('#walk-hud').classList.toggle('locked', l);
 
 /** the ground outside (made from what stands there) and the storeys inside every building */
 function ground() {
-  if (!campusGrid) { campusGrid = new Grid(-470, -470, 470, 470, 0.25); campusGrid.add(world, 0.32, 1.9, m => m.name === 'lake', m => m.name === 'grass' || m.name === 'closeup' || m.name === 'core'); campusGrid.fill(LAKE); }
+  if (!campusGrid) { campusGrid = new Grid(-470, -470, 470, 470, 0.25); // from 0.38 up: kerbs and the 0.35 m platforms of gate and corridor are stepped onto; leaves are walked through, trunks not
+    campusGrid.add(world, 0.38, 1.9, m => m.name === 'lake', m => m.name === 'grass' || m.name === 'closeup' || m.name === 'core' || /^leaf_/.test((m.material as THREE.Material).name ?? '')); campusGrid.fill(LAKE); }
   return campusGrid;
 }
 function walkLevels() {
@@ -163,7 +164,7 @@ const roomsNav = $('#rooms'), JUMPS: [string, string, Cell['kind'], number][] = 
 for (const [name, id, kind, f] of JUMPS) { const b = document.createElement('button'); b.textContent = name; b.onclick = () => { const c = enter?.find(id, kind, f); if (c) startWalk(c); }; roomsNav.appendChild(b); }
 function goTo(c: Cell) { // just inside the back door, looking across the room
   const way = c.kind === 'corr' || c.kind === 'stair', from = new THREE.Vector3(way && c.kind === 'corr' ? 1.2 : c.L - 0.9, 0, way ? (c.kind === 'corr' ? -c.D / 2 : -c.D + 0.7) : -c.D + 0.9).applyMatrix4(c.m), to = new THREE.Vector3(c.kind === 'corr' ? c.L : 0.6, 0, c.kind === 'corr' ? -c.D / 2 : -c.D * 0.45).applyMatrix4(c.m);
-  walker.start(from.x, from.z, to.x, to.z, null, c.y); camera.updateMatrixWorld(); enter?.update(camera, true);
+  walker.start(from.x, from.z, to.x, to.z, walkLevels(), c.y); camera.updateMatrixWorld(); enter?.update(camera, true);
 }
 
 let probes: Probes | null = null, probeDue = 0;

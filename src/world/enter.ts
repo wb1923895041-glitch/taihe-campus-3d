@@ -43,7 +43,9 @@ export class Enter {
     for (const k of keep) if (!this.active.some(a => a.plan === k.plan)) {
       const old = this.kept.findIndex(a => a.plan === k.plan); if (old >= 0) { const [a] = this.kept.splice(old, 1); this.group.add(a.group); this.active.push(a); if (a.next === a.plan.floors.length) { a.group.visible = true; this.swap(); this.changed = true; } continue; }
       const g = new THREE.Group(); g.name = 'rooms ' + k.plan.hull.id; g.visible = false; this.group.add(g); this.active.push({ plan: k.plan, group: g, next: 0, at: 0 }); }
-    if (all || ++this.beat % this.rest === 0) do { const todo = this.active.find(a => a.next < a.plan.floors.length); if (!todo) break; this.raise(todo); } while (all);
+    // the nearest house first; close to its walls a storey every picture, and nobody ever stands in a house without floors and stairs (the camera may be some way behind)
+    this.beat++; for (const { plan, d } of keep) { const a = this.active.find(q => q.plan === plan)!; if (a.next >= plan.floors.length) continue; const now = all || d < 6; if (!now && d > 20 && this.beat % this.rest) break;
+      do this.raise(a); while (now && a.next < plan.floors.length); if (!all) break; }
     this.look(cam);
   }
 

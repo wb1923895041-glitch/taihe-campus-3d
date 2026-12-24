@@ -21,6 +21,8 @@ const TURN: Record<Side, number> = { s: 0, e: Math.PI / 2, n: Math.PI, w: -Math.
 /** Buildings whose porch is modelled by hand (campus.ts): where its floor ends and how its steps run down. */
 const STEPS: Record<string, number[][]> = { kejiE: [[4.7, 0.46], [6.2, 0]], kejiS: [[3.3, 0.6], [3.65, 0.45], [4.9, 0.45], [6.4, 0]], zonghe: [[4.4, 0.6], [5.84, 0]] };
 const NAMES: Partial<Record<Kind, string[]>> = { office: ['教师办公室'], strip: ['教师办公室', '备课室', '年级组办公室'], meeting: ['会议室', '研讨室', '备课室'], store: ['器材室', '资料室', '保管室'], dorm: ['宿舍'], shed: ['活动室'] };
+/** 综合楼: offices on the two lower storeys, above them rooms every class comes to. Which is where is made up. */
+const SHARED = ['多媒体教室', '录播教室', '语音教室', '选修课教室', '竞赛辅导室', '自习室'], upstairs = (h: Hull, f: number, far: boolean) => h.id === 'zonghe' && (f > 1 || (f === 1 && far));
 const ROMAN = ['一', '二', '三', '四', '五', '六'];
 
 /** Built masses that are not buildings to enter: survey-free world boxes [x, z, turn, half width, half depth, top]. */
@@ -53,7 +55,7 @@ export function makePlan(h: Hull): Plan {
   const taken = shared(near, inv, lx / 2, lz / 2);
   /** how far a row of rooms (z0..z1) can run before it meets a neighbour's walls */
   const reach = (z0: number, z1: number) => { let lo = X0, hi = X1; for (const [a, b, c, d] of taken) if (d > z0 - 0.05 && b < z1 + 0.05) { if (a + c > 0) hi = Math.min(hi, a - 0.06); else lo = Math.max(lo, c + 0.06); } return [lo, hi]; };
-  const floors: Cell[][] = []; let nClass = 0; const counts: Record<string, number> = {};
+  const floors: Cell[][] = []; let nClass = 0, nShared = 0; const counts: Record<string, number> = {};
   const outward = new THREE.Vector3(0, 0, 1).transformDirection(frame);
   /** openings of the outer wall that fall into a stretch: i = 0 window side (+z), 1 +x, 2 -z, 3 -x; positions in plan coordinates */
   const used = new Set<Hole>(), outer = (i: number, f: number, lo: number, hi: number, take = false): Gap[] => side(i).filter(o => f === 0 ? o.y < h.fh - 0.4 : o.y + o.h / 2 > f * h.fh && o.y + o.h / 2 < (f + 1) * h.fh).map((o: Hole) => { const c = i === 0 || i === 3 ? o.k : -o.k; if (take && c > lo && c < hi) used.add(o); return { a: Math.max(lo, c - o.w / 2 + 0.02), b: Math.min(hi, c + o.w / 2 - 0.02), y0: Math.max(0, o.y - levels[f]), y1: o.y + o.h - levels[f] - 0.02, k: o.door ? 'open' as const : 'win' as const, outer: true }; }).filter(g => g.b - g.a > 0.25);
@@ -77,8 +79,8 @@ export function makePlan(h: Hull): Plan {
       const g: Gap = { a: 0, b: 0, y0, y1, k: kind, ...(out && { outer: true }) }; if (o.z0 > c.z1 - 0.01 || o.z1 < c.z0 + 0.01) { const A = c.turn ? c.x1 - b : a - c.x0; g.a = A; g.b = A + b - a; (((o.z0 > c.z1 - 0.01) !== c.turn) ? c.gaps.W : c.gaps.C).push(g); }
       else { const A = c.turn ? c.z0 - b : a - c.z1; g.a = A; g.b = A + b - a; (((o.x0 > c.x1 - 0.01) !== c.turn) ? c.gaps.B : c.gaps.A).push(g); } } };
     const label = (c: Cell | null, n: number) => { if (!c) return; const no = `${f + 1}${String(n).padStart(2, '0')}`, K = c.kind;
-      if (K === 'class') { nClass++; c.name = `${h.grade ?? '高一'}(${nClass})班`; } else if (K === 'lab') { const l = ['化学实验室', '生物实验室', '物理实验室']; counts.lab = (counts.lab ?? 0) + 1; c.name = `${l[counts.lab % 3]}${ROMAN[Math.floor(counts.lab / 3) % 6]}`; }
-      else c.name = K === 'wc' ? (n % 2 ? '男卫生间' : '女卫生间') : (NAMES[K]?.[(n + f) % NAMES[K]!.length] ?? ''); if (K === 'store' && h.use === 'lab') c.name = ['仪器室', '准备室', '标本室'][(n + f) % 3]; if (c.name) c.board = K === 'class' ? c.name : `${no} ${c.name}`; };
+      if (K === 'class' && h.id === 'zonghe') { c.name = SHARED[(nShared++) % SHARED.length]; } else if (K === 'class') { nClass++; c.name = `${h.grade ?? '高一'}(${nClass})班`; } else if (K === 'lab') { const l = ['化学实验室', '生物实验室', '物理实验室']; counts.lab = (counts.lab ?? 0) + 1; c.name = `${l[counts.lab % 3]}${ROMAN[Math.floor(counts.lab / 3) % 6]}`; }
+      else c.name = K === 'wc' ? (n % 2 ? '男卫生间' : '女卫生间') : (NAMES[K]?.[(n + f) % NAMES[K]!.length] ?? ''); if (K === 'store' && h.use === 'lab') c.name = ['仪器室', '准备室', '标本室'][(n + f) % 3]; if (c.name) c.board = K === 'class' && h.id !== 'zonghe' ? c.name : `${no} ${c.name}`; };
 
     if (wing) { // open gallery on the court side, five classrooms, an inner passage, teachers' rooms to the north; stairs in both towers
       const e0 = X0 + 6.86, e1 = X1 - 6.86, w0 = e0 + 0.6, w1 = e1 - 0.6, zo = Z1 - 2.9, zi0 = zo - 0.2 - 1.75, zc1 = zi0 - 0.2, zc0 = -lz / 2 + (287.4 - 280.6) + 0.3 + EXT, P = 50 / 5; void w0; void w1;
@@ -126,7 +128,7 @@ export function makePlan(h: Hull): Plan {
           if (T[i] === 'wc') { const w = add('wc', A(i), B(i), z0, z1, far); label(w, back ? f + 1 : ++wcs); if (w) { w.board = `${f + 1}${String(++no).padStart(2, '0')} ${w.name}`; join(w, way, ...(far ? [w.x1 - 1.3, w.x1 - 0.35] : [w.x0 + 0.35, w.x0 + 1.3]) as [number, number], 'door'); } i++; continue; }
           const lit = glass(f, i); let run = 1; while (i + run < n && !T[i + run] && glass(f, i + run) === lit) run++;
           const want = !lit ? 2 : h.use === 'dorm' ? 1 : h.use === 'lab' && depth > 6.8 ? 4 : 3; let take = Math.min(want, run); if (lit && run === 4 && want === 3 && (h.use !== 'class' || depth < 5.95)) take = 2; if (want === 4 && run === 5) take = 3; if (want === 4 && take === 4 && B(i + 3) - A(i) < 11.4) take = 3;
-          const L = B(i + take - 1) - A(i), K: Kind = !lit ? 'store' : h.use === 'dorm' ? 'dorm' : depth > 5.95 ? (h.use === 'lab' && L > 11.4 ? 'lab' : h.use === 'class' && L > 9.2 ? 'class' : L > 8.9 ? 'office' : L > 5.5 ? 'meeting' : 'store') : L > 8.9 ? 'strip' : L > 5.5 && depth > 3.2 ? 'meeting' : 'store';
+          const L = B(i + take - 1) - A(i), K: Kind = !lit ? 'store' : h.use === 'dorm' ? 'dorm' : depth > 5.95 ? (h.use === 'lab' && L > 11.4 ? 'lab' : h.use === 'class' && L > 9.2 ? 'class' : L > 9.2 && upstairs(h, f, far) ? 'class' : L > 8.9 ? 'office' : L > 5.5 ? 'meeting' : 'store') : L > 8.9 ? 'strip' : L > 5.5 && depth > 3.2 ? 'meeting' : 'store';
           const c1 = add(K, A(i), B(i + take - 1), z0, z1, far); label(c1, ++no); if (c1) {
             const big = K === 'class' || K === 'lab' || K === 'office', from = far ? c1.x1 : c1.x0, dir = far ? -1 : 1, at = (s: number, e: number) => [Math.min(from + dir * s, from + dir * e), Math.max(from + dir * s, from + dir * e)] as [number, number], l = c1.L;
             if (big) { join(c1, way, ...(K === 'office' ? at(0.95, 1.95) : at(0.45, 1.45)), 'door'); /* a tall plant stands in the first corner of an office */ if (K !== 'office') join(c1, way, ...at(l - 1.45, l - 0.45), 'door'); const wins: [number, number][] = K === 'office' ? [[2.7, 5.4]] : K === 'lab' ? [[2.4, 4.6]] : [[2.4, 4.4], [5.6, 7.6]]; for (const [s, e] of wins) join(c1, way, ...at(s, e), 'pane', 1.25, 2.5); }
