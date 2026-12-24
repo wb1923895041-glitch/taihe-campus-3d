@@ -311,11 +311,12 @@ export class PhotoPass extends Pass {
           lit = alb * (amb + sunC * nl * sh);
           if (glass < 0.5 && leaf < 0.5 && pond < 0.5) { // stone, tile, paint and asphalt are not chalk: they throw back the sun and, at a low angle, the sky and what stands behind
             float floorish = step(0.9, flatN.y) * step(w.y, 1.4), grass = floorish * veg(day), lum = dot(alb, vec3(0.3, 0.55, 0.15)), wear = vn(w.xz * 0.45 + w.y * 0.6) * 0.6 + vn(w.xz * 3.1 + w.y * 2.7) * 0.4;
-            float ro = clamp(mix(mix(0.50, 0.66, wear), mix(0.66, 0.38, smoothstep(0.10, 0.45, lum)) + 0.26 * (wear - 0.5), floorish), 0.24, 0.85), gloss = (1.0 - grass) * (1.0 - snowy) * (1.0 - smoothstep(120.0, 260.0, dist));
+            float ro = clamp(mix(mix(0.50, 0.66, wear), mix(0.66, 0.38, smoothstep(0.10, 0.45, lum)) + 0.26 * (wear - 0.5), floorish), 0.24, 0.85), gloss = (1.0 - grass) * (1.0 - snowy) * mix(0.45, 1.0, floorish) * (1.0 - smoothstep(25.0, 130.0, dist) * 0.85);
             if (gloss > 0.01) { float nv = max(dot(n, -ray), 0.02), a2 = ro * ro * ro * ro; vec3 hv = normalize(dir - ray); float nh = max(dot(n, hv), 0.0), dn = nh * nh * (a2 - 1.0) + 1.0, fs = 0.04 + 0.96 * pow(1.0 - max(dot(hv, dir), 0.0), 5.0);
               lit += gloss * sunC * sh * nl * min(a2 / (dn * dn) * 0.25 * fs / max(mix(nv * nl * 4.0, 1.0, ro) , 0.05) , 2.2);
-              float fr = 0.04 + max(1.0 - ro - 0.04, 0.0) * pow(1.0 - max(dot(flatN, -ray), 0.0), 5.0); vec3 rr = reflect(ray, normalize(mix(flatN, n, 0.35))); rr.y = floorish > 0.5 ? abs(rr.y) : rr.y;
-              vec3 air = rr.y > 0.0 ? mix(horizon, zenith, 1.0 - exp(-rr.y * 3.2)) : skyC * 0.30; 
+              float fr = 0.03 + max(0.86 - ro, 0.0) * 0.62 * pow(1.0 - max(dot(flatN, -ray), 0.0), 5.0); // rough stone hides its own mirror at a low angle
+              vec3 rr = reflect(ray, normalize(mix(flatN, n, 0.35))); rr.y = floorish > 0.5 ? abs(rr.y) : rr.y;
+              vec3 air = rr.y > 0.0 ? mix(horizon, zenith, 1.0 - exp(-rr.y * 3.2)) : skyC * 0.30; air = mix(air, vec3(dot(air, vec3(0.3, 0.55, 0.15))), 0.45); /* clouds and dust: the sheen on paving is nearly grey */ 
               if (plush > 0.5 && floorish > 0.5 && dist < 70.0 && fr > 0.05) { vec3 h = meet(w + flatN * 0.02, normalize(rr + (vec3(h2(gl_FragCoord.xy + frame), h2(gl_FragCoord.yx + frame * 1.7), 0.5) - 0.5) * ro * 0.16), 45.0, 1.5, 12, 2.0); if (h.z > 0.5) { vec2 ed = smoothstep(vec2(0.0), vec2(0.08), min(h.xy, 1.0 - h.xy)); air = mix(air, pow(clamp(recovered(texture2D(tDiffuse, h.xy).rgb), 0.0, 1.0), vec3(2.2)) * (skyC * 0.8 + sunC * 0.25), ed.x * ed.y); } }
               lit = lit * (1.0 - fr * gloss * 0.6) + min(air, vec3(1.3)) * fr * gloss * mix(ao, 1.0, 0.3) * smoothstep(0.05, 0.75, open) * (1.0 - 0.6 * clamp(lamps, 0.0, 1.0)); } }
           lit += alb * vec3(1.0, 0.95, 0.4) * sunC * leaf * sh * 0.35 * pow(max(dot(ray, dir), 0.0), 3.0); // sun through the leaves
@@ -341,7 +342,7 @@ export class PhotoPass extends Pass {
             } else lit = pond3(w, ray, dist, sh, alb, p.a * fine, amb);
           }
           if (winter < 0.5 && spring > 0.5 && abs(w.y - 0.45) < 0.012 + dist * 0.0003 && n.y > 0.9 && length(w.xz - fountainAt) > 3.3) lit = basin3(w, ray, dist, sh, amb);
-          vec3 far = mix(horizon, skyAt(normalize(vec3(ray.x, 0.03, ray.z))), 0.4); lit = mix(lit, far, (1.0 - exp(-max(dist - mix(260.0, 110.0, winter), 0.0) * mix(0.00042, 0.0011, winter) - max(dist - 45.0, 0.0) * 0.00055 * (1.0 - winter))) * 0.85); // air: a plain in Anhui is never quite clear
+          vec3 far = mix(horizon, skyAt(normalize(vec3(ray.x, 0.03, ray.z))), 0.4); lit = mix(lit, far, (1.0 - exp(-max(dist - mix(260.0, 110.0, winter), 0.0) * mix(0.00042, 0.0011, winter) - max(dist - 60.0, 0.0) * 0.00042 * (1.0 - winter))) * 0.85); // air: a plain in Anhui is never quite clear
         }
         lit = max(lit, 0.0) * room.z; vec3 hi = max(lit - 0.55, 0.0); lit = min(lit, 0.55) + 0.45 * (1.0 - exp(-hi / 0.45)); // soft shoulder
         { float lead = lit.r - max(lit.g, lit.b); float k = smoothstep(0.10, 0.42, lead) * smoothstep(0.45, 0.85, lead / max(lit.r, 1e-3)); lit = mix(lit, vec3(dot(lit, vec3(0.34, 0.5, 0.16))), 0.24 * k) * (1.0 - 0.24 * k); } // sunlit red paint and cloth fade towards what a camera sees
@@ -429,7 +430,7 @@ export class SettlePass extends Pass {
       vec4 w = inv * vec4(vec3(at, d) * 2.0 - 1.0, 1.0), q = before * vec4(w.xyz / w.w, 1.0); vec2 u = vUv + (q.xy / q.w * 0.5 + 0.5 - at);
       if (q.w <= 0.0 || u.x < 0.0 || u.x > 1.0 || u.y < 0.0 || u.y > 1.0) { gl_FragColor = vec4(rgb(mix(yc(c), m1, 0.5)), 1.0); return; }
       vec3 h = yc(crisp(u, size)), e = abs((h - m1) / dev); float far = max(e.x, max(e.y, e.z)); if (far > 1.0) h = m1 + (h - m1) / far;
-      vec3 y = yc(c); float kk = max(mix(0.10, 0.16, leaf), 0.35 * smoothstep(0.02, 0.12, length(u - vUv))), wa = kk / (1.0 + y.x), wb = (1.0 - kk) / (1.0 + h.x);
+      vec3 y = yc(c); float kk = max(mix(0.10, 0.30, leaf), 0.35 * smoothstep(0.02, 0.12, length(u - vUv))), wa = kk / (1.0 + y.x), wb = (1.0 - kk) / (1.0 + h.x);
       gl_FragColor = vec4(max(rgb((y * wa + h * wb) / (wa + wb)), 0.0), 1.0); }`,
     { marks: { value: null }, now: { value: null }, past: { value: null }, tDepth: { value: null }, inv: { value: new THREE.Matrix4() }, before: { value: new THREE.Matrix4() }, k: { value: 1 }, still: { value: 0 }, fresh: { value: 1 } });
   private show = raw(`uniform sampler2D t; varying vec2 vUv; void main(){ gl_FragColor = vec4(texture2D(t, vUv).rgb, 1.0); }`, { t: { value: null } });
