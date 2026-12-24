@@ -1,12 +1,15 @@
 /* Colours come from the campus: the blue-and-gold name board and orange glazed tiles of the east gate,
    the green-roofed lake corridor, and the grey brick of the 1836 hall. */
+/* Headings only: the characters used in them, cut from Noto Serif SC Bold (SIL OFL 1.1, fonts/OFL.txt). A character that is
+   missing falls back to the system font; run fonts/subset.py after changing a heading or a place name. */
+@font-face { font-family: "Taihe Title"; src: url(fonts/title.woff2) format("woff2"); font-weight: 700; font-display: swap; }
 :root {
   --board: #173a7a; --board-deep: #0f2a5c; --gold: #ecbd5a; --lake: #7fa79d; --brick: #c3cbd1; --sky: #e9eef2; --ink: #1a2433; --soft: #536070;
-  --serif: "STZhongsong", "华文中宋", "Songti SC", "Noto Serif SC", "Source Han Serif SC", "SimSun", serif;
+  --serif: "Taihe Title", "STZhongsong", "华文中宋", "Songti SC", "Noto Serif SC", "Source Han Serif SC", "SimSun", serif;
   --sans: "Microsoft YaHei", "微软雅黑", "PingFang SC", "Noto Sans SC", sans-serif;
 }
 * { box-sizing: border-box; margin: 0; }
-html { scroll-behavior: smooth; }
+html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
 body { font: 16px/1.8 var(--sans); color: var(--ink); background: var(--sky); -webkit-font-smoothing: antialiased; }
 img { display: block; }
 a { color: inherit; }
@@ -19,16 +22,19 @@ h1, h2, h3 { font-family: var(--serif); font-weight: 700; line-height: 1.25; }
 .hero-photo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transform: scale(1.0638); }
 .photo3d { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; touch-action: pan-y; }
 .photo3d.ready { opacity: 1; }
-.hero::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(0deg, rgba(9, 22, 48, .72), rgba(9, 22, 48, .3) 32%, rgba(9, 22, 48, 0) 54%), linear-gradient(180deg, rgba(9, 22, 48, .3), rgba(9, 22, 48, 0) 16%); }
+.hero::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: radial-gradient(62% 78% at 100% 100%, rgba(9, 22, 48, .92), rgba(9, 22, 48, .74) 52%, rgba(9, 22, 48, 0)), linear-gradient(180deg, rgba(9, 22, 48, .3), rgba(9, 22, 48, 0) 16%); }
 .hero > :not(.hero-photo):not(.photo3d) { z-index: 1; }
 .plaque { position: absolute; left: clamp(20px, 6vw, 96px); top: 0; padding: clamp(44px, 9vh, 92px) 14px 14px; background: linear-gradient(var(--board-deep), var(--board) 30%); box-shadow: 0 18px 50px rgba(6, 16, 38, .45); }
-.plaque span { display: block; writing-mode: vertical-rl; padding: .32em .2em; border: 2px solid var(--gold); color: var(--gold); font-size: clamp(50px, 11.2vh, 108px); line-height: 1.16; letter-spacing: .06em; }
+.plaque span { display: block; padding: .16em .2em; border: 2px solid var(--gold); color: var(--gold); font-size: clamp(50px, 11.2vh, 108px); line-height: 1.16; }
+.plaque b { display: block; width: 1em; text-align: center; }
 .menu { position: absolute; right: clamp(20px, 5vw, 80px); top: 28px; display: flex; gap: 32px; }
 .menu a { text-decoration: none; padding: 6px 0; border-bottom: 2px solid transparent; }
 .menu a:hover { border-color: var(--gold); }
 .intro { position: absolute; left: 66%; right: clamp(20px, 5vw, 80px); bottom: clamp(48px, 8vh, 84px); }
 .motto { display: flex; gap: .7em; font: 700 clamp(28px, 3vw, 50px)/1.2 var(--serif); }
-.lead { margin: 14px 0 24px; max-width: 33em; }
+.lead { margin: 14px 0 22px; max-width: 33em; }
+.doors { display: flex; flex-wrap: wrap; gap: 12px; }
+.note { margin-top: 16px; font-size: 14px; line-height: 1.7; color: #d5deee; }
 .go { display: inline-block; padding: 11px 28px; background: var(--gold); color: var(--board-deep); font-weight: 700; text-decoration: none; }
 .go:hover { background: #f7d181; }
 .go.plain { background: transparent; color: #fff; box-shadow: inset 0 0 0 2px rgba(255, 255, 255, .75); }
@@ -45,6 +51,7 @@ h1, h2, h3 { font-family: var(--serif); font-weight: 700; line-height: 1.25; }
 .map-in { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); aspect-ratio: 392 / 432; width: min(100cqw, 90.74cqh); }
 .map svg { width: 100%; height: 100%; display: block; overflow: visible; }
 .map .bld { fill: var(--brick); transition: fill .25s; }
+.map [data-p]:not([data-p=""]) { cursor: pointer; }
 .map .bld.on { fill: var(--board); }
 .map .street { fill: #6b7786; font: 9.5px var(--sans); }
 .pin { position: absolute; transform: translate(-50%, -50%); border: 0; padding: 3px 7px; background: #fff; color: var(--ink); font-size: 13px; line-height: 1.35; white-space: nowrap; box-shadow: 0 1px 4px rgba(20, 40, 70, .28); }
@@ -67,31 +74,77 @@ h1, h2, h3 { font-family: var(--serif); font-weight: 700; line-height: 1.25; }
 .step button { background: none; border: 1px solid rgba(255, 255, 255, .5); padding: 6px 13px; font-size: 14px; white-space: nowrap; }
 .step button:hover { background: #fff; color: var(--board); }
 
-/* ---- 3D ---- */
-.walk { display: grid; grid-template-columns: 1fr 1fr; align-items: center; background: #fff; }
-.walk img { width: 100%; height: clamp(300px, 52vh, 540px); object-fit: cover; }
-.walk > div { padding: 40px clamp(24px, 6vw, 100px); }
-.walk p { margin: 12px 0 24px; max-width: 32em; color: var(--soft); }
-.walk .go { background: var(--board); color: #fff; }
-.walk .go:hover { background: var(--board-deep); }
+/* ---- into the 3D campus ---- */
+.enter { background: #fff; padding: clamp(48px, 8vh, 88px) clamp(20px, 6vw, 96px) clamp(48px, 9vh, 96px); }
+.enter h2 { font-size: clamp(28px, 2.6vw, 38px); }
+.enter h3 { font-size: clamp(23px, 1.9vw, 28px); }
+.enter p { color: var(--soft); }
+.enter-head { margin-bottom: 36px; }
+.enter-head p { margin-top: 10px; max-width: 46em; }
+.way { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); gap: clamp(28px, 4vw, 64px); align-items: center; }
+.way.flip { grid-template-columns: minmax(0, 1fr) minmax(0, 1.65fr); margin-top: clamp(36px, 6vh, 64px); }
+.way.flip figure { order: 1; }
+.way figure { position: relative; }
+.way img { width: 100%; height: auto; }
+.way p { margin-top: 10px; max-width: 32em; }
+.way .go { margin-top: 24px; background: var(--board); color: #fff; }
+.way .go:hover { background: var(--board-deep); }
+.keys { margin-top: 18px; display: grid; gap: 7px; font-size: 15px; line-height: 1.6; }
+.keys div { display: grid; grid-template-columns: 8.6em 1fr; align-items: center; }
+.keys dd { color: var(--soft); }
+.keys.finger { display: none; }
+kbd { display: inline-block; min-width: 1.9em; margin-right: 4px; padding: 1px 6px; text-align: center; font: 600 13px/1.6 var(--sans); background: var(--sky); border-bottom: 2px solid var(--brick); }
+.jobs { margin-top: clamp(48px, 8vh, 80px); }
+.jobs-head p { margin-top: 6px; }
+.jobs dl { margin-top: 24px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 26px clamp(20px, 3vw, 44px); }
+.jobs dt { font: 700 19px/1.4 var(--serif); color: var(--board); }
+.jobs dd { margin-top: 3px; font-size: 15px; line-height: 1.7; color: var(--soft); }
 footer { padding: 30px clamp(20px, 6vw, 96px) 40px; font-size: 14px; color: var(--soft); }
 
+@media (pointer: coarse) { .keys.mouse { display: none; } .keys.finger { display: grid; } }
+@media (max-width: 1100px) { .jobs dl { grid-template-columns: repeat(2, 1fr); } }
 @media (max-width: 860px) {
-  .intro { left: 20px; bottom: 56px; }
-  .hero::after { background: linear-gradient(0deg, rgba(9, 22, 48, .92), rgba(9, 22, 48, .7) 30%, rgba(9, 22, 48, 0) 56%), linear-gradient(180deg, rgba(9, 22, 48, .7), rgba(9, 22, 48, 0) 16%); }
+  .intro { left: 20px; right: 20px; bottom: 52px; }
+  .hero::after { background: linear-gradient(0deg, rgba(9, 22, 48, .94), rgba(9, 22, 48, .8) 42%, rgba(9, 22, 48, 0) 68%), linear-gradient(180deg, rgba(9, 22, 48, .7), rgba(9, 22, 48, 0) 16%); }
   .plaque span { font-size: clamp(40px, 7.6vh, 60px); }
   .plaque { padding: 34px 10px 10px; }
-  .menu { gap: 22px; top: 18px; }
-  .tour { display: flex; flex-direction: column; height: auto; max-height: none; }
-  .plan { padding: 30px 14px 20px; }
-  .plan-head { position: static; padding: 0 6px 6px; }
-  .map { flex: none; container-type: inline-size; }
+  .menu { gap: 22px; top: 12px; }
+  .menu a { padding: 9px 0; }
+  .tour { display: flex; flex-direction: column; height: auto; min-height: 0; max-height: none; }
+  /* the ground between the sports field and the school is empty on the map, so the heading sits there */
+  .plan { padding: 26px 14px 20px; }
+  .plan-head { left: 20px; top: 26px; width: min(60%, 21em); }
+  .hint { margin-top: 4px; font-size: 15px; line-height: 1.65; }
+  .map { flex: none; width: min(100%, 620px); margin: 0 auto; container-type: inline-size; }
   .map-in { position: relative; left: 0; top: 0; transform: none; width: 100%; }
   .pin { font-size: 12px; padding: 2px 5px; }
-  .stage { flex: none; aspect-ratio: 16 / 10; }
-  .about { grid-template-columns: 1fr auto; }
+  .pin::before { inset: -10px -4px; }
+  .stage { flex: none; aspect-ratio: 16 / 10; touch-action: pan-y; }
+  .about { grid-template-columns: 1fr auto; min-height: 0; }
   .about > p { grid-column: 1 / -1; grid-row: 2; }
-  .walk { grid-template-columns: 1fr; }
-  .walk img { height: 240px; }
+  .step button, .step a { padding-block: 9px; }
+  .way, .way.flip { grid-template-columns: 1fr; gap: 20px; }
+  .way.flip figure { order: 0; }
+}
+@media (max-width: 560px) {
+  .about .step { grid-column: 1 / -1; grid-row: 3; margin-top: 6px; }
+  .step a { flex: 1; text-align: center; }
+  .enter-head { margin-bottom: 26px; }
+  .way figure { margin-inline: calc(-1 * clamp(20px, 6vw, 96px)); }
+  .jobs dl { gap: 20px; }
+}
+@media (max-width: 400px) { .jobs dl { grid-template-columns: 1fr; gap: 16px; } }
+/* a telephone held sideways */
+@media (max-height: 480px) and (orientation: landscape) {
+  .hero { min-height: 320px; }
+  .hero::after { background: linear-gradient(270deg, rgba(9, 22, 48, .9), rgba(9, 22, 48, .72) 50%, rgba(9, 22, 48, 0) 80%); }
+  .intro { left: 42%; bottom: 40px; }
+  .motto { font-size: 26px; }
+  .lead { margin: 8px 0 14px; font-size: 15px; line-height: 1.65; }
+  .note { margin-top: 10px; font-size: 13px; }
+  .plaque { padding: 14px 8px 8px; }
+  .plaque span { font-size: 42px; }
+  .tour .map { width: min(100%, 460px); }
+  .stage { aspect-ratio: auto; height: 82vh; height: 82svh; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } html { scroll-behavior: auto; } }
