@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mat4 } from '../core/batch';
 import { HULLS, SIDES, type Hull, type Hole, type Side } from './hulls';
+import type { Annex } from './annex';
 
 /* Floor plans. Outer walls, storeys and every window come from the building (hulls.ts); how the space between is divided
    is a usual school plan (rooms along a corridor, stairs at the ends), not a survey of the real rooms. */
@@ -12,9 +13,13 @@ export type Cell = {
   gaps: { W: Gap[]; C: Gap[]; A: Gap[]; B: Gap[] }; m: THREE.Matrix4; inv: THREE.Matrix4; name: string; board: string; light: [number, number, number]; out: THREE.Vector3; flip: boolean; mid: THREE.Vector3; key: string; segs: number[][];
   /** furniture without a kit: [x0, z0, x1, z1] in the cell's frame (z negative), filled in by furn.ts, blocks the way */
   solid?: number[][];
+  /** round parts (annex.ts): height of the floor at a point of the plan for somebody at height y, -1e9 where there is none; walls that only stop somebody on the storey's own floor */
+  tread?: (x: number, z: number, y: number) => number; low?: number[][];
+  /** an opening in the ceiling, in plan coordinates */
+  hatch?: number[];
 };
 export type Porch = { x0: number; x1: number; z0: number; z1: number; axis: 'x' | 'z'; sign: number; wall: number; flat: number; end: number; g: number; half: number; mid: number; /** walking line down the steps: [distance from the wall, height] */ steps: number[][] };
-export type Plan = { hull: Hull; frame: THREE.Matrix4; inv: THREE.Matrix4; floors: Cell[][]; levels: number[]; porches: Porch[]; hx: number; hz: number; box: THREE.Box3; /** building side seen at plan +z, +x, -z, -x */ sides: Side[]; /** windows with no room behind them (they look straight onto another building, or a neighbour's corner stands there): put something dark behind the glass */ covered: Hole[] };
+export type Plan = { hull: Hull; frame: THREE.Matrix4; inv: THREE.Matrix4; floors: Cell[][]; levels: number[]; porches: Porch[]; hx: number; hz: number; box: THREE.Box3; /** building side seen at plan +z, +x, -z, -x */ sides: Side[]; /** windows with no room behind them (they look straight onto another building, or a neighbour's corner stands there): put something dark behind the glass */ covered: Hole[]; /** round and bridging parts built onto this house */ annexes?: Annex[] };
 
 const EXT = 0.04, HALF = 0.1; // lining of the outer wall; half an inner wall
 const TURN: Record<Side, number> = { s: 0, e: Math.PI / 2, n: Math.PI, w: -Math.PI / 2 };
@@ -49,7 +54,7 @@ function shared(near: Slab[], inv: THREE.Matrix4, hx: number, hz: number): numbe
 }
 
 export function makePlan(h: Hull): Plan {
-  const wing = h.use === 'wing', room: Side = wing ? 'n' : h.rooms ?? 's', r = SIDES.indexOf(room), sides = [0, 1, 2, 3].map(i => SIDES[(r + i) % 4]), near = others(h).filter(b => Math.hypot(b[0] - h.x, b[1] - h.z) < Math.hypot(b[3], b[4]) + Math.hypot(h.w, h.d) / 2 + 1), covered = wing ? [] : SIDES.flatMap(q => h.holes[q].filter(o => !(o.door && h.use === 'main') && hidden(h, q, o, near))), side = (i: number) => h.holes[sides[i]].filter(o => !covered.includes(o));
+  const wing = h.use === 'wing', room: Side = wing ? 'n' : h.rooms ?? 's', r = SIDES.indexOf(room), sides = [0, 1, 2, 3].map(i => SIDES[(r + i) % 4]), near = others(h).filter(b => Math.hypot(b[0] - h.x, b[1] - h.z) < Math.hypot(b[3], b[4]) + Math.hypot(h.w, h.d) / 2 + 1), covered = wing ? [] : SIDES.flatMap(q => h.holes[q].filter(o => !o.way && !(o.door && h.use === 'main') && hidden(h, q, o, near))), side = (i: number) => h.holes[sides[i]].filter(o => !covered.includes(o));
   const lx = room === 's' || room === 'n' ? h.w : h.d, lz = room === 's' || room === 'n' ? h.d : h.w, frame = mat4(h.x, 0, h.z, h.ry).multiply(mat4(0, 0, 0, TURN[room])), inv = frame.clone().invert();
   const X0 = -lx / 2 + h.t + EXT, X1 = -X0, Z0 = -lz / 2 + h.t + EXT, Z1 = -Z0, levels = Array.from({ length: h.floors + 1 }, (_, f) => f === 0 ? h.g + 0.012 : f === h.floors ? h.floors * h.fh + 0.12 : f * h.fh + (wing ? 0.095 : 0.03));
   const taken = shared(near, inv, lx / 2, lz / 2);
@@ -127,6 +132,7 @@ export function makePlan(h: Hull): Plan {
         const z0 = far ? Z0 : zr, z1 = far ? Z0 + D2 : Z1, depth = z1 - z0, face = far ? 2 : 0, [lo, hi] = reach(z0, z1), E = bays(face, lo, hi), n = E.length - 1, way = far ? corr2 : corr, T: Tag[] = Array(n).fill('');
         const A = (k: number) => E[k] + (k ? HALF : 0), B = (k: number) => E[k + 1] - (k < n - 1 ? HALF : 0), glass = (g: number, k: number) => outer(face, g, A(k), B(k)).some(o => o.b - o.a > 0.6) || (k === 0 && lo === X0 && outer(3, g, z0, z1).length > 0) || (k === n - 1 && hi === X1 && outer(1, g, z0, z1).length > 0);
         const door = f ? undefined : outer(face, 0, X0, X1).find(g => g.k === 'open'), m = door ? (door.a + door.b) / 2 : 1e9; for (let k = 0; k < n; k++) if (door && m > E[k] && m < E[k + 1]) { T[k] = 'hall'; if (k) E[k] = Math.min(E[k], door.a - 0.25); if (k < n - 1) E[k + 1] = Math.max(E[k + 1], door.b + 0.25); break; }
+        for (const q of h.halls ?? []) if (q.side === sides[face] && (q.f ?? f) === f) { const p = face ? -q.k : q.k, k = T.findIndex((_, i) => p > E[i] && p < E[i + 1]); if (k >= 0) T[k] = 'hall'; }
         // stairs at the ends of the main row, where there is least daylight to lose; toilets next to them, or at the ends of the row behind the corridor
         const wide = (k: number) => E[k + 1] - E[k] > 3, back = !far && !deep && !two;
         let first = n - 1; if (!wide(first) || (!glass(f1, 0) && glass(f1, n - 1) && wide(0))) first = 0;
@@ -169,7 +175,7 @@ export function makePlan(h: Hull): Plan {
   // the way in: over the threshold and down the steps
   const porches: Porch[] = [], n = Math.max(1, Math.round(h.g / 0.15)), own = STEPS[h.id];
   const steps = own ?? (wing ? [[0.5, h.g], [1.66, 0]] : h.g < 0.2 ? [[0.05, h.g], [0.35, 0]] : [[1.1, h.g], [1.1 + n * 0.34, 0]]), flat = steps[0][0], end = steps[steps.length - 1][0] + 0.35;
-  if (!wing) for (let i = 0; i < 4; i++) for (const o of side(i)) { if (!o.door || o.y > 1) continue; const c = i === 0 || i === 3 ? o.k : -o.k, axis = i % 2 ? 'x' as const : 'z' as const, sign = i === 0 || i === 1 ? 1 : -1, wall = (i % 2 ? lx : lz) / 2, half = o.w / 2; const lo = sign > 0 ? wall - h.t - 0.2 : -wall - end, hi = sign > 0 ? wall + end : -wall + h.t + 0.2;
+  if (!wing) for (let i = 0; i < 4; i++) for (const o of side(i)) { if (!o.door || o.way || o.y > 1) continue; const c = i === 0 || i === 3 ? o.k : -o.k, axis = i % 2 ? 'x' as const : 'z' as const, sign = i === 0 || i === 1 ? 1 : -1, wall = (i % 2 ? lx : lz) / 2, half = o.w / 2; const lo = sign > 0 ? wall - h.t - 0.2 : -wall - end, hi = sign > 0 ? wall + end : -wall + h.t + 0.2;
     porches.push(axis === 'z' ? { x0: c - half - 0.25, x1: c + half + 0.25, z0: lo, z1: hi, axis, sign, wall, flat, end, g: h.g, half, mid: c, steps } : { z0: c - half - 0.25, z1: c + half + 0.25, x0: lo, x1: hi, axis, sign, wall, flat, end, g: h.g, half, mid: c, steps }); }
   else { const w = -lz / 2 + 4; porches.push({ x0: -25, x1: 25, z0: w - end, z1: w + 0.2, axis: 'z', sign: -1, wall: -w, flat, end, g: h.g, half: 25, mid: 0, steps }); }
   const hx = lx / 2, hz = lz / 2, box = new THREE.Box3(); for (const a of [-1, 1]) for (const b of [-1, 1]) for (const v of [0, h.floors * h.fh]) box.expandByPoint(new THREE.Vector3(a * hx, v, b * hz).applyMatrix4(frame));

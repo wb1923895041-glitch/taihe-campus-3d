@@ -150,7 +150,8 @@ export class Shell {
   add(c: Cell) {
     this.c = c; this.fit = KIT[c.kind] ? fitOf(c.kind as RoomSort, c.L, c.D, c.H) : null; this.bend = this.fit ? bendsOf(c.kind as RoomSort, this.fit).x : []; const e = c.m.elements; this.cs = e[0]; this.sn = -e[2]; const way = isWay(c); this.lit = [...c.light, way || !KIT[c.kind] ? 2 : c.flip ? 1 : 0]; if (c.kind === 'gallery') return;
     const st = c.kind === 'stair', s = st ? stairOf(this.plan, c) : null, wall: Surf = c.kind === 'wc' ? 'wc' : way ? 'corridorWall' : 'wall', z1 = s && c.f > 0 ? s.foot : 0, high = st && !c.top ? c.rise : c.H;
-    this.flat(c.kind === 'wc' ? 'wc' : way ? 'corridorFloor' : 'floor', 0, true, -c.D, z1); this.flat('ceiling', c.H, false, -c.D, s && !c.top ? s.foot : 0);
+    this.flat(c.kind === 'wc' ? 'wc' : way ? 'corridorFloor' : 'floor', 0, true, -c.D, z1); if (c.hatch) { const [a, b, d, e] = c.hatch, X = c.turn ? [c.x1 - d, c.x1 - a] : [a - c.x0, d - c.x0], Z = c.turn ? [c.z0 - e, c.z0 - b] : [b - c.z1, e - c.z1]; for (const [x0, z0, x1, z1] of [[0, -c.D, c.L, Z[0]], [0, Z[1], c.L, 0], [0, Z[0], X[0], Z[1]], [X[1], Z[0], c.L, Z[1]]]) this.quad('ceiling', [x0, c.H, z0], [x1, c.H, z0], [x1, c.H, z1], [x0, c.H, z1], [0, -1, 0]); }
+    else this.flat('ceiling', c.H, false, -c.D, s && !c.top ? s.foot : 0);
     if (s && c.f > 0) this.quad('stair', [0, -0.17, s.foot], [c.L, -0.17, s.foot], [c.L, 0, s.foot], [0, 0, s.foot], [0, 0, 1]);
     this.wall('W', 0, high, wall); this.wall('C', 0, c.H, wall); this.wall('A', 0, high, wall); this.wall('B', 0, high, wall);
     if (s) this.stairs();
