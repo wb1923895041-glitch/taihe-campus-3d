@@ -286,6 +286,10 @@ export function huaxilou(b0: Batch, o: { x: number; z: number }) {
   for (const e of [-1, 1]) b0.add(new THREE.BoxGeometry(pier, H, back + 0.02), mats.greyBrick, mat4(o.x + e * (bay + pier) / 2, P + H / 2, fz - back / 2), { uv: 'box', uvScale: 1.2 });
   hipGable(b0, { x: o.x, y: P + H + 0.08, z: o.z, w: W + 2.0, d: D + 2.0, rise: 3.9, skirt: 2.0, lift: 0.75 });
   const timber = std({ color: 0x5c2a24, roughness: 0.6, snow: 0 }), doorRed = std({ color: 0x6c342c, roughness: 0.55, snow: 0 }), hole = std({ color: 0x17120f, roughness: 0.9, snow: 0 }), rim = std({ color: 0xbfae88, roughness: 0.8 }), wire = std({ color: 0x4a4238, roughness: 0.7, snow: 0 });
+  // the walls carry on up to the underside of the roof, which rises inward: without this the loft and its white gables show from the lane
+  b0.add(new THREE.BoxGeometry(W - 0.3, 0.42, D - back - 0.15), mats.greyBrick, mat4(o.x, P + H + 0.21, o.z - back / 2), { uv: 'box', uvScale: 1.2 });
+  for (const e of [-1, 1]) b0.add(new THREE.BoxGeometry(pier - 0.15, 0.42, back), mats.greyBrick, mat4(o.x + e * ((bay + pier) / 2 - 0.075), P + H + 0.21, fz - back / 2 - 0.15), { uv: 'box', uvScale: 1.2 });
+  b0.add(new THREE.BoxGeometry(bay, 0.62, 0.1), timber, mat4(o.x, P + H + 0.31, bz - 0.05), { cast: false });
   const at = (w: number, h: number, d: number, x: number, y: number, z: number, m: THREE.Material, opt: any = { cast: false }) => b0.add(new THREE.BoxGeometry(w, h, d), m, mat4(o.x + x, P + y, bz + z), opt);
   // timber frame of the bay: two posts, a beam at 3 m, the screen above it
   for (const e of [-1, 1]) at(0.2, H, 0.24, e * (bay / 2 - 0.1), H / 2, 0.12, timber); at(bay, 0.3, 0.3, 0, 3.0, 0.14, timber); at(bay, 0.26, 0.24, 0, H - 0.2, 0.12, timber); at(bay, H - 3.1, 0.06, 0, (H + 3.1) / 2, 0.02, hole);

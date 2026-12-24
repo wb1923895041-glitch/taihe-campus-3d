@@ -1,4 +1,5 @@
 import { LESSON_STEP, lessonSheet, lessonUV } from './lessons';
+import { softShade } from './softshade';
 import * as THREE from 'three';
 import { loadInterior } from './interior';
 import { RoomLight, fitDepth, roomView, ROOM_SPEC, ROOM_D, ROOM_H, SQUASH, PIVOT, type Fit, type RoomSort } from '../core/roomlight';
@@ -18,7 +19,7 @@ export type Placement = {
       in the windows, whether the notice board (poster in a laboratory) on the door side has a free wall */
   curtains?: number[]; pots?: [x: number, y: number][]; board?: boolean;
 };
-export type Surface = 'floor' | 'corridorFloor' | 'wall' | 'corridorWall' | 'ceiling' | 'door' | 'frame' | 'glass' | 'stair' | 'rail' | 'wc' | 'plain' | 'lamp';
+export type Surface = 'floor' | 'corridorFloor' | 'wall' | 'corridorWall' | 'ceiling' | 'door' | 'frame' | 'glass' | 'stair' | 'rail' | 'wc' | 'plain' | 'lamp' | 'mirror';
 
 /* ---------------- kit point ⇄ point of the furnished cell (the shader's twin is FIT_GLSL) ---------------- */
 const lengthOf = (kind: RoomSort, fit: Fit) => ROOM_SPEC[kind].L + PIVOT * (fit[0] - 1);
@@ -161,7 +162,7 @@ export class Kit {
     this.atlas.viewport.set(0, 0, W, H); r.setRenderTarget(was); r.setClearColor(cc, ca); r.autoClear = ac; flat.forEach(m => m.dispose()); sheet.geometry.dispose(); paste.dispose();
   }
 
-  private finish<T extends THREE.MeshStandardMaterial>(m: T, pictures: boolean) { this.lights.patch(m); if (pictures) this.photos.patch(m); this.lit.push(m); if (this.probe) m.envMap = this.probe.texture; return m; }
+  private finish<T extends THREE.MeshStandardMaterial>(m: T, pictures: boolean) { this.lights.patch(m); if (pictures) this.photos.patch(m); this.lit.push(m); if (this.probe) m.envMap = this.probe.texture; return softShade(m); }
   private std(name: string, p: THREE.MeshStandardMaterialParameters) { const m = new THREE.MeshStandardMaterial({ envMapIntensity: 0.5, side: THREE.DoubleSide, ...p }); m.name = name; return m; }
   private makeLooks(maps: Map<string, THREE.Texture | null>, books: (THREE.Texture | null)[]) {
     /** roughness and metalness (or glow) come with the corners, so that all plain parts are one draw */
@@ -261,6 +262,7 @@ export class Kit {
     else if (name === 'frame') m = this.finish(this.std('frame', { color: C(0.66, 0.67, 0.67), roughness: 0.35, metalness: 0.1 }), false);
     else if (name === 'rail') m = this.finish(this.std('rail', { color: C(0.62, 0.63, 0.64), roughness: 0.28, metalness: 0.9, envMapIntensity: 1 }), false);
     else if (name === 'plain') m = this.finish(this.std('plain', { vertexColors: true, roughness: 0.55 }), false);
+    else if (name === 'mirror') m = this.finish(this.std('mirror', { color: C(0.5, 0.56, 0.58), roughness: 0.42, metalness: 0.25, envMapIntensity: 0.45 }), false);
     else if (name === 'lamp') m = this.finish(this.std('lamp', { color: 0x0a0a0a, emissive: C(1, 0.97, 0.92), emissiveIntensity: GLOW.lamp }), false);
     else if (name === 'wc') {
       const w = this.std('wc', { color: C(0.72, 0.73, 0.72), roughness: 0.18, envMapIntensity: 0.8 });

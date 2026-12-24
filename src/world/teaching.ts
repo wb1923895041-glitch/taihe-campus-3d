@@ -121,12 +121,11 @@ function mainBlock(b: Batch) {
   { const door: Hole = { k: 0, y: 0.65, w: 2.4, h: 2.45, door: true }; holes4.n = [door]; wall(b, plane('n', px, zp), x1 - x0 - 0.1, 0, base, [door], stone); wall(b, plane('s', px, z1), x1 - x0 - 0.1, 0, base, [], stone); }
   b.add(new THREE.BoxGeometry(x1 - x0 + 0.08, 0.65, pw), stone, mat4(wx(px), 0.325, wz(C.sx)), { uv: 'box', uvScale: 2.4 }); // floor of the passage, level with the top step
   b.add(new THREE.BoxGeometry(x1 - x0 - 0.1, base - 3.3, pw), stone, mat4(wx(px), (base + 3.3) / 2, wz(C.sx)), { uv: 'box', uvScale: 2.4 });
-  { // the passage is lit all day: a white soffit with tube lamps, and the walls take their light (a thin lining, since no lamp of the campus reaches in here)
+  { // how the lit passage looks from afar; close by, shell.ts lines it with the materials of the rooms, lamps included
     const lit = (m: THREE.Material, k: number) => { const s = m as THREE.MeshStandardMaterial, q = new THREE.MeshStandardMaterial({ map: s.map, normalMap: s.normalMap, color: s.color, roughness: s.roughness, emissive: s.color, emissiveMap: s.map, emissiveIntensity: k }); q.name = 'passage'; return q; };
-    const st = lit(stone, 2.4), so = new THREE.MeshStandardMaterial({ color: 0xdcdcd6, roughness: 0.9, emissive: 0xdcdcd6, emissiveIntensity: 1.5 }), tube = new THREE.MeshStandardMaterial({ color: 0x111111, emissive: 0xfff6e6, emissiveIntensity: 40 }), L = x1 - x0 - 0.14;
+    const st = lit(stone, 2.4), so = new THREE.MeshStandardMaterial({ color: 0xdcdcd6, roughness: 0.9, emissive: 0xdcdcd6, emissiveIntensity: 1.5 }), L = x1 - x0 - 0.14;
     wall(b, mat4(wx(px), 0, wz(zp) - 0.012, 0).multiply(new THREE.Matrix4().makeRotationY(Math.PI)), L, 0.65, 3.3, [{ k: 0, y: 0.65, w: 2.4, h: 2.45 }], st, 0.01); wall(b, mat4(wx(px), 0, wz(zq) + 0.012), L, 0.65, 3.3, drs, st, 0.01);
     b.add(new THREE.BoxGeometry(L, 0.02, pw - 0.03), so, mat4(wx(px), 3.285, wz(C.sx)), { cast: false }); b.add(new THREE.BoxGeometry(L, 0.012, pw - 0.03), st, mat4(wx(px), 0.653, wz(C.sx)), { uv: 'box', uvScale: 2.4, cast: false });
-    for (let i = 0; i < 4; i++) { const X = wx(x0 + 1.6 + i * 2.93); b.add(new THREE.BoxGeometry(1.24, 0.05, 0.16), alu(), mat4(X, 3.25, wz(C.sx)), { cast: false }); b.add(new THREE.BoxGeometry(1.18, 0.03, 0.06), tube, mat4(X, 3.215, wz(C.sx)), { cast: false }); }
   }
   for (const [dir, x, zone] of [['w', x0, 'court'], ['e', x1, 'plaza']] as [Dir, number, Zone][]) {
     const F = plane(dir, x, C.sx), sg = dir === 'w' ? 1 : -1; // k = +south on the court side
