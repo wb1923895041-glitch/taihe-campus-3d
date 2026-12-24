@@ -91,12 +91,17 @@ export class RoomPhotos {
     const open = (src: string) => { const im = new Image(), there = new Promise<void>((a, b) => { im.onload = () => a(); im.onerror = b; }); im.src = src; const p = there.then(() => Promise.race([im.decode(), new Promise<void>(r => setTimeout(r, 2500))])).then(() => im); p.catch(() => {}); return p; };
     const pics = ROOM_VIEWS.map(v => data.pics[v.id] ? open(data.pics[v.id]) : null), tiles = data.tiles.map(t => t ? open(t) : null);
     const px = new Uint8Array(W * H * 4 * N), c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d', { willReadFrequently: true })!;
+    /** A browser short of memory may refuse to unpack a picture, or paint nothing at all and say nothing: the floor of the rooms then stood there black. Look at what was painted and try again. */
+    const paint = async (first: Promise<HTMLImageElement> | null, src: string, on: CanvasRenderingContext2D, w: number, h: number) => {
+      let last: Uint8ClampedArray | null = null; for (let k = 0; k < 4; k++) {
+        const im = await (k ? open(src) : first)?.catch(() => null); if (im && im.naturalWidth) { on.drawImage(im, 0, 0, w, h); last = on.getImageData(0, 0, w, h).data; let sum = 0, n = 0; for (let i = 0; i < last.length; i += 4 * 997) { sum += last[i] + last[i + 1] + last[i + 2]; n++; } if (sum / n > 12) return last; }
+        await new Promise(r => setTimeout(r, 150 * (k + 1))); }
+      return last; };
     for (let i = 0; i < N; i++) {
-      const im = await pics[i]; if (!im) continue;
-      g.setTransform(1, 0, 0, -1, 0, H); g.drawImage(im, 0, 0, W, H); px.set(g.getImageData(0, 0, W, H).data, i * W * H * 4);
+      if (!pics[i]) continue; g.setTransform(1, 0, 0, -1, 0, H); const a = await paint(pics[i], data.pics[ROOM_VIEWS[i].id], g, W, H); if (a) px.set(a, i * W * H * 4);
     }
     const Q = 512, tp = new Uint8Array(Q * Q * 4 * data.tiles.length), tc = document.createElement('canvas'); tc.width = tc.height = Q; const tg = tc.getContext('2d', { willReadFrequently: true })!;
-    for (let i = 0; i < data.tiles.length; i++) { const im = await tiles[i]; if (!im) continue; tg.drawImage(im, 0, 0); tp.set(tg.getImageData(0, 0, Q, Q).data, i * Q * Q * 4); }
+    for (let i = 0; i < data.tiles.length; i++) { if (!tiles[i]) continue; const a = await paint(tiles[i], data.tiles[i]!, tg, Q, Q); if (a) tp.set(a, i * Q * Q * 4); else tp.fill(150, i * Q * Q * 4, (i + 1) * Q * Q * 4); }
     const tt = new THREE.DataArrayTexture(tp, Q, Q, data.tiles.length); tt.colorSpace = THREE.SRGBColorSpace; tt.wrapS = tt.wrapT = THREE.RepeatWrapping; tt.generateMipmaps = true; tt.minFilter = THREE.LinearMipmapLinearFilter; tt.magFilter = THREE.LinearFilter; tt.anisotropy = 8; tt.needsUpdate = true; this.uniforms.fTile.value = tt;
     const t = new THREE.DataArrayTexture(px, W, H, N); t.format = THREE.RGBAFormat; t.type = THREE.UnsignedByteType; t.colorSpace = THREE.SRGBColorSpace; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.anisotropy = 8; t.needsUpdate = true;
     t.onUpdate = () => { (t.image as any).data = null; t.onUpdate = null as any; }; // 160 MB the page need not keep
@@ -109,13 +114,23 @@ export class RoomPhotos {
     const prev = m.onBeforeCompile?.bind(m), key = m.customProgramCacheKey?.bind(m), tint = { value: new THREE.Vector3(1, 1, 1) }; if (this.tints[name]) tint.value.set(...this.tints[name]);
     // where no picture reaches: floor, paint and wood cut from the pictures
     const cut = (layer: string, size: string, up: boolean) => `texture(fTile, vec3(${up ? 'vRoomP.xz' : '(abs(fn.x) > 0.5 ? vec2(vRoomP.z, -vRoomP.y) : vec2(vRoomP.x, -vRoomP.y))'} / ${size}, ${layer})).rgb`, own = 'vec3 bare = diffuseColor.rgb * fTint;';
-    const bare = name === 'floor_tile' ? `vec3 bare = ${cut('0.0', '1.2', true)};` : name === 'corridor_tile' ? `vec3 bare = ${cut('1.0', '1.2', true)};` : name === 'wall' || name === 'corr_wall' ? `vec3 bare = abs(fn.y) > 0.5 ? diffuseColor.rgb * fTint : vRoomP.y > 1.2 ? ${cut('2.0', '1.0', false)} : ${cut('3.0', '0.9', false)};`
+    /* the paint was cut out of one picture: used as it is, every wall of the school shows the same chips once a metre. Mostly its plain colour, the chips
+       only in patches that lie elsewhere on each wall; a little grime above the skirting and slow changes of tone */
+    const walls = name === 'wall' || name === 'corr_wall', aged = (layer: string, size: string) => `agedPaint(${layer}, (abs(fn.x) > 0.5 ? vec2(vRoomP.z, -vRoomP.y) : vec2(vRoomP.x, -vRoomP.y)) / ${size}, (abs(fn.x) > 0.5 ? vec2(vCampus.z + floor(vCampus.x) * 7.3, vCampus.y) : vec2(vCampus.x + floor(vCampus.z) * 7.3, vCampus.y)), vRoomP.y)`;
+    const bare = name === 'floor_tile' ? `vec3 bare = ${cut('0.0', '1.2', true)};` : name === 'corridor_tile' ? `vec3 bare = ${cut('1.0', '1.2', true)};` : name === 'wall' || name === 'corr_wall' ? `vec3 bare = abs(fn.y) > 0.5 ? diffuseColor.rgb * fTint : vRoomP.y > 1.2 ? ${aged('2.0', '1.0')} : ${aged('3.0', '0.9')};`
       : name === 'stair' ? `vec3 bare = abs(fn.y) > 0.5 ? ${cut('1.0', '1.2', true)} : ${cut('1.0', '1.2', false)} * 0.86;`
       : name === 'desk_top' ? `${own} if (abs(fn.y) > 0.5) bare = ${cut('4.0', '0.5', true)};` : name === 'door' ? `${own} if (abs(fn.y) < 0.5) bare = ${cut('5.0', '0.5', false)};` : own;
     m.onBeforeCompile = (sh: any, r: any) => {
       prev?.(sh, r); Object.assign(sh.uniforms, this.uniforms, { fTint: tint });
+      if (walls) sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vCampus;').replace('#include <project_vertex>', '#include <project_vertex>\nvCampus = (modelMatrix * vec4(transformed, 1.0)).xyz;');
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
         precision highp sampler2DArray; uniform float fOn; uniform vec3 fTint; uniform sampler2DArray fTex, fTile, fDep; uniform mat4 fVP[${N}]; uniform vec3 fPos[${N}], fDir[${N}];
+        ${walls ? `varying vec3 vCampus;
+        float paintNoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); vec4 h = fract(sin(vec4(dot(i, vec2(12.99, 78.23)), dot(i + vec2(1.0, 0.0), vec2(12.99, 78.23)), dot(i + vec2(0.0, 1.0), vec2(12.99, 78.23)), dot(i + 1.0, vec2(12.99, 78.23)))) * 4375.85); return mix(mix(h.x, h.y, f.x), mix(h.z, h.w, f.x), f.y); }
+        vec3 agedPaint(float layer, vec2 uv, vec2 w, float y){
+          vec3 mean = textureLod(fTile, vec3(0.5, 0.5, layer), 9.0).rgb, t = texture(fTile, vec3(uv + floor(w.x / 40.0) * 0.37, layer)).rgb; float n = paintNoise(w * 0.42) * 0.65 + paintNoise(w * 1.3 + 9.1) * 0.35;
+          vec3 c = mix(mean, t, 0.22 + 0.6 * smoothstep(0.6, 0.78, n)); c *= 0.965 + 0.07 * paintNoise(w * vec2(0.9, 0.35) + 31.0);
+          return c * (1.0 - 0.16 * exp(-max(y - 0.1, 0.0) * 7.0) * (0.5 + paintNoise(w * vec2(3.1, 1.0)))); }` : ''}
         vec4 roomPicture(vec3 p, vec3 n, vec3 dx, vec3 dy){ // what the pictures show at a point of the rooms, and how well
           const int V[20] = int[20](${SEEN.flatMap(l => [0, 1, 2, 3, 4].map(k => ROOM_VIEWS.findIndex(v => v.id === l[k]))).join(', ')});
           int a = 15; if (p.z > -8.06) { if (p.x < 20.36) { a = 0; p.x -= floor(p.x / 10.24) * 10.24; } else a = p.x < 32.6 ? 5 : 10; }

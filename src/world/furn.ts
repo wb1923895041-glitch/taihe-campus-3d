@@ -5,6 +5,14 @@ import type { Cell } from './plan';
 export type Bx = [number, number, number, number, number, number, number];
 const WOOD = 0xb08a5a, PALE = 0xd9cdb8, STEEL = 0x9aa3a8, DARK = 0x2b2f33, BLUE = 0x3a5f94, WHITE = 0xe9ebe8, GREY = 0xb9bebf, RED = 0x9c2b22, GREEN = 0x3c6b4c, CARD = 0xb8935f, CLOTH = [0x5b7fae, 0x88a06a, 0xb77f86, 0xa9a08c];
 
+/** bookcases of a reading room, seen from the side the books face: [x, z, turn, width]; both faces of the free-standing ones */
+export function shelves(c: Cell): [number, number, number, number][] {
+  const r: [number, number, number, number][] = [], n = Math.floor((c.D - 3.2) / 1.5); // rows across the far end, away from the door
+  for (let i = 0; i < n; i++) { const z = -0.95 - i * 1.5, x = c.L - 1.35; r.push([x, z + 0.226, 0, 2.2], [x, z - 0.226, Math.PI, 2.2]); }
+  for (let x = 2.6; x < c.L - 3.6; x += 2.24) r.push([x + 0.05, -c.D + 0.27, 0, 2.2]); // and along the inner wall
+  return r;
+}
+
 export function furnish(c: Cell): Bx[] {
   const B: Bx[] = [], S: number[][] = [], { L, D, H } = c, rnd = (i: number) => { const v = Math.sin(i * 91.7 + c.x0 * 3.1 + c.z0 * 7.7 + c.f * 13.3) * 43758.5; return v - Math.floor(v); };
   const box = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, k: number) => { B.push([Math.min(x0, x1), y0, Math.min(z0, z1), Math.max(x0, x1), y1, Math.max(z0, z1), k]); };
@@ -16,6 +24,10 @@ export function furnish(c: Cell): Bx[] {
   const free = (w: 'C' | 'W' | 'A' | 'B', a: number, b: number) => c.gaps[w].every(g => g.k === 'win' || g.k === 'pane' || g.b < a - 0.15 || g.a > b + 0.15);
   const cupboard = (x: number, w: number, side: 'W' | 'C', h = 1.85) => { if (!free(side, x, x + w)) return; const z0 = side === 'C' ? -D + 0.02 : -0.44, z1 = z0 + 0.42, f = side === 'C' ? z1 : z0, s = side === 'C' ? 1 : -1; box(x, 0.05, z0, x + w, h, z1, GREY); box(x + w / 2 - 0.005, 0.08, f, x + w / 2 + 0.005, h - 0.03, f + s * 0.004, DARK); for (const e of [-1, 1]) box(x + w / 2 + e * 0.07 - 0.01, h * 0.5, f, x + w / 2 + e * 0.07 + 0.01, h * 0.5 + 0.12, f + s * 0.02, DARK); solid(x, z0, x + w, z1); };
 
+  /** a potted plant: long leaves round a stem */
+  const plant = (x: number, z: number) => { box(x - 0.16, 0, z - 0.16, x + 0.16, 0.34, z + 0.16, 0xd9d6cc); box(x - 0.14, 0.34, z - 0.14, x + 0.14, 0.35, z + 0.14, 0x3a2b20); box(x - 0.02, 0.35, z - 0.02, x + 0.02, 1.0, z + 0.02, 0x5d5238);
+    for (let i = 0; i < 26; i++) { const a = i * 2.4, r = 0.06 + rnd(i + x) * 0.2, y = 0.5 + i * 0.034, X = x + Math.cos(a) * r, Z = z + Math.sin(a) * r, s = 0.045 + rnd(i * 3 + z) * 0.05; box(X - s, y, Z - s * 0.7, X + s, y + 0.012 + rnd(i) * 0.05, Z + s * 0.7, [0x2f5a2c, 0x3f7236, 0x264c26][i % 3]); } solid(x - 0.2, z - 0.2, x + 0.2, z + 0.2); };
+
   if (c.kind === 'strip') { // teachers' desks under the windows, cupboards along the inner wall
     const n = Math.floor((L - 0.5) / 1.62), z = -0.42;
     for (let i = 0; i < n; i++) { const x = 0.25 + i * ((L - 0.5) / n), w = 1.35; if (!free('W', x, x + w)) continue;
@@ -25,7 +37,13 @@ export function furnish(c: Cell): Bx[] {
     if (D > 2.5) for (let x = 0.4; x < L - 1.3; x += 0.95) cupboard(x, 0.9, 'C');
   } else if (c.kind === 'meeting') {
     const x0 = 1.5, x1 = L - 1.1, zc = -D / 2 + 0.1, w = Math.min(1.3, D - 2.6); if (x1 > x0 + 1 && w > 0.5) { table(x0, zc - w / 2, x1, zc + w / 2, 0.75, WOOD); for (let x = x0 + 0.45; x < x1 - 0.2; x += 0.75) { chair(x, zc + w / 2 + 0.33, 0, BLUE); chair(x, zc - w / 2 - 0.33, 2, BLUE); } }
-    box(0.01, 0.95, -D / 2 - 1.1, 0.04, 2.15, -D / 2 + 1.1, WHITE); box(0.01, 0.9, -D / 2 - 1.14, 0.06, 0.95, -D / 2 + 1.14, STEEL);
+    if (x1 > x0 + 1 && w > 0.5) for (let x = x0 + 0.35, i = 0; x < x1 - 0.4; x += 0.75, i++) for (const e of [-1, 1]) { if (rnd(i * 2 + e) > 0.55) { const z = zc + e * (w / 2 - 0.22); box(x, 0.75, z - 0.14, x + 0.2, 0.768, z + 0.14, i % 2 ? WHITE : BLUE); } if (rnd(i * 3 + e + 9) > 0.7) box(x + 0.3, 0.75, zc + e * (w / 2 - 0.2) - 0.04, x + 0.38, 0.86, zc + e * (w / 2 - 0.2) + 0.04, WHITE); }
+    if (D > 5) for (let x = L - 1.0, i = 0; i < 2 && x > 2.2; x -= 0.95, i++) cupboard(x, 0.9, 'W', 0.7); if (free('B', -D, -D + 0.6)) plant(L - 0.4, -D + 0.45);
+  } else if (c.kind === 'read') { // bookcases at the far end, long tables under the windows, the librarian's desk by the door
+    for (const [x, z, ry, w] of shelves(c)) { if (ry) continue; const wallside = z < -D + 0.3, m = wallside ? z - 0.246 : z - 0.226; if (wallside) { for (const e of [-1, 1]) box(x + e * (w / 2 + 0.02) - 0.02, 0, -D + 0.01, x + e * (w / 2 + 0.02) + 0.02, 1.95, z + 0.02, WOOD); box(x - w / 2, 0.02, -D + 0.01, x + w / 2, 1.76, z - 0.005, 0x5a4632); for (const y of [0.1, 0.88, 1.66, 1.9]) box(x - w / 2, y, -D + 0.01, x + w / 2, y + 0.06, z + 0.02, WOOD); solid(x - w / 2 - 0.04, -D, x + w / 2 + 0.04, z + 0.03); continue; } for (const e of [-1, 1]) box(x + e * (w / 2 + 0.02) - 0.02, 0, m - 0.24, x + e * (w / 2 + 0.02) + 0.02, 1.95, m + 0.24, WOOD); box(x - w / 2, 0.02, m - 0.22, x + w / 2, 1.76, m + 0.22, 0x5a4632); for (const y of [0.1, 0.88, 1.66]) box(x - w / 2, y, m - 0.24, x + w / 2, y + 0.06, m + 0.24, WOOD); box(x - w / 2, 1.9, m - 0.24, x + w / 2, 1.95, m + 0.24, WOOD); solid(x - w / 2 - 0.04, m - 0.25, x + w / 2 + 0.04, m + 0.25); }
+    for (let x = 0.9; x < L - 4.3; x += 2.5) for (let z = -1.1; z > -D + 2.3; z -= 2.3) { table(x, z - 0.8, x + 1.8, z, 0.75, WOOD); for (const q of [0.45, 1.35]) { chair(x + q, z + 0.33, 0, WOOD); chair(x + q, z - 1.13, 2, WOOD); } for (let q = 0; q < 3; q++) if (rnd(x * 3 + z * 7 + q) > 0.35) { const a = x + 0.2 + q * 0.55, b = z - 0.2 - rnd(q + x + z) * 0.35; box(a, 0.75, b - 0.22, a + 0.17, 0.775, b, [RED, BLUE, GREEN, PALE][Math.floor(rnd(q * 5 + x) * 4)]); box(a + 0.01, 0.775, b - 0.21, a + 0.16, 0.782, b - 0.01, WHITE); } }
+  } else if (c.kind === 'art') { // broad tables with felt, paper and ink, two rows of stools
+    for (let x = 1.1; x < L - 1.9; x += 2.15) for (let z = -1.0; z > -D + 2.2; z -= 1.75) { table(x, z - 0.75, x + 1.5, z, 0.75, WOOD); box(x + 0.12, 0.75, z - 0.68, x + 1.1, 0.756, z - 0.08, 0xd6d8d2); if (rnd(x + z * 3) > 0.3) { box(x + 0.3, 0.756, z - 0.62, x + 0.72, 0.759, z - 0.12, 0xf6f2e6); for (let q = 0; q < 3; q++) for (let t = 0; t < 5; t++) { const u = x + 0.44 + rnd(q * 7 + t + x) * 0.07, v = z - 0.57 + q * 0.15 + rnd(q * 5 + t + z) * 0.08; box(u, 0.759, v, u + (t % 2 ? 0.012 : 0.09), 0.761, v + (t % 2 ? 0.07 : 0.012), DARK); } } box(x + 1.2, 0.75, z - 0.5, x + 1.32, 0.78, z - 0.38, DARK); box(x + 1.2, 0.75, z - 0.26, x + 1.27, 0.88, z - 0.19, BLUE); for (const q of [0.38, 1.05]) { box(x + q - 0.17, 0.4, z - 1.2, x + q + 0.17, 0.44, z - 0.9, WOOD); for (const a of [-0.15, 0.12]) for (const b of [-1.18, -0.95]) box(x + q + a, 0, z + b, x + q + a + 0.03, 0.4, z + b + 0.03, STEEL); } }
   } else if (c.kind === 'store') {
     for (const x of [0.04, L - 0.49]) { if (!free(x < 1 ? 'A' : 'B', -D, 0) || (x < 1 ? !free('C', x, x + 0.5) : L < 2.2)) continue; const z0 = -D + (x < 1 ? 1.5 : 0.2), z1 = -0.3; if (z1 - z0 < 0.8) continue; for (let l = 0; l < 4; l++) { const y = 0.12 + l * 0.55; box(x, y, z0, x + 0.45, y + 0.03, z1, STEEL); for (let z = z0 + 0.05, i = 0; z < z1 - 0.4; i++) { const w = 0.3 + rnd(i + l * 17 + x) * 0.25; if (rnd(i * 3 + l) > 0.25) box(x + 0.04, y + 0.03, z, x + 0.41, y + 0.2 + rnd(i * 7 + l) * 0.26, z + w, [CARD, CARD, GREEN, WHITE, BLUE][Math.floor(rnd(i * 11 + l) * 5)]); z += w + 0.06; } } for (const z of [z0, z1 - 0.04]) for (const a of [0, 0.42]) box(x + a, 0, z, x + a + 0.03, 2.1, z + 0.04, DARK); solid(x, z0, x + 0.45, z1); }
   } else if (c.kind === 'wc') { // cubicles along the window wall, basins near the door
@@ -41,7 +59,11 @@ export function furnish(c: Cell): Bx[] {
   } else if (c.kind === 'shed') {
     for (let x = 1.4; x < L - 2.2; x += 2.6) for (const z of [-D / 2 + 1.9, -D / 2 - 1.9]) { if (z > -0.9 || z < -D + 1.6 || !free('C', x, x + 1.8) && z < -D + 2.2) continue; table(x, z - 0.35, x + 1.8, z + 0.35, 0.75, WOOD); for (const s of [-1, 1]) { box(x, 0.41, z + s * 0.62 - 0.14, x + 1.8, 0.45, z + s * 0.62 + 0.14, WOOD); for (const e of [x + 0.1, x + 1.65]) box(e, 0, z + s * 0.62 - 0.1, e + 0.05, 0.41, z + s * 0.62 + 0.1, STEEL); } solid(x, z - 0.76, x + 1.8, z + 0.76); }
   } else if (c.kind === 'hall') {
-    if (free('A', -D, 0) && !c.gaps.A.length && D > 3) { box(0.005, 1.0, -D / 2 - 1.2, 0.03, 2.1, -D / 2 + 1.2, STEEL); box(0.03, 1.05, -D / 2 - 1.15, 0.035, 2.05, -D / 2 + 1.15, GREEN); }
+    // green plants in the corners, benches under the windows, a mat inside the door
+    if (L > 3 && D > 3) { const open = c.gaps, by = (g: { a: number; b: number }[], v: number) => g.every(q => q.b < v - 0.55 || q.a > v + 0.55), ways = (w: 'W' | 'C' | 'A' | 'B') => open[w].filter(q => q.y0 < 0.3);
+      for (const [x, z, a, b] of [[0.4, -0.4, 'A', 'W'], [L - 0.4, -0.4, 'B', 'W'], [0.4, -D + 0.4, 'A', 'C'], [L - 0.4, -D + 0.4, 'B', 'C']] as [number, number, 'A' | 'B', 'W' | 'C'][]) if (by(ways(a), z) && by(ways(b), x)) plant(x, z);
+      if (L * D > 60) { for (const [w, x] of [['A', 0.3], ['B', L - 0.3]] as ['A' | 'B', number][]) for (const q of open[w].filter(q => q.k === 'win')) { const m = (q.a + q.b) / 2; box(x - 0.19, 0.4, m - 0.9, x + 0.19, 0.45, m + 0.9, WOOD); for (const e of [-0.8, 0.76]) box(x - 0.16, 0, m + e, x + 0.16, 0.4, m + e + 0.04, STEEL); solid(x - 0.2, m - 0.9, x + 0.2, m + 0.9); }
+        const d = ways('W')[0]; if (d) { box(d.a, 0.0, -1.5, d.b, 0.012, -0.15, 0x57312b); } } }
   }
   void H; c.solid = S; return B;
 }

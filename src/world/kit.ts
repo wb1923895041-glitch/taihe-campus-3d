@@ -33,6 +33,8 @@ export function unfitPoint(kind: RoomSort, fit: Fit, v: THREE.Vector3) {
 }
 /** unfitPoint bends at these places: faces of a shell need corners there (x in floor, ceiling and long walls, y in all walls), or pictures and light slip away from the furniture */
 export function bendsOf(kind: RoomSort, fit: Fit) { const { p, t } = ROOM_SPEC[kind], b = lengthOf(kind, fit) - t; return { x: [p * Math.min(1, b / p), b], y: SQUASH }; }
+/** The modelled classrooms stood in a row: what hangs on the far side of a side wall belongs to the room next door (its rear board came through into the staircases). */
+const beyond = (kind: RoomSort, b: THREE.Box3) => { const { x0, L } = ROOM_SPEC[kind]; return b.max.x < x0 - 0.03 || b.min.x > x0 + L + 0.03; };
 /** the fit for a real room of that length, depth and height */
 export const fitOf = (kind: RoomSort, L: number, D: number, H: number): Fit => [1 + (L - ROOM_SPEC[kind].L) / PIVOT, H, D / ROOM_D, 0];
 
@@ -99,7 +101,7 @@ export class Kit {
       for (let i = 0; i < n; i++) { v.fromBufferAttribute(P, i).applyMatrix4(m.matrixWorld).toArray(W, i * 3); const k = `${Math.round(W[i * 3] * 2000)},${Math.round(W[i * 3 + 1] * 2000)},${Math.round(W[i * 3 + 2] * 2000)}`; let j = at.get(k); if (j === undefined) { at.set(k, (j = up.length)); up.push(j); } id[i] = j; }
       for (let i = 0; i < I.count; i += 3) { const a = root(id[I.getX(i)]); up[root(id[I.getX(i + 1)])] = a; up[root(id[I.getX(i + 2)])] = a; }
       const boxes = new Map<number, THREE.Box3>(); for (let i = 0; i < n; i++) { const r = root(id[i]); let q = boxes.get(r); if (!q) boxes.set(r, (q = new THREE.Box3())); q.expandByPoint(v.fromArray(W, i * 3)); }
-      const tags = new Map<number, Tag | null>(); boxes.forEach((q, r) => tags.set(r, tagOf(kind, name, q)));
+      const tags = new Map<number, Tag | null>(); boxes.forEach((q, r) => tags.set(r, beyond(kind, q) ? null : tagOf(kind, name, q)));
       const glow = name === 'lamp' ? GLOW.lamp : /^(screen|monitor)$/.test(name) ? GLOW.screen : 0, look: Look = glow ? 'glow' : WOOD.test(name) ? name as Look : /^book\d$/.test(name) ? 'books' : VIAL.test(name) ? 'vials' : 'misc', page = look === 'books' ? +name.slice(4) : 0;
       if (look === 'books') books[page] = mt.map; else if (WOOD.test(name)) maps.set(name, mt.map);
       const tint = look === 'misc' || look === 'books' ? it.photos.tints[name] ?? [1, 1, 1] : [1, 1, 1], base = look === 'books' ? new THREE.Color(1, 1, 1) : name === 'door' ? new THREE.Color(0.36, 0.22, 0.12) : glow ? mt.emissive : mt.color, col = [Math.min(base.r * tint[0], 1), Math.min(base.g * tint[1], 1), Math.min(base.b * tint[2], 1)], rm = glow ? [glow, 0] : look === 'vials' ? [mt.opacity, 0] : [mt.roughness + (look === 'misc' && isPlain(name) ? 2 : 0), mt.metalness]; if (look === 'vials' && mt.opacity < 0.2) col.forEach((c, i) => { col[i] = Math.min(1, c * 2.4); });
@@ -136,6 +138,7 @@ export class Kit {
       // what stands on the blackboard of a classroom differs from room to room (lessons.ts)
       if (kind === 'class' && axis === 'x' && b.min.x > 0 && b.min.x < 1 && b.min.y < 1.5) { const k = 'class|big|lesson', p = piles.get(k) ?? new Pile(); piles.set(k, p); const n = p.pos.length / 3, [u0, v0, u1, v1] = lessonUV(s === 's');
         for (const [z, y, u, v] of [[b.max.z, b.min.y, u0, v0], [b.min.z, b.min.y, u1, v0], [b.min.z, b.max.y, u1, v1], [b.max.z, b.max.y, u0, v1]]) { p.pos.push(b.max.x - 0.012, y, z); p.nor.push(1, 0, 0); p.uv.push(u, v); p.col.push(1, 1, 1); p.rm.push(s === 's' ? 1 : 0, 0); } p.idx.push(n, n + 1, n + 2, n, n + 2, n + 3); return []; }
+      if (beyond(kind as RoomSort, b)) return [];
       return { kind: kind as RoomSort, axis, glow: s === 's', list, b, wide, high, w: Math.ceil(wide * ppm), h: Math.ceil(high * ppm), x: 0, y: 0 };
     }).sort((a, b) => b.h - a.h);
     let x = 0, y = 0, row = 0; for (const i of items) { if (x + i.w > W) { x = 0; y += row + 8; row = 0; } i.x = x; i.y = y; x += i.w + 8; row = Math.max(row, i.h); }
