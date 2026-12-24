@@ -5,22 +5,29 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>太和中学校园导览</title>
 <meta name="description" content="安徽省太和中学校园导览：西大门、状元湖、教学楼、花戏楼与 3D 校园。">
+<meta name="theme-color" content="#0f2a5c">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:title" content="太和中学校园导览">
+<meta property="og:description" content="在地图上逛校园，再走进可以步行、骑车、做任务的 3D 太和中学。个人作品，不是学校官方网站。">
+<meta property="og:image" content="https://wb1923895041-glitch.github.io/taihe-campus-3d/images/look3d.jpg">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath fill='%23173a7a' d='M0 0h32v32H0z'/%3E%3Cpath fill='none' stroke='%23ecbd5a' stroke-width='2.4' d='M4 4h24v24H4zM9 12h14v7H9zM16 8v17'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="style.css">
 <link rel="prefetch" href="3d/assets/campus.js" as="script">
 </head>
 <body>
 <header class="hero" id="top">
   <img class="hero-photo" src="images/hero.jpg" alt="教学楼院子，中央是托着金球的不锈钢雕塑">
-  <h1 class="plaque"><span>太和中学</span></h1>
+  <h1 class="plaque" aria-label="太和中学"><span aria-hidden="true"><b>太</b><b>和</b><b>中</b><b>学</b></span></h1>
   <nav class="menu" aria-label="页面导航">
     <a href="#tour">校园导览</a>
-    <a href="3d/index.html">3D 校园</a>
+    <a href="#enter">玩法和操作</a>
   </nav>
   <div class="intro">
     <p class="motto"><span>求真</span><span>务实</span><span>奋进</span></p>
     <p class="lead">1938 年建校，在安徽太和县城关镇观音堂街 97 号。校园里有老护城河留下的湖，还有一座 1836 年的花戏楼。</p>
-    <a class="go" href="3d/index.html#play">开始游戏</a>
-    <a class="go plain" href="3d/index.html">只看 3D 校园</a>
+    <p class="doors"><a class="go" href="3d/index.html#play">开始游戏</a><a class="go plain" href="3d/index.html">只看 3D 校园</a></p>
+    <p class="note">第一次打开要下载约 25 MB，建议用电脑和 Wi-Fi。<br>个人作品，不是学校官方网站。</p>
   </div>
   <span class="kind" data-kind="hero"></span>
 </header>
@@ -30,7 +37,7 @@
   <div class="plan">
     <div class="plan-head">
       <h2>校园导览</h2>
-      <p class="hint">点地图上的地点看照片质感的画面，再从那里进入 3D。</p>
+      <p class="hint">点地图上的地点看效果图，再到 3D 里看同一个地方。</p>
     </div>
     <div class="map" id="map"></div>
   </div>
@@ -39,24 +46,69 @@
     <div class="about" aria-live="polite">
       <div class="about-head"><h3 id="p-name"></h3><p id="p-where"></p></div>
       <p id="p-desc"></p>
-      <div class="step"><button id="prev" type="button">上一处</button><button id="next" type="button">下一处</button><a id="enter3d" href="3d/index.html">在 3D 里走进去</a></div>
+      <div class="step"><button id="prev" type="button">上一处</button><button id="next" type="button">下一处</button><a id="enter3d" href="3d/index.html">在 3D 里看这里</a></div>
     </div>
   </div>
 </section>
 
-<section class="walk">
-  <img src="images/campus3d.jpg" alt="3D 校园俯瞰" loading="lazy">
-  <div>
-    <h2>自己走一圈</h2>
-    <p>整个校园都铺上了实景质感，可以自由转动、步行游览，也可以走进教室。第一次打开要下载约 25 MB 的画面，进去后还会在后台继续下载约 30 MB 的人物和室内，请用电脑和 Wi-Fi 浏览。</p>
-    <a class="go" href="3d/index.html">进入 3D 校园</a>
+<section class="enter" id="enter" aria-labelledby="enter-title">
+  <div class="enter-head">
+    <h2 id="enter-title">走进 3D 校园</h2>
+    <p>先下载约 25 MB 就能看到校园，人物和室内约 30 MB，会在后台接着下载。下载过的内容存在浏览器里，下次不用重来。手机也能打开，贴图会缩小一些，画面不如电脑清楚。</p>
+  </div>
+
+  <div class="way">
+    <figure><img src="images/play3d.jpg" alt="游戏开始的画面：主角站在西大门里面的任务光圈中，前面停着两辆电动车，左下角是小地图" width="1600" height="900" loading="lazy"><span class="kind">3D 画面</span></figure>
+    <div>
+      <h3>开始游戏</h3>
+      <p>扮演一名学生，从西大门进校。可以走路、骑电动车、开车，也可以走进有人上课的教室。</p>
+      <dl class="keys mouse">
+        <div><dt><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></dt><dd>移动</dd></div>
+        <div><dt>鼠标</dt><dd>转视角</dd></div>
+        <div><dt><kbd>Shift</kbd></dt><dd>冲刺</dd></div>
+        <div><dt><kbd>F</kbd></dt><dd>上车、下车</dd></div>
+        <div><dt><kbd>E</kbd></dt><dd>接任务</dd></div>
+        <div><dt><kbd>M</kbd></dt><dd>大地图</dd></div>
+        <div><dt><kbd>P</kbd></dt><dd>暂停和设置</dd></div>
+      </dl>
+      <dl class="keys finger">
+        <div><dt>按住左边</dt><dd>出现摇杆，推到底就跑</dd></div>
+        <div><dt>滑动右边</dt><dd>转视角</dd></div>
+        <div><dt>点小地图</dt><dd>打开大地图</dd></div>
+      </dl>
+      <a class="go" href="3d/index.html#play">开始游戏</a>
+    </div>
+  </div>
+
+  <div class="way flip">
+    <figure><img src="images/look3d.jpg" alt="从空中俯瞰 3D 校园，画面上标着状元湖、综合楼、教学楼等地点名" width="1600" height="900" loading="lazy"><span class="kind">3D 画面</span></figure>
+    <div>
+      <h3>只看 3D 校园</h3>
+      <p>从空中看全校，拖动画面换角度，点地点名飞过去。想近看，就点“步行游览”走下去。</p>
+      <p>季节有盛夏、金秋、瑞雪，时间从清晨到夜里都可以调。</p>
+      <a class="go" href="3d/index.html">进入 3D 校园</a>
+    </div>
+  </div>
+
+  <div class="jobs">
+    <div class="jobs-head"><h3>游戏里的八个任务</h3><p>任务情节是虚构的。做完“新生报到”，其他任务会陆续开放。</p></div>
+    <dl>
+      <div><dt>新生报到</dt><dd>认认路，去综合楼报到。</dd></div>
+      <div><dt>上课铃响前</dt><dd>骑上电动车，赶在打铃前坐进教室。</dd></div>
+      <div><dt>失物招领</dt><dd>捡齐散落在校园里的八张校园卡。</dd></div>
+      <div><dt>校园快递</dt><dd>两分半钟，把四个包裹送到四栋楼。</dd></div>
+      <div><dt>环校骑行赛</dt><dd>按顺序穿过光门，争金牌。</dd></div>
+      <div><dt>城里兜一圈</dt><dd>开车出西大门，沿国泰路跑一趟再回来。</dd></div>
+      <div><dt>逃课大作战</dt><dd>躲开巡逻的老师和保安，溜出校门。</dd></div>
+      <div><dt>寻访校史</dt><dd>去看花戏楼、状元湖和东大门，不限时间。</dd></div>
+    </dl>
   </div>
 </section>
 </main>
 
 <footer>
   <p>个人制作的校园展示页，不是学校官方网站。</p>
-  <p>建筑位置依据卫星图和公开的实景影像整理。图片为效果图或 3D 示意图，不是实拍；教室内部、喷泉和新运动场的细节是推测的。</p>
+  <p>建筑位置依据卫星图和公开的实景影像整理。图片是 AI 效果图或 3D 画面，不是实拍；教室内部、喷泉和新运动场的细节是推测的。</p>
 </footer>
 <script src="images.js"></script>
 <script src="photo3d.js"></script>
