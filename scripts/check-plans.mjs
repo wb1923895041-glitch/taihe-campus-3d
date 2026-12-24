@@ -3,12 +3,14 @@
 //   node scripts/check-plans.mjs --cached                     uses the last read (after a change in plan.ts / levels.ts only)
 import { spawn, spawnSync } from 'node:child_process'; import fs from 'node:fs'; import path from 'node:path'; import zlib from 'node:zlib'; import { fileURLToPath, pathToFileURL } from 'node:url';
 import { build } from 'vite';
+/** another Chromium can be named in CHROME */
+const BROWSER = process.env.CHROME ?? 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), tmp = root + '/shots/.check', port = 9402, W = t => new Promise(r => setTimeout(r, t));
 fs.mkdirSync(tmp, { recursive: true });
 await build({ root, configFile: false, logLevel: 'error', publicDir: false, build: { ssr: root + '/scripts/check-plans.entry.ts', outDir: tmp, emptyOutDir: false, minify: false, rollupOptions: { output: { format: 'es', entryFileNames: 'code.mjs' } } } });
 
 async function readPage() {
-  const prof = tmp + '/prof', p = spawn('C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', ['--headless=new', '--remote-debugging-port=' + port, '--user-data-dir=' + prof, '--window-size=640,360', '--no-first-run', '--guest', '--disable-sync', '--allow-file-access-from-files', 'about:blank']);
+  const prof = tmp + '/prof', p = spawn(BROWSER, ['--headless=new', '--remote-debugging-port=' + port, '--user-data-dir=' + prof, '--window-size=640,360', '--no-first-run', '--guest', '--disable-sync', '--allow-file-access-from-files', 'about:blank']);
   try {
     let list; for (let i = 0; i < 40 && !list; i++) { await W(500); list = await fetch(`http://127.0.0.1:${port}/json`).then(r => r.json()).catch(() => null); }
     const ws = new WebSocket(list.find(x => x.type === 'page').webSocketDebuggerUrl); await new Promise(r => (ws.onopen = r)); let id = 0; const wait = new Map(); ws.onmessage = e => { const d = JSON.parse(e.data); wait.get(d.id)?.(d.result ?? d.error); };
@@ -24,10 +26,10 @@ if (!process.argv.includes('--cached') || !fs.existsSync(tmp + '/world.json')) a
 
 /* ---- the world, rebuilt here ---- */
 globalThis.addEventListener ??= () => {}; globalThis.document ??= { addEventListener() {}, pointerLockElement: null };
-const { THREE, HULLS, makePlan, furnish, stairOf, Levels, Grid, Walker } = await import(pathToFileURL(tmp + '/code.mjs').href + '?' + Date.now());
+const { THREE, HULLS, annexes, makePlan, furnish, stairOf, Levels, Grid, Walker } = await import(pathToFileURL(tmp + '/code.mjs').href + '?' + Date.now());
 const world = JSON.parse(fs.readFileSync(tmp + '/world.json', 'utf8')); HULLS.push(...world.hulls);
 const g0 = world.grid, grid = new Grid(g0.x0, g0.z0, g0.x0 + g0.w * g0.cell, g0.z0 + g0.h * g0.cell, g0.cell); grid.data = new Uint8Array(zlib.gunzipSync(Buffer.from(g0.data, 'base64'))); grid.w = g0.w; grid.h = g0.h;
-const plans = HULLS.map(h => makePlan(h)); for (const p of plans) for (const c of p.floors.flat()) if (!['class', 'lab', 'office'].includes(c.kind)) furnish(c); // cupboards, tables, beds
+const plans = HULLS.map(h => makePlan(h)); annexes(plans); for (const p of plans) for (const c of p.floors.flat()) if (!['class', 'lab', 'office'].includes(c.kind)) furnish(c); // cupboards, tables, beds
 const levels = new Levels(grid, plans), R = 0.24, ROOM = ['class', 'lab', 'office', 'strip', 'meeting', 'dorm', 'shed'], q = v => v.toFixed(2);
 if (fs.existsSync(root + '/scripts/furniture.json')) for (const [k, r] of Object.entries(JSON.parse(fs.readFileSync(root + '/scripts/furniture.json', 'utf8')))) levels.furniture(k, r); // real furniture, when it was saved
 const out = (p, x, z, v = new THREE.Vector3()) => v.set(x, 0, z).applyMatrix4(p.frame), nm = c => `${c.f + 1}F ${c.kind} ${c.name || ''} x${q(c.x0)}..${q(c.x1)}`;
@@ -95,6 +97,23 @@ for (const p of plans) {
 }
 console.table(rows); for (const [id, bad, warn] of notes) { for (const b of bad) console.log(id, 'FAIL', b); const k = new Map(); for (const w of warn) k.set(w, 1); for (const w of k.keys()) console.log(id, 'note', w); }
 
+/* ---- round and bridging parts (annex.ts): every storey is reached on foot from the house and from the street ---- */
+for (const p of plans) for (const a of p.annexes ?? []) {
+  if (!a.within(0, 0, a.levels[0]) && !a.within(0, 0, a.levels[a.levels.length - 1])) continue; // the half of a link that the other house draws
+  const bad = [], v = new THREE.Vector3(), s = 0.1, m = 13, W2 = Math.ceil((2 * a.hx + 2 * m) / s), H2 = Math.ceil((2 * a.hz + 2 * m) / s), at = (i, j) => out(a, -a.hx - m + i * s, -a.hz - m + j * s, v), key = (i, j, y) => (Math.round(y / 0.3) * H2 + j) * W2 + i;
+  const run = (i, j, y) => { const seen = new Map([[key(i, j, y), [i, j, y]]]), queue = [[i, j, y]]; for (let n = 0; n < queue.length; n++) { const [i, j, y] = queue[n]; for (const [b, c] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const u = i + b, w = j + c; if (u < 0 || w < 0 || u >= W2 || w >= H2) continue; at(u, w); if (!levels.free(v.x, y, v.z, 0.2)) continue; const y2 = levels.ground(v.x, v.z, y), k = key(u, w, y2); if (seen.has(k)) continue; seen.set(k, [u, w, y2]); queue.push([u, w, y2]); } } return queue; };
+  const spots = []; for (let i = 0; i < W2; i += 2) for (let j = 0; j < H2; j += 2) for (const [f, y] of a.levels.slice(0, a.floors.length).entries()) { at(i, j); if (levels.free(v.x, y, v.z, 0.2) && Math.abs(levels.ground(v.x, v.z, y) - y) < 0.02) { const w = levels.where(v.x, y, v.z); spots.push([i, j, y, f, w?.plan === a, w?.cell, Math.hypot(v.x - a.frame.elements[12], v.z - a.frame.elements[14]), w?.plan === p]); } }
+  // the stairs are climbed from the lowest storey, from the street where there is a door; the storeys of rotunda and links are each entered from the corridor of the house
+  const flat = a.id === 'rotunda' || a.id.startsWith('link'), o = a.porches[0], corr = f => spots.filter(q => q[7] && q[5]?.kind === 'corr' && q[3] === f).sort((a, b) => a[6] - b[6])[0], street = o && (() => { const d = o.sign * (o.wall + o.end + 0.4), [x, z] = o.axis === 'z' ? [o.mid, d] : [d, o.mid]; return [Math.round((x + a.hx + m) / s), Math.round((z + a.hz + m) / s), 0]; })();
+  if (street) { at(street[0], street[1]); if (!onLand(v.x, v.z)) bad.push('the door is not on ground that can be reached'); }
+  const climb = flat ? null : run(...(street ?? corr(0)).slice(0, 3)), list = a.floors.map((_, f) => {
+    const st = f === 0 && street || corr(f); if (flat && !st) { bad.push(`storey ${f + 1}: nowhere to start`); return [0, 0]; } const got = climb ?? run(...st.slice(0, 3)), k = new Set(got.map(q => key(...q))), on = l => l.filter(q => k.has(key(q[0], q[1], q[2]))).length, own = spots.filter(q => q[3] === f && q[4]), house = spots.filter(q => q[3] === f && !q[4] && q[5]);
+    if (a.id.startsWith('link')) for (const e of [-1, 1]) if (!got.some(q => { at(q[0], q[1]); v.applyMatrix4(a.inv); return v.x * e > a.hx + 0.6; })) bad.push(`storey ${f + 1}: no way through`);
+    if (!(a.id === 'dome' && f) && !on(house)) bad.push(`storey ${f + 1}: no way into the house`); if (!own.length || on(own) / own.length < 0.75) bad.push(`storey ${f + 1}: ${on(own)} of ${own.length} places reached`); return [on(own), own.length]; });
+  console.log(a.id, `(${p.hull.id})`, 'places reached per storey:', list.map(q => q.join('/')).join('  '));
+  for (const b of bad) console.log(a.id, 'FAIL', b); rows.push({ bad: bad.length });
+}
+
 /* ---- drawings ---- */
 const COL = { class: '#cfe3f7', lab: '#d8f0d3', office: '#fbe3c0', strip: '#fbe3c0', meeting: '#f3d3e6', store: '#ddd', wc: '#c9ecec', dorm: '#e6dcf5', shed: '#eee', corr: '#fff8d6', hall: '#ffeaa0', stair: '#f5b8a8', gallery: '#fff8d6' };
 for (const f of [0, 1]) for (let page = 0; page < 3; page++) {
@@ -109,5 +128,5 @@ for (const f of [0, 1]) for (let page = 0; page < 3; page++) {
     if (!f) for (const o of p.porches) body += rect(o.x0, o.z0, o.x1, o.z1, 'fill="none" stroke="#d02020" stroke-dasharray="3 2"'); y += d * K + (p.hull.use === 'wing' ? 34 : 60); }
   fs.writeFileSync(`${root}/shots/plans-${f + 1}-${page + 1}.svg`, `<svg xmlns="http://www.w3.org/2000/svg" width="860" height="${Math.ceil(y)}" font-family="Microsoft YaHei,sans-serif"><rect width="100%" height="100%" fill="#fff"/>${body}</svg>`);
 }
-for (const f of fs.readdirSync(root + '/shots').filter(f => /^plans-.*\.svg$/.test(f))) { const h = /height="(\d+)"/.exec(fs.readFileSync(root + '/shots/' + f, 'utf8'))[1]; spawnSync('C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', ['--headless=new', '--user-data-dir=' + tmp + '/prof2', '--no-first-run', '--hide-scrollbars', '--window-size=860,' + h, '--screenshot=' + root + '/shots/' + f.replace('.svg', '.png'), pathToFileURL(root + '/shots/' + f).href], { stdio: 'ignore' }); }
+for (const f of fs.readdirSync(root + '/shots').filter(f => /^plans-.*\.svg$/.test(f))) { const h = /height="(\d+)"/.exec(fs.readFileSync(root + '/shots/' + f, 'utf8'))[1]; spawnSync(BROWSER, ['--headless=new', '--user-data-dir=' + tmp + '/prof2', '--no-first-run', '--hide-scrollbars', '--window-size=860,' + h, '--screenshot=' + root + '/shots/' + f.replace('.svg', '.png'), pathToFileURL(root + '/shots/' + f).href], { stdio: 'ignore' }); }
 const failed = rows.reduce((n, r) => n + r.bad, 0); console.log(failed ? failed + ' problems' : 'all checks passed'); process.exit(failed ? 1 : 0);

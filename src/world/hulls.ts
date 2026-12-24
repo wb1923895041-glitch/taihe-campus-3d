@@ -3,7 +3,7 @@ import * as THREE from 'three';
 /* What every building tells about itself so that it can be entered: where it stands, its storeys, and each opening in its
    outer walls. The rooms (enter.ts) are laid out from these numbers, so a window seen outside is the same window inside. */
 export type Side = 'n' | 's' | 'e' | 'w';
-export type Hole = { k: number; y: number; w: number; h: number; door?: boolean };
+export type Hole = { k: number; y: number; w: number; h: number; door?: boolean; /** leads into a round or bridging part (annex.ts), not outdoors */ way?: boolean };
 export type Use = 'class' | 'lab' | 'office' | 'dorm' | 'shed' | 'small' | 'wing' | 'main';
 export type Hull = {
   id: string; name: string; use: Use;
@@ -16,6 +16,8 @@ export type Hull = {
   /** outer steps are made with the door (false where the building has its own porch) */
   steps?: boolean; porch?: number;
   grade?: string;
+  /** bays that must be a hall because a way leads out of them: middle of the bay on that side, one storey or all */
+  halls?: { side: Side; k: number; f?: number }[];
 };
 export const HULLS: Hull[] = [];
 export const SIDES: Side[] = ['s', 'e', 'n', 'w'];
