@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mat4 } from '../core/batch';
 import { bmats, wallMat, STYLES } from './buildings';
 import { roomMat } from './rooms';
-import { BAY, LINK, ROTUNDA, TOWER, bayGlass, bent, pieces, rotundaDoor, rotundaGlass } from './annex';
+import { BAY, LINK, linkDoor, ROTUNDA, TOWER, bayGlass, bent, pieces, rotundaDoor, rotundaGlass } from './annex';
 
 /* Outsides of the round and bridging parts that can be entered (annex.ts): walls with true openings where there were closed drums. */
 type To = { add: (g: THREE.BufferGeometry, m: THREE.Material, at: THREE.Matrix4, o?: any) => unknown };
@@ -63,15 +63,11 @@ export function stairTower(b: To, levels: number[], H: number) {
   for (let i = 0; i < 4; i++) brick(T.R - 0.25, 0.15 * i, -0.85, T.R + 0.35 + (3 - i) * 0.3, 0.15 * (i + 1), 0.85, M.granite);
 }
 
-/** 新教学楼: outer walls of the links, four storeys over the open passage; the windows are a guess after those of the blocks */
-export function linkWalls(b: To, zc: number, H: number, fh: number) {
-  const K = LINK, M = bmats(), w = K.x1 - K.x0, cx = (K.x0 + K.x1) / 2, box = { uv: 'box', uvScale: 1.2 }, put = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, m: THREE.Material, o: any = box) => b.add(new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0), m, mat4((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2), o), glass = roomMat({ kind: 'class', from: 'world', width: 9.6, storey: 3.9, curtains: false });
-  const holes = [1, 2, 3, 4].flatMap(f => K.win.k.map((k): Rect => [cx + k - K.win.w / 2, cx + k + K.win.w / 2, f * fh + K.win.y, f * fh + K.win.y + K.win.h]));
-  for (const s of [-1, 1]) {
-    const o = zc + s * K.half, i = o - s * K.wall, a = Math.min(o, i), c = Math.max(o, i); for (const [x0, x1, y0, y1] of pieces([K.x0, K.x1, 0, H], [[-1, 3, 0, 3.3], ...holes])) put(x0, y0, a, x1, y1, c, M.neoStone);
-    for (let f = 1; f <= 5; f++) put(K.x0, f * fh - 0.16, Math.min(o, o + s * 0.12), K.x1, f * fh + 0.16, Math.max(o, o + s * 0.12), M.neoStoneDark);
-    for (const [x0, x1, y0, y1] of holes) { const z = o - s * 0.14, bar = (p0: number, q0: number, p1: number, q1: number) => put(p0, q0, z - 0.04, p1, q1, z + 0.04, M.darkRail, { cast: false }); bar(x0, y0, x1, y0 + 0.07); bar(x0, y1 - 0.07, x1, y1); for (let j = 0; j <= 3; j++) { const x = x0 + (x1 - x0) * j / 3; bar(Math.max(x0, x - 0.035), y0, Math.min(x1, x + 0.035), y1); } bar(x0, y0 + (y1 - y0) * 0.72 - 0.03, x1, y0 + (y1 - y0) * 0.72 + 0.03);
-      put(x0 - 0.08, y0 - 0.07, Math.min(o - s * 0.1, o + s * 0.1), x1 + 0.08, y0, Math.max(o - s * 0.1, o + s * 0.1), M.neoStoneDark); b.add(new THREE.PlaneGeometry(x1 - x0, y1 - y0), glass, mat4((x0 + x1) / 2, (y0 + y1) / 2, o - s * 0.2, s < 0 ? Math.PI : 0), { cast: false }); }
+/** 新教学楼: what a visitor walks on in the links: paving, and at both ends a wall in front of the gable with the doorway of the corridor in it */
+export function linkInside(b: To, zc: number, fh: number) {
+  const K = LINK, M = bmats(), [d0, d1] = linkDoor(Math.sign(zc)), put = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, m: THREE.Material, uvScale: number) => b.add(new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0), m, mat4((x0 + x1) / 2, (y0 + y1) / 2, zc + (z0 + z1) / 2), { uv: 'box', uvScale });
+  for (let f = 1; f < 5; f++) {
+    const lv = f * fh + 0.03, top = (f + 1) * fh + (f < 4 ? -0.43 : -0.02); put(K.x0, lv - 0.03, -K.half, K.x1, lv, K.half, M.granite, 2.4);
+    for (const [a, c] of [[K.x0, K.x0 + K.wall], [K.x1 - K.wall, K.x1]]) for (const [z0, z1, y0, y1] of pieces([-K.half, K.half, lv, top], [[d0, d1, lv, f * fh + K.door.top]])) put(a, y0, z0, c, y1, z1, M.neoStone, 1.2);
   }
-  put(K.x0, 3.3, zc - K.half + K.wall, K.x1, 3.72, zc + K.half - K.wall, M.neoStoneDark); put(K.x0 - 0.1, H - 0.04, zc - K.half, K.x1 + 0.1, H + 0.41, zc + K.half, M.neoStoneDark); put(K.x0, -0.4, zc - K.half, K.x1, 0.045, zc + K.half, M.neoStoneDark); void w;
 }

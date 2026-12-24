@@ -7,10 +7,11 @@ import { roomMat } from './rooms';
 import { CORRIDOR } from './lake';
 import { eastGate, huaxilou } from './classical';
 import { wx, wz, NEW_BLOCK } from './layout';
+import { LINK as LINK_PLAN } from './annex';
 import { KEJI_LOW } from './teaching';
 import { curtainGlass } from './teachmats';
-import { raised } from './fittings';
-import { bayWalls, linkWalls, rotundaWalls, stairTower } from './annexout';
+import { pictured, raised } from './fittings';
+import { bayWalls, linkInside, rotundaWalls, stairTower } from './annexout';
 
 /* Every campus building at its surveyed position (see layout.ts / research/README.md). */
 
@@ -53,11 +54,25 @@ const NB: Frame = { x: wx(NEW_BLOCK.sx), z: wz(NEW_BLOCK.sy), ry: NEW_BLOCK.ry }
 const L = (x0: number, z0: number, x1: number, z1: number, id: string, rooms: 'n' | 's' | 'e' | 'w', door: 'n' | 's' | 'e' | 'w', i: number, grade: string, ways?: BuildingSpec['ways']): BuildingSpec =>
   ({ x: (x0 + x1) / 2, z: (z0 + z1) / 2, w: x1 - x0, d: z1 - z0, floors: 5, style: 'neo', pilasters: true, parapet: undefined, name: '新教学楼', id, rooms, doors: [{ side: door, i }], grade, ways });
 /** the end window of the corridor is the door into the link on the four upper storeys */
-const toLink = (side: 'e' | 'w', i: number, k: number): BuildingSpec['ways'] => [{ side, i, f0: 1, k, w: 1.6 }];
+const toLink = (side: 'e' | 'w', i: number, k: number): BuildingSpec['ways'] => [{ side, i, f0: 1, k, w: LINK_PLAN.door.w }];
 export const NEW_WINGS: BuildingSpec[] = [
-  L(-62, -31, -4, -18, 'new1', 'n', 's', 11, '高三', toLink('e', 0, -4.15)), L(-62, -18, -46, 17, 'new2', 'w', 'e', 5, '高三'), L(-62, 17, -4, 31, 'new3', 's', 'n', 4, '高三', toLink('e', 2, 1.7)),
-  L(6, -31, 62, -18, 'new4', 'n', 's', 4, '高二', toLink('w', 2, 4.15)), L(46, -18, 62, 17, 'new5', 'e', 'w', 5, '高二'), L(6, 17, 62, 31, 'new6', 's', 'n', 10, '高二', toLink('w', 1, -1.7)),
+  L(-62, -31, -4, -18, 'new1', 'n', 's', 11, '高三', toLink('e', 0, -3.55)), L(-62, -18, -46, 17, 'new2', 'w', 'e', 5, '高三'), L(-62, 17, -4, 31, 'new3', 's', 'n', 4, '高三', toLink('e', 2, 1.7)),
+  L(6, -31, 62, -18, 'new4', 'n', 's', 4, '高二', toLink('w', 2, 3.55)), L(46, -18, 62, 17, 'new5', 'e', 'w', 5, '高二'), L(6, 17, 62, 31, 'new6', 's', 'n', 10, '高二', toLink('w', 1, -1.7)),
 ];
+
+/** the bridges between the two U-blocks, in the same frame: x0, x1, depth, middle lines */
+const LINK = { x0: -4, x1: 6, d: 9, zs: [-23.5, 23.5] };
+{ // where the wings and bridges stand against one another
+  const all = [...NEW_WINGS.map(s => [s.x - s.w / 2, s.z - s.d / 2, s.x + s.w / 2, s.z + s.d / 2]), ...LINK.zs.map(z => [LINK.x0, z - LINK.d / 2, LINK.x1, z + LINK.d / 2])];
+  NEW_WINGS.forEach((s, i) => {
+    const [x0, z0, x1, z1] = all[i], near = (a: number, c: number) => Math.abs(a - c) < 0.05; s.joined = [];
+    all.forEach((r, j) => {
+      if (j === i) return; const a = Math.max(x0, r[0]), c = Math.min(x1, r[2]), e = Math.max(z0, r[1]), g = Math.min(z1, r[3]);
+      if (c > a + 0.1) { if (near(r[3], z0)) s.joined!.push(['n', a, c]); if (near(r[1], z1)) s.joined!.push(['s', a, c]); }
+      if (g > e + 0.1) { if (near(r[2], x0)) s.joined!.push(['w', e, g]); if (near(r[0], x1)) s.joined!.push(['e', e, g]); }
+    });
+  });
+}
 
 const PORTAL = { sx0: 328, sx1: 340, sy0: 283.4, sy1: 322, open0: 290.5, open1: 304.5 };
 const SOUTH_HALL = { sx0: 274, sy0: 312, sx1: 328, sy1: 324.5 };
@@ -121,7 +136,7 @@ const goldText = (text: string, vertical: boolean) => {
 /* 综合楼: grey slab north of the park; the whole top storey of the south face is one blue glass band. */
 function zonghe(b: Batch) {
   const M = bmats(), { sx0, sy0, sx1, sy1 } = ZONGHE, wall = wallMat('zhGrey');
-  const s = R(sx0, sy0, sx1, sy1, { name: '综合楼', floors: 5, style: 'zhGrey', plain: true, id: 'zonghe', use: 'office', rooms: 's', doors: [{ side: 's', i: 6 }], steps: false });
+  const s = R(sx0, sy0, sx1, sy1, { name: '综合楼', floors: 5, style: 'zhGrey', plain: true, capped: true, id: 'zonghe', use: 'office', rooms: 's', doors: [{ side: 's', i: 6 }], steps: false });
   const w = R(154, 243, sx0, sy1 - 1.5, { name: '综合楼（西翼）', floors: 6, style: 'zhGrey', id: 'zongheW', use: 'office', rooms: 's', doors: [{ side: 's', i: 2 }] });
   const fh = STYLES.zhGrey.floor, H = 5 * fh, top = 5.4, fz = s.z + s.d / 2;
   // main body without a parapet at floor 5: the tall glazed storey sits straight on it
@@ -137,9 +152,12 @@ function zonghe(b: Batch) {
   for (let k = 0; k <= 3; k++) b.add(new THREE.BoxGeometry(gw, 0.07, 0.12), M.rail, mat4((gx0 + gx1) / 2, gy - gh / 2 + (gh * k) / 3, fz + 0.16), { cast: false });
   for (let i = 0; i < 5; i++) b.add(new THREE.BoxGeometry(0.34, gh, 0.12), M.blueGlass, mat4(gx1 + 1.4 + i * 0.85, gy, fz + 0.05));
   // emblem and gold vertical name at the upper right corner
-  b.add(new THREE.TorusGeometry(0.62, 0.12, 8, 28), M.steel, mat4(gx1 + 1.0, H - 1.6, fz + 0.38));
-  b.add(new THREE.CircleGeometry(0.5, 24), M.blueSign, mat4(gx1 + 1.0, H - 1.6, fz + 0.37), { cast: false });
-  b.add(new THREE.BoxGeometry(5.6, 6.2, 0.36), wall, mat4(gx1 + 3.2, H - 3.3, fz + 0.2), { uv: 'box', uvScale: 6 });   // blank wall behind the lettering
+  // the blank wall behind the lettering takes up the last two bays of the two upper storeys whole, so that no window is cut
+  const len = s.w - 0.6, bay = len / Math.round(len / STYLES.zhGrey.bay), px1 = s.x + s.w / 2 - 0.2, px0 = s.x + len / 2 - 2 * bay - 0.05, py0 = 3 * fh + 0.45, pm = (px0 + px1) / 2;
+  b.add(new THREE.BoxGeometry(px1 - px0, H - 0.1 - py0, 0.36), wall, mat4(pm, (H - 0.1 + py0) / 2, fz + 0.2), { uv: 'box', uvScale: 6 });
+  b.add(new THREE.TorusGeometry(0.62, 0.12, 8, 28), M.steel, mat4(gx1 + 1.0, H - 1.6, fz + 0.42));
+  b.add(new THREE.CircleGeometry(0.56, 24), M.pipe, mat4(gx1 + 1.0, H - 1.6, fz + 0.4), { cast: false });
+  pictured.push({ x: pm - 0.3, y: py0 - 0.3, z: fz + 1.1, w: px1 - px0 + 0.8, h: H - py0 + 0.2, d: 2.2 }); // the pictures still show the old, narrower wall
   raised(b.add.bind(b), new THREE.PlaneGeometry(1.7, 5.4), goldText('综合楼', true), mat4(gx1 + 3.7, H - 3.2, fz + 0.4), 0.09);
   // entrance: canopy on two piers, red steps
   const ex = s.x;
@@ -189,27 +207,45 @@ function annex(b: Batch) {
   b.add(new THREE.BoxGeometry(35, 0.35, 0.3), M.redSign, mat4(x, 3.3, z + 0.35));
 }
 
-/* Gabled loggia bridges joining the two U-blocks (the portico seen in the 2026 photo). */
+/* Bridges joining the two U-blocks: a passage on the ground, four storeys of open loggias behind tall columns, a pediment to the street
+   and to the court (the portico on the link seen in the 2026 photo; how its columns and rails are divided is assumed). */
 function newConnectors(b0: Batch) {
-  const b = framed(b0, NB);
-  const M = bmats();
-  const fh = STYLES.neo.floor, H = 5 * fh;
-  for (const zc of [-23.5, 23.5]) {
-    const x0 = -4, x1 = 6, w = x1 - x0, d = 9, cx = (x0 + x1) / 2;
-    linkWalls(b, zc, H, fh);
-    // pediment (山花) on both faces of the bridge, facing ±x? faces along z: put gable on the courtyard axis
-    const tri = new THREE.Shape(); tri.moveTo(-d / 2 - 0.6, 0); tri.lineTo(d / 2 + 0.6, 0); tri.lineTo(0, 3.6); tri.closePath();
-    const ped = new THREE.ExtrudeGeometry(tri, { depth: w + 0.6, bevelEnabled: false });
-    ped.translate(0, 0, -(w + 0.6) / 2); ped.rotateY(Math.PI / 2);
-    b.add(ped, M.neoStone, mat4(cx, H + 0.4, zc), { uv: 'box', uvScale: 1.2 });
-    const roofSlope = (sd: number) => {
-      const len = Math.hypot(d / 2 + 0.9, 3.7);
-      b.add(new THREE.BoxGeometry(w + 1.2, 0.3, len), M.greyRoof, mat4(cx, H + 0.4 + 1.85, zc + sd * (d / 4 + 0.2), 0, 1, 1, 1, sd * Math.atan2(3.7, d / 2 + 0.9)), { uv: 'box', uvScale: 1 });
-    };
-    roofSlope(-1); roofSlope(1);
-    // oculus in the gable
-    b.add(new THREE.TorusGeometry(0.7, 0.12, 8, 24).rotateY(Math.PI / 2), M.neoStoneDark, mat4(x1 + 0.35, H + 1.7, zc));
-    b.add(new THREE.TorusGeometry(0.7, 0.12, 8, 24).rotateY(Math.PI / 2), M.neoStoneDark, mat4(x0 - 0.35, H + 1.7, zc));
+  const b = framed(b0, NB), M = bmats(), fh = STYLES.neo.floor, H = 5 * fh, { x0, x1, d } = LINK, w = x1 - x0, cx = (x0 + x1) / 2, st = { uv: 'box', uvScale: 1.2 };
+  const box = (m: THREE.Material, bw: number, bh: number, bd: number, x: number, y: number, z: number, o: any = st) => b.add(new THREE.BoxGeometry(bw, bh, bd), m, mat4(cx + x, y, z), o);
+  const base = fh + 0.42, eave = H + 1.7, rise = 2.7, run = w / 2 + 0.9, tilt = Math.atan2(rise, w / 2 + 0.5);
+  for (const zc of LINK.zs) {
+    for (let f = 0; f <= 5; f++) box(M.neoStoneDark, w + (f ? 0 : 0.2), 0.45, f > 1 && f < 5 ? d - 1.9 : f ? d - 0.1 : d, 0, f * fh + (f === 5 ? 0.2 : f ? -0.215 : -0.18), zc); // the floors lie level with those of the wings
+    linkInside(b, zc, fh);
+    for (const sd of [-1, 1]) {
+      const at = (out: number) => zc + sd * (d / 2 + out);
+      // ground storey: two piers with the passage between them, a string course above
+      for (const e of [-1, 1]) box(M.neoStone, 3, base, 1, e * 3.5, base / 2, at(-0.5));
+      box(M.neoStone, 4, base - 3.3, 1, 0, (base + 3.3) / 2, at(-0.5)); box(M.neoStoneDark, w, 0.3, 1.16, 0, base - 0.15, at(-0.42));
+      // end piers and two columns through all the upper storeys
+      for (const e of [-1, 1]) {
+        box(M.neoStone, 1.1, H - base, 1, e * (w / 2 - 0.55), (H + base) / 2, at(-0.5));
+        box(M.neoStone, 0.84, 0.34, 0.84, e * 1.5, base + 0.17, at(-0.48)); box(M.neoStone, 0.84, 0.2, 0.84, e * 1.5, H - 0.45, at(-0.48));
+        b.add(new THREE.CylinderGeometry(0.28, 0.33, H - base - 0.89, 24), M.neoStone, mat4(cx + e * 1.5, (H - 0.55 + base + 0.34) / 2, at(-0.48)));
+        for (const [y, r] of [[base + 0.4, 0.38], [H - 0.6, 0.34]]) b.add(new THREE.CylinderGeometry(r, r, 0.12, 24), M.neoStone, mat4(cx + e * 1.5, y, at(-0.48)));
+      }
+      for (let f = 1; f < 5; f++) {
+        const y = f * fh + 0.02, z = at(-1.08), span = w - 2.2; // balustrade like the balconies of the wings
+        box(M.neoStone, span, 0.12, 0.2, 0, y + 0.06, z); box(M.neoStone, span, 0.12, 0.2, 0, y + 1.0, z);
+        for (let k = -span / 2 + 0.2; k < span / 2 - 0.1; k += 0.3) box(M.neoStone, 0.1, 0.84, 0.1, k, y + 0.53, z, { cast: false });
+      }
+      // entablature
+      box(M.neoStone, w, eave - H + 0.35, 1, 0, (eave + H - 0.35) / 2, at(-0.5)); box(M.neoStoneDark, w - 2.8, 0.14, 1.12, 0, H + 0.3, at(-0.44));
+      // round window in the gable
+      const oy = eave + 1.2; b.add(new THREE.TorusGeometry(0.62, 0.11, 8, 28), M.neoStoneDark, mat4(cx, oy, at(0.32))); b.add(new THREE.CylinderGeometry(0.6, 0.6, 0.06, 28).rotateX(Math.PI / 2), M.darkGlass, mat4(cx, oy, at(0.3)), { cast: false });
+    }
+    box(M.neoStoneDark, w + 1.4, 0.28, d + 1.5, 0, eave + 0.14, zc);
+    const tri = new THREE.Shape(); tri.moveTo(-w / 2 - 0.5, 0); tri.lineTo(w / 2 + 0.5, 0); tri.lineTo(0, rise); tri.closePath();
+    const ped = new THREE.ExtrudeGeometry(tri, { depth: d + 0.6, bevelEnabled: false }); ped.translate(0, 0, -(d + 0.6) / 2); b.add(ped, M.neoStone, mat4(cx, eave + 0.28, zc), st);
+    for (const e of [-1, 1]) for (const [m, th, up, dep] of [[M.neoStoneDark, 0.24, 0.12, d + 1.5], [M.greyRoof, 0.1, 0.29, d + 1.6]] as [THREE.Material, number, number, number][]) // raking cornice, tiles on it
+      b.add(new THREE.BoxGeometry(run / Math.cos(tilt), th, dep), m, mat4(cx + e * (run / 2 + Math.sin(tilt) * up), eave + 0.28 + rise - Math.tan(tilt) * run / 2 + Math.cos(tilt) * up, zc, 0, 1, 1, 1, 0, -e * tilt), m === M.greyRoof ? { uv: 'box', uvScale: 1 } : st);
+    box(M.greyRoof, 0.36, 0.2, d + 1.7, 0, eave + 0.28 + rise + 0.36, zc, { uv: 'box', uvScale: 1 });
+    // the pictures were made when this was a blank wall under a roof turned the other way: nothing here is taken from them
+    const p = mat4(NB.x, 0, NB.z, NB.ry).multiply(mat4(cx, 0, zc)).elements; pictured.push({ x: p[12], z: p[14], w: w + 0.2, h: H + 7, d: d + 5, ry: NB.ry });
   }
 }
 
