@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { cut as half } from './lite';
 
 /* The rooms wear Google Flow pictures: each was made from one fixed view of these rooms (flow/参考室内) and is laid back
    onto the model from the same place. scripts/room_albedo.py has taken the pictures' own light out, so the traced light of
@@ -27,7 +28,7 @@ export const ROOM_VIEWS: RoomView[] = [
 ];
 /** which views look into which room: classrooms, laboratory, office, corridor */
 const SEEN = [['c8', 'c8f', 'c8up', 'cwin', 'cdoor'], ['lab', 'labup', 'lwin', 'ldoor'], ['office', 'officeup', 'owin', 'odoor'], ['corr', 'corrback', 'corrmid', 'correast']];
-const N = ROOM_VIEWS.length, W = 2048, H = 1152;
+const N = ROOM_VIEWS.length, W = half(2048), H = half(1152);
 /** these keep the model's own look: glass, light and moving pictures */
 export const isPlain = (name: string) => /^(lamp|screen|window_glass|beaker|brown_glass|liquid|water|bottle)/.test(name);
 const camOf = (v: RoomView) => { const c = new THREE.PerspectiveCamera(v.fov, 16 / 9, 0.05, 80); c.position.set(...v.p); c.lookAt(...v.t); c.updateMatrixWorld(); c.updateProjectionMatrix(); return c; };
@@ -81,7 +82,7 @@ export class RoomPhotos {
     const dep = new THREE.WebGLArrayRenderTarget(W, H, N, { type: THREE.HalfFloatType, format: THREE.RGFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false, depthBuffer: false });
     const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), edge = new THREE.ShaderMaterial({ uniforms: { t: { value: null } }, depthTest: false, depthWrite: false, vertexShader: 'void main(){ gl_Position = vec4(position.xy, 0.0, 1.0); }',
       fragmentShader: `uniform sampler2D t; void main(){ ivec2 c = ivec2(gl_FragCoord.xy), m = ivec2(${W - 1}, ${H - 1}); float d = texelFetch(t, c, 0).r, k = 1.0;
-        for (int i = 0; i < 16; i++) { float a = float(i) * 2.39996, s = 0.8 + 3.4 * sqrt(float(i) / 16.0); ivec2 o = ivec2(round(vec2(cos(a), sin(a)) * s)); float e = texelFetch(t, clamp(c + o, ivec2(0), m), 0).r, f = texelFetch(t, clamp(c - o, ivec2(0), m), 0).r;
+        for (int i = 0; i < 16; i++) { float a = float(i) * 2.39996, s = 0.8 + 3.4 * sqrt(float(i) / 16.0); ivec2 o = ivec2(round(vec2(cos(a), sin(a)) * s * ${(W / 2048).toFixed(1)})); float e = texelFetch(t, clamp(c + o, ivec2(0), m), 0).r, f = texelFetch(t, clamp(c - o, ivec2(0), m), 0).r;
           float bend = abs(e + f - 2.0 * d) / max(d, 0.1); if (e == 0.0 || f == 0.0) bend = 1.0; k = min(k, 1.0 - smoothstep(0.012, 0.05, bend) * (1.0 - s / 6.0)); }
         gl_FragColor = vec4(d, k, 0.0, 1.0); }` });
     const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), edge); quad.frustumCulled = false; const qs = new THREE.Scene(); qs.add(quad);
@@ -127,7 +128,7 @@ export class RoomPhotos {
             float tol = 0.02 + d * 0.0022 / max(cs, 0.12), ok = 1.0 - smoothstep(tol, tol * 1.6, abs(k.r - d)); if (ok <= 0.0) continue;
             float c = ok * k.g * smoothstep(0.03, 0.16, cs) * smoothstep(0.002, 0.03, min(e.x, e.y)), w = pow(cs / d * 3.0, 2.0) * c * c + 1e-4; if (c <= 0.0) continue;
             vec4 qx = fVP[i] * vec4(p + dx, 1.0), qy = fVP[i] * vec4(p + dy, 1.0); vec2 gx = qx.xy / qx.w * 0.5 + 0.5 - u, gy = qy.xy / qy.w * 0.5 + 0.5 - u;
-            vec2 tx = gx * vec2(${W}.0, ${H}.0), ty = gy * vec2(${W}.0, ${H}.0); float fine = abs(tx.x * ty.y - tx.y * ty.x) / max(max(length(tx), length(ty)), 1e-6); // picture dots per screen dot in the worst direction
+            vec2 tx = gx * vec2(2048.0, 1152.0), ty = gy * vec2(2048.0, 1152.0); float fine = abs(tx.x * ty.y - tx.y * ty.x) / max(max(length(tx), length(ty)), 1e-6); // picture dots per screen dot in the worst direction
             c *= smoothstep(0.09, 0.24, fine); if (c <= 0.0) continue; w *= min(1.0, fine * fine * 4.0) + 0.02;
             w *= w; w *= w; sum += textureGrad(fTex, vec3(u, float(i)), gx, gy).rgb * w; ws += w; best = max(best, c);
           }

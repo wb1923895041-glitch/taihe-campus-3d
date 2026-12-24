@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { cut } from './lite';
 import { Pass, FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { BOUNCE_GLSL } from './bounce';
 import { ROOM_FILM, roomView } from './roomlight';
@@ -42,7 +43,7 @@ export class LivePass extends Pass {
   readonly uniforms: Record<string, THREE.IUniform>;
   indoor = false; private t = 0; // indoor: no longer used, main.ts may drop it
   readonly rt = new THREE.WebGLRenderTarget(4, 4, { samples: 4 });
-  readonly folk = new THREE.WebGLRenderTarget(2048, 2048, { depthTexture: new THREE.DepthTexture(2048, 2048, THREE.UnsignedIntType) });
+  readonly folk = new THREE.WebGLRenderTarget(cut(2048), cut(2048), { depthTexture: new THREE.DepthTexture(cut(2048), cut(2048), THREE.UnsignedIntType) });
   private quad = new FullScreenQuad();
   private over = new THREE.ShaderMaterial({ uniforms: { a: { value: null }, b: { value: null } }, depthTest: false, depthWrite: false, toneMapped: false, blending: THREE.NoBlending, vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
     fragmentShader: `uniform sampler2D a, b; varying vec2 vUv; void main(){ vec4 l = texture2D(b, vUv); gl_FragColor = vec4(texture2D(a, vUv).rgb * (1.0 - l.a) + l.rgb, 1.0); }` });

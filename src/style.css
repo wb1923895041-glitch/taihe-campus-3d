@@ -136,3 +136,20 @@ body.walking #walk-hud { bottom: 26px; }
 
 /* the pictures are bright and overcast: the name plate needs its own ground */
 #brand { background: var(--glass); padding: 10px 18px 10px 12px; border-radius: 14px; }
+
+/* ---------------- telephones ---------------- */
+@media (pointer: coarse) {
+  #controls .chips button, #home { min-height: 36px; } #home { display: inline-flex; align-items: center; } input[type=range] { height: 30px; } button { touch-action: manipulation; }
+  #walk-hud .keys { display: none; } #walk-hud { max-width: calc(100vw - 24px); } #walk-hud button { min-height: 36px; white-space: nowrap; }
+  #rooms { max-width: calc(100vw - 24px); overflow-x: auto; }
+  body.walking #controls { display: none; } body.walking #rooms { bottom: calc(78px + env(safe-area-inset-bottom)); } body.walking #walk-hud { bottom: calc(20px + env(safe-area-inset-bottom)); }
+}
+@media (max-width: 760px) {
+  #brand { left: 12px; top: max(12px, env(safe-area-inset-top)); padding: 8px 14px 8px 10px; } #brand p { letter-spacing: .1em; font-size: 11px; }
+  #spots { bottom: max(14px, env(safe-area-inset-bottom)); } #controls { bottom: calc(max(14px, env(safe-area-inset-bottom)) + 58px); padding: 10px 14px; gap: 7px; }
+}
+@media (max-height: 520px) {
+  #card { display: none; } #brand { left: max(12px, env(safe-area-inset-left)); top: 10px; padding: 6px 14px 6px 8px; } #brand .seal { width: 34px; height: 42px; font-size: 14px; } #brand h1 { font-size: 20px; } #brand p { font-size: 11px; letter-spacing: .1em; }
+  #controls { left: auto; right: max(12px, env(safe-area-inset-right)); top: 10px; bottom: auto; width: 290px; max-height: calc(100vh - 20px); max-height: calc(100dvh - 20px); overflow-y: auto; gap: 7px; padding: 10px 12px; overscroll-behavior: contain; } #controls #play { order: -1; }
+  #spots { left: max(12px, env(safe-area-inset-left)); transform: none; bottom: max(10px, env(safe-area-inset-bottom)); max-width: calc(100vw - 326px - env(safe-area-inset-left) - env(safe-area-inset-right)); } #spots.hidden { transform: translateY(8px); }
+}

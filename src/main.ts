@@ -33,6 +33,7 @@ import { Kit } from './world/kit';
 import { near } from './world/closeup';
 import { fill } from './world/pupils';
 import { cores, HULLS } from './world/hulls';
+import { PHONE, slim } from './core/lite';
 import type { Cell } from './world/plan';
 import { furnish } from './world/furn';
 import { KIT } from './world/shell';
@@ -210,7 +211,7 @@ async function build() {
     await new Promise(r => setTimeout(r, 30));
     steps[i][1]();
   }
-  label.textContent = '正在把实景图铺到校园上…'; await new Promise(r => setTimeout(r, 30));
+  slim(scene); label.textContent = '正在把实景图铺到校园上…'; await new Promise(r => setTimeout(r, 30));
   const t0 = performance.now(), took = (n: string) => ((window as any).__load ??= []).push([n, Math.round(performance.now() - t0), (R.renderer.info.programs ?? []).length]);
   await trees.ready; took('trees'); R.photo.fallen = trees.fallen();
   roofs = new Roofs(R.renderer, scene, [trees.group, env.sky]);
@@ -364,6 +365,7 @@ $('#play').onclick = () => void startPlay();
 $('#walk').onclick = () => (mode === 'walk' ? stopWalk() : startWalk());
 $('#enter').onclick = () => { const c = enter?.find('wing', 'class', 1); if (c) startWalk(c); };
 $('#walk-exit').onclick = () => stopWalk();
+if (PHONE) $('#walk-lock').textContent = '左半边按住走路，右半边滑动转头';
 const sound = new Sound(); let walked = 0; const lastStep = new THREE.Vector3(), spring = new THREE.Vector3(206 - OX, 1, 303 - OY);
 $('#sound').onclick = () => $('#sound').classList.toggle('on', sound.toggle());
 let showLabels = true;
@@ -372,7 +374,7 @@ const qBtn = $('#quality');
 const qLabel = () => { qBtn.textContent = R.quality === 'high' ? '画质：极致' : '画质：流畅'; };
 qLabel();
 qBtn.onclick = () => { R.quality = R.quality === 'high' ? 'medium' : 'high'; R.applyQuality(); qLabel(); };
-$('#fs').onclick = () => { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen(); };
+if (!document.documentElement.requestFullscreen) $('#fs').remove(); else $('#fs').onclick = () => { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen(); };
 $('#shot').onclick = () => {
   R.render(0);
   const a = document.createElement('a');
@@ -466,7 +468,7 @@ function frame(now = 0) {
     env.followTarget(controls.target, span);
   } else env.followTarget(play?.on ? play.ahead(enter?.here?.cell ? 4 : 8) : walker.lookPoint(enter?.here?.cell ? 6 : 8), 90, enter?.here?.cell ? 6 : 18);
 
-  if (enter && !flight) { enter.update(camera); if (enter.changed || enter.refit) { if (enter.changed || enter.here?.cell) env.redrawShadows(); enter.changed = enter.refit = false; R.settle.still = 0; } }
+  if (enter && !flight) { enter.update(camera); if (enter.changed || enter.refit) { if (PHONE) slim(enter.group); if (enter.changed || enter.here?.cell) env.redrawShadows(); enter.changed = enter.refit = false; R.settle.still = 0; } }
   if (props) {
     const wn = (props.water.material as THREE.MeshPhysicalMaterial).normalMap!;
     wn.offset.set(t * 0.02, t * 0.013);

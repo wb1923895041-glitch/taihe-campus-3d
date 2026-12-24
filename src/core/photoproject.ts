@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { cut } from './lite';
 import { Pass, FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { Bounce, BOUNCE_GLSL } from './bounce';
 import { ROOM_FILM, roomView } from './roomlight';
@@ -49,7 +50,7 @@ export class DepthRenderPass extends RenderPass {
   }
 }
 
-const PW = 2560, PH = 1440, DW = 2048, DH = 1152;
+const PW = cut(2560), PH = cut(1440), DW = cut(2048), DH = cut(1152), WIDE = cut(4096), FOLK = cut(2048);
 
 /**
  * Paints the pictures onto the model. For every pixel the world position is rebuilt from depth and looked up in each
@@ -91,7 +92,7 @@ export class PhotoPass extends Pass {
   folk: THREE.Texture | null = null; folkOn = false; before: (r: THREE.WebGLRenderer) => void = () => {};
   get wideMap() { return this.wide.depthTexture; } get wideMatrix() { return this.wideMat; }
   readonly bounce = new Bounce();
-  private wide = new THREE.WebGLRenderTarget(4096, 4096, { depthTexture: new THREE.DepthTexture(4096, 4096, THREE.UnsignedIntType) });
+  private wide = new THREE.WebGLRenderTarget(WIDE, WIDE, { depthTexture: new THREE.DepthTexture(WIDE, WIDE, THREE.UnsignedIntType) });
   private wideMat = new THREE.Matrix4();
   /** one shadow map over the whole town, for everything outside the sharp one around the view */
   bakeShadows(renderer: THREE.WebGLRenderer, scene: THREE.Scene, hide: THREE.Object3D[]) {
@@ -125,7 +126,7 @@ export class PhotoPass extends Pass {
     const bake = raw(/* glsl */ `uniform sampler2D d, col; uniform vec4 m[8]; varying vec2 vUv;
       float z(vec2 u){ float k = texture2D(d, u).r; return k >= 0.9999999 ? 20000.0 : 0.5 * 6000.0 / (6000.0 - k * 5999.5); }
       void main(){
-        float c = z(vUv), near = c; vec2 px = 1.0 / vec2(${DW}.0, ${DH}.0);
+        float c = z(vUv), near = c; vec2 px = 1.0 / vec2(2048.0, 1152.0);
         for (int i = 0; i < 12; i++) { float a = float(i) * 0.5236; near = min(near, z(vUv + vec2(cos(a), sin(a)) * px * (i % 2 == 0 ? 3.0 : 1.7))); }
         bool spill = near < c * 0.97 - 0.35;
         // the trees in the picture are not the trees that stand here: nothing they touch may be taken from it
@@ -238,7 +239,7 @@ export class PhotoPass extends Pass {
         vec4 a = nearM * vec4(w + dir * mix(0.06, 0.7, leaf) + n * mix(0.10, 0.0, leaf), 1.0), b = wideM * vec4(w + dir * mix(0.5, 1.2, leaf) + n * mix(0.35, 0.0, leaf), 1.0);
         for (int i = 0; i < 10; i++) {
           float t = float(i) * 2.3999632 + turn; vec2 o = vec2(cos(t), sin(t)) * sqrt((float(i) + 0.5) / 10.0);
-          lit += textureLod(tNear, vec3(a.xy + o * 1.8 / nearSize, a.z), 0.0); if (folkOn > 0.5) folk += a.z - 0.00006 <= texture2D(tFolk, a.xy + o * 1.3 / 2048.0).r ? 0.0 : 0.1; wlit += b.z - 0.0002 <= texture2D(tWide, b.xy + o * 1.5 / 4096.0).r ? 1.0 : 0.0;
+          lit += textureLod(tNear, vec3(a.xy + o * 1.8 / nearSize, a.z), 0.0); if (folkOn > 0.5) folk += a.z - 0.00006 <= texture2D(tFolk, a.xy + o * 1.3 / ${FOLK}.0).r ? 0.0 : 0.1; wlit += b.z - 0.0002 <= texture2D(tWide, b.xy + o * 1.5 / ${WIDE}.0).r ? 1.0 : 0.0;
         }
         vec2 e = abs(a.xy - 0.5), f = abs(b.xy - 0.5); wlit = mix(wlit * 0.1, 0.8, smoothstep(0.46, 0.5, max(f.x, f.y)));
         return mix(wlit, lit * 0.1, nearOn * (1.0 - smoothstep(0.44, 0.49, max(e.x, e.y)))) * (1.0 - folk * nearOn * step(max(e.x, e.y), 0.499));

@@ -10,7 +10,9 @@ export class Sound {
   /** browsers only allow sound after a click */
   toggle() { if (!this.c) this.make(); this.on = !this.on; this.c!.resume(); this.out.gain.setTargetAtTime(this.on ? 2.2 : 0, this.c!.currentTime, 0.25); return this.on; }
   private make() {
-    const c = this.c = new AudioContext(); document.addEventListener('visibilitychange', () => { if (document.hidden) void c.suspend(); else if (this.on) void c.resume(); }); this.out = c.createGain(); this.out.gain.value = 0; const lim = c.createDynamicsCompressor(); this.out.connect(lim).connect(c.destination);
+    const c = this.c = new AudioContext(); document.addEventListener('visibilitychange', () => { if (document.hidden) void c.suspend(); else if (this.on) void c.resume(); });
+    for (const e of ['click', 'touchend', 'keydown']) document.addEventListener(e, () => { if (c.state !== 'running' && !document.hidden && this.on) void c.resume(); }, { passive: true }); // telephones only let sound start, or start again, from a touch
+    this.out = c.createGain(); this.out.gain.value = 0; const lim = c.createDynamicsCompressor(); this.out.connect(lim).connect(c.destination);
     this.open = c.createBiquadFilter(); this.open.type = 'lowpass'; this.open.frequency.value = 16000; this.open.connect(this.out);
     const n = c.sampleRate * 4, b = this.noise = c.createBuffer(2, n, c.sampleRate); for (let k = 0; k < 2; k++) { const d = b.getChannelData(k); for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1; for (let i = 0; i < 2000; i++) { const w = i / 2000; d[i] = d[i] * w + d[n - 2000 + i] * (1 - w); } }
     const loop = (f: BiquadFilterNode, g: GainNode) => { const s = c.createBufferSource(); s.buffer = b; s.loop = true; s.connect(f).connect(g); s.start(0, Math.random() * 3); };
