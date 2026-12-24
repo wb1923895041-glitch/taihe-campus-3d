@@ -17,7 +17,7 @@ export const ROTUNDA = { x: -62.08, z: 64, R: 4.6, r: 4.38, gap: 0.12, door: 0.9
 export const TOWER = { x: -20.32, z: 69.4, R: 2.4, r: 2.3, post: 0.3, from: -130 * D, sweep: 260 * D, side: 1.2, door: 0.5, under: 0.788 };
 export const BAY = { x: 37, z: -5, R: 3.6, r: 3.35, gap: 0.2, core: 1.35, from: -70 * D, sweep: 140 * D, open: 55 * D, edge: 1.0 };
 export const DOME = { x: 40, z: -19, r: 4.38, base: 18.2, level: 18.3, shaft: { x: 37.5, z: -17.54, r: 1.2, post: 0.09, from: 125 * D, sweep: 290 * D } };
-export const LINK = { x: 77, z: 61, ry: -0.112, x0: -4, x1: 6, zc: 23.5, half: 3.5, rail: 3.3, wall: 0.3, door: { z: { N: 20.95, S: 22.3 }, w: 1.5, top: 3.198 } };
+export const LINK = { x: 77, z: 61, ry: -0.112, x0: -4, x1: 6, zc: 23.5, half: 4.2, rail: 4.15, column: [3.05, 3.55, 4], door: { z: { N: 20.95, S: 22.3 }, w: 1.5 } };
 
 /* ---------------- shapes ---------------- */
 type H = number | ((a: number) => number);
@@ -182,22 +182,23 @@ function dome(host: Plan): Annex {
 /** the other side of a surface */
 function flip(g0: THREE.BufferGeometry) { const g = g0.index ? g0.toNonIndexed() : g0; for (const k of ['position', 'normal', 'uv']) { const a = g.attributes[k], s = a.itemSize, v = a.array as Float32Array; for (let i = 0; i < a.count; i += 3) for (let j = 0; j < s; j++) { const p = (i + 1) * s + j, q = (i + 2) * s + j, t = v[p]; v[p] = v[q]; v[q] = t; } if (k === 'normal') for (let i = 0; i < v.length; i++) v[i] = -v[i]; } return g; }
 
-/* ---------------- 新教学楼: the links between the two blocks, an open gallery on the four upper storeys; its walls and floors stand outdoors (annexout.ts) ---------------- */
+/* ---------------- 新教学楼: the links between the two blocks, an open gallery on the four upper storeys; it stands outdoors, so its floors and rails are made in campus.ts ---------------- */
 /** `side` -1: the northern one. Each house puts up lamps and seats in the half that stands at it. */
 function link(host: Plan, other: Plan, side: number): [Annex, Annex] {
   const K = LINK, hx = (K.x1 - K.x0) / 2, hz = K.half, cx = (K.x0 + K.x1) / 2, levels = host.levels.slice(1, 5), c = Math.cos(K.ry), s = Math.sin(K.ry), at: [number, number, number] = [K.x + c * cx + s * side * K.zc, K.z - s * cx + c * side * K.zc, K.ry];
-  const e = K.wall, [d0, d1] = linkDoor(side), dz = (d0 + d1) / 2, back = -Math.sign(dz), y0 = levels[0] - UP, seats = [-2.6, 2.6].map(x => [x, back * (K.rail - 0.3)] as [number, number]), pot: [number, number] = [0, back * (K.rail - 0.35)];
-  const cells = levels.map((lv): Made => ({ name: '连廊', kind: 'gallery', tread: () => lv, segs: [...[-1, 1].map(q => [-hx, q * K.rail, hx, q * K.rail]), ...[-1, 1].flatMap(q => [[q * (hx - e), -hz, q * (hx - e), d0], [q * (hx - e), d1, q * (hx - e), hz], [q * hx, d0, q * (hx - e), d0], [q * hx, d1, q * (hx - e), d1]])] }));
+  const [d0, d1] = linkDoor(side), dz = (d0 + d1) / 2, back = -Math.sign(dz), y0 = levels[0] - UP, seats = [-1.9, 1.9].map(x => [x, back * (K.rail - 0.5)] as [number, number]), pot: [number, number] = [0, back * (K.rail - 0.4)];
+  const [k0, k1, kz] = K.column, cells = levels.map((lv): Made => ({ name: '连廊', kind: 'gallery', tread: () => lv, segs: [...[-1, 1].flatMap(q => [[-hx, q * K.rail, hx, q * K.rail], ...[-1, 1].flatMap(o => [[o * k0, q * K.rail, o * k0, q * kz], [o * k0, q * kz, o * k1, q * kz], [o * k1, q * kz, o * k1, q * K.rail]])]), ...[-1, 1].flatMap(q => [[q * hx, -hz, q * hx, d0], [q * hx, d1, q * hx, hz]])] }));
   const raise = (me: () => Annex, half: number) => (sh: Shell, f: number) => {
-    if (f < 1 || f > levels.length) return; const a = me(), m = begin(sh, a, f - 1, [1.5, 0.8, 1]), H = f < levels.length ? 3.43 : 3.84, i = (f + (half > 0 ? 1 : 0)) % 4, x = half * (hx - e - 0.01);
-    for (const q of [-1.7, 1.7]) lamp(sh, half * 2.4, H, q); const [bx, bz] = seats[half < 0 ? 0 : 1]; for (const b of bench(bx, bz, 2.0, 0.42)) sh.box('plain', ...b); if (half < 0) for (const b of plant(...pot)) sh.box('plain', ...b);
-    card(sh, m, ['notice', 'times', 'study', 'rules'][i], x, 1.65, back * 1.2, -half * Math.PI / 2, ...([[2.2, 1.1], [1.15, 0.9], [2.1, 0.525], [0.95, 0.95]] as [number, number][])[i]);
+    if (f < 1 || f > levels.length) return; const a = me(), m = begin(sh, a, f - 1, [1.5, 0.8, 1]), last = f === levels.length, H = last ? 3.4 : 3.73, i = (f + (half > 0 ? 1 : 0)) % 4;
+    for (const q of [-2, 2]) { lamp(sh, half * 2.4, H, q); if (last) for (const o of [-0.4, 0.4]) sh.box('frame', half * 2.4 + o - 0.006, H, q - 0.006, half * 2.4 + o + 0.006, 4.4, q + 0.006); } // under the open gable they hang on rods
+    const [bx, bz] = seats[half < 0 ? 0 : 1]; for (const b of bench(bx, bz, 2.0, 0.42)) sh.box('plain', ...b); if (half < 0) for (const b of plant(...pot)) sh.box('plain', ...b);
+    card(sh, m, ['notice', 'times', 'study', 'rules'][i], half * (hx - 0.02), 1.65, back * 2, -half * Math.PI / 2, ...([[2.2, 1.1], [1.15, 0.9], [2.1, 0.525], [0.95, 0.95]] as [number, number][])[i]);
   };
   const a: Annex = part('link' + (side < 0 ? 'N' : 'S'), host, at, hx, hz, levels, 1, cells, (_x, _z, y) => y > y0, raise(() => a, -1)); a.floors.forEach(([q]) => { for (const [x, z] of seats) block(q, x - 1, z - 0.21, x + 1, z + 0.21); block(q, pot[0] - 0.2, pot[1] - 0.2, pot[0] + 0.2, pot[1] + 0.2); });
   const b: Annex = part(a.id + '2', other, at, hx, hz, levels, 1, cells, () => false, raise(() => b, 1)); return [a, b];
 }
 /** the doorways of a link, across it from its middle line */
-export const linkDoor = (side: number): [number, number] => { const z = side * ((side < 0 ? LINK.door.z.N : LINK.door.z.S) - LINK.zc); return [z - LINK.door.w / 2, z + LINK.door.w / 2]; };
+const linkDoor = (side: number): [number, number] => { const z = side * ((side < 0 ? LINK.door.z.N : LINK.door.z.S) - LINK.zc); return [z - LINK.door.w / 2, z + LINK.door.w / 2]; };
 
 /** Adds the parts to the plans of their houses. */
 export function annexes(plans: Plan[]) {
