@@ -159,7 +159,7 @@ function canteen(b: Batch) {
   }
   for (const [gx, gz, gw, gd] of [[x0 + 4, z1 - 4.4, 6.6, 7.4], [x0 + 9.2, z1 - 10.4, 3.4, 4.2]]) for (let k = -gw / 2 + 0.2; k < gw / 2; k += 0.62) b.add(new THREE.BoxGeometry(0.3, 0.12, gd), M.concrete, mat4(gx + k, top + 1.02, gz), { uv: 'box', uvScale: 2 });
   for (const [gx, gz, gw, gd] of [[x0 + 4, z1 - 4.4, 6.6, 7.4], [x0 + 9.2, z1 - 10.4, 3.4, 4.2]]) for (const e of [-1, 1]) b.add(new THREE.BoxGeometry(gw, 0.8, 0.2), wall, mat4(gx, top + 0.55, gz + e * (gd / 2 - 0.4)), box);
-  pictured.push({ x: s.x, z: s.z, w: s.w + 6, h: top + 5.5, d: s.d + 6 });
+  pictured.push({ x: (x0 - 3 + wx(85)) / 2, z: s.z, w: wx(85) - x0 + 3, h: top + 5.5, d: s.d + 6 }); // as far as the block in the pictures reached, 7 m further east
 }
 
 const goldText = (text: string, vertical: boolean) => {
