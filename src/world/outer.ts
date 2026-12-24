@@ -5,7 +5,7 @@ import { T } from '../core/textures';
 import { bmats, building, BuildingSpec, framed, Frame, STYLES, wallMat } from './buildings';
 import { pictured } from './fittings';
 import { near, nm } from './closeup';
-import { patch, weatherFloor } from './teachmats';
+import { patch, weatherFloor, weatherWall } from './teachmats';
 import { wx, wz } from './layout';
 
 /* The lesser buildings along the edge of the campus and the ground round them: the block south of the west gate, the low house behind
@@ -100,8 +100,9 @@ function veranda(b: Batch) {
   // upper storey: rail on slim bars between the columns
   for (const y of [0.12, 1.05]) box(len - 0.4, 0.06, 0.06, M.rail, s.x, fh + y, z1 - 0.12, 0, { cast: false }); for (let x = s.x - len / 2 + 0.3; x < s.x + len / 2; x += 0.14) box(0.022, 0.92, 0.022, M.rail, x, fh + 0.58, z1 - 0.12, 0, { cast: false });
   // fascia
+  const trim = patch(std({ color: 0x5f1a1c, roughness: 0.7, snow: 0.2 }), 'wall', weatherWall);
   const x0 = s.x - len / 2 - 0.45, x1 = s.x + len / 2 + 0.45, a = s.z - s.d / 2 - 0.45, c = z1 + 0.35, fy = H + 0.85, h = 1.75;
-  for (const z of [a, c]) box(x1 - x0, h, 0.24, M.redSign, (x0 + x1) / 2, fy, z, 2); for (const x of [x0, x1]) box(0.24, h, c - a, M.redSign, x, fy, (a + c) / 2, 2); for (const z of [a, c]) box(x1 - x0 + 0.2, 0.1, 0.4, M.tileWhite, (x0 + x1) / 2, fy + h / 2 + 0.03, z, 1, { cast: false });
+  for (const z of [a, c]) box(x1 - x0, h, 0.24, trim, (x0 + x1) / 2, fy, z, 2); for (const x of [x0, x1]) box(0.24, h, c - a, trim, x, fy, (a + c) / 2, 2); for (const z of [a, c]) box(x1 - x0 + 0.2, 0.1, 0.4, M.tileWhite, (x0 + x1) / 2, fy + h / 2 + 0.03, z, 1, { cast: false });
   box(x1 - x0, 0.1, c - z0, M.roofMembrane, (x0 + x1) / 2, H + 0.45, (z0 + c) / 2, 4);
   // steps before the door
   const dx = X(5) + bay / 2; for (let i = 0; i < 4; i++) box(3.2, 0.15, 1.1 - i * 0.26, M.granite, dx, 0.075 + i * 0.15, z1 + (1.1 - i * 0.26) / 2, 2.4);
@@ -127,5 +128,5 @@ export function buildOuter(b: Batch) {
   gable(b, tin(0x86b4cc), lowHouse.x, 2 * STYLES.old.floor + 0.5, lowHouse.z, lowHouse.w + 1, lowHouse.d + 1.1, 1.5, wallMat('old'), 0.5);
   // the pictures show what the model had here before; the new walls keep their own paint
   const cover = (x0: number, y0: number, x1: number, y1: number, h: number) => pictured.push({ x: wx((x0 + x1) / 2), z: wz((y0 + y1) / 2), w: x1 - x0, h, d: y1 - y0 });
-  cover(38.5, 364, 114.5, 401.5, 23.5); cover(48, 390, 114.5, 409.5, 14); cover(115, 255.5, 151, 269, 9.5); cover(164, 411.5, 208, 427, 8.5); pictured.push({ x: YARD.x + 7, z: YARD.z + 0.8, w: 50, h: 8.5, d: 16, ry: YARD.ry });
+  cover(37.5, 364, 115, 402.5, 27); cover(48, 390, 115, 409.5, 14); cover(113, 254, 153, 270.5, 11.5); cover(164, 411.5, 208, 427, 8.5); pictured.push({ x: YARD.x + 7, z: YARD.z + 0.8, w: 50, h: 8.5, d: 16, ry: YARD.ry });
 }

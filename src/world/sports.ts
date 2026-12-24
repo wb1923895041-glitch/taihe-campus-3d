@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { Batch, mat4 } from '../core/batch';
-import { std, withNightEmissive } from '../core/materials';
+import { globalUniforms, std, withNightEmissive } from '../core/materials';
 import { T, canvas, toTex } from '../core/textures';
 import { TRACK, wx, wz } from './layout';
 import { bmats, wallMat } from './buildings';
@@ -19,8 +19,16 @@ const { straight: L, r: R, lanes, laneW } = TRACK, W = lanes * laneW + 0.5, OUT 
 const WEST = -46, EAST = OUT + 0.3, SOUTH = -75, RUN = 47.5;
 const STAND = { x0: -75.5, x1: 32.5, z0: -60, z1: -48, gaps: [-45, 1], gap: 2.15 };
 
-/** Rubber as it looks after a summer: sun-bleached in patches, darker where people run. */
-const rubber = (hex: number) => patch(std({ map: T.rubber().map, normalMap: T.rubber().normal, normalScale: new THREE.Vector2(0.6, 0.6), roughness: 0.88, color: hex }), 'floor', weatherFloor);
+/** Rubber bleached by a few summers. With `lines` the picture runs across all lanes (v) and 8 m along them (u): painted lines in a
+    texture stay whole from far away, thin strips of geometry would break up. */
+function rubber(lines: boolean) {
+  const S = lines ? 2048 : 512, { c, g } = canvas(lines ? 1024 : 512, S), n = lines ? [4, 5] : [1, 1], img = T.rubber().map.image as HTMLCanvasElement;
+  for (let i = 0; i < n[0]; i++) for (let j = 0; j < n[1]; j++) g.drawImage(img, i * c.width / n[0], j * S / n[1], c.width / n[0] + 1, S / n[1] + 1);
+  g.fillStyle = 'rgba(122,92,82,0.45)'; g.fillRect(0, 0, c.width, S);
+  if (lines) { g.fillStyle = '#e6e3da'; for (let i = 0; i <= lanes; i++) g.fillRect(0, (1 - (0.25 + i * laneW) / W) * S - 6, c.width, 12); }
+  const m = std({ map: toTex(c), roughness: 0.88 }); if (!lines) { m.normalMap = T.rubber().normal; m.normalScale.set(0.6, 0.6); }
+  return patch(m, 'floor', weatherFloor);
+}
 
 /** distance along the inner kerb (0 at the south end of the west straight, running anticlockwise) and across the lanes → place */
 function onTrack(s: number, off: number): [number, number, number] {
@@ -34,12 +42,13 @@ function onTrack(s: number, off: number): [number, number, number] {
 const LAP = 2 * L + 2 * Math.PI * R;
 
 /** painted lines lie a hair above the ground; the offset keeps them whole from far away */
-const line = () => { const m = std({ color: 0xe4e2da, roughness: 0.75 }); m.polygonOffset = true; m.polygonOffsetFactor = -2; m.polygonOffsetUnits = -24; return m; };
+const line = () => { const m = std({ color: 0xe4e2da, roughness: 0.75 }); m.polygonOffset = true; m.polygonOffsetFactor = -2; m.polygonOffsetUnits = -24;
+  return patch(m, 'line', sh => { sh.uniforms.uSnowy = globalUniforms.uSnow; sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uSnowy;').replace('#include <begin_vertex>', '#include <begin_vertex>\n    transformed.y -= 0.2 * step(0.35, uSnowy); // buried when snow lies'); }); };
 
 export function buildSports(root: THREE.Group) {
   const b = new Batch(), M = bmats();
   const flat = { cast: false }, box = (w: number, h: number, d: number, m: THREE.Material, x: number, y: number, z: number, uv = 0, o: object = {}) => b.add(new THREE.BoxGeometry(w, h, d), m, mat4(x, y, z), uv ? { uv: 'box', uvScale: uv, ...o } : o);
-  const red = rubber(0xbfa49c), white = line(), curb = std({ color: 0xc9c6be, roughness: 0.75, map: T.concrete().map });
+  const red = rubber(false), white = line(), post = std({ color: 0xe9e8e2, roughness: 0.6, snow: 0.6 }), curb = std({ color: 0xc9c6be, roughness: 0.75, map: T.concrete().map });
 
   /* ---- ground ---- */
   const cement = patch(std({ map: T.concrete().map, normalMap: T.concrete().normal, color: 0xb9b5ab, roughness: 0.9 }), 'floor', weatherFloor), g0 = T.grass('summer'), lawn = std({ map: g0.map, normalMap: g0.normal, roughness: 0.95, envMapIntensity: 0.4 });
@@ -58,24 +67,28 @@ export function buildSports(root: THREE.Group) {
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.computeVertexNormals(); b.add(g, m, undefined, flat);
   };
   const lap = (off: number) => Array.from({ length: 193 }, (_, i): [number, number] => { const [x, z] = onTrack(i / 192 * LAP, off); return [x, z]; });
+  { const N = 256, pos: number[] = [], uv: number[] = [], idx: number[] = []; // the lap itself
+    for (let i = 0; i <= N; i++) { for (const e of [0, 1]) { const [x, z] = onTrack(Math.min(i / N * LAP, LAP - 1e-6), e * W); pos.push(x, 0, z); uv.push(i / N * Math.round(LAP / 8), e); } if (i < N) idx.push(2 * i, 2 * i + 1, 2 * i + 2, 2 * i + 1, 2 * i + 3, 2 * i + 2); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
+    if (g.attributes.normal.getY(0) < 0) { g.index!.array.reverse(); g.computeVertexNormals(); } b.add(g, rubber(true), mat4(0, 0.1, 0), flat); }
   const lane = (i: number) => 0.25 + i * laneW;
-  for (let i = 0; i <= lanes; i++) { strip(lap(lane(i)), 0.075, white, 0.102); strip([[SOUTH + 4, -R - lane(i)], [-L / 2, -R - lane(i)]], 0.075, white, 0.1015); strip([[L / 2, -R - lane(i)], [RUN - 1, -R - lane(i)]], 0.075, white, 0.1015); }
-  const across = (s: number, i: number, n = 1, w = 0.075) => { const [x0, z0] = onTrack(s, lane(i)), [x1, z1] = onTrack(s, lane(i + n)); strip([[x0, z0], [x1, z1]], w, white, 0.099); };
+  for (let i = 0; i <= lanes; i++) { strip([[SOUTH + 4, -R - lane(i)], [-L / 2, -R - lane(i)]], 0.1, white, 0.125); strip([[L / 2, -R - lane(i)], [RUN - 1, -R - lane(i)]], 0.1, white, 0.125); }
+  const across = (s: number, i: number, n = 1, w = 0.075) => { const [x0, z0] = onTrack(s, lane(i)), [x1, z1] = onTrack(s, lane(i + n)); strip([[x0, z0], [x1, z1]], w, white, 0.127); };
   across(0, 0, lanes, 0.08); // finish: the south end of the west straight
   for (let i = 1; i < lanes; i++) across(2 * Math.PI * (i * laneW + 0.05), i); // staggered starts of one lap
-  const START = -L / 2 + 60; for (const x of [START, START - 100]) strip([[x, -R - lane(0)], [x, -R - lane(lanes)]], 0.08, white, 0.0995); // 100 m, run southwards from the strip in the north-west corner
+  const START = -L / 2 + 60; for (const x of [START, START - 100]) strip([[x, -R - lane(0)], [x, -R - lane(lanes)]], 0.1, white, 0.128); // 100 m, run southwards from the strip in the north-west corner
   for (let i = 0; i < lanes; i++) { const { c, g } = canvas(64, 96); g.clearRect(0, 0, 64, 96); g.fillStyle = '#f2f1ea'; g.font = 'bold 92px Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(String(i + 1), 32, 52);
-    const m = std({ map: toTex(c), transparent: true, alphaTest: 0.4, roughness: 0.75 }), n = new THREE.PlaneGeometry(0.5, 0.75).rotateX(-Math.PI / 2); for (const x of [START - 1, -L / 2 + 1]) b.add(n, m, mat4(x, 0.1, -R - lane(i) - laneW / 2, Math.PI / 2), flat); }
-  strip(lap(0), 0.09, curb, 0.13);
+    const m = std({ map: toTex(c), transparent: true, alphaTest: 0.4, roughness: 0.75 }), n = new THREE.PlaneGeometry(0.5, 0.75).rotateX(-Math.PI / 2); for (const x of [START - 1, -L / 2 + 1]) b.add(n, m, mat4(x, 0.13, -R - lane(i) - laneW / 2, Math.PI / 2), flat); }
+  strip(lap(0), 0.09, curb, 0.15);
 
   /* ---- football pitch ---- */
-  const turf = std({ map: T.turf().map, normalMap: T.turf().normal, roughness: 0.95, color: 0xf0f0e6 }), PL = 84, PW = 48, y = 0.124;
+  const turf = std({ map: T.turf().map, normalMap: T.turf().normal, roughness: 0.95, color: 0xf0f0e6 }), PL = 84, PW = 48, y = 0.15;
   const oval = new THREE.Shape(), ri = R - 0.05; oval.moveTo(-L / 2, -ri); oval.lineTo(L / 2, -ri); oval.absarc(L / 2, 0, ri, -Math.PI / 2, Math.PI / 2, false); oval.lineTo(-L / 2, ri); oval.absarc(-L / 2, 0, ri, Math.PI / 2, Math.PI * 1.5, false);
   b.add(new THREE.ShapeGeometry(oval, 64).rotateX(-Math.PI / 2), turf, mat4(0, 0.11, 0), { uv: 'box', uvScale: [10, 10], cast: false });
-  // mown in stripes across the pitch, seven metres each
-  { const dark = std({ map: T.turf().map, normalMap: T.turf().normal, roughness: 0.95, color: 0xb4bfa2 }), reach = (x: number) => Math.sqrt(ri * ri - Math.max(0, Math.abs(x) - L / 2) ** 2) - 0.02;
-    for (let k = -4; k < 4; k++) { const x0 = k * 14 + 7, x1 = Math.min(x0 + 7, L / 2 + ri - 0.6), n = 12, p: number[] = []; for (let i = 0; i < n; i++) { const a = x0 + (x1 - x0) * i / n, c = x0 + (x1 - x0) * (i + 1) / n, A = reach(a), C = reach(c); p.push(a, 0, A, c, 0, C, c, 0, -C, a, 0, A, c, 0, -C, a, 0, -A); } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.computeVertexNormals(); b.add(g, dark, mat4(0, 0.114, 0), { uv: 'box', uvScale: [10, 10], cast: false }); } }
-  const ln = (...p: [number, number][]) => strip(p, 0.12, white, y), arc = (cx: number, cz: number, r: number, a0: number, a1: number, n = 40) => ln(...Array.from({ length: n + 1 }, (_, i): [number, number] => { const a = a0 + (a1 - a0) * i / n; return [cx + Math.cos(a) * r, cz + Math.sin(a) * r]; })), dot = (x: number, z: number) => b.add(new THREE.CircleGeometry(0.12, 16).rotateX(-Math.PI / 2), white, mat4(x, y, z), flat);
+  // mown in stripes of five metres, in step with those of the texture
+  { const dark = std({ map: T.turf().map, normalMap: T.turf().normal, roughness: 0.95, color: 0xc4ceb4 }), reach = (x: number) => Math.sqrt(ri * ri - Math.max(0, Math.abs(x) - L / 2) ** 2) - 0.02;
+    for (let k = -6; k <= 4; k++) { const x0 = Math.max(k * 10 + 5, 0.6 - L / 2 - ri), x1 = Math.min(k * 10 + 10, L / 2 + ri - 0.6), n = 12, p: number[] = []; for (let i = 0; i < n; i++) { const a = x0 + (x1 - x0) * i / n, c = x0 + (x1 - x0) * (i + 1) / n, A = reach(a), C = reach(c); p.push(a, 0, A, c, 0, C, c, 0, -C, a, 0, A, c, 0, -C, a, 0, -A); } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.computeVertexNormals(); b.add(g, dark, mat4(0, 0.122, 0), { uv: 'box', uvScale: [10, 10], cast: false }); } }
+  const ln = (...p: [number, number][]) => strip(p, 0.2, white, y), arc = (cx: number, cz: number, r: number, a0: number, a1: number, n = 40) => ln(...Array.from({ length: n + 1 }, (_, i): [number, number] => { const a = a0 + (a1 - a0) * i / n; return [cx + Math.cos(a) * r, cz + Math.sin(a) * r]; })), dot = (x: number, z: number) => b.add(new THREE.CircleGeometry(0.12, 16).rotateX(-Math.PI / 2), white, mat4(x, y, z), flat);
   for (const e of [-1, 1]) { ln([-PL / 2, e * PW / 2], [PL / 2, e * PW / 2]); ln([e * PL / 2, -PW / 2], [e * PL / 2, PW / 2]); }
   ln([0, -PW / 2], [0, PW / 2]); arc(0, 0, 7, 0, 2 * Math.PI, 64); dot(0, 0);
   const net = (() => { const { c, g } = canvas(64, 64); g.clearRect(0, 0, 64, 64); g.strokeStyle = '#fff'; g.lineWidth = 5; g.strokeRect(0, 0, 64, 64); return std({ map: toTex(c), transparent: true, alphaTest: 0.25, side: THREE.DoubleSide, roughness: 0.8, snow: 0 }); })();
@@ -86,8 +99,8 @@ export function buildSports(root: THREE.Group) {
     { const a = Math.acos(3 / 7), m = s > 0 ? Math.PI : 0; arc(x - s * 9, 0, 7, m - a, m + a, 24); }
     for (const e of [-1, 1]) { const c = s > 0 ? Math.PI : 0, q = -s * e * Math.PI / 2; arc(x, e * PW / 2, 0.8, c, c + (q > 0 === s > 0 ? 1 : -1) * Math.PI / 2 * 1, 10); rod(V(x, 0.11, e * PW / 2), V(x, 1.6, e * PW / 2), 0.018, flagStaff); b.add(new THREE.PlaneGeometry(0.42, 0.3), flagCloth, mat4(x + 0.21, 1.44, e * PW / 2), flat); }
     // goal: posts, bar, stays and a net of one sheet over the back
-    const G = 3.66, X = (d: number) => x + s * (0.06 + d); for (const e of [-G, G]) { rod(V(X(0), 0.11, e), V(X(0), 2.55, e), 0.06, white); rod(V(X(0), 2.5, e), V(X(0.85), 2.45, e), 0.028, white); rod(V(X(0.85), 2.45, e), V(X(2), 0.13, e), 0.028, white); rod(V(X(0), 0.13, e), V(X(2), 0.13, e), 0.028, white); }
-    rod(V(X(0), 2.5, -G - 0.05), V(X(0), 2.5, G + 0.05), 0.06, white); rod(V(X(2), 0.13, -G), V(X(2), 0.13, G), 0.028, white);
+    const G = 3.66, X = (d: number) => x + s * (0.06 + d); for (const e of [-G, G]) { rod(V(X(0), 0.11, e), V(X(0), 2.55, e), 0.06, post); rod(V(X(0), 2.5, e), V(X(0.85), 2.45, e), 0.028, post); rod(V(X(0.85), 2.45, e), V(X(2), 0.13, e), 0.028, post); rod(V(X(0), 0.13, e), V(X(2), 0.13, e), 0.028, post); }
+    rod(V(X(0), 2.5, -G - 0.05), V(X(0), 2.5, G + 0.05), 0.06, post); rod(V(X(2), 0.13, -G), V(X(2), 0.13, G), 0.028, post);
     const p: number[] = [], uv: number[] = [], quad = (q: number[][], w: number, h: number) => { const U = [[0, 0], [w, 0], [w, h], [0, h]]; for (const i of [0, 1, 2, 0, 2, 3]) { p.push(...q[i]); uv.push(U[i][0] / 0.12, U[i][1] / 0.12); } };
     quad([[X(0), 2.5, -G], [X(0), 2.5, G], [X(0.85), 2.45, G], [X(0.85), 2.45, -G]], 7.3, 0.85); quad([[X(0.85), 2.45, -G], [X(0.85), 2.45, G], [X(2), 0.13, G], [X(2), 0.13, -G]], 7.3, 2.6); for (const e of [-G, G]) { quad([[X(0), 0.13, e], [X(0.85), 0.13, e], [X(0.85), 2.45, e], [X(0), 2.5, e]], 0.85, 2.35); quad([[X(0.85), 0.13, e], [X(2), 0.13, e], [X(2), 0.13, e], [X(0.85), 2.45, e]], 1.15, 2.35); }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.computeVertexNormals(); b.add(g, net, undefined, flat);
@@ -99,8 +112,10 @@ export function buildSports(root: THREE.Group) {
   const g = b.build('sports'); g.position.set(wx(TRACK.sx), 0, wz(TRACK.sy)); g.rotation.y = TRACK.ry; g.traverse(o => { o.matrixAutoUpdate = true; }); root.add(g);
   // The pictures were made from the earlier model of the ground (another turn, a deeper stand). What they show of it must not be painted
   // onto this one or onto the houses behind it, so while they are laid out the old shapes stand in: ground, stand, canopy, fences.
+  const here = mat4(wx(TRACK.sx), 0, wz(TRACK.sy), TRACK.ry);
   const F0 = mat4(wx(345.5), 0, wz(81), Math.PI / 2 - 0.08), old = (F: THREE.Matrix4, ry: number, x0: number, z0: number, x1: number, z1: number, h: number, y = 0) => { const e = F.clone().multiply(mat4((x0 + x1) / 2, 0, (z0 + z1) / 2)).elements; pictured.push({ x: e[12], z: e[14], w: x1 - x0, h, d: z1 - z0, y, ry }); }, r0 = Math.PI / 2 - 0.08;
-  old(mat4(wx(TRACK.sx), 0, wz(TRACK.sy), TRACK.ry), TRACK.ry, -84, -62, 71, 49, 2.2); old(mat4(wx(TRACK.sx), 0, wz(TRACK.sy), TRACK.ry), TRACK.ry, STAND.x0 - 0.5, STAND.z0 - 0.4, STAND.x1 + 0.5, STAND.z1 + 1.5, 9); old(F0, r0, -62.5, -64.5, 46.5, -43.2, 7.8); old(F0, r0, -34.5, -55.8, 18.5, -43.8, 4.2, 7.4);
+  old(here, TRACK.ry, -84, -62, 71, 49, 2.2); old(here, TRACK.ry, STAND.x0 - 0.5, STAND.z0 - 0.4, STAND.x1 + 0.5, STAND.z1 + 1.5, 9); old(F0, r0, -62.5, -64.5, 46.5, -43.2, 7.8); old(F0, r0, -34.5, -55.8, 18.5, -43.8, 4.2, 7.4);
+  old(here, TRACK.ry, 34.5, -60, 61, -47, 7.5); old(here, TRACK.ry, -59, 47.5, -24, 60, 7.5); old(here, TRACK.ry, -50, -63.5, 6, -44, 8, 6.4); // the ramp roofs and the new canopy
   old(F0, r0, 69.8, -65.5, 70.2, 44.5, 3.6); old(F0, r0, -70.2, -65.5, -69.8, 44.5, 3.6); old(F0, r0, -70, 44.3, 70, 44.7, 3.6);
 }
 
