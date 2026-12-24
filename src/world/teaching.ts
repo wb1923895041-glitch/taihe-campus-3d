@@ -287,7 +287,7 @@ function southHall(b: Batch) {
   }
   for (const [dir, x] of [['w', x0], ['e', x1]] as [Dir, number][]) { const F = plane(dir, x, (z0 + z1) / 2), hs: Hole[] = dir === 'w' ? grid(z1 - z0 - 0.6, 3.6, 1.9, 1.85, 1.05, 0, 3).map((h, i) => i === 0 ? { ...h, y: 0.12, h: 2.78, door: true } : h) : []; H4[dir] = hs; wall(b, F, z1 - z0 - 0.6, 0, H + 0.2, hs, wl); hs.forEach(h => { if (!h.door) slider(b, F, h, 'plaza'); }); if (dir === 'w') { b.add(new THREE.BoxGeometry(z1 - z0 + 1.7, 1.35, 0.1), M.redSign, at(F, 0, H + 0.7, 0.82)); b.add(new THREE.BoxGeometry(z1 - z0 + 0.3, 0.25, 0.8), slabWhite(), at(F, 0, H + 0.02, 0.35), { uv: 'box', uvScale: 2 }); } }
   core('south', L - 1.6, H - 0.2, z1 - z0 - 1.6, mat4(wx((x0 + x1) / 2), H / 2, wz((z0 + z1) / 2)));
-  addHull({ id: 'south', name: '南教学厅', use: 'class', x: wx((x0 + x1) / 2), z: wz((z0 + z1) / 2), ry: 0, w: L, d: z1 - z0, floors: 3, fh: FH, g: 0.12, t: TH, holes: H4, rooms: 's', steps: false, grade: '高三' });
+  addHull({ id: 'south', name: '办公楼', use: 'class', x: wx((x0 + x1) / 2), z: wz((z0 + z1) / 2), ry: 0, w: L, d: z1 - z0, floors: 3, fh: FH, g: 0.12, t: TH, holes: H4, rooms: 's', steps: false, grade: '高三' });
   b.add(new THREE.BoxGeometry(L, 0.14, z1 - z0), M.roofMembrane, mat4(wx((x0 + x1) / 2), H + 0.2, wz((z0 + z1) / 2)), { uv: 'box', uvScale: 4 });
 }
 function noticeBoard(b: Batch, F: THREE.Matrix4) {
