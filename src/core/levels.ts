@@ -41,7 +41,7 @@ export class Levels {
         c.gaps.W.forEach(g => way(g, (v, o) => P(v, o))); c.gaps.C.forEach(g => way(g, (v, o) => P(v, -c.D - o))); c.gaps.A.forEach(g => way(g, (v, o) => P(-o, v))); c.gaps.B.forEach(g => way(g, (v, o) => P(c.L + o, v)));
         // the leaves standing open inside a room (as in shell.ts) are as solid as they look
         if (c.kind !== 'corr' && c.kind !== 'stair' && c.kind !== 'hall') for (const [w, at, lo, hi] of [['W', (v: number, o: number) => P(v, -o), 0, c.L], ['C', (v: number, o: number) => P(v, -c.D + o), 0, c.L], ['A', (v: number, o: number) => P(o, v), -c.D, 0], ['B', (v: number, o: number) => P(c.L - o, v), -c.D, 0]] as ['W' | 'C' | 'A' | 'B', (v: number, o: number) => number[], number, number][])
-          for (const g of c.gaps[w]) if (g.k === 'door' || g.k === 'open' && c.kind === 'class') { const v = g.a - lo < hi - g.b ? g.a + 0.03 : g.b - 0.03; S.segs.push([...at(v, 0.03), ...at(v, g.b - g.a)]); }
+          for (const g of c.gaps[w]) if (g.k === 'door' || g.k === 'open' && (c.kind === 'class' || c.hull.id === 'mainN')) { const v = g.a - lo < hi - g.b ? g.a + 0.03 : g.b - 0.03; S.segs.push([...at(v, 0.03), ...at(v, g.b - g.a)]); }
         if (c.kind === 'stair') { const s = stairOf(plan, c), L = (x0: number, z0: number, x1: number, z1: number) => [...P(x0, z0), ...P(x1, z1)];
           if (!c.top || c.f) S.segs.push(L(s.mid, s.foot, s.mid, s.land)); // the handrail between the flights
           if (c.top && c.f) S.segs.push(L(0, s.foot, s.mid, s.foot));      // guard rail where no flight goes on up

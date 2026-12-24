@@ -7,14 +7,22 @@ import { hedgeMaterial } from './vegetation';
 
 /* Clipped box hedges and balls: a dark dense core, and on it, where the visitor is near, thousands of small leafy sprigs. */
 type Clip = { m: THREE.Matrix4; w: number; h: number; d: number; ball: boolean };
+/** no hedge is clipped quite true: how far the leaves stand out at a spot */
+const uneven = (x: number, y: number, z: number) => 0.55 * Math.sin(x * 2.3 + z * 1.1) * Math.sin(z * 2.7 - y * 1.9) + 0.45 * Math.sin(x * 5.9 - y * 4.3) * Math.sin(z * 6.7 + x * 1.3 + y * 3.1);
 export class Hedges {
   private list: Clip[] = []; private chunks: { mesh: THREE.InstancedMesh; at: THREE.Vector3 }[] = []; private core = hedgeMaterial();
-  constructor(private b: Batch) { (this.core as THREE.MeshStandardMaterial).color.set(0xb4bca4); }
+  constructor(private b: Batch) {
+    const m = this.core as THREE.MeshStandardMaterial, prev = (m as any).onBeforeCompile; m.color.set(0xf2dfa6);
+    // where the sprigs thin out with distance the core takes over their brightness, so a hedge does not turn into a dark lump
+    (m as any).onBeforeCompile = (sh: any, r: any) => { prev(sh, r); sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb *= 1.0 + 1.5 * smoothstep(9.0, 36.0, length(vViewPosition));'); };
+    (m as any).customProgramCacheKey = () => '|snow|hedgecore';
+  }
   box(x: number, z: number, w: number, h: number, d: number, ry: number, y = 0) {
     const g = new THREE.BoxGeometry(w - 0.06, h - 0.03, d - 0.06, 2, 2, Math.max(2, Math.round(d / 0.5))), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const e = (p.getY(i) > h * 0.3 ? 0.93 : 1); p.setX(i, p.getX(i) * e); } g.computeVertexNormals();
     this.b.add(g, this.core, mat4(x, y + h / 2, z, ry), { uv: 'box', uvScale: 1.1 }); this.list.push({ m: mat4(x, y + h / 2, z, ry), w, h, d, ball: false });
   }
-  ball(x: number, y: number, z: number, r: number) { this.b.add(new THREE.SphereGeometry(1, 24, 16), this.core, mat4(x, y, z, x * 7, r * 0.96, r * 0.82, r * 0.96), { uv: 'box', uvScale: 1.1 }); this.list.push({ m: mat4(x, y, z), w: r, h: r * 0.86, d: r, ball: true }); }
+  ball(x: number, y: number, z: number, r: number) { const s = new THREE.SphereGeometry(1, 24, 16), a = s.attributes.position; for (let i = 0; i < a.count; i++) { const k = 1 + 0.07 * uneven(a.getX(i) * 1.1 + x, a.getY(i), a.getZ(i) * 1.1 + z); a.setXYZ(i, a.getX(i) * k, a.getY(i) * k, a.getZ(i) * k); } s.computeVertexNormals();
+    this.b.add(s, this.core, mat4(x, y, z, x * 7, r * 0.96, r * 0.82, r * 0.96), { uv: 'box', uvScale: 1.1 }); this.list.push({ m: mat4(x, y, z), w: r, h: r * 0.86, d: r, ball: true }); }
   build(root: THREE.Group) {
     let s = 11; const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647), cells = new Map<string, number[]>(), n = new THREE.Vector3(), p = new THREE.Vector3(), C = 16;
     for (const c of this.list) {
@@ -27,14 +35,14 @@ export class Hedges {
     }
     const tex = T.leaves('hedge', ['#2e5a24', '#3b6c2c', '#24481c', '#4a7a34', '#1d3a16'], 'small', 1.4).map, mat = std({ map: tex, alphaTest: 0.42, side: THREE.DoubleSide, roughness: 0.8, color: 0xffffff, snow: 0.9 }), prev = (mat as any).onBeforeCompile;
     (mat as any).onBeforeCompile = (sh: any, r: any) => { prev(sh, r); Object.assign(sh.uniforms, { uLeafSun: leafSun, uSnow: leafSnow }); sh.vertexShader = 'attribute vec3 face; varying vec3 vFace; varying float vTone;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
-        vFace = face; vTone = 1.15 + 0.75 * fract(sin(dot(instanceMatrix[3].xz, vec2(12.9, 78.2))) * 43758.5); transformed *= 1.0 - smoothstep(34.0, 46.0, distance(instanceMatrix[3].xyz, cameraPosition));`);
-      sh.fragmentShader = 'uniform vec3 uLeafSun; varying vec3 vFace; varying float vTone;\n' + sh.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb *= vTone;').replace('#include <dithering_fragment>', '#include <dithering_fragment>\ngl_FragColor.a = 0.40 + 0.15 * (dot(normalize(vFace), uLeafSun) + 1.0);'); };
+        vFace = face; float hh = fract(sin(dot(instanceMatrix[3].xz, vec2(12.9, 78.2))) * 43758.5); vTone = 1.55 + 1.5 * hh * hh + 0.4 * sin(instanceMatrix[3].x * 1.7) * sin(instanceMatrix[3].z * 1.9); transformed *= 1.0 - smoothstep(34.0, 46.0, distance(instanceMatrix[3].xyz, cameraPosition));`);
+      sh.fragmentShader = 'uniform vec3 uLeafSun; varying vec3 vFace; varying float vTone;\n' + sh.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb *= vTone * vec3(0.90 + 0.10 * vTone, 1.0, 0.80); { vec2 tz = vec2(textureSize(map, 0)), dx = dFdx(vMapUv) * tz, dy = dFdy(vMapUv) * tz; diffuseColor.a *= 1.0 + 0.22 * max(0.0, 0.5 * log2(max(dot(dx, dx), dot(dy, dy)))); }').replace('#include <dithering_fragment>', '#include <dithering_fragment>\ngl_FragColor.a = 0.40 + 0.15 * (clamp(dot(normalize(vFace), uLeafSun) + (vTone - 2.0) * 0.45, -1.0, 1.0) + 1.0);'); };
     (mat as any).customProgramCacheKey = () => '|snow|hedge';
     const card = new THREE.PlaneGeometry(0.2, 0.2, 2, 1), cp = card.attributes.position; for (let i = 0; i < cp.count; i++) cp.setZ(i, -Math.abs(cp.getX(i)) * 0.4);
     const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), Z = new THREE.Vector3(0, 0, 1), sc = new THREE.Vector3(), R = new THREE.Quaternion(), t = new THREE.Vector3();
     for (const [key, l] of cells) {
       const c = l.length / 6, g = card.clone(), mesh = new THREE.InstancedMesh(g, mat, c), face = new Float32Array(c * 3);
-      for (let i = 0; i < c; i++) { n.set(l[i * 6 + 3], l[i * 6 + 4], l[i * 6 + 5]); t.copy(n).add(new THREE.Vector3(rnd() - 0.5, rnd() - 0.35, rnd() - 0.5).multiplyScalar(1.15)).normalize(); Q.setFromUnitVectors(Z, t).multiply(R.setFromAxisAngle(Z, rnd() * 6.283)); p.set(l[i * 6], l[i * 6 + 1], l[i * 6 + 2]).addScaledVector(n, rnd() * 0.035 - 0.01); mesh.setMatrixAt(i, M.compose(p, Q, sc.setScalar(0.65 + rnd() * 0.5))); face.set([n.x, n.y, n.z], i * 3); }
+      for (let i = 0; i < c; i++) { n.set(l[i * 6 + 3], l[i * 6 + 4], l[i * 6 + 5]); t.copy(n).add(new THREE.Vector3(rnd() - 0.5, rnd() - 0.35, rnd() - 0.5).multiplyScalar(1.15)).normalize(); Q.setFromUnitVectors(Z, t).multiply(R.setFromAxisAngle(Z, rnd() * 6.283)); p.set(l[i * 6], l[i * 6 + 1], l[i * 6 + 2]).addScaledVector(n, rnd() * rnd() * 0.075 - 0.01 + 0.022 * uneven(l[i * 6], l[i * 6 + 1], l[i * 6 + 2])); mesh.setMatrixAt(i, M.compose(p, Q, sc.setScalar(0.65 + rnd() * 0.5))); face.set([n.x, n.y, n.z], i * 3); }
       g.setAttribute('face', new THREE.InstancedBufferAttribute(face, 3)); mesh.castShadow = false; mesh.receiveShadow = true; mesh.name = 'grass'; mesh.computeBoundingSphere(); const [i, j] = key.split(',').map(Number); this.chunks.push({ mesh, at: new THREE.Vector3((i + 0.5) * C, 0, (j + 0.5) * C) }); mesh.visible = false; root.add(mesh);
     }
   }

@@ -32,22 +32,25 @@ export class Ride {
     // an e-bike turns by a steady 75° a second at most, however fast it goes; the bars come back quicker than they turn in
     const want = p.steer * (this.car ? 0.62 / (1 + (Math.abs(v) / 8.5) ** 1.6) : Math.min(0.6, Math.atan(1.25 * 1.3 / Math.max(0.5, Math.abs(v))))); this.wheel += (want - this.wheel) * Math.min(1, dt * (this.car ? 7 : Math.abs(want) < Math.abs(this.wheel) || want * this.wheel < 0 ? 11 : 5.5));
     const base = this.car ? 2.72 : 1.25, n = Math.max(1, Math.ceil(Math.abs(v) * dt / 0.16)), h = dt / n;
+    // slow with its nose to something: it first turns until there is room to go on, instead of nudging the same spot
+    const side = Math.sign(p.steer * (p.go || 1)) || this.aside, jam = p.go !== 0 && !p.stop && v * p.go >= 0 && Math.abs(v) < 0.9 && !this.yielding && !this.room(b.yaw, Math.sign(p.go)); if (jam) this.free(dt, p);
     for (let i = 0; i < n && v; i++) {
       const yaw = b.yaw + v / base * Math.tan(this.wheel) * h, x = b.pos.x + Math.sin(yaw) * v * h, z = b.pos.z + Math.cos(yaw) * v * h;
       if (this.fits(x, z, yaw)) { b.pos.x = x; b.pos.z = z; b.yaw = yaw; continue; }
       // along a wall it scrapes and turns away, head-on it stops
-      let ok = false; for (const a of [0.12, -0.12, 0.3, -0.3, 0.55, -0.55]) { const y2 = b.yaw + a * 0.35, w = v * Math.cos(a) * h, x2 = b.pos.x + Math.sin(b.yaw + a) * w, z2 = b.pos.z + Math.cos(b.yaw + a) * w; if (!this.fits(x2, z2, y2)) continue; b.pos.x = x2; b.pos.z = z2; b.yaw = y2; v *= 1 - Math.min(0.5, Math.abs(a) * 0.35); ok = true; break; }
-      if (!ok) { if (Math.abs(v) > 1.2) this.bump = Math.abs(v); else if (p.go) this.free(dt, p); v = Math.abs(v) > 1.5 ? -v * 0.18 : 0; break; }
+      let ok = false; for (const q of [0.12, -0.12, 0.3, -0.3, 0.55, -0.55]) { const a = q * side; const y2 = b.yaw + a * 0.35, w = v * Math.cos(a) * h, x2 = b.pos.x + Math.sin(b.yaw + a) * w, z2 = b.pos.z + Math.cos(b.yaw + a) * w; if (!this.fits(x2, z2, y2)) continue; b.pos.x = x2; b.pos.z = z2; b.yaw = y2; v *= 1 - Math.min(0.5, Math.abs(a) * 0.35); ok = true; break; }
+      if (!ok) { if (Math.abs(v) > 1.2) this.bump = Math.abs(v); else if (p.go && !jam) this.free(dt, p); v = Math.abs(v) > 1.5 ? -v * 0.18 : 0; break; }
     }
     this.v = v; this.others();
     b.roll += this.v * dt; b.brake += ((p.stop || p.go * this.v < 0 || this.yielding ? 1 : 0) - b.brake) * Math.min(1, dt * 10); b.v = this.v; b.yaw = Math.atan2(Math.sin(b.yaw), Math.cos(b.yaw));
     const y = Math.max(0.012, this.people.ground(b.pos.x, b.pos.z, 0.4), this.car ? 0 : bridgeDeck(b.pos.x, b.pos.z) ?? 0); b.pos.y += (y - b.pos.y) * Math.min(1, dt * 12);
   }
+  /** a metre free that way */
+  private room(yaw: number, dir: number) { const b = this.body; for (const d of [0.25, 0.6, 1]) if (!this.fits(b.pos.x + Math.sin(yaw) * d * dir, b.pos.z + Math.cos(yaw) * d * dir, yaw)) return false; return true; }
   /** wedged in or up against something: it turns on the spot to the nearest heading with room ahead, on the side one steers to if any */
   private free(dt: number, p: Pedals) {
     const b = this.body, dir = Math.sign(p.go), side = Math.sign(p.steer * p.go) || this.aside, turn = dt * 1.8;
-    const room = (yaw: number) => { for (const d of [0.25, 0.6, 1]) if (!this.fits(b.pos.x + Math.sin(yaw) * d * dir, b.pos.z + Math.cos(yaw) * d * dir, yaw)) return false; return true; };
-    for (let a = 0.1; a < 1.7; a += 0.1) for (const s of p.steer ? [side] : [side, -side]) if (room(b.yaw + a * s)) {
+    for (const [to, sides] of [[1.7, p.steer ? [side] : [side, -side]], [3.1, [side, -side]]] as [number, number[]][]) for (let a = 0.1; a < to; a += 0.1) for (const s of sides) if (this.room(b.yaw + a * s, dir)) {
       this.aside = s; const yaw = b.yaw + s * Math.min(a, turn); if (this.fits(b.pos.x, b.pos.z, yaw)) { b.yaw = yaw; return; }
       // its ends touch while turning: shuffled aside or back a little
       const f = Math.sin(b.yaw), c = Math.cos(b.yaw), step = dt * 0.8;

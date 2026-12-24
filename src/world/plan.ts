@@ -4,7 +4,7 @@ import { HULLS, SIDES, type Hull, type Hole, type Side } from './hulls';
 
 /* Floor plans. Outer walls, storeys and every window come from the building (hulls.ts); how the space between is divided
    is a usual school plan (rooms along a corridor, stairs at the ends), not a survey of the real rooms. */
-export type Kind = 'class' | 'lab' | 'office' | 'strip' | 'meeting' | 'store' | 'wc' | 'dorm' | 'shed' | 'corr' | 'hall' | 'stair' | 'gallery';
+export type Kind = 'class' | 'lab' | 'office' | 'strip' | 'meeting' | 'store' | 'read' | 'art' | 'wc' | 'dorm' | 'shed' | 'corr' | 'hall' | 'stair' | 'gallery';
 export type Gap = { a: number; b: number; y0: number; y1: number; k: 'win' | 'pane' | 'door' | 'open'; /** goes through an outer wall */ outer?: boolean };
 /** A cell in its own frame: x 0..L, z 0..-D (0 is the window side, -D the door side), y 0..H */
 export type Cell = {
@@ -19,8 +19,8 @@ export type Plan = { hull: Hull; frame: THREE.Matrix4; inv: THREE.Matrix4; floor
 const EXT = 0.04, HALF = 0.1; // lining of the outer wall; half an inner wall
 const TURN: Record<Side, number> = { s: 0, e: Math.PI / 2, n: Math.PI, w: -Math.PI / 2 };
 /** Buildings whose porch is modelled by hand (campus.ts): where its floor ends and how its steps run down. */
-const STEPS: Record<string, number[][]> = { mainS: [[3.4, 0.65]], kejiE: [[4.7, 0.46], [6.2, 0]], kejiS: [[3.3, 0.6], [3.65, 0.45], [4.9, 0.45], [6.4, 0]], zonghe: [[4.4, 0.6], [5.84, 0]] };
-const NAMES: Partial<Record<Kind, string[]>> = { office: ['教师办公室'], strip: ['教师办公室', '备课室', '年级组办公室'], meeting: ['会议室', '研讨室', '备课室'], store: ['器材室', '资料室', '保管室'], dorm: ['宿舍'], shed: ['活动室'] };
+const STEPS: Record<string, number[][]> = { mainS: [[3.4, 0.65]], mainN: [[3.4, 0.65]], kejiE: [[4.7, 0.46], [6.2, 0]], kejiS: [[3.3, 0.6], [3.65, 0.45], [4.9, 0.45], [6.4, 0]], zonghe: [[4.4, 0.6], [5.84, 0]] };
+const NAMES: Partial<Record<Kind, string[]>> = { office: ['教师办公室'], strip: ['教师办公室', '备课室', '年级组办公室'], meeting: ['会议室', '研讨室', '备课室'], store: ['器材室', '资料室', '保管室'], dorm: ['宿舍'], shed: ['活动室'], read: ['图书阅览室'], art: ['书法教室', '美术教室'] };
 /** 综合楼: offices on the two lower storeys, above them rooms every class comes to. Which is where is made up. */
 const SHARED = ['多媒体教室', '录播教室', '语音教室', '选修课教室', '竞赛辅导室', '自习室'], upstairs = (h: Hull, f: number, far: boolean) => h.id === 'zonghe' && (f > 1 || (f === 1 && far));
 const ROMAN = ['一', '二', '三', '四', '五', '六'];
@@ -97,9 +97,12 @@ export function makePlan(h: Hull): Plan {
         const st = add('stair', a, b, zc0, zc1, false, { light: [0.1, 0, 1] })!, back = taken.filter(q => q[0] < b && q[2] > a && q[1] < zc0).reduce((m, q) => Math.max(m, q[3] + 0.04), Z0), hall = add('hall', a, b, back, zc0 - 0.2, false, { light: [0.5, 0, 1] })!; join(st, hall, a + 0.15, b - 0.15, 'open', 0, H - 0.25);
         const g = { a: Math.max(zc0 - 0.34 - 2.4, back + 0.02), b: zc0 - 0.34 - 0.2 }; if (f && back === Z0) (e ? hall.gaps.A : hall.gaps.B).push({ a: -8.93 - hall.z1, b: -7.47 - hall.z1, y0: f * h.fh + 1 - y, y1: f * h.fh + 2.48 - y, k: 'win', outer: true }); join(hall, { ...gal, x0: e ? -99 : b + 1, x1: e ? a - 1 : 99, z0: Z0, z1: zc0 } as Cell, g.a, g.b, 'open', 0, 2.5, true); (e ? gal.gaps.B : gal.gaps.A).push({ a: g.a - gal.z1, b: g.b - gal.z1, y0: 0, y1: 2.5, k: 'open', outer: true });
       }
+    } else if (h.id === 'mainN') { // 教学楼主楼 north of the passage: two rooms with their doors on it and one behind each; what they are for is a guess
+      const zm = Z1 - 5.1, put = (k: Kind, a: number, b: number, z0: number, z1: number, n: string) => { const c = add(k, a, b, z0, z1)!; c.name = c.board = n; return c; };
+      for (const [a, b, k, n, m] of [[X0, -0.1, 'strip', '值班室', '值班休息室'], [0.1, X1, 'store', '保管室', '器材室']] as [number, number, Kind, string, string][]) join(put(k, a, b, zm, Z1, n), put(k === 'strip' ? 'dorm' : 'store', a, b, Z0, zm - 0.2, m), a + 0.5, a + 1.4, 'door');
     } else if (h.use === 'main') { // 教学楼主楼 south of the passage: entrance hall, above it a classroom beside the void; stairs at the south-west corner. The division is a guess, no plan is known
       const XR = 4.94; /* the south-east block stands in the last metre */ const zv = -lz / 2 + 4.4 + h.t + EXT, z = [f ? zv : Z0, 0.3, 0.5, 2.9, 3.1, Z1], corr = add('corr', X0, XR, z[2], z[3], false, { light: [0.3, 0.2, 1] })!, st = add('stair', X0, -1.87, z[4], z[5], false, { light: [0.7, 0.2, 1] })!; join(st, corr, X0 + 0.12, -1.99, 'open', 0, H - 0.3);
-      if (!f) { const s = add('hall', X0, XR, z[0], z[1], true, { light: [0.9, 0.4, 1] })!; join(s, corr, X0 + 1.2, XR - 1.2, 'open', 0, H - 0.3); }
+      if (!f) { const s = add('hall', X0, XR, z[0], z[1], true, { light: [1.4, 0.5, 1.35] })!; join(s, corr, X0 + 1.2, XR - 1.2, 'open', 0, H - 0.3); }
       else { const c = add('class', X0, XR, z[0], z[1], true)!; label(c, 1); // the blackboard hangs on the east wall
         if (f > 1 && f < 5) c.gaps.W.push({ a: c.x1 - 0.88, b: c.x1 + 0.88, y0: f * h.fh + 0.95 - y, y1: f * h.fh + 2.48 - y, k: 'win', outer: true });
         const at = (s: number, e: number) => [c.x1 - e, c.x1 - s] as [number, number]; join(c, corr, ...at(0.45, 1.45), 'door'); join(c, corr, ...at(c.L - 1.45, c.L - 0.45), 'door'); for (const [s, e] of [[2.4, 4.4], [5.6, 7.6]]) join(c, corr, ...at(s, e), 'pane', 1.25, 2.5); }
@@ -136,8 +139,8 @@ export function makePlan(h: Hull): Plan {
           const lit = glass(f, i); let run = 1; while (i + run < n && !T[i + run] && glass(f, i + run) === lit) run++;
           const want = !lit ? 2 : h.use === 'dorm' ? 1 : h.use === 'lab' && depth > 6.8 ? 4 : 3; let take = Math.min(want, run); if (lit && run === 4 && want === 3 && (h.use !== 'class' || depth < 5.95)) take = 2; if (want === 4 && run === 5) take = 3; if (want === 4 && take === 4 && B(i + 3) - A(i) < 11.4) take = 3;
           const L = B(i + take - 1) - A(i), K: Kind = !lit ? 'store' : h.use === 'dorm' ? 'dorm' : depth > 5.95 ? (h.use === 'lab' && L > 11.4 ? 'lab' : h.use === 'class' && L > 9.2 ? 'class' : L > 9.2 && upstairs(h, f, far) ? 'class' : L > 8.9 ? 'office' : L > 5.5 ? 'meeting' : 'store') : L > 8.9 ? 'strip' : L > 5.5 && depth > 3.2 ? 'meeting' : 'store';
-          const c1 = add(K, A(i), B(i + take - 1), z0, z1, far); label(c1, ++no); if (c1) {
-            const big = K === 'class' || K === 'lab' || K === 'office', from = far ? c1.x1 : c1.x0, dir = far ? -1 : 1, at = (s: number, e: number) => [Math.min(from + dir * s, from + dir * e), Math.max(from + dir * s, from + dir * e)] as [number, number], l = c1.L;
+          const K2: Kind = h.id !== 'zonghe' ? K : f === 0 && K === 'office' ? 'read' : f > 1 && K === 'meeting' ? 'art' : K, c1 = add(K2, A(i), B(i + take - 1), z0, z1, far); label(c1, ++no); if (c1) {
+            const big = K === 'class' || K === 'lab' || K2 === 'office', from = far ? c1.x1 : c1.x0, dir = far ? -1 : 1, at = (s: number, e: number) => [Math.min(from + dir * s, from + dir * e), Math.max(from + dir * s, from + dir * e)] as [number, number], l = c1.L;
             if (big) { join(c1, way, ...(K === 'office' ? at(0.95, 1.95) : at(0.45, 1.45)), 'door'); /* a tall plant stands in the first corner of an office */ if (K !== 'office') join(c1, way, ...at(l - 1.45, l - 0.45), 'door'); const wins: [number, number][] = K === 'office' ? [[2.7, 5.4]] : K === 'lab' ? [[2.4, 4.6]] : [[2.4, 4.4], [5.6, 7.6]]; for (const [s, e] of wins) join(c1, way, ...at(s, e), 'pane', 1.25, 2.5); }
             else join(c1, way, ...at(0.35, Math.min(1.3, l - 0.3)), 'door');
           }

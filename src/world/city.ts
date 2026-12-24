@@ -4,6 +4,7 @@ import { std, globalUniforms } from '../core/materials';
 import { seed, rand, rr, pick, T } from '../core/textures';
 import { tower, bmats, building, hipRoof, towerDetail } from './buildings';
 import { CAMPUS_POLY, wx, wz } from './layout';
+import { StreetFronts } from './shops';
 
 /**
  * Surrounding 太和县城, traced from the satellite mosaic: high-rise compounds to the
@@ -25,6 +26,14 @@ const MID: [number, number, number, number, number, string][] = [
   [226, 186, 262, 206, 4, 'cityD'], [268, 234, 321, 245.5, 6, 'cityA'], [326, 232, 348, 245, 3, 'cityB'], [350, 224, 395, 237, 6, 'cityA'], [326, 200, 392, 212, 5, 'cityC'],
   [340, 170, 378, 181, 3, 'cityB'], [382, 166, 398, 176, 2, 'cityD'], [82, 246, 110, 259, 3, 'cityD'], [52, 245, 78, 257, 3, 'cityD'],
 ];
+
+/** Streets whose houses have shops: centre line, how far a front may stand from it, height of the pavement before it. Roads as laid in site.ts. */
+const STREETS: [[number, number][], number, number][] = [
+  [[[14, -260], [14, 640]], 26, 0.1], [[[413, -400], [410, 60], [406, 200], [402, 262], [401, 328], [368, 352], [363, 440], [356, 520], [350, 760]], 22, 0.05],
+  [[[24, 409], [180, 427], [356, 445], [700, 474]], 22, 0.05], [[[24, 160], [156, 160]], 14, 0.05], [[[406, 200], [600, 200]], 14, 0.05], [[[411, 40], [600, 40]], 14, 0.05], [[[-6, 300], [-160, 300]], 14, 0.05], [[[-6, 60], [-160, 60]], 14, 0.05],
+];
+/** x of the middle of 观音堂街 north of its bend. */
+const eastRoad = (y: number) => y < 60 ? 413 - (y + 400) * 3 / 460 : y < 200 ? 410 - (y - 60) * 4 / 140 : y < 262 ? 406 - (y - 200) * 4 / 62 : 402 - (y - 262) / 66;
 
 const KEEP_OUT: Box[] = [
   [-9, -2000, 33, 2000],        // 国泰路
@@ -67,7 +76,7 @@ export function buildCity(root: THREE.Group) {
     sh.fragmentShader = sh.fragmentShader.replace('#include <fog_fragment>', '#include <fog_fragment>\n#ifdef USE_FOG\n gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, 0.3);\n#endif');
   };
   sil.customProgramCacheKey = () => 'silhouette';
-  const PAL = [0xd8cfbd, 0xcbb597, 0xb9bcbc, 0xe2dccd, 0xb98d73, 0xc9c2b4, 0xd6c3a2, 0xa9adab].map((hex, i) => {
+  const PAL = [0xc9bfaa, 0xbfa27c, 0xa3a8a8, 0xd2cbb9, 0xa56f55, 0xb7afa0, 0xcdb084, 0x8f9795].map((hex, i) => {
     const m = new THREE.MeshStandardMaterial({ color: hex, roughness: 0.92, envMapIntensity: 1 });
     m.name = 'city_' + i;
     m.onBeforeCompile = (sh) => {
@@ -117,36 +126,42 @@ export function buildCity(root: THREE.Group) {
         }`)
         .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.25, cityGlass);')
         .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += cityLit * 1.05;')
-        .replace('#include <fog_fragment>', '#include <fog_fragment>\n#ifdef USE_FOG\n gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, 0.1);\n#endif');
+        .replace('#include <fog_fragment>', '#include <fog_fragment>\n#ifdef USE_FOG\n gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, 0.03);\n#endif');
     };
     m.customProgramCacheKey = () => 'citywin2';
     return m;
   });
   const silTop = sil.clone(); silTop.color.set(0x9aa1a7); silTop.onBeforeCompile = sil.onBeforeCompile; silTop.customProgramCacheKey = () => 'silhouette';
-  const put = (bx: Box, floors: number, style: string, _roofKind?: 'blue' | 'red' | 'grey' | 'flat') => {
+  const fronts = new StreetFronts(near), houses: [Box, number, number][] = [], ledge = std({ color: 0xa39e94, roughness: 0.9 });
+  const put = (bx: Box, floors: number, style: string, _roofKind?: 'blue' | 'red' | 'grey' | 'flat', resi = style !== 'shop') => {
     placed.push(bx);
     const [sx0, sy0, sx1, sy1] = bx;
     const x = wx((sx0 + sx1) / 2), z = wz((sy0 + sy1) / 2), w = sx1 - sx0, d = sy1 - sy0;
     const H = floors * (style === 'shop' ? 4 : 3);
     const target = Math.hypot(x, z) > 560 ? far : near;
     target.add(new THREE.BoxGeometry(w, H, d), pick(PAL), mat4(x, H / 2, z));
-    target.add(new THREE.BoxGeometry(w + 0.4, 0.8, d + 0.4), silTop, mat4(x, H + 0.4, z), { cast: false });
+    if (target === near) houses.push([bx, floors, H]);
+    target.add(new THREE.BoxGeometry(w + 0.4, 0.8, d + 0.4), target === near ? ledge : silTop, mat4(x, H + 0.4, z), { cast: false });
     if (floors > 10) target.add(new THREE.BoxGeometry(w * 0.4, 3.6, d * 0.45), silTop, mat4(x, H + 1.8, z), { cast: false });
     if (target !== near) return;
     // pitched blue steel / red tile roofs on the old low-rise town, as in the aerial footage
     if (_roofKind && _roofKind !== 'flat' && floors <= 5) hipRoof(near, roofs[_roofKind], x, H + 0.8, z, w + 0.6, d + 0.6, Math.min(w, d) * 0.22);
-    else towerDetail(near, x, z, w, d, floors, style === 'shop' ? 4 : 3, style !== 'shop', 0);
-    if (style === 'shop') { // shopfront awnings and signboards
-      const sign = std({ color: pick([0xb3140e, 0x1d4f9a, 0xe8b020, 0x2a7a3a]), roughness: 0.5, snow: 0 });
-      near.add(new THREE.BoxGeometry(w - 0.6, 0.9, 0.12), sign, mat4(x, 4.6, z + d / 2 + 0.1), { cast: false });
-      near.add(new THREE.BoxGeometry(w - 0.6, 0.06, 1.4), M.darkRail, mat4(x, 3.6, z + d / 2 + 0.7, 0, 1, 1, 1, 0.12), { cast: false });
-    }
+    else towerDetail(near, x, z, w, d, floors, style === 'shop' ? 4 : 3, resi, 0);
   };
 
   for (const [a, b2, c, d, f] of HIGH) put([a, b2, c, d], f, pick(['cityA', 'cityA', 'cityC']));
   for (const [a, b2, c, d, f, st] of MID) put([a, b2, c, d], f, st, f <= 3 ? pick(['blue', 'grey']) : 'flat');
   // east six-storey slabs (rows E–W)
   for (let y = 20; y <= 320; y += 44) for (const [x0, x1] of [[423, 466], [471, 512]]) if (!hit([x0, y - 6, x1, y + 6])) put([x0, y - 6, x1, y + 6], 6, pick(['cityA', 'cityD']), 'flat');
+  // the row of houses on the west side of 国泰路, facing the school: joined blocks of differing height with a lane now and then
+  for (let y = -240; y < 620;) {
+    const run = 1 + Math.floor(rand() * 3);
+    for (let i = 0; i < run; i++) { const w = rr(13, 30), bx: Box = [-10 - rr(11, 14), y, -10 - (rand() < 0.25 ? rr(0.4, 1.2) : 0), y + w]; if (!hit(bx, 0)) put(bx, pick([2, 3, 4, 4, 5, 5, 6, 6, 7]), 'cityA', pick(['flat', 'flat', 'flat', 'blue', 'red']), i === run - 1); y += w; }
+    y += rr(3.5, 6);
+  }
+  // low shops between the gable ends along 观音堂街
+  for (let y = -200; y < 322;) { const w = rr(9, 22), x0 = Math.max(eastRoad(y), eastRoad(y + w)) + 9.6, bx: Box = [x0, y, 422.6, y + w]; if (![[193, 207], [33, 47]].some(k => y < k[1] && y + w > k[0])) put(bx, pick([1, 1, 2, 2, 3]), 'cityB', pick(['flat', 'flat', 'blue', 'red']), false); y += w + (rand() < 0.3 ? rr(2.5, 5) : 0); }
+  for (let y = 374; y < 430;) { const w = rr(10, 18), bx: Box = [374, y, 385, y + w]; if (!hit(bx, 0)) put(bx, pick([2, 3, 3]), 'cityB', pick(['flat', 'red']), false); y += w; }
   // dense low-rise fill: south, south-east, south-west, beyond the tile
   // dense fill laid out in rows of blocks separated by narrow lanes, like the old town
   const fill = (area: Box, _n: number, fl: [number, number], styles: string[], roofsP: ('blue' | 'red' | 'grey' | 'flat')[], occ = 0.86) => {
@@ -192,6 +207,16 @@ export function buildCity(root: THREE.Group) {
     const a = rand() * Math.PI * 2, r = rr(1100, 1900);
     const w = rr(20, 50), h = rr(20, 90);
     far.add(new THREE.BoxGeometry(w, h, rr(15, 30)), hazeMat, mat4(Math.cos(a) * r, h / 2, Math.sin(a) * r, rand() * 3), { cast: false });
+  }
+  // every face that looks on a street within reach, with nothing standing in between, gets its shops
+  for (const [bx, floors] of houses) {
+    const cx = (bx[0] + bx[2]) / 2, cy = (bx[1] + bx[3]) / 2;
+    for (const [nx, ny] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const fx = nx ? (nx > 0 ? bx[2] : bx[0]) : cx, fy = ny ? (ny > 0 ? bx[3] : bx[1]) : cy, len = nx ? bx[3] - bx[1] : bx[2] - bx[0]; if (len < 5) continue;
+      const st = STREETS.find(([p, reach]) => p.some((a, i) => { const e = p[i + 1]; if (!e) return false; const dx = e[0] - a[0], dy = e[1] - a[1], t = ((fx - a[0]) * dx + (fy - a[1]) * dy) / (dx * dx + dy * dy); if (t < 0 || t > 1) return false; const vx = a[0] + dx * t - fx, vy = a[1] + dy * t - fy, l = Math.hypot(vx, vy); return l < reach && (vx * nx + vy * ny) / l > 0.85; }));
+      if (!st || [1.5, 4, 7].some(o => placed.some(q => fx + nx * o > q[0] && fx + nx * o < q[2] && fy + ny * o > q[1] && fy + ny * o < q[3]))) continue;
+      fronts.face(wx(fx), wz(fy), Math.atan2(nx, ny), len, floors, st[2]);
+    }
   }
   const nearG = near.build('city-near'), farG = far.build('city-far');
   farG.traverse(o => { (o as THREE.Mesh).castShadow = false; });

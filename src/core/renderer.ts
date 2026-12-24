@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { DepthRenderPass, FlakePass, PhotoPass, SettlePass } from './photoproject';
 import { LivePass } from './live';
+import { PHONE } from './lite';
 import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
@@ -42,7 +43,7 @@ const GradeShader = {
 export type Quality = 'high' | 'medium';
 /** the player's choice in the game: by itself, always light, always fine */
 export type PlayLook = 'auto' | 'smooth' | 'fine';
-const FLOOR = 0.5;
+const FLOOR = 0.5, KEPT = PHONE ? 'taihe.quality.phone' : 'taihe.quality';
 
 export class Renderer {
   renderer: THREE.WebGLRenderer;
@@ -67,8 +68,8 @@ export class Renderer {
     r.shadowMap.type = THREE.PCFSoftShadowMap;
     container.appendChild(r.domElement);
     this.renderer = r;
-    const gpuTier = (r.capabilities.maxTextureSize >= 16384) ? 'high' : 'medium';
-    this.quality = (localStorage.getItem('taihe.quality') as Quality) || gpuTier;
+    const gpuTier = PHONE ? 'medium' : (r.capabilities.maxTextureSize >= 16384) ? 'high' : 'medium';
+    this.quality = (localStorage.getItem(KEPT) as Quality) || gpuTier;
 
     const w = container.clientWidth, h = container.clientHeight;
     this.composer = new EffectComposer(r);
@@ -110,7 +111,7 @@ export class Renderer {
   get plain() { return this.quality !== 'high' || (this.brisk && (this.play === 'smooth' || (this.play === 'auto' && this.lean))); }
   setBrisk(on: boolean) { if (this.brisk === on) return; this.brisk = on; this.renew(); }
   setPlay(p: PlayLook) { this.play = p; localStorage.setItem('taihe.play', p); this.renew(); }
-  private renew() { this.give = 1; this.lean = false; this.tried = []; this.done = false; this.paces = []; this.slow = 0; if (this.brisk && this.play === 'auto') { const g = +(localStorage.getItem('taihe.give') ?? 1) / 0.85; /* one step better than last time: a passing slowness is not held against the machine */ if (g < 1) { this.give = Math.max(FLOOR, g); this.lean = true; } } this.applyQuality(); }
+  private renew() { this.give = 1; this.lean = false; this.tried = []; this.done = false; this.paces = []; this.slow = 0; if (this.brisk && this.play === 'auto') { const g = +(localStorage.getItem('taihe.give') ?? 1) / 0.85; /* one step better than last time: a passing slowness is not held against the machine */ if (g < 1) { this.give = Math.max(FLOOR, g); this.lean = true; } if (PHONE) this.lean = true; } this.applyQuality(); }
   private keepUp() { // called with 45 pictures' worth of times
     const l = this.paces.sort((a, b) => a - b).slice(0, 41), ms = l.reduce((a, b) => a + b, 0) / l.length; this.paces = []; if (this.play !== 'auto' || this.done) return;
     this.slow = ms > 20.5 ? this.slow + 1 : 0; if (this.slow < 2 && ms < 34) return; if (ms <= 20.5) return; this.slow = 0;
@@ -132,7 +133,7 @@ export class Renderer {
     const own = window.devicePixelRatio || 1, full = Math.min(own, this.quality === 'high' ? (this.brisk && this.play !== 'fine' ? 1.5 : 2) : 1.25), pr = this.brisk && this.play !== 'fine' ? Math.min(full, Math.max(0.6, full * (this.play === 'smooth' ? 0.65 : this.give))) : Math.max(Math.min(full, 1), full * this.give);
     this.renderer.setPixelRatio(pr);
     this.composer.setPixelRatio(pr);
-    localStorage.setItem('taihe.quality', this.quality);
+    localStorage.setItem(KEPT, this.quality);
   }
 
   resize(w: number, h: number) {

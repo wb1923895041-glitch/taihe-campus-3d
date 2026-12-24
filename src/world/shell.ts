@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { stairOf, type Cell, type Gap, type Plan } from './plan';
-import { furnish } from './furn';
+import { furnish, shelves } from './furn';
 import { bendsOf, fitOf, unfitPoint, type Fit, type RoomSort } from './kit';
 
 /* Floors, walls, ceilings, window reveals, doors and stairs of one storey, merged into one mesh per material (world coordinates).
@@ -14,7 +14,7 @@ const HALF = 0.1, _v = new THREE.Vector3(), _k = new THREE.Vector3(), _c = new T
 export const isWay = (c: Cell) => c.kind === 'corr' || c.kind === 'hall' || c.kind === 'stair' || c.kind === 'gallery';
 const outer = (c: Cell, g: Gap, s: SideId) => !!(g as any).outer || 'door' in g || g.k === 'win' || (c.hull.use === 'wing' && c.kind === 'class' && s === 'C');
 /** how far an opening reaches from the inner lining to the window frame, or through the wall */
-const deep = (c: Cell, g: Gap, s: SideId) => !outer(c, g, s) ? HALF : g.k === 'win' ? (c.hull.id === 'wing' || c.hull.id === 'mainS' || c.hull.id === 'south' || c.hull.id === 'kejiE' ? 0.12 : 0.1) : c.hull.t + 0.04;
+const deep = (c: Cell, g: Gap, s: SideId) => !outer(c, g, s) ? HALF : g.k === 'win' ? (c.hull.id === 'wing' || c.hull.use === 'main' || c.hull.id === 'south' || c.hull.id === 'kejiE' ? 0.12 : 0.1) : c.hull.t + 0.04;
 
 export class Shell {
   private map = new Map<Surf, Buf>(); private c!: Cell; private cs = 1; private sn = 0; private lit: number[] = [1, 1, 1, 0];
@@ -69,7 +69,7 @@ export class Shell {
         f(g.a, g.b, g.y0, g.y0 + 0.05); f(g.a, g.b, g.y1 - 0.05, g.y1); f(g.a, g.a + 0.05, g.y0, g.y1); f(g.b - 0.05, g.b, g.y0, g.y1); f(m - 0.03, m + 0.03, g.y0, g.y1);
         this.quad('glass', this.pt(w, g.a, g.y0, HALF), this.pt(w, g.b, g.y0, HALF), this.pt(w, g.b, g.y1, HALF), this.pt(w, g.a, g.y1, HALF), n);
       }
-      const leaf = g.k === 'door' ? room || (c.kind === 'hall' && false) : g.k === 'open' && c.kind === 'class';
+      const leaf = g.k === 'door' ? room || (c.kind === 'hall' && false) : g.k === 'open' && (c.kind === 'class' || c.hull.id === 'mainN');
       if (g.k === 'door' || leaf) { const t = 0.06; for (const [a, b, y, z] of [[g.a - t, g.a, 0, g.y1 + t], [g.b, g.b + t, 0, g.y1 + t], [g.a, g.b, g.y1, g.y1 + t]]) this.bar('door', w, a, b, y, z, 0.0, -0.022); }
       if (leaf) { // the leaf stands open against the nearer side
         const near = g.a - lo < hi - g.b, h0 = near ? g.a + 0.01 : g.b - 0.05, h1 = h0 + 0.04, len = g.b - g.a - 0.03, top = g.y1 - 0.02;
@@ -107,14 +107,17 @@ export class Shell {
   /** what hangs on the walls and ceilings of the ways through the house */
   private dress() {
     const c = this.c, st = c.kind === 'stair', F = 'F' + Math.min(6, c.f + 1);
-    if (st) { this.print(F, 'A', -c.D + 0.75, 1.75, 0.34, 0.34); this.bar('plain', 'A', -c.D + 1.35, -c.D + 1.65, 2.34, 2.42, 0, -0.07, 0xe8eae6); for (const e of [-1, 1]) this.bar('lamp', 'A', -c.D + 1.5 + e * 0.1 - 0.035, -c.D + 1.5 + e * 0.1 + 0.035, 2.42, 2.49, -0.02, -0.07); return; }
+    if (st) { this.print(F, 'A', -c.D + 0.75, 1.75, 0.34, 0.34); if (c.L > 2.4) this.print('slow', 'A', -c.D + 1.9 + 0.75, 1.75, 1.3, 0.152); if (c.rise > 0 && c.gaps.W.every(g => g.y1 < c.rise / 2 + 0.9 || g.y0 > c.rise / 2 + 2.2 || g.a > 1.3)) this.print('q' + (c.f + 1) % 4, 'W', 0.7, c.rise / 2 + 1.6, 0.5, 0.69, 0, 0.022); this.bar('plain', 'A', -c.D + 1.35, -c.D + 1.65, 2.34, 2.42, 0, -0.07, 0xe8eae6); for (const e of [-1, 1]) this.bar('lamp', 'A', -c.D + 1.5 + e * 0.1 - 0.035, -c.D + 1.5 + e * 0.1 + 0.035, 2.42, 2.49, -0.02, -0.07); return; }
+    if (c.kind === 'hall') this.hall();
     if (c.L < 3 || c.D < 1.6 || c.L < c.D) return;
     // free stretches of wall at eye height
     const free = (w: 'W' | 'C') => { const g = c.gaps[w].filter(q => q.y1 > 0.7 && q.y0 < 2.2).sort((a, b) => a.a - b.a), r: [number, number][] = []; let p = 0.12; for (const q of [...g, { a: c.L - 0.12, b: c.L }]) { if (q.a - p > 0.6) r.push([p, q.a]); p = Math.max(p, q.b); } return r; };
-    let i = Math.round(c.x0 / 7) + c.f, hyd = 0, big = 0; const every = Math.max(1, Math.round(c.L / 30));
+    let i = 30 + Math.round(c.x0 / 7) + c.f, hyd = 0, big = 0; const every = Math.max(1, Math.round(c.L / 30));
     for (const w of ['C', 'W'] as const) for (const [a, b] of free(w)) { const len = b - a - 0.24, m = (a + b) / 2;
       if (len > 2.7 && big < 2) { big++; const k = i++ % 3; if (k === 0) this.print('notice', w, m, 1.55, 2.4, 1.2, 0, 0.045); else this.print(k === 1 ? 'motto' : 'study', w, m, 1.95, 2.1, 0.525, 0, 0.03); }
+      else if (len > 2.7) { this.print('q' + (i++ % 4), w, m, 1.72, 0.55, 0.756, 0, 0.022); }
       else if (hyd < every && len > 0.8 && a > hyd * 30) { hyd++; this.print('hydrant', w, m, 0.95, 0.6, 0.75, 0, 0.06); }
+      else if (len > 0.66) { const k = i++; if (k % 5 === 4) this.print('evac', w, m, 1.6, 0.6, 0.42, 0, 0.015); else this.print('q' + k % 4, w, m, 1.72, 0.48, 0.66, 0, 0.022); }
     }
     // cable trunking, emergency lights, a camera dome, smoke heads
     this.bar('plain', 'C', 0.05, c.L - 0.05, c.H - 0.2, c.H - 0.14, 0, -0.06, 0xe3e5e1); const clear = (x: number, w: 'C' | 'W') => c.gaps[w].every(g => g.y1 < 2.5 || x < g.a - 0.25 || x > g.b + 0.25);
@@ -124,6 +127,26 @@ export class Shell {
     if (c.H > 2.9) for (const x of c.L > 14 ? [2.0, c.L - 2.0] : [c.L / 2]) { const y = 2.62; for (const e of [-0.2, 0.2]) this.box('rail', x - 0.006, y + 0.09, z + e - 0.006, x + 0.006, c.H, z + e + 0.006); this.box('plain', x - 0.018, y - 0.095, z - 0.27, x + 0.018, y + 0.095, z + 0.27, 0xdadedc); for (const e of [-1, 1]) this.prints.push({ name: 'exit', at: c.m.clone().multiply(new THREE.Matrix4().makeRotationY(e * Math.PI / 2).setPosition(x + e * 0.021, y, z)), w: 0.52, h: 0.18 }); }
   }
 
+  /** stretches of a wall with nothing in them between knee and head height */
+  private free(w: SideId) { const c = this.c, along = w === 'W' || w === 'C', lo = along ? 0 : -c.D, hi = along ? c.L : 0, r: [number, number][] = []; let p = lo + 0.12; for (const q of [...c.gaps[w].filter(q => q.y1 > 0.7 && q.y0 < 2.2).sort((a, b) => a.a - b.a), { a: hi - 0.12, b: hi }]) { if (q.a - p > 0.6) r.push([p, q.a]); p = Math.max(p, q.b); } return r; }
+  /** entrance and link halls: boards on the free walls, the big ones first */
+  private hall() {
+    const c = this.c, big = ['honour', 'notice', 'times', 'rules'], size: Record<string, [number, number]> = { honour: [2.6, 1.3], notice: [2.4, 1.2], times: [1.15, 0.9], rules: [0.95, 0.95] }; if (c.L < 2.4 || c.D < 2.4) return; let left = c.L * c.D > 60 ? [...big] : big.slice(c.f % 2, c.f % 2 + 2), q = c.f;
+    const walls = (c.L > c.D ? ['W', 'C'] as SideId[] : ['W', 'A', 'B', 'C'] as SideId[]); if (c.L > c.D) return; // along a long hall dress() hangs them
+    for (const w of walls) for (const [a, b] of this.free(w)) { const len = b - a - 0.3, n = left.find(k => size[k][0] < len); if (n) { left = left.filter(k => k !== n); this.print(n, w, (a + b) / 2, 1.55, ...size[n], 0, 0.045); } else if (len > 0.8 && len < 3.2) this.print('q' + (q++ % 4), w, (a + b) / 2, 1.7, 0.55, 0.756, 0, 0.022); }
+  }
+  /** a printed card anywhere in the room, facing +z turned by ry */
+  private card(name: string, x: number, y: number, z: number, ry: number, w: number, h: number) { this.prints.push({ name, at: this.c.m.clone().multiply(new THREE.Matrix4().makeRotationY(ry).setPosition(x, y, z)), w, h }); }
+  /** what hangs in the rooms without a Blender kit */
+  private pinned() {
+    const c = this.c, k = c.kind, put = (n: string, w: number, h: number, y: number, sides: SideId[]) => { for (const s of sides) for (const [a, b] of this.free(s)) if (b - a > w + 0.3) { this.print(n, s, (a + b) / 2, y, w, h, 0, 0.022); return s; } return null; };
+    if (k === 'meeting') { if (!c.gaps.A.length) this.print('white', 'A', -c.D / 2, 1.55, 2.2, 1.1, 0, 0.044); put('q' + Math.abs(c.f + Math.round(c.x0)) % 4, 0.55, 0.756, 1.7, ['B', 'C']); }
+    else if (k === 'strip') { const s = put('times', 1.0, 0.78, 1.6, ['A', 'B']); put('q' + Math.abs(c.f + Math.round(c.x0)) % 4, 0.5, 0.69, 1.7, s === 'A' ? ['B'] : ['A']); }
+    else if (k === 'dorm') put('rules', 0.6, 0.6, 1.6, ['A', 'B', 'C']);
+    else if (k === 'art') { for (const s of ['A', 'B'] as SideId[]) if (!c.gaps[s].length) for (let i = 0, z = -c.D + 1.2; z < -0.7; z += 1.05, i++) this.print('q' + (i + (s === 'A' ? 0 : 2)) % 4, s, z, 1.75, 0.62, 0.853, 0.01); }
+    else if (k === 'read') { for (const [x, z, ry, w] of shelves(c)) for (let l = 0; l < 2; l++) this.card('books', x, 0.52 + l * 0.78, z, ry, w, 0.7); put('slow', 1.6, 0.188, 2.5, ['A', 'B']); }
+  }
+
   add(c: Cell) {
     this.c = c; this.fit = KIT[c.kind] ? fitOf(c.kind as RoomSort, c.L, c.D, c.H) : null; this.bend = this.fit ? bendsOf(c.kind as RoomSort, this.fit).x : []; const e = c.m.elements; this.cs = e[0]; this.sn = -e[2]; const way = isWay(c); this.lit = [...c.light, way || !KIT[c.kind] ? 2 : c.flip ? 1 : 0]; if (c.kind === 'gallery') return;
     const st = c.kind === 'stair', s = st ? stairOf(this.plan, c) : null, wall: Surf = c.kind === 'wc' ? 'wc' : way ? 'corridorWall' : 'wall', z1 = s && c.f > 0 ? s.foot : 0, high = st && !c.top ? c.rise : c.H;
@@ -131,9 +154,9 @@ export class Shell {
     if (s && c.f > 0) this.quad('stair', [0, -0.17, s.foot], [c.L, -0.17, s.foot], [c.L, 0, s.foot], [0, 0, s.foot], [0, 0, 1]);
     this.wall('W', 0, high, wall); this.wall('C', 0, c.H, wall); this.wall('A', 0, high, wall); this.wall('B', 0, high, wall);
     if (s) this.stairs();
-    if (c.kind === 'corr' || c.kind === 'hall' || c.kind === 'stair') this.dress();
+    if (c.kind === 'corr' || c.kind === 'hall' || c.kind === 'stair') this.dress(); else if (!KIT[c.kind]) this.pinned();
     if (!KIT[c.kind]) { // lamps
-      const n = Math.max(1, Math.round(c.L / (way ? 4.5 : 3.2))), zs = c.D > 4.2 && !st ? [-c.D * 0.28, -c.D * 0.72] : [st ? -c.D + 1.2 : -c.D / 2], along = way && c.L > c.D;
+      const n = Math.max(1, Math.round(c.L / (way && c.D < 5 ? 4.5 : 3.2))), zs = c.D > 4.2 && !st ? [-c.D * 0.28, -c.D * 0.72] : [st ? -c.D + 1.2 : -c.D / 2], along = way && c.L > c.D;
       for (let i = 0; i < n; i++) for (const z of zs) { const x = (i + 0.5) * c.L / n, a = along || !way ? 0.6 : 0.6; this.box('frame', x - a, c.H - 0.05, z - 0.07, x + a, c.H, z + 0.07, 0xffffff, 'Y'); this.box('lamp', x - a + 0.03, c.H - 0.075, z - 0.025, x + a - 0.03, c.H - 0.05, z + 0.025, 0xffffff, 'Y'); }
       for (const b of furnish(c)) this.box('plain', ...b);
     }

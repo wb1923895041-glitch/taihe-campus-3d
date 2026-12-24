@@ -114,19 +114,28 @@ function mainBlock(b: Batch) {
   // stone ground storey with a passage under the void
   const px = (x0 + x1) / 2, pw = 3.8;
   const zp = C.sx + pw / 2, zm = (zp + z1) / 2, holes4 = noHoles(); // south of the passage the block can be entered (hull 'mainS'): walls with true openings instead of a solid
-  b.add(new THREE.BoxGeometry(x1 - x0 - 0.1, base, C.sx - pw / 2 - z0), stone, mat4(wx(px), base / 2, wz((z0 + C.sx - pw / 2) / 2)), { uv: 'box', uvScale: 2.4 });
+  const zq = C.sx - pw / 2, zn = (z0 + zq) / 2, north = noHoles(), drs: Hole[] = [-2.9, 2.9].map(k => ({ k, y: 0.65, w: 1.1, h: 2.2, door: true })); north.s = drs; // north of it two rooms (hull 'mainN')
+  wall(b, plane('s', px, zq), x1 - x0 - 0.1, 0, base, drs, stone); wall(b, plane('n', px, z0), x1 - x0 - 0.1, 0, base, [], stone);
   { const door: Hole = { k: 0, y: 0.65, w: 2.4, h: 2.45, door: true }; holes4.n = [door]; wall(b, plane('n', px, zp), x1 - x0 - 0.1, 0, base, [door], stone); wall(b, plane('s', px, z1), x1 - x0 - 0.1, 0, base, [], stone); }
   b.add(new THREE.BoxGeometry(x1 - x0 + 0.08, 0.65, pw), stone, mat4(wx(px), 0.325, wz(C.sx)), { uv: 'box', uvScale: 2.4 }); // floor of the passage, level with the top step
   b.add(new THREE.BoxGeometry(x1 - x0 - 0.1, base - 3.3, pw), stone, mat4(wx(px), (base + 3.3) / 2, wz(C.sx)), { uv: 'box', uvScale: 2.4 });
+  { // the passage is lit all day: a white soffit with tube lamps, and the walls take their light (a thin lining, since no lamp of the campus reaches in here)
+    const lit = (m: THREE.Material, k: number) => { const s = m as THREE.MeshStandardMaterial, q = new THREE.MeshStandardMaterial({ map: s.map, normalMap: s.normalMap, color: s.color, roughness: s.roughness, emissive: s.color, emissiveMap: s.map, emissiveIntensity: k }); q.name = 'passage'; return q; };
+    const st = lit(stone, 2.4), so = new THREE.MeshStandardMaterial({ color: 0xdcdcd6, roughness: 0.9, emissive: 0xdcdcd6, emissiveIntensity: 1.5 }), tube = new THREE.MeshStandardMaterial({ color: 0x111111, emissive: 0xfff6e6, emissiveIntensity: 40 }), L = x1 - x0 - 0.14;
+    wall(b, mat4(wx(px), 0, wz(zp) - 0.012, 0).multiply(new THREE.Matrix4().makeRotationY(Math.PI)), L, 0.65, 3.3, [{ k: 0, y: 0.65, w: 2.4, h: 2.45 }], st, 0.01); wall(b, mat4(wx(px), 0, wz(zq) + 0.012), L, 0.65, 3.3, drs, st, 0.01);
+    b.add(new THREE.BoxGeometry(L, 0.02, pw - 0.03), so, mat4(wx(px), 3.285, wz(C.sx)), { cast: false }); b.add(new THREE.BoxGeometry(L, 0.012, pw - 0.03), st, mat4(wx(px), 0.653, wz(C.sx)), { uv: 'box', uvScale: 2.4, cast: false });
+    for (let i = 0; i < 4; i++) { const X = wx(x0 + 1.6 + i * 2.93); b.add(new THREE.BoxGeometry(1.24, 0.05, 0.16), alu(), mat4(X, 3.25, wz(C.sx)), { cast: false }); b.add(new THREE.BoxGeometry(1.18, 0.03, 0.06), tube, mat4(X, 3.215, wz(C.sx)), { cast: false }); }
+  }
   for (const [dir, x, zone] of [['w', x0, 'court'], ['e', x1, 'plaza']] as [Dir, number, Zone][]) {
     const F = plane(dir, x, C.sx), sg = dir === 'w' ? 1 : -1; // k = +south on the court side
     const K = (sy: number) => (sy - C.sx) * sg;
     const low: Hole[] = [306.3, 309.5].map(z => ({ k: (z - zm) * sg, y: 1.5, w: 2.9, h: 2.1 })), G0 = plane(dir, x, zm); wall(b, G0, z1 - zp, 0, base, low, stone); low.forEach(h => slider(b, G0, h, zone, 3));
+    { const G1 = plane(dir, x, zn), one: Hole = { k: (288.3 - zn) * sg, y: 1.5, w: 2.9, h: 2.1 }; wall(b, G1, zq - z0, 0, base, [one], stone); slider(b, G1, one, zone, 3); north[dir] = [one]; }
     holes4[dir] = [...low, { k: (305.1 - zm) * sg, y: base + 0.1, w: 2.7, h: 2.1 }, ...[2, 3, 4].map(f => ({ k: (305.1 - zm) * sg, y: f * FH + 0.12, w: 2.7, h: 3.1 })), ...[2, 3, 4].map(f => ({ k: (312.3 - zm) * sg, y: f * FH + 0.1, w: 1.2, h: 3.2 })), ...[10, 11].map(i => ({ k: (C.sx + (i - 5.5) * 1.62 - zm) * sg, y: 19.1, w: 0.72, h: 1.45 }))];
     b.add(new THREE.BoxGeometry(z1 - z0 + 0.1, 0.32, 0.5), stone, at(F, K((z0 + z1) / 2), base - 0.1, 0.06), { uv: 'box', uvScale: 2.4 });
     b.add(new THREE.BoxGeometry(z1 - z0 + 0.02, 0.5, 0.16), stone, at(F, K((z0 + z1) / 2), 0.25, 0.06), { uv: 'box', uvScale: 2.4 });
     for (const c of [-9, 9, 12.2]) { // dark ground-floor windows
-      const k = c * sg; if (c < 0) b.add(new THREE.BoxGeometry(2.9, 2.1, 0.06), darkPane(zone), at(F, k, 2.55, -0.02 + 0.06), { cast: false });
+      const k = c * sg;
       for (const e of [-1.45, -0.48, 0.48, 1.45]) b.add(new THREE.BoxGeometry(0.06, 2.1, 0.06), M.darkRail, at(F, k + e, 2.55, 0.09), { cast: false });
       for (const e of [-1.05, 0.35, 1.05]) b.add(new THREE.BoxGeometry(2.96, 0.06, 0.06), M.darkRail, at(F, k, 2.55 + e, 0.09), { cast: false });
       b.add(new THREE.BoxGeometry(3.3, 0.1, 0.24), stone, at(F, k, 1.45, 0.1), { uv: 'box', uvScale: 2.4 });
@@ -183,6 +192,8 @@ function mainBlock(b: Batch) {
   for (const [d, z] of [['n', z0], ['s', z1]] as [Dir, number][]) { const F = plane(d, px, z), hs = d === 's' ? grid(x1 - x0 - 0.6, 3.6, 1.8, 1.55, 0.95, 3, 6) : []; if (d === 's') holes4.s = hs; wall(b, F, x1 - x0 - 0.6, base, top, hs, wl); hs.forEach(h => slider(b, F, h, 'plaza')); courses(b, F, x1 - x0 - 0.6, [3, 4, 5].map(f => f * FH + 0.35)); }
   b.add(new THREE.BoxGeometry(x1 - x0 - 1.6, H - base, v0 - 0.7 - z0 - 0.8), groove(), mat4(wx(px), (H + base) / 2, wz((z0 + 0.8 + v0 - 0.7) / 2)), { cast: false });
   core('mainS', x1 - x0 - 1.6, H - base, z1 - v1 - 1.5, mat4(wx(px), (H + base) / 2, wz((v1 + z1 - 0.1) / 2)));
+  core('mainN', x1 - x0 - 1.6, base - 0.4, zq - z0 - 0.8, mat4(wx(px), base / 2, wz(zn)));
+  addHull({ id: 'mainN', name: '教学楼（主楼北侧）', use: 'main', x: wx(px), z: wz(zn), ry: 0, w: x1 - x0, d: zq - z0, floors: 1, fh: FH, g: 0.65, t: TH, holes: north, rooms: 's', steps: false });
   addHull({ id: 'mainS', name: '教学楼（主楼）', use: 'main', x: wx(px), z: wz(zm), ry: 0, w: x1 - x0, d: z1 - zp, floors: 6, fh: FH, g: 0.65, t: TH, holes: holes4, rooms: 's', steps: false, grade: '高二' });
   b.add(new THREE.BoxGeometry(x1 - x0 - 1.6, H - vt - 1.2, v1 - v0), groove(), mat4(wx(px), (H + vt + 1.2) / 2, wz(C.sx)), { cast: false });
   b.add(new THREE.BoxGeometry(x1 - x0 - 0.5, 0.12, z1 - z0 - 0.5), M.roofMembrane, mat4(wx(px), H + 0.1, wz((z0 + z1) / 2)), { uv: 'box', uvScale: 4 });

@@ -110,8 +110,8 @@ export class Grid {
   }
 }
 
-/** how fast the view turns, as chosen in the menu of the game: 0.6 slow, 1, 1.7 fast */
-export const mouseFeel = () => { try { return [0.6, 1, 1.7].find(v => v === +(localStorage.getItem('taihe.mouse') ?? 1)) ?? 1; } catch { return 1; } };
+/** how fast the view turns with the mouse or a finger, as chosen in the menu of the game: 0.2 to 2, usually 1 */
+export const mouseFeel = () => { try { const v = +(localStorage.getItem('taihe.mouse') ?? 1); return v >= 0.2 && v <= 2 ? v : 1; } catch { return 1; } };
 /** First-person walking: pointer-lock (or drag) mouse look, WASD / arrows, Shift to hurry; on a touch screen the left half walks, the right half looks. */
 export class Walker {
   active = false;
