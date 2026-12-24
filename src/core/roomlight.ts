@@ -8,7 +8,7 @@ import * as THREE from 'three';
 
    Furniture (instanced):  aFit vec4 see roomFit() · aLit vec4 (day, sun, lamps, 1 = the bright side is the corridor side)
    Room shells (plain mesh in world coordinates): aKit vec3 kit position · aLit vec4 (day, sun, lamps, mode 0 grid / 1 grid flipped /
-   2 simple light for corridors, halls and stairs, aKit then being local to the cell) · aTurn vec2 (cos, sin) of the turn kit → world */
+   2 simple light for corridors, halls and stairs, aKit then being local to the cell; 4 more for each number given by sunGate()) · aTurn vec2 (cos, sin) of the turn kit → world */
 export const RGRID = { x0: -10.6, y0: 0.1, z0: -11.2, s: 0.25, nx: 208, ny: 14, nz: 46, hours: [6, 8, 10, 12, 14, 16, 18] };
 export const ROOM_SCALE = { day: 0.6, lamp: 0.12, sun: 0.35 }; // brightest stored values (square root coded)
 const ROOM_FILL = 0.8;
@@ -17,6 +17,15 @@ export const ROOM_MARK = 0.875;
 
 /** how the eye has settled, shared by all passes: exposure of the rooms, whether the visitor stands in one, brightness of the room light at this hour */
 export const roomView = { exposure: { value: 1 }, inside: { value: 0 }, e: { value: 1 } };
+
+/** Where the sun can get into a room: for each wall of a cell (x 0..L, z 0..-D) the frame round all its openings. One texel of the sun's shadow map
+    is 9 cm wide, so the map alone lets it shine along the tops of the walls and down the corners. The number returned goes into the fourth place of aLit. */
+const GATES = 128, gate = new THREE.DataTexture(new Float32Array(GATES * 5 * 4), 5, GATES, THREE.RGBAFormat, THREE.FloatType), gated = new WeakMap<object, number>(); let gates = 0;
+export function sunGate(room: { L: number; D: number; gaps: Record<'W' | 'C' | 'A' | 'B', { a: number; b: number; y0: number; y1: number }[]> }) {
+  let i = gated.get(room); if (i !== undefined || gates + 1 >= GATES) return 2 + 4 * (i ?? 0); gated.set(room, i = ++gates); const d = gate.image.data as Float32Array; d.set([room.L, room.D], i * 20);
+  (['W', 'C', 'A', 'B'] as const).forEach((w, k) => { const l = room.gaps[w], low = (f: 'a' | 'y0') => Math.min(...l.map(g => g[f])), high = (f: 'b' | 'y1') => Math.max(...l.map(g => g[f])); d.set(l.length ? [low('a'), high('b'), low('y0'), high('y1')] : [0, 0, -9, -9], (i! * 5 + k + 1) * 4); });
+  gate.needsUpdate = true; return 2 + 4 * i;
+}
 
 /* ---- kit room → real room ---- x keeps its place up to `p`, the last `t` metres (lockers, cupboards) move with the back wall as they are,
    the bit between takes up the difference; rooms shorter than the furniture needs push it together. y above 2.3 m is squashed to the real ceiling. */
@@ -60,7 +69,7 @@ export function fitDepth() {
 
 const FRAG_PARS = /* glsl */ `
   precision highp sampler3D; varying vec3 vRoomP; varying vec4 vLit; varying vec2 vTurn;
-  uniform sampler3D rCol, rDir, rSunCol, rSunDir; uniform vec3 rSky, rSunny, rLamp, rFloorD, rFloorS, rFloorL, rSun; uniform float rMean, rGloss, rE;
+  uniform highp sampler2D rGate; uniform sampler3D rCol, rDir, rSunCol, rSunDir; uniform vec3 rSky, rSunny, rLamp, rFloorD, rFloorS, rFloorL, rSun; uniform float rMean, rGloss, rE;
   vec3 toKit(vec3 v){ return vec3(vTurn.x * v.x - vTurn.y * v.z, v.y, vTurn.y * v.x + vTurn.x * v.z); }
   vec3 roomLight(vec3 p, vec3 n, vec4 w){ // n in kit space
     if (w.w > 1.5) { // corridors, halls, stairs: light from the window side dying away with depth, a row of lamps overhead
@@ -73,6 +82,10 @@ const FRAG_PARS = /* glsl */ `
     if (w.y > 0.004) e += texture(rSunCol, g).rgb * rSunny * w.y * max(1.0 + 2.0 * dot(texture(rSunDir, g).xyz, n), 0.12);
     vec3 mean = rFloorD * w.x + rFloorS * w.y + rFloorL * w.z; // the grid is coarse and one bounce short: a share of the room's mean light softens it
     return max(e, mean * (p.z > -0.32 || abs(p.z + 8.1) < 0.3 ? 0.62 : 0.3)) + mean * ${ROOM_FILL}; }
+  float sunThrough(vec3 p, vec3 s, float w){ // follows the ray to the sun to the wall where it leaves the room: is there an opening?
+    int i = int(floor(w * 0.25)); if (i < 1) return 1.0; vec4 r = texelFetch(rGate, ivec2(0, i), 0);
+    float tx = s.x > 1e-5 ? (r.x - p.x) / s.x : s.x < -1e-5 ? -p.x / s.x : 1e6, tz = s.z > 1e-5 ? -p.z / s.z : s.z < -1e-5 ? (-r.y - p.z) / s.z : 1e6; bool side = tx < tz;
+    vec3 q = p + s * max(min(tx, tz), 0.0); vec4 b = texelFetch(rGate, ivec2(side ? (s.x > 0.0 ? 4 : 3) : (s.z > 0.0 ? 1 : 2), i), 0); vec2 o = vec2(side ? q.z : q.x, q.y), e = smoothstep(b.xz - 0.03, b.xz + 0.03, o) * (1.0 - smoothstep(b.yw - 0.03, b.yw + 0.03, o)); return e.x * e.y; }
   vec3 roomMirror(vec3 p, vec3 r, vec4 w){ // the reflection belongs to a room of 10 x 8 m: aim at the point on its walls
     if (w.w > 1.5) return r; if (w.w > 0.5) { p.z = -8.0 - p.z; r.z = -r.z; }
     float len = p.x < 15.0 ? 10.0 : p.x < 32.6 ? 12.0 : 8.0; vec3 q = vec3((p.x - (p.x < 15.0 ? 0.0 : p.x < 32.6 ? 20.48 : 32.72)) / len * 10.0, p.y, p.z + 8.0);
@@ -83,7 +96,7 @@ const FACE = THREE.ShaderChunk.normal_fragment_begin.replace('gl_FrontFacing ? 1
 // only the sun reaches in from outside: no hemisphere, no street lamps, no sky reflection
 const LIGHTS = THREE.ShaderChunk.lights_fragment_begin
   .replace('#if ( NUM_POINT_LIGHTS > 0 ) && defined( RE_Direct )', '#if 0')
-  .replace('getDirectionalLightInfo( directionalLight, directLight );', 'getDirectionalLightInfo( directionalLight, directLight ); directLight.color = rSun * step(0.004, vLit.y);')
+  .replace('getDirectionalLightInfo( directionalLight, directLight );', 'getDirectionalLightInfo( directionalLight, directLight ); directLight.color = rSun * (step(0.004, vLit.y) * sunThrough(vRoomP, toKit(inverseTransformDirection(directLight.direction, viewMatrix)), vLit.w));')
   .replace('directionalLightShadow.shadowBias, directionalLightShadow.shadowRadius, vDirectionalShadowCoord', '-0.00003, directionalLightShadow.shadowRadius, vDirectionalShadowCoord')
   + /* glsl */ `
   vec3 roomE = roomLight(vRoomP, toKit(inverseTransformDirection(geometryNormal, viewMatrix)), vLit); irradiance = PI * roomE;`;
@@ -95,7 +108,7 @@ const MIRROR = /* glsl */ `
 
 export class RoomLight {
   private v3 = () => ({ value: new THREE.Vector3() });
-  uniforms = { rCol: { value: null as THREE.Data3DTexture | null }, rDir: { value: null as THREE.Data3DTexture | null }, rSunCol: { value: null as THREE.Data3DTexture | null }, rSunDir: { value: null as THREE.Data3DTexture | null },
+  uniforms = { rGate: { value: gate }, rCol: { value: null as THREE.Data3DTexture | null }, rDir: { value: null as THREE.Data3DTexture | null }, rSunCol: { value: null as THREE.Data3DTexture | null }, rSunDir: { value: null as THREE.Data3DTexture | null },
     rSky: this.v3(), rSunny: this.v3(), rLamp: this.v3(), rFloorD: this.v3(), rFloorS: this.v3(), rFloorL: this.v3(), rSun: this.v3(), rMean: { value: 1 }, rGloss: { value: 1.1 }, rE: roomView.e };
   /** brightness of a fully lit room at this hour */
   mean = 0.2;
