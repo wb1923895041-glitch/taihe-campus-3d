@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { Batch, mat4 } from '../core/batch';
 import { std, withNightEmissive } from '../core/materials';
-import { plaster } from './teachmats';
+import { plaster, patch, weatherWall } from './teachmats';
 import { roomMat, RoomKind } from './rooms';
 import { doorLights, near, nm, sashes, doorLeaf, stairRail, wallCamera } from './closeup';
 import { addHull, core, noHoles, Hole, Hull, Use } from './hulls';
@@ -51,7 +51,7 @@ export function wallMat(key: string) {
     const st = STYLES[key];
     if (PAINTED[key]) { m = plaster(PAINTED[key]); wallCache.set(key, m); return m; }
     const t = grimeWall(st.wall);
-    m = std({ map: t.map, normalMap: t.normal, normalScale: new THREE.Vector2(0.5, 0.5), roughness: 0.84, envMapIntensity: 0.45, snow: 0.5 }); m.name = `wall_${key}`;
+    m = patch(std({ map: t.map, normalMap: t.normal, normalScale: new THREE.Vector2(0.5, 0.5), roughness: 0.84, envMapIntensity: 0.45, snow: 0.5 }), 'wall', weatherWall); m.name = `wall_${key}`;
     wallCache.set(key, m);
   }
   return m;
@@ -61,7 +61,7 @@ function bandMat(key: string) {
   const st = STYLES[key];
   if (!st.band || PAINTED[key]) return wallMat(key);
   let m = bandCache.get(key);
-  if (!m) { const t = grimeWall(st.band); m = std({ map: t.map, normalMap: t.normal, normalScale: new THREE.Vector2(0.5, 0.5), roughness: 0.84, envMapIntensity: 0.45, snow: 0.5 }); m.name = `band_${key}`; bandCache.set(key, m); }
+  if (!m) { const t = grimeWall(st.band); m = patch(std({ map: t.map, normalMap: t.normal, normalScale: new THREE.Vector2(0.5, 0.5), roughness: 0.84, envMapIntensity: 0.45, snow: 0.5 }), 'wall', weatherWall); m.name = `band_${key}`; bandCache.set(key, m); }
   return m;
 }
 /** What the rooms are used for, by the look of the block: staff housing, offices in 综合楼, classrooms elsewhere. */
@@ -213,7 +213,7 @@ function mk() {
     rustRoof: std({ color: 0x9a5a3a, roughness: 0.75, metalness: 0.3, map: T.concrete().map }),
     greenRoof: std({ color: 0x1f5a4a, roughness: 0.5, metalness: 0.25 }),
     greyRoof: std({ map: T.roofTiles('grey').map, normalMap: T.roofTiles('grey').normal, roughness: 0.8 }),
-    redSign: std({ color: 0xb3140e, roughness: 0.6, snow: 0 }),
+    redSign: patch(std({ color: 0x7a1713, roughness: 0.72, snow: 0 }), 'wall', weatherWall),
     blueSign: std({ color: 0x1d4f9a, roughness: 0.5, snow: 0 }),
     banner: new Map<string, THREE.Material>(),
   };
