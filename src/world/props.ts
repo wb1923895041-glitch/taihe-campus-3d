@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { Batch, mat4 } from '../core/batch';
 import { std, phys, withNightEmissive } from '../core/materials';
-import { T, textTexture, CALLI, seed, rand, rr, pick } from '../core/textures';
+import { letters } from './lettering';
+import { T, textTexture, seed, rand, rr, pick } from '../core/textures';
 import { bmats } from './buildings';
 import { Hedges } from './hedge';
 import { wx, wz } from './layout';
@@ -154,10 +155,11 @@ export function buildWestGate(root: THREE.Group) {
   const beamY = 6.8, beamH = 2.6, beamD = 5.2;
   b.add(new THREE.BoxGeometry(beamD, beamH, span + 0.4), white, mat4(x, beamY + beamH / 2, zc), { uv: 'box', uvScale: 1 });
   b.add(new THREE.BoxGeometry(beamD + 0.4, 0.3, span + 0.4), M.tileWhite, mat4(x, beamY + beamH + 0.15, zc));
-  const nameTex = textTexture('安徽省太和中学', { w: 2048, h: 300, color: '#c4211a', font: CALLI });
-  const nameMat = std({ map: nameTex, transparent: true, alphaTest: 0.25, roughness: 0.35, metalness: 0.3, emissive: 0xff2a1a, emissiveMap: nameTex, emissiveIntensity: 0, snow: 0 });
-  withNightEmissive(nameMat, 1.4);
-  for (const sd of [-1, 1]) raised(b.add.bind(b), new THREE.PlaneGeometry(span - 1, 2.1), nameMat, mat4(x + sd * (beamD / 2 + 0.03), beamY + beamH / 2, zc, sd * Math.PI / 2), 0.1, 6);
+  // 顾明远 wrote the name for the new gate; his hand is not published as a typeface, so an open brush script stands in for it.
+  // Solid letters: enamelled red faces, standing on short pins clear of the wall so that they throw a shadow
+  const nameMat = std({ color: 0x8c1712, roughness: 0.5, metalness: 0.1, emissive: 0xff2a1a, emissiveIntensity: 0, snow: 0 }); withNightEmissive(nameMat, 0.9);
+  const step = (span - 3.4) / 7, name = letters('安徽省太和中学', 1.95, step, 0.09);
+  for (const sd of [-1, 1]) for (const g of name) b.add(g, nameMat, mat4(x + sd * (beamD / 2 + 0.05), beamY + beamH / 2, zc, sd * Math.PI / 2));
   const dl = std({ color: 0xffffff, emissive: 0xfff0d8, emissiveIntensity: 0, snow: 0 });
   withNightEmissive(dl, 4);
   for (let k = -span / 2 + 1.5; k <= span / 2 - 1.5; k += 2.5) b.add(new THREE.CylinderGeometry(0.15, 0.15, 0.05, 12), dl, mat4(x, beamY - 0.03, zc + k), { cast: false });

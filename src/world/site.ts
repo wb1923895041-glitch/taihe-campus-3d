@@ -204,7 +204,8 @@ export function buildSite(root: THREE.Group, season: () => string) {
     for (let s = 0; s <= len; s += 4) b.add(new THREE.BoxGeometry(0.5, 2.5, 0.5), wallMat, mat4(x0 + (x1 - x0) * s / len, 1.25, z0 + (z1 - z0) * s / len), { uv: 'box', uvScale: 1.2 });
   };
   wallRun([36, 264], [36, 312]); wallRun([36, 363], [36, 398]);
-  wallRun([39, 405], [210, 426]); wallRun([210, 426], [341, 437]);
+  wallRun([39, 405], [165.8, 420.6]); wallRun([194.4, 424.1], [210, 426]); // 南院平房 stands on the line and closes it with its own back wall
+  wallRun([210, 426], [341, 437]);
   wallRun([341, 437], [352, 436]); wallRun([352, 436], [359, 354]); wallRun([359, 354], [308, 347]);
   wallRun([308, 347], [340, 332]); wallRun([340, 332], [372, 327]); wallRun([372, 327], [392, 332]); wallRun([392, 332], [397.5, 324]); wallRun([397.5, 324], [397.5, 285]);
   wallRun([114, 253.5], [150, 253.5]); wallRun([222, 255.5], [266, 255.5]); wallRun([324, 248], [382, 248]);

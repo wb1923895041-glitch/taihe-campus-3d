@@ -1,3 +1,4 @@
+import { BRUSH } from './brush';
 import ASPHALT_JPG from '../assets/asphalt.jpg?inline';
 import ROOMS_JPG from '../assets/window_rooms.jpg?inline';
 import * as THREE from 'three';
@@ -679,8 +680,10 @@ const roomsImage = () => (roomsImg ??= new Promise(res => { const i = new Image(
 
 /* ---------------------------- text ---------------------------- */
 
-const CALLI = '"STXingkai","华文行楷","STKaiti","KaiTi","楷体",serif';
-export const KAI = '"KaiTi","楷体","STKaiti",serif';
+/** 毛笔字：the site brings its own brush font, so that signs look the same on every computer and phone */
+const CALLI = '"Campus Brush","STXingkai","华文行楷","STKaiti","KaiTi","楷体",serif';
+export async function loadBrush() { try { const f = new FontFace('Campus Brush', `url(${BRUSH})`); await f.load(); document.fonts.add(f); } catch (e) { console.warn('brush font not available', e); } }
+export const KAI = '"KaiTi","楷体","STKaiti","Campus Brush",serif';
 
 /** Render a text plate (for signboards / plaques / banners). */
 /** Embedded scan → colour map plus a height-derived normal map, both filled in once the JPEG has decoded. */
