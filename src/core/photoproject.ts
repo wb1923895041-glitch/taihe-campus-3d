@@ -276,7 +276,7 @@ export class PhotoPass extends Pass {
               vec3 r1 = cross(sy, n), r2 = cross(n, sx); float det = dot(sx, r1); vec3 gr = sign(det) * (hx * r1 + hy * r2) / max(abs(det), 1e-9); float gl = length(gr); gr *= min(1.0, 0.55 / max(gl, 1e-5)); n = normalize(n - gr); } }
           vec3 gs, gb; float gk = bounce(w, flatN, leaf, gs, gb); // traced light: deep courts and eaves get less sky, shade beside sunny walls glows in their colour
           float open = mix(0.9, dot(gs, vec3(0.333)), gk), pond = step(abs(w.y + 0.57), 0.02 + dist * 0.0003) * step(0.9, n.y) * step(-100.0, w.x) * step(w.x, -53.0) * step(-45.0, w.z) * step(w.z, 32.0), snowy = 0.0, wet = 0.0;
-          if (autumn + winter < 0.5 && w.y < 0.40 && w.y > 0.02 && (leaf > 0.5 || flatN.y > 0.85 || w.y < 0.16)) { // a real lawn: less vivid, paler and yellower in patches, darker where it stays damp
+          if (autumn + winter < 0.5 && w.y < 0.40 && w.y > 0.02 && (leaf > 0.5 || ((flatN.y > 0.85 || w.y < 0.16) && w.z > -128.0))) { // a real lawn (the sports ground north of -128 has artificial turf): less vivid, paler and yellower in patches, darker where it stays damp
             float v = leaf > 0.5 ? 1.0 : veg(c), l = dot(c, vec3(0.3, 0.55, 0.15)), a1 = vn(w.xz * 0.23 + 2.0) * 0.55 + vn(w.xz * 0.9 + 8.0) * 0.3 + vn(w.xz * 3.7) * 0.15;
             c = mix(c, l * mix(vec3(0.93, 1.09, 0.62), vec3(1.20, 1.12, 0.72), smoothstep(0.35, 0.72, a1)) * mix(0.74, 1.04, smoothstep(0.2, 0.7, a1)), 0.86 * v); }
           if (leaf > 0.5 && w.y > 0.36) { float l = dot(c, vec3(0.3, 0.55, 0.15)); c = mix(c, l * vec3(0.98, 1.10, 0.62), 0.42 * (1.0 - max(autumn, winter)) * step(c.r, c.g)); } // crowns and hedges: olive rather than emerald

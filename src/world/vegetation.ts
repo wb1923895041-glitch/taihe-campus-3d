@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { std } from '../core/materials';
 import { T, seed, rand, rr, canvas, toTex } from '../core/textures';
-import { YARD_TREES } from './layout';
+import { NEIGHBOUR_TREES, YARD_TREES } from './layout';
 
 /* Procedural trees (branching skeleton + leaf-cluster cards with crown normals). */
 
@@ -353,6 +353,7 @@ export function campusTreePlacements(avoid: Rect[], shore: { x: number; y: numbe
   row('camphor', 42, 268, 42, 308, 8, 0.3);
   row('camphor', 42, 367, 42, 396, 8, 0.3);
   for (const [x, y] of YARD_TREES) P.push({ sp: 'camphor', x: x - O.ox, z: y - O.oy, s: rr(0.5, 0.62) }); // along the south yard's wall (the yard is kept clear, so planted directly)
+  for (const [x, y] of NEIGHBOUR_TREES) P.push({ sp: 'camphor', x: x - O.ox, z: y - O.oy, s: rr(0.55, 0.8) });
   // green strip south of the sports ground
   scatter(['camphor', 'plane', 'camphor'], 268, 158, 392, 165, 22);
   return P;
