@@ -1,5 +1,6 @@
 /* Shows a photograph with real depth: every pixel sits at the distance measured in the 3D campus, so the
-   view shifts like a camera moving about a metre. Falls back to the flat picture when WebGL is missing. */
+   view shifts like a camera moving a few tens of centimetres. Larger moves uncover ground the picture does not
+   show, and the filler smears around the golden ball, the roof line and the window bars. Falls back to the flat picture when WebGL is missing. */
 (() => {
   const FS = `precision highp float; varying vec2 v; uniform sampler2D P, Z; uniform vec2 cover; uniform vec3 cam;
   const float ASPECT = 16.0 / 9.0, F = 1.025, PIVOT = 0.2;
@@ -25,7 +26,7 @@
     const cv = document.createElement('canvas'); cv.className = 'photo3d'; cv.setAttribute('aria-hidden', 'true');
     after ? after.after(cv) : host.append(cv);
     let dead = false, seen = false, raf = 0; const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const want = { x: 0, y: 0, z: still ? 0 : 1.3 }, now = { x: 0, y: 0, z: 0 }; let touched = -1e9;
+    const want = { x: 0, y: 0, z: still ? 0 : 0.3 }, now = { x: 0, y: 0, z: 0 }; let touched = -1e9;
     (async () => {
       const src = await script(id), [photo, depth] = await Promise.all([image(src.photo), image(src.depth)]); if (dead) return;
       const gl = cv.getContext('webgl', { antialias: false, alpha: false }); if (!gl) return cv.remove();
@@ -40,7 +41,7 @@
       const frame = t => {
         raf = 0; if (dead || !seen) return;
         const k = 1 - Math.exp(-Math.min(0.1, (t - last) / 1000) * 2.6); last = t;
-        if (t - touched > 3500 && !still) { want.x = Math.sin(t / 5200) * 0.75; want.y = Math.sin(t / 7900) * 0.2; }
+        if (t - touched > 3500 && !still) { want.x = Math.sin(t / 5200) * 0.28; want.y = Math.sin(t / 7900) * 0.08; }
         for (const a of ['x', 'y', 'z']) now[a] += (want[a] - now[a]) * (a === 'z' ? k * 0.35 : k);
         const r = Math.min(devicePixelRatio || 1, 1.5), w = Math.round(cv.clientWidth * r), h = Math.round(cv.clientHeight * r); if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; gl.viewport(0, 0, w, h); }
         const q = w / h / (16 / 9); gl.uniform2f(cover, Math.min(1, q), Math.min(1, 1 / q)); gl.uniform3f(cam, now.x, now.y, now.z); gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -48,7 +49,7 @@
       };
       new IntersectionObserver(e => { seen = e[e.length - 1].isIntersecting; if (seen && !raf) { last = performance.now(); raf = requestAnimationFrame(frame); } }).observe(cv);
     })().catch(() => cv.remove());
-    const move = e => { const r = host.getBoundingClientRect(); touched = performance.now(); want.x = ((e.clientX - r.left) / r.width - 0.5) * 2.4; want.y = (0.5 - (e.clientY - r.top) / r.height) * 0.9; };
+    const move = e => { if (still) return; const r = host.getBoundingClientRect(); touched = performance.now(); want.x = ((e.clientX - r.left) / r.width - 0.5) * 0.7; want.y = (0.5 - (e.clientY - r.top) / r.height) * 0.26; };
     host.addEventListener('pointermove', move);
     return { stop() { dead = true; host.removeEventListener('pointermove', move); cv.remove(); }, set(x, y, z) { touched = 1e12; Object.assign(want, { x, y, z }); Object.assign(now, { x, y, z }); } };
   };

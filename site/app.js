@@ -3,9 +3,9 @@
   const PLACES = [
     { id: 'westgate', name: '西大门', at: [48, 337], where: '国泰路，2025 年 10 月启用', desc: '两座白色方塔嵌着黑色竖向格栅，中间的白色横梁上是红色校名“安徽省太和中学”。' },
     { id: 'lake', name: '状元湖', at: [138, 338], where: '校园西部', desc: '太和老城护城河留下的一段。三孔白石桥横跨湖面，湖边有绿瓦六角亭和一条弧形的红柱长廊。' },
-    { id: 'park', name: '喷泉', at: [206, 286], where: '状元湖东北边的公园里', desc: '圆形喷泉四周是树林和修剪整齐的绿篱，往北到综合楼，往南到集会广场。' },
+    { id: 'park', name: '喷泉', at: [201, 284], where: '状元湖东北边的公园里', desc: '圆形喷泉四周是树林和修剪整齐的绿篱，往北到综合楼，往南到集会广场。' },
     { id: 'zonghe', name: '综合楼', at: [195, 234], where: '公园北边', desc: '灰色大楼，顶层朝南是一整条蓝色玻璃，右上角竖排着金色楼名。' },
-    { id: 'dome', name: '科技楼', at: [245, 293], where: '喷泉东边', desc: '五层楼，屋顶东南角有一座银色的天文观测圆顶。东面正对教学楼的院子。' },
+    { id: 'dome', name: '科技楼', at: [249, 295], where: '喷泉东边', desc: '五层楼，屋顶东南角有一座银色的天文观测圆顶。东面正对教学楼的院子。' },
     { id: 'teaching', name: '教学楼', at: [307, 298], where: '校园东部', desc: '主楼中间开着一个大门洞，两侧是玻璃幕墙，右边竖排金色“教学楼”三个字。院子中央立着托金球的不锈钢雕塑。' },
     { id: 'plaza', name: '集会广场', at: [283, 338], where: '教学楼南边', desc: '升旗和年级集会的地方，南边就是新教学楼。' },
     { id: 'newblock', name: '新教学楼', at: [292, 391], where: '原来的老操场位置', desc: '五层，围成“回”字形。灰色仿石外墙，有宽壁柱和阳台栏杆。' },
@@ -46,18 +46,24 @@
     b.onclick = () => { show(i); if (matchMedia('(max-width: 860px)').matches) stage.scrollIntoView({ block: 'start' }); };
     inner.append(b); return b;
   });
-  let cur = -1, pic = null, relief = null;
+  map.querySelectorAll('[data-p]:not([data-p=""])').forEach(e => (e.onclick = () => pins[PLACES.findIndex(p => p.id === e.dataset.p)].click()));
+  let cur = -1, pic = null, relief = null, down = null;
+  let toured = false; // the next picture is fetched ahead only once someone is actually touring
   function show(i) {
+    if (cur >= 0) toured = true;
     i = (i + PLACES.length) % PLACES.length; if (i === cur) return; cur = i; const p = PLACES[i];
     $('p-name').textContent = p.name; $('enter3d').href = '3d/index.html#' + p.id; $('p-where').textContent = p.where; $('p-desc').textContent = p.desc; $('stage-kind').textContent = label(p.id);
     pins.forEach((b, k) => b.setAttribute('aria-current', k === i));
     map.querySelectorAll('.bld').forEach(e => e.classList.toggle('on', e.dataset.p === p.id));
     const im = new Image(), old = pic; im.alt = p.name; im.className = 'in'; if (p.id === 'teaching') im.style.transform = 'scale(1.0638)'; pic = im;
-    im.onload = () => { if (pic !== im) return im.remove(); im.getBoundingClientRect(); im.classList.remove('in'); setTimeout(() => { if (pic === im && p.id === 'teaching' && !relief) relief = photo3d(stage, 'teaching'); stage.querySelectorAll('img').forEach(e => e !== pic && e.remove()); }, 600); };
+    im.onload = () => { if (pic !== im) return im.remove(); im.getBoundingClientRect(); im.classList.remove('in'); setTimeout(() => { if (pic === im && p.id === 'teaching' && !relief) relief = photo3d(stage, 'teaching'); stage.querySelectorAll('img').forEach(e => e !== pic && e.remove()); }, 600); if (toured) new Image().src = `images/${PLACES[(i + 1) % PLACES.length].id}.jpg`; };
     relief?.stop(); relief = null; stage.querySelectorAll('.photo3d').forEach(e => e.remove());
-        im.src = `images/${p.id}.jpg`; stage.prepend(im); if (old) stage.prepend(old);
+    im.src = `images/${p.id}.jpg`; stage.prepend(im); if (old) stage.prepend(old);
   }
   $('prev').onclick = () => show(cur - 1); $('next').onclick = () => show(cur + 1);
   $('tour').addEventListener('keydown', e => { if (e.key === 'ArrowRight') show(cur + 1); if (e.key === 'ArrowLeft') show(cur - 1); });
-  show(PLACES.findIndex(p => p.id === 'teaching'));
+  // a sideways swipe on the picture moves along the tour; up and down still scrolls the page
+  stage.addEventListener('touchstart', e => { const t = e.touches[0]; down = e.touches.length === 1 ? [t.clientX, t.clientY] : null; }, { passive: true });
+  stage.addEventListener('touchend', e => { if (!down) return; const t = e.changedTouches[0], x = t.clientX - down[0], y = t.clientY - down[1]; down = null; if (Math.abs(x) > 45 && Math.abs(x) > Math.abs(y) * 1.6) show(cur + (x < 0 ? 1 : -1)); });
+  show(0); // the first screen already shows the teaching block
 })();

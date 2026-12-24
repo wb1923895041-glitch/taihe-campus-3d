@@ -105,7 +105,7 @@ function grow(sp: Species, v: number): Grown {
   let top = 0, side = 0; for (let i = 0; i < lv.length; i += 3) { top = Math.max(top, lv[i + 1]); side = Math.max(side, Math.hypot(lv[i], lv[i + 2])); }
   const H = rr(...R.H), s = H / top, w = s * R.wide;
   const wood = [cut.length - 1, Math.min(2, cut.length - 1), Math.min(1, cut.length - 1)].map((lvl, k) => {
-    const p = empty(), low = ({ camphor: 2.4, plane: 2.4, ginkgo: 2.4, cedar: 1.3, metasequoia: 2 } as any)[sp] ?? -1, end = k === 2 && cut.length === 2 ? cut[0] : cut[lvl]; let m = 0; for (let i = 0; i < end; i++) m = Math.max(m, t.branches.indices[i] + 1);
+    const p = empty(), low = ({ camphor: 2.4, plane: 2.4, ginkgo: 2.4, cedar: 2.1, metasequoia: 2 } as any)[sp] ?? -1, end = k === 2 && cut.length === 2 ? cut[0] : cut[lvl]; let m = 0; for (let i = 0; i < end; i++) m = Math.max(m, t.branches.indices[i] + 1);
     for (let i = 0; i < m; i++) p.pos.push(bv[i * 3] * w, bv[i * 3 + 1] * s - 0.15, bv[i * 3 + 2] * w);
     p.nor = t.branches.normals.slice(0, m * 3); p.uv = t.branches.uvs.slice(0, m * 2); p.idx = t.branches.indices.slice(0, end);
     // hanging twigs below head height are cut like a gardener would; the trunk stays
@@ -114,7 +114,7 @@ function grow(sp: Species, v: number): Grown {
     return geo(p);
   });
   const cards: Parameters<typeof leaves>[0] = []; let lo = 1e9;
-  const clear = { camphor: 2.9, plane: 3, ginkgo: 2.8, metasequoia: 2.6, cedar: 1.0 }[sp as 'camphor'] ?? 0; // walkers pass underneath
+  const clear = { camphor: 2.9, plane: 3, ginkgo: 2.8, metasequoia: 2.6, cedar: 2.0 }[sp as 'camphor'] ?? 0; // walkers pass underneath
   for (let i = 0; i < lv.length; i += 24) {
     if (Math.min(lv[i + 1], lv[i + 4], lv[i + 7], lv[i + 10]) * s < clear) continue;
     const a = new Float32Array(24); for (let q = 0; q < 8; q++) { a[q * 3] = lv[i + q * 3] * w; a[q * 3 + 1] = lv[i + q * 3 + 1] * s; a[q * 3 + 2] = lv[i + q * 3 + 2] * w; lo = Math.min(lo, a[q * 3 + 1]); }

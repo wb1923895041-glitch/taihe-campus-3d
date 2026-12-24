@@ -6,6 +6,7 @@ import { KAI, textTexture, seed, rand, rr } from '../core/textures';
 import { bmats } from './buildings';
 import { wx, wz } from './layout';
 import { addHull, core, noHoles, type Hole } from './hulls';
+import { DOME } from './annex';
 import { alu, chrome, cladding, curtainGlass, darkPane, goldBall, groove, pavers, plaster, redGranite, roomGlass, slabWhite, Zone } from './teachmats';
 
 /*
@@ -69,7 +70,7 @@ const grid = (len: number, bay: number, w: number, h: number, sill: number, f0: 
   return r;
 };
 /** Rectangular block: windowed skins on the chosen sides, solid core behind, parapet and roof deck. */
-function block(b: Batch, r: [number, number, number, number], floors: number, o: { hex?: number; y0?: number; windows?: Partial<Record<Dir, Hole[] | 'auto'>>; zone?: Partial<Record<Dir, Zone>>; par?: number; ac?: number; core?: string }) {
+function block(b: Batch, r: [number, number, number, number], floors: number, o: { hex?: number; y0?: number; windows?: Partial<Record<Dir, Hole[] | 'auto'>>; zone?: Partial<Record<Dir, Zone>>; par?: number; ac?: number; core?: string; /** an opening in the roof deck, world x0, z0, x1, z1 */ hatch?: number[] }) {
   const [x0, z0, x1, z1] = r, H = floors * FH, top = H + (o.par ?? 1.2), m = plaster(o.hex ?? GREY), M = bmats(), y0 = o.y0 ?? 0;
   const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, w = x1 - x0, d = z1 - z0, holes = noHoles();
   for (const dir of ['n', 's', 'e', 'w'] as Dir[]) {
@@ -84,7 +85,7 @@ function block(b: Batch, r: [number, number, number, number], floors: number, o:
     if (len > 9) for (const e of [-1, 1]) pipes(b, F, e * (len / 2 - 0.35), H);
     b.add(new THREE.BoxGeometry(len + 0.12, 0.09, TH + 0.14), slabWhite(), at(F, 0, top + 0.03, -TH / 2), { uv: 'box', uvScale: 2, cast: false });
   }
-  b.add(new THREE.BoxGeometry(w - 2 * TH, 0.12, d - 2 * TH), M.roofMembrane, mat4(wx(cx), H + 0.12, wz(cz)), { uv: 'box', uvScale: 4 });
+  { const X = wx(cx) - w / 2 + TH, Z = wz(cz) - d / 2 + TH, X1 = X + w - 2 * TH, Z1 = Z + d - 2 * TH, q = o.hatch; for (const [a, e, c, f] of q ? [[X, Z, X1, q[1]], [X, q[3], X1, Z1], [X, q[1], q[0], q[3]], [q[2], q[1], X1, q[3]]] : [[X, Z, X1, Z1]]) b.add(new THREE.BoxGeometry(c - a, 0.12, f - e), M.roofMembrane, mat4((a + c) / 2, H + 0.12, (e + f) / 2), { uv: 'box', uvScale: 4 }); }
   core(o.core ?? `t${x0}_${z0}`, w - 2 * TH - 0.7, H - y0, d - 2 * TH - 0.7, mat4(wx(cx), (H + y0) / 2, wz(cz))); return holes;
 }
 
@@ -301,12 +302,12 @@ export const KEJI_LOW = [-18.61, -15.22, -11.84, -8.46, 8.46, 11.84, 15.22];
 /** 科技楼 range facing the court: five plain storeys of small paired windows. The stone porch is added in campus.ts. */
 function scienceEast(b: Batch) {
   const r: [number, number, number, number] = [250, 283, 266, 325];
-  seed(12); const door: Hole = { k: 2.35, y: 0.45, w: 2.1, h: 2.2, door: true }; const hs = block(b, r, 5, { hex: GREY_LIGHT, core: 'kejiE', windows: { e: [...grid(41.4, 3.45, 1.85, 1.5, 1.0, 1, 5), ...KEJI_LOW.map(k => ({ k, y: 1.0, w: 1.85, h: 1.9 })), { ...door, k: 2.85 }], w: grid(41.4, 3.45, 1.85, 1.5, 1.0, 0, 5), s: grid(16, 3.4, 1.85, 1.5, 1.0, 1, 5, k => Math.abs(k) < 6 && k < -4), n: [] }, zone: { e: 'court' }, par: 1.9, ac: 0.03 });
-  addHull({ id: 'kejiE', name: '科技楼（东）', use: 'lab', x: wx(258), z: wz(304), ry: 0, w: 16, d: 42, floors: 5, fh: FH, g: 0.46, t: TH, holes: hs, rooms: 'e', steps: false });
+  seed(12); const door: Hole = { k: 2.35, y: 0.45, w: 2.1, h: 2.2, door: true }; const hs = block(b, r, 5, { hex: GREY_LIGHT, core: 'kejiE', windows: { e: [...grid(41.4, 3.45, 1.85, 1.5, 1.0, 1, 5), ...KEJI_LOW.map(k => ({ k, y: 1.0, w: 1.85, h: 1.9 })), { ...door, k: 2.85 }], w: grid(41.4, 3.45, 1.85, 1.5, 1.0, 0, 5), s: [...grid(16, 3.4, 1.85, 1.5, 1.0, 1, 5, k => Math.abs(k) < 6 && k < -4), ...[0, 1, 2, 3, 4].map(f => ({ k: -6, y: f ? f * FH + 0.03 : 0.46, w: 1.5, h: 2.4, door: true, way: true }))], n: [] }, zone: { e: 'court' }, par: 1.9, hatch: [DOME.shaft.x - 1.25, DOME.shaft.z - 1.25, DOME.shaft.x + 1.25, DOME.shaft.z + 1.25], ac: 0.03 });
+  addHull({ id: 'kejiE', name: '科技楼（东）', use: 'lab', x: wx(258), z: wz(304), ry: 0, w: 16, d: 42, floors: 5, fh: FH, g: 0.46, t: TH, holes: hs, rooms: 'e', steps: false, halls: [{ side: 'w', k: 18.8 }, { side: 'w', k: 8.46, f: 4 }] }); // the stair bay on the south side, the way up to the observatory
   const M = bmats(), dx = wx(255), dz = wz(311), y = 5 * FH + 0.2;
-  b.add(new THREE.CylinderGeometry(4.6, 4.6, 3.2, 48), plaster(GREY_LIGHT), mat4(dx, y + 1.6, dz), { uv: 'box', uvScale: 2.4 });
+  b.add(new THREE.CylinderGeometry(4.6, 4.6, 3.2, 48, 1, true), plaster(GREY_LIGHT), mat4(dx, y + 1.6, dz), { uv: 'box', uvScale: 2.4 });
   const skin = std({ color: 0xb9bdc0, roughness: 0.34, metalness: 0.9, envMapIntensity: 1.2 });
-  b.add(new THREE.CylinderGeometry(4.75, 4.75, 0.9, 64), skin, mat4(dx, y + 3.6, dz)); b.add(new THREE.SphereGeometry(4.7, 72, 28, 0, Math.PI * 2, 0, Math.PI / 2), skin, mat4(dx, y + 4.0, dz));
+  b.add(new THREE.CylinderGeometry(4.75, 4.75, 0.9, 64, 1, true), skin, mat4(dx, y + 3.6, dz)); b.add(new THREE.SphereGeometry(4.7, 72, 28, 0, Math.PI * 2, 0, Math.PI / 2), skin, mat4(dx, y + 4.0, dz));
   for (let i = 0; i < 36; i++) b.add(new THREE.TorusGeometry(4.71, 0.045, 5, 20, Math.PI / 2), skin, mat4(dx, y + 4.0, dz, (i / 36) * Math.PI * 2), { cast: false });
   for (const e of [-0.6, 0.6]) b.add(new THREE.TorusGeometry(4.78, 0.07, 6, 28, Math.PI * 0.62).rotateY(-Math.PI / 2).translate(e, 0, 0), M.steel, mat4(dx, y + 4.0, dz), { cast: false });
 }

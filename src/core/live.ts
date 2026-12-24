@@ -28,7 +28,7 @@ export const LIVE_LIGHT = /* glsl */ `
     vec2 e = abs(a.xy - 0.5); float wide = b.z - 0.0002 <= textureLod(tWide, b.xy, 0.0).r ? 1.0 : 0.0; return mix(wide, lit, nearOn * (1.0 - smoothstep(0.44, 0.49, max(e.x, e.y)))); }
   vec3 film(vec3 lit){
     lit = max(lit, 0.0); vec3 hi = max(lit - 0.55, 0.0); lit = min(lit, 0.55) + 0.45 * (1.0 - exp(-hi / 0.45)); lit = pow(lit, vec3(1.0 / 2.2));
-    lit = mix(vec3(dot(lit, vec3(0.2126, 0.7152, 0.0722))), lit, mix(1.12, 0.94, clamp(lamps, 0.0, 1.0))); return clamp(mix(lit, lit * lit * (3.0 - 2.0 * lit), 0.22), 0.0, 1.0); }
+    lit = mix(vec3(dot(lit, vec3(0.2126, 0.7152, 0.0722))), lit, mix(1.0, 0.94, clamp(lamps, 0.0, 1.0))); return clamp(mix(lit, lit * lit * (3.0 - 2.0 * lit), 0.14), 0.0, 1.0); }
   uniform float roomE, roomX; // brightness of the room light at this hour, exposure of the rooms
   ${ROOM_FILM}
   vec3 glowOn(vec3 glow, vec3 way, vec3 n){ return glow * 1.5 * max(1.0 + 1.1 * dot(way, n), 0.42); } // softer than on walls: a face also gets light back from desks, paper and the people around
