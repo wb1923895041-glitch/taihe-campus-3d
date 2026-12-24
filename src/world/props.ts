@@ -12,6 +12,7 @@ import { GARDEN_LAMP_Y, bench, bins, foldGate, gardenPost, pictured, raised, str
 import { doorLights, gully, manhole, near, nm, wallCamera } from './closeup';
 import { waterUniforms } from '../core/water';
 import { setLamps } from '../core/lamplight';
+import { limb } from './timber';
 
 /* Fountain, garden furniture, sculptures, topiary, lamps, traffic and the new west gate. */
 
@@ -50,8 +51,8 @@ export function buildProps(root: THREE.Group) {
   water.position.set(fx, 0.45, fz); water.receiveShadow = true; water.name = 'water';
   root.add(water);
   /* ---------- yellow deer in the park, topiary balls, flower beds ---------- */
-  const deerMat = std({ color: 0xf0b414, roughness: 0.3, metalness: 0.1, snow: 0.5 });
-  for (const [sx, sy, r, sc] of [[164, 292, 0.6, 1], [170, 294, -0.4, 0.8], [156, 289.5, 2.2, 0.9]]) deer(b, wx(sx), wz(sy), r, sc, deerMat);
+  const deerMat = std({ color: 0xf0b414, roughness: 0.3, metalness: 0.1, snow: 0.5 }); deerMat.side = THREE.DoubleSide;
+  for (const [sx, sy, r, sc] of [[164, 292, 0.6, 1], [170, 294, -0.4, 0.8], [156, 289.5, 2.2, 0.9]]) deer(b, wx(sx), wz(sy), r, sc, deerMat, sc === 1);
   const balls: [number, number, number][] = [];
   { const n = 34, r = 5.35; for (let i = 0; i < n; i++) { const a = i / n * Math.PI * 2; hedge.box(wx(87) + Math.cos(a) * r, wz(325) + Math.sin(a) * r, 0.85, 0.62, 2 * r * Math.tan(Math.PI / n) + 0.1, -a, 0.16); } } // clipped ring round the bed inside the west gate (drone film 2025)
   for (let i = 0; i < 30; i++) balls.push([rr(97, 111), rr(292, 356), rr(0.4, 0.8)]);
@@ -108,14 +109,20 @@ export function buildProps(root: THREE.Group) {
   return { hedge, water, fountain: [fx, fz] as [number, number] };
 }
 
-function deer(b: Batch, x: number, z: number, ry: number, s: number, mat: THREE.Material) {
-  const L = (lx: number, ly: number, lz: number, rx = 0, rz = 0, sx = 1, sy = 1, sz = 1) => mat4(x, 0, z, ry).multiply(mat4(lx * s, ly * s, lz * s, 0, sx * s, sy * s, sz * s, rx, rz));
-  b.add(new THREE.SphereGeometry(0.5, 14, 10), mat, L(0, 1.05, 0, 0, Math.PI / 2, 0.7, 1.4, 0.6));
-  for (const [lx, lz] of [[-0.45, -0.15], [-0.45, 0.15], [0.45, -0.15], [0.45, 0.15]]) b.add(new THREE.CylinderGeometry(0.05, 0.04, 0.85, 6), mat, L(lx, 0.45, lz));
-  b.add(new THREE.CylinderGeometry(0.1, 0.14, 0.7, 8), mat, L(0.62, 1.45, 0, 0, -0.5));
-  b.add(new THREE.SphereGeometry(0.16, 12, 8), mat, L(0.82, 1.82, 0, 0, 0, 1.5, 1, 1));
-  for (const sd of [-1, 1]) b.add(new THREE.ConeGeometry(0.05, 0.25, 6), mat, L(0.78, 2.0, sd * 0.08, sd * 0.4, 0));
-  b.add(new THREE.BoxGeometry(0.9, 0.08, 0.5), std({ color: 0x8a8a84, roughness: 0.8 }), L(0, 0.04, 0));
+/** One of the yellow deer (the films show them from far off: that they stand on the lawn and are yellow is known, their stance is not). Looks along +x. */
+function deer(b: Batch, x: number, z: number, ry: number, s: number, mat: THREE.Material, stag: boolean) {
+  const F = mat4(x, 0.08 * s, z, ry, s, s, s), put = (g: THREE.BufferGeometry, m = F) => b.add(g, mat, m);
+  put(limb([[-0.66, 0.98, 0, 0.05, 0.06], [-0.60, 1.02, 0, 0.15, 0.19], [-0.38, 1.05, 0, 0.20, 0.25], [-0.05, 1.03, 0, 0.19, 0.22], [0.28, 1.04, 0, 0.19, 0.26], [0.48, 1.10, 0, 0.14, 0.21], [0.58, 1.16, 0, 0.05, 0.08]], 14)); // trunk
+  put(limb([[0.34, 1.08, 0, 0.13, 0.19], [0.52, 1.30, 0, 0.095, 0.13], [0.66, 1.55, 0, 0.07, 0.09], [0.74, 1.74, 0, 0.065, 0.08]])); // neck
+  put(limb([[0.64, 1.80, 0, 0.03, 0.04], [0.70, 1.80, 0, 0.075, 0.085], [0.80, 1.78, 0, 0.075, 0.08], [0.92, 1.72, 0, 0.048, 0.052], [1.02, 1.67, 0, 0.038, 0.04], [1.05, 1.655, 0, 0.015, 0.016]])); // head
+  for (const e of [-1, 1]) {
+    const fore = (dx: number) => put(limb([[0.36, 1.02, e * 0.11, 0.075, 0.11], [0.38, 0.78, e * 0.13, 0.05, 0.065], [0.39 + dx * 0.6, 0.50, e * 0.13, 0.036], [0.38 + dx, 0.24, e * 0.13, 0.025], [0.40 + dx, 0.07, e * 0.13, 0.034], [0.42 + dx, 0, e * 0.13, 0.036]], 8, 4)); fore(e > 0 ? 0.10 : -0.04);
+    const d = e > 0 ? -0.08 : 0.06; put(limb([[-0.46, 1.04, e * 0.11, 0.09, 0.16], [-0.44, 0.80, e * 0.14, 0.065, 0.10], [-0.58 + d * 0.5, 0.52, e * 0.14, 0.036, 0.045], [-0.52 + d, 0.26, e * 0.14, 0.026], [-0.51 + d, 0.07, e * 0.14, 0.034], [-0.49 + d, 0, e * 0.14, 0.036]], 8, 4));
+    put(limb([[0.69, 1.85, e * 0.05, 0.02], [0.66, 1.90, e * 0.12, 0.022, 0.045], [0.62, 1.95, e * 0.20, 0.004, 0.006]], 6, 3)); // ear
+    if (stag) { put(limb([[0.72, 1.86, e * 0.035, 0.022], [0.64, 2.05, e * 0.12, 0.019], [0.62, 2.25, e * 0.22, 0.016], [0.72, 2.44, e * 0.24, 0.007]], 6, 4)); put(limb([[0.66, 2.0, e * 0.095, 0.016], [0.78, 2.08, e * 0.12, 0.013], [0.85, 2.19, e * 0.13, 0.005]], 6, 3)); put(limb([[0.62, 2.22, e * 0.205, 0.014], [0.52, 2.34, e * 0.24, 0.011], [0.48, 2.46, e * 0.25, 0.005]], 6, 3)); }
+  }
+  put(limb([[-0.62, 1.10, 0, 0.045], [-0.70, 1.06, 0, 0.04, 0.05], [-0.74, 0.96, 0, 0.012]], 6, 3)); // tail
+  b.add(new THREE.CylinderGeometry(0.46, 0.5, 0.1, 24).scale(1.55, 1, 0.8), std({ color: 0x8a8a84, roughness: 0.8 }), mat4(x, 0.05 * s, z, ry, s, s, s));
 }
 
 /**

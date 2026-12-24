@@ -37,6 +37,13 @@
 - public/interior.js 的几何先做差分和字节重排再压缩（scripts/pack-interior.mjs，interior.ts 的 unpackGlb 还原，逐位无损）。图片试过无损重排，省 1.6 MB 但每次解码慢约半秒，没有采用。
 - 改贴图生成（textures.ts、stone.ts、vehicles.ts 的 melted）时，要与旧版逐张比对数据，结果应完全相同。
 
+## 校门与地标（2026-12-24）
+- `src/world/timber.ts`：古建构件（正吻、走兽、斗拱、椽子、挂落、雀替、美人靠、鼓形柱础、团龙饰板）。有哪些构件以 research/README.md 为准，**构件本身的样式是通行做法，不是实测**；团龙图案、鹿的姿态也是推测。
+- `traditional.ts` 的 `curvedRoof` 会自动加椽子和走兽，矮墙和长廊用 `rafters: false`、`beasts: false` 关掉。
+- `classical.ts` 的 `polyRoof` 改为逐面建瓦垄，翼角起翘；六角亭的柱子以前和屋角错开 30°，已对齐，开口正对折桥，`lake.ts` 的 FLOORS 跟着改成直进。
+- 花戏楼门额“山西会馆”以前被门上的格栅挡住，已移到前面。
+- `layout.ts` 的 POI 多了 `view`：校外门面房挡住了东大门原来的机位。`cam` 是实景图的拍摄机位，**不能改**，否则实景图会贴错位置；给人看的机位写在 `view`。
+
 ## 试玩反馈修复（2026-12-24）
 
 - 楼内的墙、楼板、楼梯：`Enter.update` 改为最近的楼先建，20 m 内每帧一层，6 m 内一次补齐。以前跑得快或帧率低时会走进空壳。

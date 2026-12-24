@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { Batch, mat4 } from '../core/batch';
 import { std, withNightEmissive } from '../core/materials';
 import { T, canvas, toTex, textTexture, KAI } from '../core/textures';
+import { bar, bracketRing, hipBeasts, ridgeBar, ridgeEnd } from './timber';
 
 /* Chinese timber-frame architecture: curved roofs, columns, painted beams, brackets. */
 
@@ -9,11 +10,10 @@ export type RoofKind = 'glazedGold' | 'glazedOrange' | 'glazedGreen' | 'grey';
 
 let M: ReturnType<typeof makeMats> | null = null;
 function makeMats() {
-  const rafter = (() => {
+  const boards = (() => { // 望板 between the rafters
     const { c, g } = canvas(64, 64);
-    g.fillStyle = '#2f5a52'; g.fillRect(0, 0, 64, 64);
-    g.fillStyle = '#7a1c14'; g.fillRect(0, 0, 64, 10);
-    for (let x = 0; x < 64; x += 16) { g.fillStyle = '#1e3f6a'; g.fillRect(x + 3, 10, 10, 54); g.fillStyle = '#e2c36a'; g.fillRect(x + 6, 12, 4, 4); }
+    g.fillStyle = '#7d2118'; g.fillRect(0, 0, 64, 64);
+    for (let y = 0; y < 64; y += 16) { g.fillStyle = y % 32 ? '#74190f' : '#86271c'; g.fillRect(0, y, 64, 14); g.fillStyle = '#4e120c'; g.fillRect(0, y + 14, 64, 2); }
     return toTex(c);
   })();
   const roof = (k: RoofKind) => { const t = T.roofTiles(k); return std({ map: t.map, normalMap: t.normal, roughness: k === 'grey' ? 0.8 : 0.32, metalness: 0.0, normalScale: new THREE.Vector2(1.4, 1.4), envMapIntensity: k === 'grey' ? 0.6 : 1.3 }); };
@@ -21,7 +21,7 @@ function makeMats() {
   return {
     roof: { glazedGold: roof('glazedGold'), glazedOrange: roof('glazedOrange'), glazedGreen: roof('glazedGreen'), grey: roof('grey') } as Record<RoofKind, THREE.Material>,
     ridge: { glazedGold: ridgeMat('glazedGold'), glazedOrange: ridgeMat('glazedOrange'), glazedGreen: ridgeMat('glazedGreen'), grey: ridgeMat('grey') } as Record<RoofKind, THREE.Material>,
-    under: std({ map: rafter, roughness: 0.85, snow: 0 }),
+    under: std({ map: boards, roughness: 0.85, snow: 0 }),
     column: std({ map: T.redLacquer().map, roughness: 0.38, snow: 0 }),
     redWall: std({ map: T.redWall().map, roughness: 0.92 }),
     beam: std({ map: T.paintedBeam().map, roughness: 0.6, snow: 0 }),
@@ -42,7 +42,7 @@ export function tmats() { return (M ??= makeMats()); }
  * kind: 'hip' (庑殿/歇山 look), 'gable' (悬山), 'pyramid' (攒尖)
  * Built so the grid runs exactly along hips and ridge, giving crisp creases.
  */
-export function curvedRoof(b: Batch, o: { x: number; y: number; z: number; w: number; d: number; rise: number; lift?: number; kind?: 'hip' | 'gable' | 'pyramid'; tiles: RoofKind; ry?: number; thick?: number; ridgeH?: number; beasts?: boolean; tileRows?: boolean }) {
+export function curvedRoof(b: Batch, o: { x: number; y: number; z: number; w: number; d: number; rise: number; lift?: number; kind?: 'hip' | 'gable' | 'pyramid'; tiles: RoofKind; ry?: number; thick?: number; ridgeH?: number; beasts?: boolean; tileRows?: boolean; rafters?: boolean }) {
   const mats = tmats();
   const kind = o.kind ?? 'hip';
   const lift = o.lift ?? 0.9;
@@ -118,12 +118,10 @@ export function curvedRoof(b: Batch, o: { x: number; y: number; z: number; w: nu
   const ridgeMat = mats.ridge[o.tiles];
   const rl = kind === 'gable' ? a : a - bb;
   if (kind !== 'pyramid' && rl > 0.1) {
-    b.add(new THREE.BoxGeometry(rl * 2 + 0.4, rh, rh * 0.75), ridgeMat, m.clone().multiply(mat4(0, H + rh * 0.35, 0)));
+    ridgeBar(b, m.clone().multiply(mat4(0, H - rh * 0.15, 0)), rl * 2 + 0.4, rh, ridgeMat);
     // 鸱吻 end ornaments
-    for (const s of [-1, 1]) {
-      const orn = new THREE.CylinderGeometry(rh * 0.5, rh * 0.75, rh * 2.6, 6);
-      b.add(orn, ridgeMat, m.clone().multiply(mat4(s * (rl + 0.1), H + rh * 1.2, 0, 0, 1, 1, 0.6, 0, s * 0.25)));
-    }
+    if (o.beasts !== false) for (const s of [-1, 1]) ridgeEnd(b, m.clone().multiply(mat4(s * (rl + 0.1), H - rh * 0.1, 0, s > 0 ? 0 : Math.PI)), rh * 2.9, ridgeMat);
+    else for (const s of [-1, 1]) b.add(new THREE.CylinderGeometry(rh * 0.42, rh * 0.42, 0.06, 16).rotateZ(Math.PI / 2), ridgeMat, m.clone().multiply(mat4(s * (rl + 0.22), H + rh * 0.4, 0)), { cast: false }); // low walls and corridors end in a plain round tile
   }
   if (kind === 'pyramid') {
     b.add(new THREE.SphereGeometry(rh * 0.9, 12, 8), mats.gold, m.clone().multiply(mat4(0, H + rh * 0.6, 0)));
@@ -141,11 +139,7 @@ export function curvedRoof(b: Batch, o: { x: number; y: number; z: number; w: nu
       }
       const curve = new THREE.CatmullRomCurve3(pts);
       b.add(new THREE.TubeGeometry(curve, 24, rh * 0.32, 6, false), ridgeMat, m);
-      // 走兽 small beasts near the corner
-      if (o.beasts !== false && H > 1.5) for (let k = 0; k < 4; k++) {
-        const p = curve.getPoint(0.72 + k * 0.05);
-        b.add(new THREE.BoxGeometry(0.18, 0.28, 0.18), ridgeMat, m.clone().multiply(mat4(p.x, p.y + 0.2, p.z)));
-      }
+      if (o.beasts !== false && H > 1.5) hipBeasts(b, t => curve.getPoint(t).setY(curve.getPoint(t).y + rh * 0.24), m, 0.34, ridgeMat);
     }
   } else {
     // gable verge ridges
@@ -180,21 +174,20 @@ export function curvedRoof(b: Batch, o: { x: number; y: number; z: number; w: nu
       run(t => sx * (a - (a - xEnd) * t), () => z, sx, 0);
     }
   }
+  // rafters under the eaves: square flying rafters at the edge, a second row behind and below them
+  if (o.rafters !== false) {
+    const R = kind === 'gable' ? Infinity : rl, step = 0.26, eave = (len: number, at: (u: number, e: number) => [number, number], hip: (u: number) => number) => {
+      const n = Math.round(len / step); for (let i = 0; i < n; i++) { const u = -len / 2 + (i + 0.5) * len / n, room = hip(u) - 0.12;
+        for (const [e0, e1, t, dy] of [[0.07, 1.15, 0.085, 0.045], [0.62, 2.3, 0.1, 0.13]]) { const e = Math.min(e1, room, bb - 0.1); if (e < e0 + 0.12) continue; const P = (k: number) => { const [x, z] = at(u, k); return new THREE.Vector3(x, height(x, z) - thick - dy, z); }; bar(b, m, P(e0), P(e), t, dy < 0.1 ? mats.bracket : mats.column); } } };
+    for (const s of [-1, 1]) { eave(2 * a, (u, e) => [u, s * (bb - e)], u => R === Infinity ? Infinity : a - Math.abs(u)); if (R !== Infinity) eave(2 * bb, (u, e) => [s * (a - e), u], u => bb - Math.abs(u)); }
+  }
   return { height, a, b: bb };
 }
 
 /** Row of 斗拱 bracket sets along a rectangle's perimeter at height y. */
 export function brackets(b: Batch, cx: number, cz: number, w: number, d: number, y: number, ry: number, spacing = 0.9, size = 0.42) {
   const mats = tmats();
-  const m0 = mat4(cx, 0, cz, ry);
-  const put = (x: number, z: number) => {
-    const blue = Math.round((x + z) / spacing) % 2 === 0;
-    b.add(new THREE.BoxGeometry(size, size * 0.55, size), blue ? mats.bracketBlue : mats.bracket, m0.clone().multiply(mat4(x, y, z)));
-    b.add(new THREE.BoxGeometry(size * 1.6, size * 0.35, size * 0.6), mats.bracket, m0.clone().multiply(mat4(x, y + size * 0.42, z)));
-    b.add(new THREE.BoxGeometry(size * 0.6, size * 0.35, size * 1.6), mats.bracketBlue, m0.clone().multiply(mat4(x, y + size * 0.72, z)));
-  };
-  for (let x = -w / 2; x <= w / 2 + 1e-3; x += spacing) { put(x, d / 2); put(x, -d / 2); }
-  for (let z = -d / 2 + spacing; z < d / 2 - 1e-3; z += spacing) { put(w / 2, z); put(-w / 2, z); }
+  bracketRing(b, mat4(cx, 0, cz, ry), w, d, y - size * 0.275, spacing, size, mats.bracketBlue, mats.bracket);
 }
 
 /**

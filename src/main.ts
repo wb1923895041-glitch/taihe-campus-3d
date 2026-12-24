@@ -227,7 +227,7 @@ async function build() {
   $('#loader').classList.add('done');
   document.querySelectorAll('.ui').forEach(e => e.classList.remove('hidden'));
   const first = POIS.find(p => '#' + p.id === location.hash) ?? POIS[0]; // the website links straight to a place
-  if (first !== POIS[0]) { camera.position.set(...first.cam).multiplyScalar(1.15); controls.target.set(...first.target); }
+  if (first !== POIS[0]) { const v = first.view ?? first; camera.position.set(...v.cam); if (!first.view) camera.position.multiplyScalar(1.15); controls.target.set(...v.target); }
   flyTo(first, first === POIS[0] ? 5.5 : 2.5); took('shown');
   // the campus can already be looked at; its people and the insides of its buildings follow
   const pause = (ms: number) => new Promise(r => setTimeout(r, ms));
@@ -253,7 +253,7 @@ async function loadLight() {
 }
 let photoLook = false;
 const AERIALS: Record<string, [number, number, number]> = { aerial_sw: [-130, 170, 190], aerial_se: [190, 170, 185], aerial_ne: [205, 170, -205], aerial_nw: [-140, 170, -205] };
-const PHOTO_EXTRAS: Record<string, PhotoView['mask']> = { westgate: [[0.51, 0.89, 0.1, 0.085]], teaching: [[0.605, 0.69, 0.045, 0.06]], park: [[0.51, 0.47, 0.2, 0.14]] };
+const PHOTO_EXTRAS: Record<string, PhotoView['mask']> = { eastgate: [[0.505, 0.33, 0.17, 0.07]], westgate: [[0.51, 0.89, 0.1, 0.085]], teaching: [[0.605, 0.69, 0.045, 0.06]], park: [[0.51, 0.47, 0.2, 0.14]] };
 async function loadPhotos() {
   const w = window as any;
   try {
@@ -305,9 +305,9 @@ let current: POI = POIS[0];
 
 function flyTo(poi: POI, dur = 3.2) {
   current = poi; dodge.set(0, 0, 0);
-  const p1 = orbitClamp(poi.cam, poi.target), t1 = new THREE.Vector3(...poi.target);
+  const v = poi.view ?? poi, p1 = orbitClamp(v.cam, v.target), t1 = new THREE.Vector3(...v.target);
   const d = camera.position.distanceTo(p1);
-  flight = { t: 0, dur: dur * THREE.MathUtils.clamp(d / 250, 0.7, 1.4), p0: camera.position.clone(), p1, t0: controls.target.clone(), t1, lift: Math.min(90, d * 0.25), f0: camera.fov, f1: poi.fov ?? 42 };
+  flight = { t: 0, dur: dur * THREE.MathUtils.clamp(d / 250, 0.7, 1.4), p0: camera.position.clone(), p1, t0: controls.target.clone(), t1, lift: Math.min(90, d * 0.25), f0: camera.fov, f1: v.fov ?? 42 };
   document.querySelectorAll('#spots button').forEach(b => b.classList.toggle('on', (b as HTMLElement).dataset.id === poi.id));
   showCard(poi);
 }
@@ -421,7 +421,7 @@ addEventListener('keydown', e => {
 });
 
 /* ------------------------------ loop ------------------------------ */
-const homes = POIS.map(p => orbitClamp(p.cam, p.target)); // chosen viewpoints stay as they are
+const homes = POIS.map(p => { const v = p.view ?? p; return orbitClamp(v.cam, v.target); }); // chosen viewpoints stay as they are
 const dodge = new THREE.Vector3(); // how far the camera currently stands aside for a building
 const clock = new THREE.Clock();
 let idle = 0, drawing = false; // nothing is drawn behind the loading screen
