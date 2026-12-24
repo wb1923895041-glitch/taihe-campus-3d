@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import { Batch, mat4 } from '../core/batch';
 import { pavers, patch, laidSlabs, weatherFloor } from './teachmats';
-import { std, phys, withNightEmissive, globalUniforms } from '../core/materials';
-import { T, canvas, toTex, textTexture, CALLI } from '../core/textures';
-import { CAMPUS_POLY, TRACK, OX, OY, wx, wz } from './layout';
+import { std, globalUniforms } from '../core/materials';
+import { T } from '../core/textures';
+import { CAMPUS_POLY, OX, OY, wx, wz } from './layout';
 import { bmats } from './buildings';
 import { lakeHole, shorePoints } from './lake';
 import { leafSun } from './trees';
@@ -206,7 +206,7 @@ export function buildSite(root: THREE.Group, season: () => string) {
     for (let s = 0; s <= len; s += 4) b.add(new THREE.BoxGeometry(0.5, 2.5, 0.5), wallMat, mat4(x0 + (x1 - x0) * s / len, 1.25, z0 + (z1 - z0) * s / len), { uv: 'box', uvScale: 1.2 });
   };
   wallRun([36, 264], [36, 312]); wallRun([36, 363], [36, 398]);
-  wallRun([39, 405], [165.8, 420.6]); wallRun([194.4, 424.1], [210, 426]); // 南院平房 stands on the line and closes it with its own back wall
+  wallRun([39, 405], [165.8, 420.6]); wallRun([197.1, 424.6], [210, 426]); // 南院平房 stands on the line and closes it with its own back wall
   wallRun([210, 426], [341, 437]);
   wallRun([341, 437], [352, 436]); wallRun([352, 436], [359, 354]); wallRun([359, 354], [308, 347]);
   wallRun([308, 347], [340, 332]); wallRun([340, 332], [372, 327]); wallRun([372, 327], [392, 332]); wallRun([392, 332], [397.5, 324]); wallRun([397.5, 324], [397.5, 285]);
@@ -224,129 +224,7 @@ export function buildSite(root: THREE.Group, season: () => string) {
   return { lawnMat, grass, pits };
 }
 
-/* ----------------------------- sports ground (north, 2025) ----------------------------- */
-
-function trackLinesTexture() {
-  const W = 256, H = 512;
-  const { c, g } = canvas(W, H);
-  const rub = T.rubber().map.image as HTMLCanvasElement;
-  for (let y = 0; y < H; y += 256) for (let x = 0; x < W; x += 256) g.drawImage(rub, x, y);
-  g.fillStyle = '#f4f2ea';
-  const lanes = TRACK.lanes, total = lanes * TRACK.laneW + 0.6;
-  for (let i = 0; i <= lanes; i++) { const v = (0.3 + i * TRACK.laneW) / total; g.fillRect(0, v * H - 2, W, 4); }
-  return toTex(c);
-}
-
-export function buildSports(root: THREE.Group) {
-  const b = new Batch();
-  const { straight: L, r: R, lanes, laneW } = TRACK;
-  const width = lanes * laneW + 0.6;
-  const perim = 2 * L + 2 * Math.PI * R;
-  const trackMat = std({ map: trackLinesTexture(), normalMap: T.rubber().normal, roughness: 0.85, normalScale: new THREE.Vector2(0.6, 0.6) });
-  const pos: number[] = [], uv: number[] = [], idx: number[] = [];
-  const N = 240;
-  const pt = (s: number, off: number) => {
-    const half = L / 2;
-    let x: number, z: number;
-    if (s < L) { x = -half + s; z = R + off; }
-    else if (s < L + Math.PI * R) { const a = (s - L) / R; x = half + Math.sin(a) * (R + off); z = Math.cos(a) * (R + off); }
-    else if (s < 2 * L + Math.PI * R) { const t = s - L - Math.PI * R; x = half - t; z = -(R + off); }
-    else { const a = (s - 2 * L - Math.PI * R) / R; x = -half - Math.sin(a) * (R + off); z = -Math.cos(a) * (R + off); }
-    return [x, z];
-  };
-  for (let i = 0; i <= N; i++) {
-    const s = (i / N) * perim;
-    for (let j = 0; j <= 1; j++) { const [x, z] = pt(s, j * width); pos.push(x, 0, z); uv.push(s / 8, j); }
-    if (i < N) { const a = i * 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
-  }
-  const tg = new THREE.BufferGeometry();
-  tg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  tg.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  tg.setIndex(idx); tg.computeVertexNormals();
-  if (tg.attributes.normal.getY(0) < 0) { (tg.index!.array as Uint16Array).reverse(); tg.computeVertexNormals(); }
-  b.add(tg, trackMat, mat4(0, 0.1, 0), { receive: true, cast: false });
-  const outerR = R + width;
-  // rubber apron squared off + green verge
-  const apron = std({ map: T.rubber().map, roughness: 0.9, color: 0xdddddd });
-  // slab outline from the satellite tile: round at the north (+x local), square at the south
-  const ao = outerR + 1.5, as = new THREE.Shape();
-  as.moveTo(-L / 2 - ao, -ao); as.lineTo(L / 2, -ao); as.absarc(L / 2, 0, ao, -Math.PI / 2, Math.PI / 2, false); as.lineTo(-L / 2 - ao, ao); as.closePath();
-  b.add(new THREE.ExtrudeGeometry(as, { depth: 0.1, bevelEnabled: false, curveSegments: 48 }).rotateX(-Math.PI / 2), apron, mat4(0, -0.05, 0), { uv: 'box', uvScale: 2, cast: false });
-  const turfMat = std({ map: T.turf().map, normalMap: T.turf().normal, roughness: 0.95 });
-  const shape = new THREE.Shape();
-  shape.moveTo(-L / 2, -R); shape.lineTo(L / 2, -R);
-  shape.absarc(L / 2, 0, R, -Math.PI / 2, Math.PI / 2, false);
-  shape.lineTo(-L / 2, R);
-  shape.absarc(-L / 2, 0, R, Math.PI / 2, Math.PI * 1.5, false);
-  const sg = new THREE.ShapeGeometry(shape, 48); sg.rotateX(-Math.PI / 2);
-  b.add(sg, turfMat, mat4(0, 0.11, 0), { uv: 'box', uvScale: [10, 10], cast: false });
-  const white = std({ color: 0xf4f4ee, roughness: 0.7 });
-  const PW = 84, PD = 48, lw = 0.12;
-  const netMat = (() => { const { c, g } = canvas(64, 64); g.clearRect(0, 0, 64, 64); g.strokeStyle = '#fff'; g.lineWidth = 5; g.strokeRect(0, 0, 64, 64); const t = toTex(c); return std({ map: t, transparent: true, alphaTest: 0.25, side: THREE.DoubleSide, roughness: 0.8, snow: 0 }); })();
-  const line = (x: number, z: number, w: number, d: number) => b.add(new THREE.BoxGeometry(w, 0.02, d), white, mat4(x, 0.125, z), { cast: false });
-  line(0, -PD / 2, PW, lw); line(0, PD / 2, PW, lw); line(-PW / 2, 0, lw, PD); line(PW / 2, 0, lw, PD); line(0, 0, lw, PD);
-  for (const s of [-1, 1]) {
-    line(s * (PW / 2 - 13), 0, lw, 30); line(s * (PW / 2 - 6.5), -15, 13, lw); line(s * (PW / 2 - 6.5), 15, 13, lw);
-    const gx = s * (PW / 2 + 0.05), rod = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, r = 0.06) => { const A = new THREE.Vector3(x0, y0, z0), B = new THREE.Vector3(x1, y1, z1), l = A.distanceTo(B); b.add(new THREE.CylinderGeometry(r, r, l, 12), white, new THREE.Matrix4().compose(A.clone().add(B).multiplyScalar(0.5), new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), B.sub(A).normalize()), new THREE.Vector3(1, 1, 1))); };
-    for (const gz of [-3.72, 3.72]) { rod(gx, 0.11, gz, gx, 2.61, gz); rod(gx, 2.55, gz, gx + s * 0.85, 2.5, gz, 0.028); rod(gx + s * 0.85, 2.5, gz, gx + s * 2.0, 0.14, gz, 0.028); rod(gx, 0.14, gz, gx + s * 2.0, 0.14, gz, 0.028); b.add(new THREE.CylinderGeometry(0.02, 0.02, 1.5, 8), std({ color: 0xe8c22a, roughness: 0.5 }), mat4(s * PW / 2, 0.86, Math.sign(gz) * PD / 2), { cast: false }); b.add(new THREE.PlaneGeometry(0.42, 0.3), std({ color: 0xd8281e, roughness: 0.8, side: THREE.DoubleSide, snow: 0 }), mat4(s * PW / 2 + 0.21, 1.44, Math.sign(gz) * PD / 2), { cast: false }); }
-    rod(gx, 2.55, -3.72, gx, 2.55, 3.72); rod(gx + s * 0.85, 2.5, -3.72, gx + s * 0.85, 2.5, 3.72, 0.022); rod(gx + s * 2.0, 0.14, -3.72, gx + s * 2.0, 0.14, 3.72, 0.028);
-    { // knotted net: roof, sloping back, two sides
-      const pos: number[] = [], uv: number[] = [], quad = (q: number[][], w: number, h: number) => { const U = [[0, 0], [w, 0], [w, h], [0, h]]; for (const i of [0, 1, 2, 0, 2, 3]) { pos.push(...q[i]); uv.push(U[i][0] / 0.12, U[i][1] / 0.12); } }, x1 = gx + s * 0.85, x2 = gx + s * 2.0, z = 3.7;
-      quad([[gx, 2.54, -z], [gx, 2.54, z], [x1, 2.49, z], [x1, 2.49, -z]], 7.4, 0.85); quad([[x1, 2.49, -z], [x1, 2.49, z], [x2, 0.14, z], [x2, 0.14, -z]], 7.4, 2.62); for (const e of [-z, z]) { quad([[gx, 0.14, e], [x1, 0.14, e], [x1, 2.49, e], [gx, 2.54, e]], 0.85, 2.4); quad([[x1, 0.14, e], [x2, 0.14, e], [x2, 0.14, e], [x1, 2.49, e]], 1.15, 2.4); }
-      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.computeVertexNormals(); b.add(g, netMat, mat4(), { cast: false }); }
-  }
-  const ring = new THREE.RingGeometry(9.15 - lw / 2, 9.15 + lw / 2, 64); ring.rotateX(-Math.PI / 2);
-  b.add(ring, white, mat4(0, 0.127, 0), { cast: false });
-
-  // grandstand with canopy on the local north side (→ west after rotation)
-  const M = bmats();
-  // long stand down the whole west side: 108 m of terraces in front of a two-storey range
-  const SL = 108, SX = -8, sz = -outerR - 5;
-  const seatMat = std({ color: 0xb3241b, roughness: 0.55 });
-  for (let i = 0; i < 11; i++) {
-    const h = 0.9 + 0.42 * (i + 1);
-    b.add(new THREE.BoxGeometry(SL, h, 0.85), M.concrete, mat4(SX, h / 2, sz + 1.6 - i * 0.85), { uv: 'box', uvScale: 2 });
-    for (let k = -SL / 2 + 1; k <= SL / 2 - 1; k += 0.6) if (Math.abs(((k + 54) % 18) - 9) > 0.7) b.add(new THREE.BoxGeometry(0.45, 0.35, 0.4), seatMat, mat4(SX + k, h + 0.17, sz + 1.5 - i * 0.85), { cast: false });
-  }
-  const bz = sz - 13.5;
-  b.add(new THREE.BoxGeometry(SL, 7.2, 10), M.tileWhite, mat4(SX, 3.6, bz), { uv: 'box', uvScale: 1 });
-  b.add(new THREE.BoxGeometry(SL + 0.6, 0.5, 10.6), M.tileMid, mat4(SX, 7.4, bz), { uv: 'box', uvScale: 1 });
-  for (let k = -SL / 2 + 3; k < SL / 2 - 1; k += 4.5) for (const y of [1.9, 5.2]) b.add(new THREE.BoxGeometry(2.6, 1.7, 0.12), M.darkGlass, mat4(SX + k, y, bz - 5.03), { cast: false });
-  const canopy = std({ color: 0xf0f0ee, roughness: 0.4, metalness: 0.3 });
-  b.add(new THREE.BoxGeometry(52, 0.3, 11), canopy, mat4(SX, 10.6, sz - 4.2, 0, 1, 1, 1, -0.08));
-  for (const k of [-24, -12, 0, 12, 24]) b.add(new THREE.CylinderGeometry(0.22, 0.22, 10.4, 12), M.steel, mat4(SX + k, 5.2, sz - 8.2));
-  const standSign = textTexture('求真 务实 奋进', { w: 1024, h: 128, color: '#c0261c', font: CALLI });
-  b.add(new THREE.PlaneGeometry(18, 2.2), std({ map: standSign, transparent: true, alphaTest: 0.3, snow: 0 }), mat4(SX, 11.9, sz + 1.2, 0, 1, 1, 1, -0.08), { cast: false });
-  // flag pole
-  b.add(new THREE.CylinderGeometry(2.6, 3.0, 0.8, 32), M.granite, mat4(53, 0.4, sz), { uv: 'box', uvScale: 2.4 });
-  b.add(new THREE.CylinderGeometry(0.09, 0.14, 16, 12), M.steel, mat4(53, 8.8, sz));
-  // floodlights
-  const lampMat = std({ color: 0xffffff, emissive: 0xfff4dd, emissiveIntensity: 0, roughness: 0.3 });
-  withNightEmissive(lampMat, 6);
-  for (const [lx, lz] of [[-L / 2 - 8, -outerR - 25.5], [L / 2 + 8, -outerR - 25.5], [-L / 2 - 8, outerR + 5], [L / 2 + 8, outerR + 5]]) {
-    b.add(new THREE.CylinderGeometry(0.25, 0.4, 22, 10), M.steel, mat4(lx, 11, lz));
-    b.add(new THREE.BoxGeometry(3.2, 1.6, 0.4), M.steel, mat4(lx, 22.4, lz));
-    b.add(new THREE.BoxGeometry(3.0, 1.4, 0.1), lampMat, mat4(lx, 22.4, lz - Math.sign(lz) * 0.22), { cast: false });
-  }
-  // perimeter mesh fence
-  const mesh = (() => { const { c, g } = canvas(64, 64); g.clearRect(0, 0, 64, 64); g.strokeStyle = 'rgba(40,70,60,1)'; g.lineWidth = 2; g.beginPath(); g.moveTo(0, 0); g.lineTo(64, 64); g.moveTo(64, 0); g.lineTo(0, 64); g.stroke(); return toTex(c); })();
-  const fenceMat = std({ map: mesh, transparent: true, alphaTest: 0.4, side: THREE.DoubleSide, roughness: 0.6, snow: 0 });
-  const post = std({ color: 0x1d4f8a, roughness: 0.5, metalness: 0.4 });
-  const fx = L / 2 + outerR + 3.5, fz = outerR + 25, fe = outerR + 4;
-  for (const [x0, z0, x1, z1] of [[-fx, -fz, fx, -fz], [-fx, fe, fx, fe], [-fx, -fz, -fx, fe], [fx, -fz, fx, fe]] as number[][]) {
-    const len = Math.hypot(x1 - x0, z1 - z0), ry = Math.atan2(x1 - x0, z1 - z0) + Math.PI / 2;
-    b.add(new THREE.PlaneGeometry(len, 3.5), fenceMat, mat4((x0 + x1) / 2, 1.75, (z0 + z1) / 2, ry), { uvScale: [len / 0.4, 3.5 / 0.4], cast: false });
-    for (let s = 0; s <= len; s += 3) { const t = s / len; b.add(new THREE.CylinderGeometry(0.05, 0.05, 3.6, 6), post, mat4(x0 + (x1 - x0) * t, 1.8, z0 + (z1 - z0) * t), { cast: false }); }
-  }
-  // site paving inside the fence
-  b.add(new THREE.BoxGeometry(fx * 2, 0.1, fz + fe), std({ map: T.paving('grey').map, color: 0xb8b4ac, roughness: 0.8 }), mat4(0, -0.03, (fe - fz) / 2), { uv: 'box', uvScale: 2.4, cast: false });
-  const g = b.build('sports');
-  g.position.set(wx(TRACK.sx), 0, wz(TRACK.sy));
-  g.rotation.y = TRACK.ry;
-  g.traverse(o => { o.matrixAutoUpdate = true; });
-  root.add(g);
-  void phys; void OY;
-}
+export { buildSports } from './sports'; // the sports ground north of the campus has a file of its own
 
 /**
  * 3-D grass: around the visitor the lawns grow real blades (some 150 to the square metre), further out fewer and broader

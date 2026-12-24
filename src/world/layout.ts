@@ -21,9 +21,10 @@ export const CAMPUS_POLY: [number, number][] = [
 
 /**
  * New sports ground north of campus (2025). The satellite tile shows the poured slab: round at the north
- * end, square at the south, long grandstand on the west. A 300 m oval fits that slab exactly.
+ * end, square at the south, long grandstand on the west. Upright (7.4 degrees) it measures 139.5 m by 91 m, with the inner kerb
+ * showing at a radius of 35 m and the outer one at 45 m: a 300 m lap with eight lanes. 400 m would need about 177 m by 93 m.
  */
-export const TRACK = { sx: 345.5, sy: 81, straight: 52, r: 33.2, lanes: 6, laneW: 1.22, ry: Math.PI / 2 - 0.08 };
+export const TRACK = { sx: 349.3, sy: 74.9, straight: 39.1, r: 35, lanes: 8, laneW: 1.22, ry: Math.PI / 2 - 0.129 };
 
 /** New teaching complex (2024–2026) sits on the old track, rotated with the south street. */
 export const NEW_BLOCK = { sx: 292, sy: 391, ry: -0.112 };
@@ -91,7 +92,7 @@ export const POIS: POI[] = [
   },
   {
     id: 'track', name: '新运动场', sub: '2025年暑期建设',
-    desc: '校园北面的新运动场。场地轮廓、西侧长看台按卫星图建模；卫星图拍摄时跑道尚未铺设，跑道和草坪的样式是推测的。',
+    desc: '校园北面的新运动场。场地轮廓、西侧看台、直跑道位置按卫星图量取：一圈300米、八条跑道。卫星图拍摄时面层尚未铺设，颜色、划线、座椅和雨棚是推测的。',
     target: p(343, 0, 80), cam: p(352, 78, 186), label: p(343, 6, 81),
   },
   {
@@ -100,3 +101,8 @@ export const POIS: POI[] = [
     target: p(299, 3, 253), cam: p(262, 11, 262.5), label: p(299, 12, 252),
   },
 ];
+
+/** shrubs in the bed before the middle part of the block south of the west gate: survey x, y, size */
+export const GATE_BED: [number, number, number][] = [[62.2, 366.2, 0.62], [63.9, 365.4, 0.5], [65.8, 366, 0.7], [67.7, 365.2, 0.55], [69.4, 366.4, 0.66], [71.2, 367, 0.5], [70.8, 369.6, 0.62], [63, 377.2, 0.45], [69.5, 377, 0.5], [71, 372.4, 0.5]];
+/** round-headed trees along the south yard's wall (satellite tile) */
+export const YARD_TREES: [number, number][] = [123, 128.5, 133.5, 139, 144.5, 150, 155.5, 160.5].map((x, i) => [x, 402.4 + (x - 39) * 0.123 - (i % 3) * 0.35]);

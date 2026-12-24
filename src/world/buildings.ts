@@ -25,6 +25,8 @@ export const STYLES: Record<string, FacadeStyle> = {
   cityC: { wall: [166, 170, 174], glass: [56, 76, 94], frame: '#e8eaec', bay: 3.3, floor: 3.0, winW: 0.62, winH: 0.6, sill: 0.22, mullions: 2, ac: true },
   cityD: { wall: [200, 188, 166], band: [176, 150, 120], glass: [60, 80, 92], frame: '#f0ece4', bay: 3.3, floor: 3.0, winW: 0.58, winH: 0.56, sill: 0.24, mullions: 2, ac: true },
   shop: { wall: [180, 172, 160], glass: [60, 74, 84], frame: '#555', bay: 4.2, floor: 4.2, winW: 0.86, winH: 0.72, sill: 0.08, mullions: 3 },
+  lilac: { wall: [144, 146, 166], glass: [52, 72, 90], frame: '#f2f3f4', bay: 3.6, floor: 3.6, winW: 0.74, winH: 0.56, sill: 0.22, mullions: 4 },
+  shed: { wall: [224, 222, 214], glass: [58, 70, 76], frame: '#e6e6e2', bay: 4.4, floor: 3.7, winW: 0.52, winH: 0.42, sill: 0.3, mullions: 3 },
   old: { wall: [196, 190, 178], glass: [58, 70, 76], frame: '#cfcac0', bay: 3.2, floor: 3.0, winW: 0.5, winH: 0.55, sill: 0.25, mullions: 2, ac: true },
 };
 
@@ -43,7 +45,7 @@ export function facadeMat(key: string, nightStrength = 2.4) {
 
 /* ---- realistic campus facades: recessed windows in a solid wall of piers and spandrels ---- */
 /** Blocks that the photographs show as smooth painted render rather than tile. */
-const PAINTED: Record<string, number> = { tGrey: 0x79777a, domeGrey: 0x8a898c };
+const PAINTED: Record<string, number> = { tGrey: 0x79777a, domeGrey: 0x8a898c, lilac: 0x9092a6 };
 const wallCache = new Map<string, THREE.MeshStandardMaterial>();
 export function wallMat(key: string) {
   let m = wallCache.get(key);
@@ -227,7 +229,7 @@ export type BuildingSpec = {
   floors: number; style: string;
   corridor?: Side;
   stairs?: boolean;
-  roof?: 'flat' | 'solar' | 'hip' | 'blue' | 'rust' | 'green';
+  roof?: 'flat' | 'solar' | 'hip' | 'blue' | 'rust' | 'green' | 'own'; // own: the caller puts a roof on it
   plinth?: number;
   parapet?: THREE.Material;
   sign?: { text: string; side: Side; color?: string; size?: number };
@@ -273,7 +275,7 @@ export function building(b0: Batch, s: BuildingSpec, F: Frame = { x: 0, z: 0, ry
   b.add(new THREE.BoxGeometry(s.w + 0.7, cor, s.d + 0.7), par, mat4(s.x, H + cor / 2, s.z), { uv: 'box', uvScale: 1 });
   const ph = 1.1, pt = 0.24;
   const ptop = H + cor;
-  const pitched = s.roof === 'hip' || s.roof === 'blue' || s.roof === 'rust' || s.roof === 'green';
+  const pitched = s.roof === 'hip' || s.roof === 'blue' || s.roof === 'rust' || s.roof === 'green' || s.roof === 'own';
   if (!pitched) {
     b.add(new THREE.BoxGeometry(s.w + 0.5, ph, pt), par, mat4(s.x, ptop + ph / 2, s.z + s.d / 2 + 0.1), { uv: 'box', uvScale: 1 });
     b.add(new THREE.BoxGeometry(s.w + 0.5, ph, pt), par, mat4(s.x, ptop + ph / 2, s.z - s.d / 2 - 0.1), { uv: 'box', uvScale: 1 });
@@ -294,7 +296,7 @@ export function building(b0: Batch, s: BuildingSpec, F: Frame = { x: 0, z: 0, ry
       b.add(new THREE.CylinderGeometry(0.09, 0.09, 0.7, 8), M.pipe, mat4(vx, ptop + 0.45, s.z + s.d * 0.32), { cast: false });
     }
     b.add(new THREE.BoxGeometry(s.w * 0.7, 0.12, 0.35), M.darkRail, mat4(s.x + s.w * 0.05, ptop + 0.35, s.z - s.d * 0.3), { cast: false });
-  } else {
+  } else if (s.roof !== 'own') {
     const rm = s.roof === 'blue' ? M.blueRoof : s.roof === 'rust' ? M.rustRoof : s.roof === 'green' ? M.greenRoof : M.greyRoof;
     hipRoof(b, rm, s.x, ptop, s.z, s.w + 1.4, s.d + 1.4, Math.min(s.w, s.d) * 0.3);
   }
