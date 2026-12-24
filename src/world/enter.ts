@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { HULLS, SIDES, cores, openHulls, type Hull } from './hulls';
-import { makePlan, type Cell, type Gap, type Plan } from './plan';
+import { SIDES, cores, openHulls, type Hull } from './hulls';
+import { type Cell, type Gap, type Plan } from './plan';
 import { Shell, isWay, type Surf } from './shell';
 import { boardSheet, boardUV } from './boards';
 import { roomOf, type Kit, type RoomSort } from './kit';
@@ -26,7 +26,7 @@ export class Enter {
   rooms: Cell[] = []; here: { plan: Plan; cell: Cell | null } | null = null; changed = true; /** the rooms to be furnished are others, the walls are the same */ refit = false;
   onRooms: ((rooms: Cell[]) => void) | null = null;
   private key = '';
-  constructor(private kit: Kit) { this.plans = HULLS.map(h => makePlan(h)); this.group.name = 'rooms'; this.group.add(kit.group); }
+  constructor(private kit: Kit, plans: Plan[]) { this.plans = plans; this.group.name = 'rooms'; this.group.add(kit.group); }
 
   static far(plan: Plan, p: THREE.Vector3) { _p.copy(p).applyMatrix4(plan.inv); return Math.hypot(Math.max(0, Math.abs(_p.x) - plan.hx), Math.max(0, Math.abs(_p.z) - plan.hz)); }
   cellAt(p: THREE.Vector3): { plan: Plan; cell: Cell | null } | null {

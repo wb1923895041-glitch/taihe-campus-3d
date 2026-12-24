@@ -99,7 +99,7 @@ export class RoomPhotos {
         await new Promise(r => setTimeout(r, 150 * (k + 1))); }
       return last; };
     for (let i = 0; i < N; i++) {
-      if (!pics[i]) continue; g.setTransform(1, 0, 0, -1, 0, H); const a = await paint(pics[i], data.pics[ROOM_VIEWS[i].id], g, W, H); if (a) px.set(a, i * W * H * 4);
+      if (!pics[i]) continue; await new Promise(r => setTimeout(r, 0)); /* the campus is on show meanwhile */ g.setTransform(1, 0, 0, -1, 0, H); const a = await paint(pics[i], data.pics[ROOM_VIEWS[i].id], g, W, H); if (a) px.set(a, i * W * H * 4);
     }
     const Q = 512, tp = new Uint8Array(Q * Q * 4 * data.tiles.length), tc = document.createElement('canvas'); tc.width = tc.height = Q; const tg = tc.getContext('2d', { willReadFrequently: true })!;
     for (let i = 0; i < data.tiles.length; i++) { if (!tiles[i]) continue; const a = await paint(tiles[i], data.tiles[i]!, tg, Q, Q); if (a) tp.set(a, i * Q * Q * 4); else tp.fill(150, i * Q * Q * 4, (i + 1) * Q * Q * 4); }

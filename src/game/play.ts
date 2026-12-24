@@ -18,7 +18,7 @@ import { Ride } from './ride';
 
 /* The campus as an open world: a pupil seen from behind, e-bikes and cars to borrow, a map with the way drawn in, and jobs to do.
    There is no fighting in it and nobody can be run over. */
-export type World = { camera: THREE.PerspectiveCamera; dom: HTMLElement; live: LivePass; people: People; traffic: Traffic; levels: Levels; grid: Grid; roofs: Roofs; enter: Enter; hour: () => number; setTime: (h: number) => void; season: (s: 'summer' | 'autumn' | 'winter') => void; leave: () => void; /** how the picture is drawn: asks, or sets it */ look: (p?: PlayLook) => PlayLook };
+export type World = { camera: THREE.PerspectiveCamera; dom: HTMLElement; live: LivePass; people: People; traffic: Traffic; levels: Levels; grid: Grid; roofs: Roofs; /** the rooms as planned; `coming` is how much of them has arrived, null once they stand */ enter: Pick<Enter, 'find'> & { coming(): number | null }; hour: () => number; setTime: (h: number) => void; season: (s: 'summer' | 'autumn' | 'winter') => void; leave: () => void; /** how the picture is drawn: asks, or sets it */ look: (p?: PlayLook) => PlayLook };
 type Saved = { credit: number; done: Record<string, number>; who: number };
 const el = (html: string) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild as HTMLElement; };
 const clock = (s: number) => `${Math.floor(Math.max(0, s) / 60)}:${String(Math.floor(Math.max(0, s) % 60)).padStart(2, '0')}`;
@@ -80,7 +80,13 @@ export class Play {
   private place(s: Spot): XZ { const k = s.join(); let p = this.free.get(k); if (!p) this.free.set(k, p = this.w.levels.nearestFree(wx(s[0]), this.w.levels.ground(wx(s[0]), wz(s[1]), 3), wz(s[1]), 0.3)); return p; }
   private marks() { MISSIONS.forEach((m, i) => { const [x, z] = this.place(m.start); if (this.job || !this.open(m)) this.starts[i].off(); else this.starts[i].at(x, this.w.people.ground(x, z), z, 1.3, 1.7, m.id in this.saved.done ? '#8fd3ff' : '#ffcf3f'); }); }
   private near(): Mission | null { if (this.job) return null; for (const m of MISSIONS) if (this.open(m)) { const [x, z] = this.place(m.start); if (Math.hypot(x - this.pos.x, z - this.pos.z) < 1.8 && this.floorY < 1) return m; } return null; }
-  begin(m: Mission) { this.job = m; this.time = 0; this.running = !!m.limit; this.pin = null; this.marks(); this.title(m.name, m.brief); this.noise.ping(); if (m.sneak) { this.patrol.begin(); this.noise.bell(); } this.aim(0); }
+  /** the rooms are there now: places in them are looked up again among the real furniture */
+  opened() { const s = this.job?.steps[this.step]; if (s?.do === 'room') this.aim(this.step); if (this.on) this.toast('教室都布置好了，可以进楼了', 3); }
+  private wait(): string { return `教室还在布置（${Math.floor((this.w.enter.coming() ?? 1) * 100)}%），稍等一下再进`; }
+  begin(m: Mission) {
+    if (m.limit && this.w.enter.coming() !== null && m.steps.some(s => s.do === 'room')) { this.toast(`这件事要赶时间，而${this.wait()}`, 3); return; }
+    this.job = m; this.time = 0; this.running = !!m.limit; this.pin = null; this.marks(); this.title(m.name, m.brief); this.noise.ping(); if (m.sneak) { this.patrol.begin(); this.noise.bell(); } this.aim(0);
+  }
   private aim(i: number) {
     this.step = i; this.things.clear(); this.left = []; this.goal = null; this.beacon.off(); const s = this.job!.steps[i]; if (!s) return this.finish();
     if (s.do === 'fact') { this.fact(s.title, s.text); return this.aim(i + 1); }
@@ -125,6 +131,7 @@ export class Play {
   private run(dt: number, f: number, s: number, fast: boolean, gain: number) {
     const inside = !!this.w.levels.where(this.pos.x, this.floorY + 0.1, this.pos.z), l = Math.hypot(f, s), want = l > 0.05 ? (inside ? (fast ? 3.3 : 1.75) : fast ? 5.0 : 3.1) * gain : 0; this.speed += (want - this.speed) * (1 - Math.exp(-dt * (want > this.speed ? 7 : 11)));
     if (l > 0.05) { const a = Math.atan2(-Math.sin(this.look) * f + Math.cos(this.look) * s, -Math.cos(this.look) * f - Math.sin(this.look) * s); this.yaw += turnTo(this.yaw, a) * (1 - Math.exp(-dt * 11)); }
+    if (this.w.levels.knocked) { this.w.levels.knocked = false; this.toast(this.wait(), 2); }
     const x0 = this.pos.x, z0 = this.pos.z; if (this.speed > 0.05) { const way = this.speed * dt, n = Math.max(1, Math.ceil(way / 0.08)); for (let i = 0; i < n; i++) if (!stepOn(this.w.levels, this, Math.sin(this.yaw) * way / n, Math.cos(this.yaw) * way / n, [0.24, 0.2])) break; }
     // people and vehicles are solid too
     const L = this.w.levels, shove = (dx: number, dz: number) => { const x = this.pos.x + dx, z = this.pos.z + dz; if (L.free(x, this.floorY, z, 0.2)) { this.pos.x = x; this.pos.z = z; this.floorY = L.ground(x, z, this.floorY); } };

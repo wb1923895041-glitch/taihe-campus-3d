@@ -104,22 +104,15 @@ export class PhotoPass extends Pass {
     this.wideMat.set(.5, 0, 0, .5, 0, .5, 0, .5, 0, 0, .5, .5, 0, 0, 0, 1).multiply(cam.projectionMatrix).multiply(cam.matrixWorldInverse);
   }
 
-  async load(renderer: THREE.WebGLRenderer, scene: THREE.Scene, views: PhotoView[], uris: Record<string, string>) {
-    const list = views.filter(v => uris[v.id]), n = list.length; if (!n) return;
+  private slots: { id: string; at: THREE.Vector3 }[] = []; private uploader = raw(`uniform sampler2D t; varying vec2 vUv; void main(){ gl_FragColor = vec4(texture2D(t, vUv).rgb, 1.0); }`, { t: { value: null } }); private coming = new Set<number>();
+  /** Everything the pictures need except themselves: they are added one by one with `add` as they arrive. */
+  async load(renderer: THREE.WebGLRenderer, scene: THREE.Scene, views: PhotoView[]) {
+    const list = views, n = list.length; this.slots = views.map(v => ({ id: v.id, at: v.pos.clone() }));
     const t0 = performance.now(), took = (k: string) => ((window as any).__load ??= []).push(['  ' + k, Math.round(performance.now() - t0)]);
-    const pics = await Promise.all(list.map(async v => { const im = new Image(), there = new Promise<void>((ok, no) => { im.onload = () => ok(); im.onerror = no; }); im.src = uris[v.id]; await there; await Promise.race([im.decode(), new Promise(r => setTimeout(r, 2500))]); return im; /* decode() never ends while the tab is in the background */ })); took('decode');
     const prev = renderer.getRenderTarget();
     this.photos = new THREE.WebGLArrayRenderTarget(PW, PH, n, { depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter });
     this.depths = new THREE.WebGLArrayRenderTarget(DW, DH, n, { depthBuffer: false, format: THREE.RGFormat, type: THREE.HalfFloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
 
-    const copy = raw(`uniform sampler2D t; varying vec2 vUv; void main(){ gl_FragColor = vec4(texture2D(t, vUv).rgb, 1.0); }`, { t: { value: null } });
-    for (let i = 0; i < n; i++) {
-      const tx = new THREE.Texture(pics[i]); tx.generateMipmaps = false; tx.minFilter = THREE.LinearFilter; tx.colorSpace = THREE.NoColorSpace; tx.needsUpdate = true;
-      copy.uniforms.t.value = tx; this.quad.material = copy;
-      renderer.setRenderTarget(this.photos, i); this.quad.render(renderer); tx.dispose();
-    }
-
-    renderer.getContext().finish(); took('upload');
     // what each picture's camera sees: distance per pixel; negative right behind an outline, where colours of the thing in front spill over
     const cam = new THREE.PerspectiveCamera(42, 16 / 9, 0.5, 6000);
     const shot = new THREE.WebGLRenderTarget(DW, DH, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthTexture: new THREE.DepthTexture(DW, DH, THREE.UnsignedIntType) });
@@ -149,7 +142,7 @@ export class PhotoPass extends Pass {
     shot.depthTexture!.dispose(); shot.dispose(); renderer.setRenderTarget(prev);
 
     this.project = raw(/* glsl */ `precision highp float; precision highp sampler2DArray; layout(location = 1) out highp vec4 fineness;
-      uniform sampler2D tDepth, tShore, tScene; uniform sampler2DArray photos, depths; uniform mat4 inv, vp[N]; uniform vec3 pos[N], fw[N], eye; uniform float fl[N], focal, winter; varying vec2 vUv;
+      uniform sampler2D tDepth, tShore, tScene; uniform sampler2DArray photos, depths; uniform mat4 inv, vp[N]; uniform vec3 pos[N], fw[N], eye; uniform float fl[N], have[N], focal, winter; varying vec2 vUv;
       vec3 world(vec2 u, float d){ vec4 p = inv * vec4(vec3(u, d) * 2.0 - 1.0, 1.0); return p.xyz / p.w; }
       void main(){
         vec4 own = texture2D(tScene, vUv); if (own.a > 0.8 && own.a < 0.93) { gl_FragColor = vec4(own.rgb, 0.0); fineness = vec4(0.0, 0.0, own.a, 1.0); return; } // a room: no picture shows it
@@ -163,7 +156,7 @@ export class PhotoPass extends Pass {
         if (dot(nor, ray) > 0.0) nor = -nor; // toward the viewer: a picture of the other side of a thin wall must not show through
         float dist = length(w - eye); vec3 sum = vec3(0.0); float tot = 0.0, best = 0.0, res = 0.0;
         for (int i = 0; i < N; i++) {
-          vec4 q = vp[i] * vec4(w, 1.0); if (q.w < 0.5) continue;
+          if (have[i] <= 0.0) continue; vec4 q = vp[i] * vec4(w, 1.0); if (q.w < 0.5) continue;
           vec2 u = q.xy / q.w * 0.5 + 0.5; if (u.x < 0.0 || u.x > 1.0 || u.y < 0.0 || u.y > 1.0) continue;
           float home = exp(-dot(pos[i] - eye, pos[i] - eye) / 6.0);
           vec2 e = smoothstep(vec2(0.0), vec2(mix(0.06, 0.012, home)), min(u, 1.0 - u)); float frame = e.x * e.y; if (frame <= 0.0) continue;
@@ -179,12 +172,12 @@ export class PhotoPass extends Pass {
           float sharp = (fl[i] / r) / (focal / dist) * mix(clamp(-dot(nor, to) / max(-dot(nor, ray), 0.05), 0.15, 1.0), 1.0, home), // a wall the picture saw at a slant is stretched
              same = max(0.0, dot(to, ray));
           if (sky) { sharp = 1.0; same = 1.0; face = exp(-dot(pos[i] - eye, pos[i] - eye) / 400.0); }
-          float fine = smoothstep(0.03, 0.2, sharp), ok = seen * face * frame * fine; if (ok <= 0.001) continue;
+          float fine = smoothstep(0.03, 0.2, sharp), ok = seen * face * frame * fine * have[i]; if (ok <= 0.001) continue;
           float wt = ok * (0.05 + pow(same, 6.0)) * min(sharp, 2.0); wt *= wt;
           sum += textureLod(photos, vec3(u, float(i)), max(0.0, log2(sharp) - 0.35)).rgb * wt; tot += wt; best = max(best, ok); res += max(home, min(sharp, 1.5) / 1.5) * wt;
         }
         gl_FragColor = tot > 0.0 ? vec4(sum / tot, smoothstep(0.0, 0.6, best)) : vec4(0.0); fineness = vec4(tot > 0.0 ? res / tot : 0.0, texture2D(tShore, (w.xz - vec2(-102.0, -47.0)) / vec2(52.0, 81.0)).r, texture2D(tScene, vUv).a, 1.0); // what kind of surface it is travels along: the relighting has no texture unit to spare
-      }`, { tScene: { value: this.source.rt.texture }, tDepth: { value: this.source.rt.depthTexture }, tShore: waterUniforms.tShore, photos: { value: this.photos.texture }, depths: { value: this.depths.texture }, inv: { value: new THREE.Matrix4() }, vp: { value: vp }, pos: { value: pos }, fw: { value: fw }, fl: { value: fl }, eye: { value: new THREE.Vector3() }, focal: { value: 1 }, winter: { value: 0 } }, { N: n });
+      }`, { tScene: { value: this.source.rt.texture }, tDepth: { value: this.source.rt.depthTexture }, tShore: waterUniforms.tShore, photos: { value: this.photos.texture }, depths: { value: this.depths.texture }, inv: { value: new THREE.Matrix4() }, vp: { value: vp }, pos: { value: pos }, fw: { value: fw }, fl: { value: fl }, have: { value: Array(n).fill(0) }, eye: { value: new THREE.Vector3() }, focal: { value: 1 }, winter: { value: 0 } }, { N: n });
     this.measure = raw(/* glsl */ `uniform sampler2D tDiffuse, tPaint, tDepth; varying vec2 vUv; ${BACK_GLSL} void main(){
         vec4 p = texture2D(tPaint, vUv); float a = texture2D(tDepth, vUv).r >= 0.9999999 ? 0.0 : p.a * p.a;
         vec3 c = clamp(recovered(texture2D(tDiffuse, vUv).rgb), 0.04, 0.96), q = clamp(p.rgb, 0.04, 0.96);
@@ -338,6 +331,21 @@ export class PhotoPass extends Pass {
         rim: { value: 1 }, relief: { value: 1 }, autumn: { value: 0 }, winter: { value: 0 }, tFall: { value: this.fallen }, room: { value: new THREE.Vector3(1, 0, 1) }, strength: { value: 1 }, debug: { value: 0 }, time: { value: 0 }, frame: { value: 0 }, nearOn: { value: 0 }, nearSize: { value: 4096 }, nearM: { value: new THREE.Matrix4() }, wideM: { value: this.wideMat }, view: { value: new THREE.Matrix4() },
         dir: { value: this.light.dir }, sunC: { value: this.light.sun }, skyC: { value: this.light.sky }, horizon: { value: this.light.horizon }, zenith: { value: this.light.zenith }, lamps: { value: 0 }, inv: this.project.uniforms.inv, eye: this.project.uniforms.eye, tFolk: { value: null }, folkOn: { value: 0 }, tMirror: waterUniforms.tMirror, mirrorM: waterUniforms.mirrorM, mirrorGain: waterUniforms.mirrorGain, fountainAt: waterUniforms.fountainAt, jetsOn: waterUniforms.jetsOn, ...this.bounce.uniforms, ...lampUniforms, ...dayBack.uniforms });
     this.ready = this.enabled = true;
+  }
+  /** one picture has arrived: unpacked beside the page, then it fades in (see `fade`) */
+  async add(renderer: THREE.WebGLRenderer, id: string, uri: string) {
+    const i = this.slots.findIndex(s => s.id === id); if (i < 0) return;
+    const im = new Image(), there = new Promise<void>((ok, no) => { im.onload = () => ok(); im.onerror = no; }); im.src = uri; await there; await Promise.race([im.decode(), new Promise(r => setTimeout(r, 2500))]); /* decode() never ends while the tab is in the background */
+    const tx = new THREE.Texture(im); tx.generateMipmaps = false; tx.minFilter = THREE.LinearFilter; tx.colorSpace = THREE.NoColorSpace; tx.needsUpdate = true;
+    const prev = renderer.getRenderTarget(); this.uploader.uniforms.t.value = tx; this.quad.material = this.uploader; renderer.setRenderTarget(this.photos, i); this.quad.render(renderer); tx.dispose(); this.uploader.uniforms.t.value = null; renderer.setRenderTarget(prev); this.coming.add(i);
+  }
+  /** the picture taken nearest to p, of those still missing */
+  nearest(p: THREE.Vector3, missing: (id: string) => boolean) { let best: string | null = null, d = 1e9; for (const s of this.slots) if (missing(s.id)) { const q = s.at.distanceTo(p); if (q < d) { d = q; best = s.id; } } return best; }
+  /** pictures and traced light that have just arrived come in within a second and a half; true while anything changes */
+  fade(dt: number) {
+    const k = dt / 1.5, have = this.project?.uniforms.have.value as number[] | undefined, sky = this.bounce.uniforms.gOn; let busy = false;
+    for (const i of this.coming) { have![i] = Math.min(1, have![i] + k); busy = true; if (have![i] === 1) this.coming.delete(i); }
+    if (this.bounce.on && sky.value < 1) { sky.value = Math.min(1, sky.value + k); busy = true; } return busy;
   }
 
   override setSize(w: number, h: number) { this.paint.setSize(w, h); this.ratio.setSize(w >> 1, h >> 1); }
