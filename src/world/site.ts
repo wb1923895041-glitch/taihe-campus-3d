@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { Batch, mat4 } from '../core/batch';
-import { pavers } from './teachmats';
+import { pavers, patch, laidSlabs, weatherFloor } from './teachmats';
 import { std, phys, withNightEmissive, globalUniforms } from '../core/materials';
 import { T, canvas, toTex, textTexture, CALLI } from '../core/textures';
 import { CAMPUS_POLY, TRACK, OX, OY, wx, wz } from './layout';
@@ -63,11 +63,11 @@ function strip(b: Batch, pts: Pt[], w: number, mat: THREE.Material, y: number, h
 export function buildSite(root: THREE.Group, season: () => string) {
   const b = new Batch();
   const M = bmats();
-  const asphalt = std({ map: T.asphalt().map, normalMap: T.asphalt().normal, roughness: 0.9, normalScale: new THREE.Vector2(0.8, 0.8) });
-  const paveGrey = std({ map: T.paving('grey').map, normalMap: T.paving('grey').normal, roughness: 0.78 });
-  const paveWarm = std({ map: T.paving('warm').map, normalMap: T.paving('warm').normal, roughness: 0.74 });
-  const paveDark = std({ map: T.paving('grey').map, normalMap: T.paving('grey').normal, color: 0x9a9a98, roughness: 0.7 });
-  const sidewalk = std({ map: T.paving('grey').map, normalMap: T.paving('grey').normal, color: 0xc7c2b8, roughness: 0.8 });
+  const asphalt = patch(std({ map: T.asphalt().map, normalMap: T.asphalt().normal, roughness: 0.9, normalScale: new THREE.Vector2(0.8, 0.8) }), 'floor', weatherFloor);
+  const paveGrey = patch(std({ map: T.paving('grey').map, normalMap: T.paving('grey').normal, roughness: 0.78 }), 'slabs', laidSlabs);
+  const paveWarm = patch(std({ map: T.paving('warm').map, normalMap: T.paving('warm').normal, roughness: 0.74 }), 'slabs', laidSlabs);
+  const paveDark = patch(std({ map: T.paving('grey').map, normalMap: T.paving('grey').normal, color: 0x9a9a98, roughness: 0.7 }), 'slabs', laidSlabs);
+  const sidewalk = patch(std({ map: T.paving('grey').map, normalMap: T.paving('grey').normal, color: 0xc7c2b8, roughness: 0.8 }), 'slabs', laidSlabs);
   const curb = std({ color: 0xb9b6ae, roughness: 0.7, map: T.concrete().map });
   const paint = std({ color: 0xe9e6da, roughness: 0.6 });
   const yellow = std({ color: 0xe0b42a, roughness: 0.6 });
@@ -89,7 +89,7 @@ export function buildSite(root: THREE.Group, season: () => string) {
   // 国泰路: wide N–S arterial with planted median
   b.add(new THREE.BoxGeometry(22, 0.1, 1400), asphalt, mat4(wx(14), -0.04, wz(230)), { uv: 'box', uvScale: 4, cast: false });
   b.add(new THREE.BoxGeometry(1.6, 0.25, 1400), curb, mat4(wx(14), 0.0, wz(230)), { uv: 'box', uvScale: 2, cast: false });
-  b.add(new THREE.BoxGeometry(1.2, 0.27, 1400), soil, mat4(wx(14), 0.01, wz(230)), { cast: false });
+  b.add(new THREE.BoxGeometry(1.2, 0.24, 1400), std({ map: g0.map, normalMap: g0.normal, color: 0xb4ab94, roughness: 0.95, envMapIntensity: 0.4 }), mat4(wx(14), 0.01, wz(230)), { uv: 'box', uvScale: 6, cast: false }); // dusty turf between the median's trees, a hair above the kerb
   for (const lx of [8.5, 19.5]) for (let y = -460; y < 920; y += 9) b.add(new THREE.BoxGeometry(0.15, 0.02, 4.5), paint, mat4(wx(lx), 0.015, wz(y)), { cast: false });
   for (const lx of [3.6, 24.4]) b.add(new THREE.BoxGeometry(0.15, 0.02, 1400), paint, mat4(wx(lx), 0.015, wz(230)), { cast: false });
   for (const [x0, x1] of [[-6, 3], [25, 30]]) b.add(new THREE.BoxGeometry(x1 - x0, 0.2, 1400), sidewalk, mat4(wx((x0 + x1) / 2), 0.0, wz(230)), { uv: 'box', uvScale: 2.4, cast: false });
@@ -204,7 +204,8 @@ export function buildSite(root: THREE.Group, season: () => string) {
     for (let s = 0; s <= len; s += 4) b.add(new THREE.BoxGeometry(0.5, 2.5, 0.5), wallMat, mat4(x0 + (x1 - x0) * s / len, 1.25, z0 + (z1 - z0) * s / len), { uv: 'box', uvScale: 1.2 });
   };
   wallRun([36, 264], [36, 312]); wallRun([36, 363], [36, 398]);
-  wallRun([39, 405], [210, 426]); wallRun([210, 426], [341, 437]);
+  wallRun([39, 405], [165.8, 420.6]); wallRun([194.4, 424.1], [210, 426]); // 南院平房 stands on the line and closes it with its own back wall
+  wallRun([210, 426], [341, 437]);
   wallRun([341, 437], [352, 436]); wallRun([352, 436], [359, 354]); wallRun([359, 354], [308, 347]);
   wallRun([308, 347], [340, 332]); wallRun([340, 332], [372, 327]); wallRun([372, 327], [392, 332]); wallRun([392, 332], [397.5, 324]); wallRun([397.5, 324], [397.5, 285]);
   wallRun([114, 253.5], [150, 253.5]); wallRun([222, 255.5], [266, 255.5]); wallRun([324, 248], [382, 248]);

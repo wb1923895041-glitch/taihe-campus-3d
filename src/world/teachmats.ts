@@ -7,7 +7,7 @@ import { T, canvas, toTex, heightToNormal, noiseFill, speckle, seed, rand, rr } 
  * space, so no wall or floor ever repeats; windows show a ray-traced classroom box behind the glass. */
 
 type Patch = (sh: any) => void;
-function patch<M extends THREE.Material>(m: M, key: string, fn: Patch): M {
+export function patch<M extends THREE.Material>(m: M, key: string, fn: Patch): M {
   const a = m as any, prev = a.onBeforeCompile, pk = a.customProgramCacheKey?.bind(a);
   a.onBeforeCompile = (sh: any, r: any) => { prev?.call(a, sh, r); fn(sh); };
   a.customProgramCacheKey = () => (pk ? pk() : '') + '|' + key;
@@ -15,7 +15,7 @@ function patch<M extends THREE.Material>(m: M, key: string, fn: Patch): M {
 }
 
 /** Large-scale tone drift, rain runs below each string course and splash-back at the foot of the wall. */
-const weatherWall: Patch = (sh) => {
+export const weatherWall: Patch = (sh) => {
   sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
     if (abs(vSnowN.y) < 0.5) {
       float al = abs(vSnowN.x) > abs(vSnowN.z) ? vSnowP.z : vSnowP.x;
@@ -28,7 +28,7 @@ const weatherWall: Patch = (sh) => {
     }`);
 };
 /** Tyre and foot traffic, damp patches and dust on paving. */
-const weatherFloor: Patch = (sh) => {
+export const weatherFloor: Patch = (sh) => {
   sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
     float fbig = snowNoise(vSnowP.xz * 0.09) * 0.55 + snowNoise(vSnowP.xz * 0.33 + 7.0) * 0.3 + snowNoise(vSnowP.xz * 1.4) * 0.15;
     diffuseColor.rgb *= 0.8 + 0.36 * fbig;
@@ -36,6 +36,17 @@ const weatherFloor: Patch = (sh) => {
     float gum = snowHash(floor(vSnowP.xz * 5.0)); vec2 gp = fract(vSnowP.xz * 5.0) - 0.5;
     diffuseColor.rgb *= 1.0 - 0.3 * step(0.985, gum) * (1.0 - smoothstep(0.1, 0.16, length(gp)));`)
     .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor *= 0.82 + 0.3 * fbig;');
+};
+
+/** 60 cm slabs, laid from several batches: no two neighbours quite alike, a few replaced ones, joints that dirt has filled unevenly. */
+export const laidSlabs: Patch = (sh) => {
+  weatherFloor(sh);
+  sh.fragmentShader = sh.fragmentShader.replace('float fbig =', `if (vSnowN.y > 0.5) {
+      vec2 sc = vSnowP.xz / 0.6, si = floor(sc); float far = clamp(max(fwidth(sc.x), fwidth(sc.y)) * 1.4 - 0.3, 0.0, 1.0), sh1 = snowHash(si), sh2 = snowHash(si + 17.0);
+      vec3 slabTone = vec3(0.90 + 0.17 * sh1) * mix(vec3(1.03, 1.0, 0.95), vec3(0.97, 1.0, 1.03), sh2); slabTone *= sh2 > 0.965 ? 0.84 : 1.0;
+      diffuseColor.rgb *= mix(slabTone, vec3(0.98), far);
+    }
+    float fbig =`);
 };
 
 const cache = new Map<string, THREE.MeshStandardMaterial>();

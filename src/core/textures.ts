@@ -1,3 +1,4 @@
+import { BRUSH } from './brush';
 import ASPHALT_JPG from '../assets/asphalt.jpg?inline';
 import ROOMS_JPG from '../assets/window_rooms.jpg?inline';
 import * as THREE from 'three';
@@ -121,7 +122,7 @@ export const T = {
 
   /** Granite paving slabs 60x60 cm with joints. Tile = 2.4 m (4x4 slabs). */
   paving: (tone: 'grey' | 'warm' = 'grey') => memo('paving' + tone, () => {
-    const S = 512, n = 4, cell = S / n;
+    const S = 1024, n = 4, cell = S / n;
     const { c, g } = canvas(S);
     const base = tone === 'grey' ? [[150, 150, 148], [182, 180, 176]] : [[168, 150, 128], [196, 178, 154]];
     noiseFill(g, S, S, base[0], base[1], 8, 4, 31, 1.1);
@@ -130,9 +131,9 @@ export const T = {
       g.fillStyle = `rgba(${rand() > 0.5 ? '255,255,255' : '0,0,0'},${rr(0.02, 0.09)})`;
       g.fillRect(x * cell, y * cell, cell, cell);
     }
-    speckle(g, S, S, 6000, ['#6d6d6b', '#e8e6e0', '#3d3d3d', '#a39e94'], 0.4, 1.1, 0.5);
+    speckle(g, S, S, 22000, ['#6d6d6b', '#e8e6e0', '#3d3d3d', '#a39e94'], 0.4, 1.2, 0.45);
     const h = canvas(S); h.g.fillStyle = '#fff'; h.g.fillRect(0, 0, S, S);
-    g.strokeStyle = 'rgba(40,38,36,0.85)'; g.lineWidth = 3; h.g.strokeStyle = '#000'; h.g.lineWidth = 4;
+    g.strokeStyle = 'rgba(74,70,64,0.72)'; g.lineWidth = 3.4; h.g.strokeStyle = '#000'; h.g.lineWidth = 4;
     for (let i = 0; i <= n; i++) {
       for (const gg of [g, h.g]) {
         gg.beginPath(); gg.moveTo(i * cell, 0); gg.lineTo(i * cell, S); gg.stroke();
@@ -679,8 +680,10 @@ const roomsImage = () => (roomsImg ??= new Promise(res => { const i = new Image(
 
 /* ---------------------------- text ---------------------------- */
 
-const CALLI = '"STXingkai","华文行楷","STKaiti","KaiTi","楷体",serif';
-export const KAI = '"KaiTi","楷体","STKaiti",serif';
+/** 毛笔字：the site brings its own brush font, so that signs look the same on every computer and phone */
+const CALLI = '"Campus Brush","STXingkai","华文行楷","STKaiti","KaiTi","楷体",serif';
+export async function loadBrush() { try { const f = new FontFace('Campus Brush', `url(${BRUSH})`); await f.load(); document.fonts.add(f); } catch (e) { console.warn('brush font not available', e); } }
+export const KAI = '"KaiTi","楷体","STKaiti","Campus Brush",serif';
 
 /** Render a text plate (for signboards / plaques / banners). */
 /** Embedded scan → colour map plus a height-derived normal map, both filled in once the JPEG has decoded. */

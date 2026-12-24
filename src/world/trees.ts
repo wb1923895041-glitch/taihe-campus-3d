@@ -40,7 +40,7 @@ function prepare(im: CanvasImageSource & { width: number; height: number }) {
   r /= n; gg /= n; b /= n;
   const out = new Uint8Array(S * S * 4);
   for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) { const i = (y * S + x) * 4, o = ((S - 1 - y) * S + x) * 4, a = p[i + 3] / 255; out[o] = r + (p[i] - r) * a; out[o + 1] = gg + (p[i + 1] - gg) * a; out[o + 2] = b + (p[i + 2] - b) * a; out[o + 3] = p[i + 3]; }
-  const t = new THREE.DataTexture(out, S, S); t.colorSpace = THREE.SRGBColorSpace; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.anisotropy = 4; t.needsUpdate = true;
+  const t = new THREE.DataTexture(out, S, S); t.colorSpace = THREE.SRGBColorSpace; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.anisotropy = 4; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.needsUpdate = true;
   return { t, lum: lum / n };
 }
 
@@ -229,7 +229,9 @@ export class Trees {
       sh.fragmentShader = sh.fragmentShader.replace('float snowAmt = snowCover();', 'float clump = snowNoise(vSnowP.xz * 2.1 + vSnowP.y * 1.7) * 0.6 + snowNoise(vSnowP.zy * 6.3 + vSnowP.x * 4.0) * 0.4; float snowAmt = uSnow * uSnowMask * smoothstep(0.52, 0.86, clump + vSnowN.y * 0.26);');
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uLum; uniform vec3 uTint, uLeafSun;')
         .replace('#include <map_fragment>', `#include <map_fragment>
-        { vec2 tz = vec2(textureSize(map, 0)); vec2 dx = dFdx(vMapUv) * tz, dy = dFdy(vMapUv) * tz; float lod = max(0.0, 0.5 * log2(max(dot(dx, dx), dot(dy, dy)))); diffuseColor.a *= 1.0 + ${sp === 'willow' ? 'lod * 0.10 + max(0.0, lod - 1.6) * 0.75' : 'lod * 0.17'}; } // small mip levels lose leaves otherwise
+        { vec2 tz = vec2(textureSize(map, 0)); vec2 dx = dFdx(vMapUv) * tz, dy = dFdy(vMapUv) * tz; float lod = max(0.0, 0.5 * log2(max(dot(dx, dx), dot(dy, dy)))); ${sp === 'willow' || kind === 'palm' ? '' : `
+          // further off a sprig closes up into one big blot: change over to sprigs of half and a quarter of the size, so that crowns keep a fine grain
+          float k2 = smoothstep(0.9, 2.1, lod), k3 = smoothstep(1.9, 2.9, lod); if (k2 > 0.0) { float a2 = texture2D(map, vMapUv * 2.0).a * (1.0 + (lod + 1.0) * 0.10); if (k3 > 0.0) a2 = mix(a2, texture2D(map, vMapUv * 4.0).a * (1.0 + (lod + 2.0) * 0.145), k3); diffuseColor.a = mix(diffuseColor.a * (1.0 + lod * 0.17), a2, k2); } else`} diffuseColor.a *= 1.0 + ${sp === 'willow' ? 'lod * 0.10 + max(0.0, lod - 1.6) * 0.75' : 'lod * 0.17'}; } // small mip levels lose leaves otherwise
         diffuseColor.rgb = mix(diffuseColor.rgb, uTint * min(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722)) / uLum, 2.6), ${kind === 'palm' ? '0.0' : '0.8'});`)
         .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize(vNormal); nonPerturbedNormal = normal;')
         .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>

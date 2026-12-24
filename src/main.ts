@@ -10,6 +10,7 @@ import { buildCampus, footprints } from './world/campus';
 import { buildTeaching, SHRUBS } from './world/teaching';
 import { Probes } from './world/teachmats';
 import { buildCity } from './world/city';
+import { loadBrush } from './core/textures';
 import { buildProps, buildWestGate, buildGlowPools } from './world/props';
 import { Trees, leafSun, leafSnow } from './world/trees';
 import { pictureBlocks } from './world/fittings';
@@ -202,7 +203,7 @@ const steps: [string, () => void][] = [
 
 async function build() {
   void Promise.allSettled([file('photos'), file('light')]).then(() => ahead('people', 'interior', 'room', 'roompics')); // fetched while the campus is being put together
-  const fill = $('#ld-fill'), label = $('#ld-step');
+  const fill = $('#ld-fill'), label = $('#ld-step'); await loadBrush();
   for (let i = 0; i < steps.length; i++) {
     label.textContent = steps[i][0];
     fill.style.width = `${(i / steps.length) * 100}%`;
