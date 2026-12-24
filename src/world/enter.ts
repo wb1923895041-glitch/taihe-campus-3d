@@ -9,6 +9,7 @@ import { roomOf, type Kit, type RoomSort } from './kit';
    nothing stops while walking up to them. Inside, rooms are cells and doors and windows the portals between them: only what an opening
    lets the visitor see is furnished (the cell-and-portal scheme of Teller and Funkhouser's architectural walkthroughs). */
 type Active = { plan: Plan; group: THREE.Group; next: number; plate?: { tex: THREE.CanvasTexture; mat: THREE.Material }; at: number };
+const PEOPLED = new Set(['class', 'lab', 'office', 'read', 'art']);
 const NEAR = 46, FAR = 62, MOST = 4, KEPT = 8; // KEPT: houses left behind whose walls are kept for the way back
 const _p = new THREE.Vector3(), _q = new THREE.Vector3(), _s = new THREE.Sphere(), _f = new THREE.Frustum(), _m = new THREE.Matrix4();
 
@@ -82,7 +83,7 @@ export class Enter {
   /** which rooms can be seen from here */
   private look(cam: THREE.PerspectiveCamera) {
     this.here = this.cellAt(cam.position); _f.setFromProjectionMatrix(_m.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)); const seen = new Map<Cell, number>(), p = cam.position;
-    const put = (c: Cell) => { if (c.kind !== 'class' && c.kind !== 'lab' && c.kind !== 'office') return; const d = c.mid.distanceTo(p); if ((seen.get(c) ?? 1e9) > d) seen.set(c, d); };
+    const put = (c: Cell) => { if (!PEOPLED.has(c.kind)) return; const d = c.mid.distanceTo(p); if ((seen.get(c) ?? 1e9) > d) seen.set(c, d); };
     const inside = this.here?.cell; if (inside && this.here) {
       _q.copy(p).applyMatrix4(this.here.plan.inv); const eye = [_q.x, _q.z], cells = this.here.plan.floors[inside.f], walk = (c: Cell, a0: number, a1: number, depth: number, from: Cell | null) => { // the angle still open narrows at every opening
         put(c); if (depth > 7) return;
@@ -92,8 +93,8 @@ export class Enter {
       walk(inside, -Math.PI, Math.PI, 0, null);
     }
     for (const a of this.active) { if (!a.group.visible) continue; const same = this.here?.plan === a.plan; // through the windows, from outside or across a court
-      for (const c of a.plan.floors.flat()) { if (same && inside && inside.kind !== 'gallery') continue; if (c.kind !== 'class' && c.kind !== 'lab' && c.kind !== 'office') continue; const d = c.mid.distanceTo(p); if (d > 48) continue; const face = _q.copy(p).sub(c.mid).dot(c.out) * (c.flip ? -1 : 1); if (face < 0 && d > 9 && !c.gaps.A.length && !c.gaps.B.length) continue; put(c); } }
-    let list = [...seen].filter(([c]) => { _s.center.copy(c.mid); _s.radius = 6.6; return c === inside || _f.intersectsSphere(_s); }).sort((a, b) => a[1] - b[1]).map(e => e[0]); const cap: Record<string, number> = { class: 12, lab: 4, office: 5 }; list = list.filter(c => cap[c.kind]-- > 0);
+      for (const c of a.plan.floors.flat()) { if (same && inside && inside.kind !== 'gallery') continue; if (!PEOPLED.has(c.kind)) continue; const d = c.mid.distanceTo(p); if (d > 48) continue; const face = _q.copy(p).sub(c.mid).dot(c.out) * (c.flip ? -1 : 1); if (face < 0 && d > 9 && !c.gaps.A.length && !c.gaps.B.length) continue; put(c); } }
+    let list = [...seen].filter(([c]) => { _s.center.copy(c.mid); _s.radius = 6.6; return c === inside || _f.intersectsSphere(_s); }).sort((a, b) => a[1] - b[1]).map(e => e[0]); const cap: Record<string, number> = { class: 12, lab: 4, office: 5, read: 3, art: 2 }; list = list.filter(c => cap[c.kind]-- > 0);
     const key = list.map(c => c.hull.id + c.f + '.' + c.x0.toFixed(1) + (c.turn ? 'b' : 'a')).join(' '); if (key === this.key) return; this.key = key; this.rooms = list;
     for (const kind of ['class', 'lab', 'office'] as const) { const l = list.filter(c => c.kind === kind); this.kit.place(kind, l.map(c => roomOf(kind as RoomSort, c)), l.filter(c => c.mid.distanceTo(p) < 16).length > 1 ? 2 : Math.min(1, l.length)); }
     this.refit = true; this.onRooms?.(list);
