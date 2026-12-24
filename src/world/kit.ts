@@ -5,6 +5,7 @@ import { RoomLight, fitDepth, roomView, ROOM_SPEC, ROOM_D, ROOM_H, SQUASH, PIVOT
 import { isPlain, type RoomPhotos } from '../core/roomphotos';
 import type { Environment } from '../core/environment';
 import type { Cell } from './plan';
+import { isFabric, fabric, type Fabric } from './suitelook';
 
 /* The furniture kit. One Blender storey (interior.ts) is taken apart into a classroom, a laboratory and an office; walls, floor,
    ceiling, doors and windows are left out, because every real room gets its own shell from the building's true openings.
@@ -18,7 +19,7 @@ export type Placement = {
       in the windows, whether the notice board (poster in a laboratory) on the door side has a free wall */
   curtains?: number[]; pots?: [x: number, y: number][]; board?: boolean;
 };
-export type Surface = 'floor' | 'corridorFloor' | 'wall' | 'corridorWall' | 'ceiling' | 'door' | 'frame' | 'glass' | 'stair' | 'rail' | 'wc' | 'plain' | 'lamp';
+export type Surface = 'floor' | 'corridorFloor' | 'wall' | 'corridorWall' | 'ceiling' | 'door' | 'frame' | 'glass' | 'stair' | 'rail' | 'wc' | 'plain' | 'lamp' | 'mirror' | Fabric;
 
 /* ---------------- kit point ⇄ point of the furnished cell (the shader's twin is FIT_GLSL) ---------------- */
 const lengthOf = (kind: RoomSort, fit: Fit) => ROOM_SPEC[kind].L + PIVOT * (fit[0] - 1);
@@ -251,7 +252,8 @@ export class Kit {
   /* ---------------- what the shells are made of ---------------- */
   surface(name: Surface): THREE.Material {
     let m = this.surfaces.get(name); if (m) return m; const C = (r: number, g: number, b: number) => new THREE.Color(r, g, b);
-    if (name === 'floor') m = this.finish(this.std('floor_tile', { color: C(0.33, 0.32, 0.31), roughness: 0.2, envMapIntensity: 0.9 }), true);
+    if (isFabric(name)) m = this.finish(fabric(name, p => this.std(name, p)), false);
+    else if (name === 'floor') m = this.finish(this.std('floor_tile', { color: C(0.33, 0.32, 0.31), roughness: 0.2, envMapIntensity: 0.9 }), true);
     else if (name === 'corridorFloor') m = this.finish(this.std('corridor_tile', { color: C(0.29, 0.28, 0.26), roughness: 0.42, envMapIntensity: 0.6 }), true);
     else if (name === 'wall') m = this.finish(this.std('wall', { color: C(0.88, 0.88, 0.85), roughness: 0.85 }), true);
     else if (name === 'corridorWall') m = this.finish(this.std('corr_wall', { color: C(0.86, 0.86, 0.83), roughness: 0.85 }), true);
@@ -261,6 +263,7 @@ export class Kit {
     else if (name === 'frame') m = this.finish(this.std('frame', { color: C(0.66, 0.67, 0.67), roughness: 0.35, metalness: 0.1 }), false);
     else if (name === 'rail') m = this.finish(this.std('rail', { color: C(0.62, 0.63, 0.64), roughness: 0.28, metalness: 0.9, envMapIntensity: 1 }), false);
     else if (name === 'plain') m = this.finish(this.std('plain', { vertexColors: true, roughness: 0.55 }), false);
+    else if (name === 'mirror') m = this.finish(this.std('mirror', { color: C(0.5, 0.56, 0.58), roughness: 0.42, metalness: 0.25, envMapIntensity: 0.45 }), false);
     else if (name === 'lamp') m = this.finish(this.std('lamp', { color: 0x0a0a0a, emissive: C(1, 0.97, 0.92), emissiveIntensity: GLOW.lamp }), false);
     else if (name === 'wc') {
       const w = this.std('wc', { color: C(0.72, 0.73, 0.72), roughness: 0.18, envMapIntensity: 0.8 });

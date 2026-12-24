@@ -73,7 +73,7 @@ export class Levels {
 
   /** Highest floor of a storey at a point that can be reached from height y; -1e9 when there is none. */
   private tread(H: House, a: Area, f: number, y: number): number {
-    const c = a.cell, lv = H.plan.levels[f], x = c.turn ? c.x1 - this.px : this.px - c.x0, z = c.turn ? c.z0 - this.pz : this.pz - c.z1;
+    const c = a.cell; if (c.tread) return c.tread(this.px, this.pz, y); const lv = H.plan.levels[f], x = c.turn ? c.x1 - this.px : this.px - c.x0, z = c.turn ? c.z0 - this.pz : this.pz - c.z1;
     if (c.kind !== 'stair') return lv; const s = stairOf(H.plan, c); if (z <= s.foot || (c.top && !f)) return lv;
     let best = !f && x <= s.mid ? lv : -1e9;
     if (!c.top) { const t = Math.max(0, Math.min(1, (z - s.foot) / (s.land - s.foot))) * c.rise / 2, h = lv + (x < s.mid || t >= c.rise / 2 ? t : c.rise - t); if (h <= y + UP) best = Math.max(best, h); }

@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import { mat4 } from '../core/batch';
 import { HULLS, SIDES, type Hull, type Hole, type Side } from './hulls';
+import { SUITES, type Suite } from './suites';
 
 /* Floor plans. Outer walls, storeys and every window come from the building (hulls.ts); how the space between is divided
    is a usual school plan (rooms along a corridor, stairs at the ends), not a survey of the real rooms. */
-export type Kind = 'class' | 'lab' | 'office' | 'strip' | 'meeting' | 'store' | 'read' | 'art' | 'wc' | 'dorm' | 'shed' | 'corr' | 'hall' | 'stair' | 'gallery';
+export type Kind = 'class' | 'lab' | 'office' | 'strip' | 'meeting' | 'store' | 'read' | 'art' | 'wc' | 'dorm' | 'shed' | 'corr' | 'hall' | 'stair' | 'gallery' | Suite;
 export type Gap = { a: number; b: number; y0: number; y1: number; k: 'win' | 'pane' | 'door' | 'open'; /** goes through an outer wall */ outer?: boolean };
 /** A cell in its own frame: x 0..L, z 0..-D (0 is the window side, -D the door side), y 0..H */
 export type Cell = {
@@ -12,6 +13,8 @@ export type Cell = {
   gaps: { W: Gap[]; C: Gap[]; A: Gap[]; B: Gap[] }; m: THREE.Matrix4; inv: THREE.Matrix4; name: string; board: string; light: [number, number, number]; out: THREE.Vector3; flip: boolean; mid: THREE.Vector3; key: string; segs: number[][];
   /** furniture without a kit: [x0, z0, x1, z1] in the cell's frame (z negative), filled in by furn.ts, blocks the way */
   solid?: number[][];
+  /** round parts (annex.ts): height of the floor at a point of the plan for somebody at height y, -1e9 where there is none; walls that only stop somebody on the storey's own floor */
+  tread?: (x: number, z: number, y: number) => number; low?: number[][];
 };
 export type Porch = { x0: number; x1: number; z0: number; z1: number; axis: 'x' | 'z'; sign: number; wall: number; flat: number; end: number; g: number; half: number; mid: number; /** walking line down the steps: [distance from the wall, height] */ steps: number[][] };
 export type Plan = { hull: Hull; frame: THREE.Matrix4; inv: THREE.Matrix4; floors: Cell[][]; levels: number[]; porches: Porch[]; hx: number; hz: number; box: THREE.Box3; /** building side seen at plan +z, +x, -z, -x */ sides: Side[]; /** windows with no room behind them (they look straight onto another building, or a neighbour's corner stands there): put something dark behind the glass */ covered: Hole[] };
@@ -107,7 +110,8 @@ export function makePlan(h: Hull): Plan {
         if (f > 1 && f < 5) c.gaps.W.push({ a: c.x1 - 0.88, b: c.x1 + 0.88, y0: f * h.fh + 0.95 - y, y1: f * h.fh + 2.48 - y, k: 'win', outer: true });
         const at = (s: number, e: number) => [c.x1 - e, c.x1 - s] as [number, number]; join(c, corr, ...at(0.45, 1.45), 'door'); join(c, corr, ...at(c.L - 1.45, c.L - 0.45), 'door'); for (const [s, e] of [[2.4, 4.4], [5.6, 7.6]]) join(c, corr, ...at(s, e), 'pane', 1.25, 2.5); }
       [[-1.67, 1.67], [1.87, XR]].forEach(([a, b], i) => { const s = add(i ? 'wc' : 'store', a, b, z[4], z[5])!; label(s, i ? f + 1 : 2); join(s, corr, a + 0.35, a + 1.3, 'door'); });
-    } else if (h.use === 'shed') { const s = add('shed', X0, X1, Z0, Z1)!; label(s, 1); }
+    } else if (SUITES[h.id]) SUITES[h.id]({ f, X0, X1, Z0, Z1, H, levels, fh: h.fh, add, join, outer }); // 食堂, 报告厅, 办公楼 (suites.ts)
+    else if (h.use === 'shed') { const s = add('shed', X0, X1, Z0, Z1)!; label(s, 1); }
     else {
       const span = Z1 - Z0, deep = span > 22, two = !deep && h.use !== 'dorm' && span > 12.9, f1 = Math.min(1, h.floors - 1);
       // depth of the rooms and width of the corridor: walls meet the end walls between the windows, not in one
