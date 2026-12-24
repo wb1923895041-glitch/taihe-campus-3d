@@ -203,7 +203,10 @@ const FLOORS: number[][] = [
 ];
 /** Height of the bridge, corridor, stone walkway or pavilion floor at a point, null beside them. */
 export function deck(x: number, z: number): number | null {
-  const sx = x + 215, sy = z + 330; if (sx < 105 || sx > 170 || sy < 285 || sy > 370) return null; let h = bridgeDeck(x, z);
+  const sx = x + 215, sy = z + 330;
+  if (sx > 326 && sx < 342 && Math.abs(sy - 297.3) < 8.7) { // red steps and passage of the 教学楼 (teaching.ts): the steps end at the walls, the passage runs through
+    const o = Math.max(328 - sx, sx - 340), mid = Math.abs(sy - 297.3) < 1.5; if (o > 1.46 || !(mid || o > 0.6)) return null; return o < 0.39 ? 0.65 : 0.65 * (1.46 - o) / 1.07; }
+  if (sx < 105 || sx > 170 || sy < 285 || sy > 370) return null; let h = bridgeDeck(x, z);
   for (const [ax, ay, bx, by, half, y, past] of FLOORS) { const len = Math.hypot(bx - ax, by - ay), dx = (bx - ax) / len, dy = (by - ay) / len, u = (sx - ax) * dx + (sy - ay) * dy; if (u > -past && u < len + past && Math.abs((sy - ay) * dx - (sx - ax) * dy) < half && (h === null || y > h)) h = y; }
   return h;
 }

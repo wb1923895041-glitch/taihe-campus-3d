@@ -19,7 +19,7 @@ export type Plan = { hull: Hull; frame: THREE.Matrix4; inv: THREE.Matrix4; floor
 const EXT = 0.04, HALF = 0.1; // lining of the outer wall; half an inner wall
 const TURN: Record<Side, number> = { s: 0, e: Math.PI / 2, n: Math.PI, w: -Math.PI / 2 };
 /** Buildings whose porch is modelled by hand (campus.ts): where its floor ends and how its steps run down. */
-const STEPS: Record<string, number[][]> = { kejiE: [[4.7, 0.46], [6.2, 0]], kejiS: [[3.3, 0.6], [3.65, 0.45], [4.9, 0.45], [6.4, 0]], zonghe: [[4.4, 0.6], [5.84, 0]] };
+const STEPS: Record<string, number[][]> = { mainS: [[3.4, 0.65]], kejiE: [[4.7, 0.46], [6.2, 0]], kejiS: [[3.3, 0.6], [3.65, 0.45], [4.9, 0.45], [6.4, 0]], zonghe: [[4.4, 0.6], [5.84, 0]] };
 const NAMES: Partial<Record<Kind, string[]>> = { office: ['教师办公室'], strip: ['教师办公室', '备课室', '年级组办公室'], meeting: ['会议室', '研讨室', '备课室'], store: ['器材室', '资料室', '保管室'], dorm: ['宿舍'], shed: ['活动室'] };
 /** 综合楼: offices on the two lower storeys, above them rooms every class comes to. Which is where is made up. */
 const SHARED = ['多媒体教室', '录播教室', '语音教室', '选修课教室', '竞赛辅导室', '自习室'], upstairs = (h: Hull, f: number, far: boolean) => h.id === 'zonghe' && (f > 1 || (f === 1 && far));
@@ -49,7 +49,7 @@ function shared(near: Slab[], inv: THREE.Matrix4, hx: number, hz: number): numbe
 }
 
 export function makePlan(h: Hull): Plan {
-  const wing = h.use === 'wing', room: Side = wing ? 'n' : h.rooms ?? 's', r = SIDES.indexOf(room), sides = [0, 1, 2, 3].map(i => SIDES[(r + i) % 4]), near = others(h).filter(b => Math.hypot(b[0] - h.x, b[1] - h.z) < Math.hypot(b[3], b[4]) + Math.hypot(h.w, h.d) / 2 + 1), covered = wing ? [] : SIDES.flatMap(q => h.holes[q].filter(o => hidden(h, q, o, near))), side = (i: number) => h.holes[sides[i]].filter(o => !covered.includes(o));
+  const wing = h.use === 'wing', room: Side = wing ? 'n' : h.rooms ?? 's', r = SIDES.indexOf(room), sides = [0, 1, 2, 3].map(i => SIDES[(r + i) % 4]), near = others(h).filter(b => Math.hypot(b[0] - h.x, b[1] - h.z) < Math.hypot(b[3], b[4]) + Math.hypot(h.w, h.d) / 2 + 1), covered = wing ? [] : SIDES.flatMap(q => h.holes[q].filter(o => !(o.door && h.use === 'main') && hidden(h, q, o, near))), side = (i: number) => h.holes[sides[i]].filter(o => !covered.includes(o));
   const lx = room === 's' || room === 'n' ? h.w : h.d, lz = room === 's' || room === 'n' ? h.d : h.w, frame = mat4(h.x, 0, h.z, h.ry).multiply(mat4(0, 0, 0, TURN[room])), inv = frame.clone().invert();
   const X0 = -lx / 2 + h.t + EXT, X1 = -X0, Z0 = -lz / 2 + h.t + EXT, Z1 = -Z0, levels = Array.from({ length: h.floors + 1 }, (_, f) => f === 0 ? h.g + 0.012 : f === h.floors ? h.floors * h.fh + 0.12 : f * h.fh + (wing ? 0.095 : 0.03));
   const taken = shared(near, inv, lx / 2, lz / 2);
@@ -97,6 +97,13 @@ export function makePlan(h: Hull): Plan {
         const st = add('stair', a, b, zc0, zc1, false, { light: [0.1, 0, 1] })!, back = taken.filter(q => q[0] < b && q[2] > a && q[1] < zc0).reduce((m, q) => Math.max(m, q[3] + 0.04), Z0), hall = add('hall', a, b, back, zc0 - 0.2, false, { light: [0.5, 0, 1] })!; join(st, hall, a + 0.15, b - 0.15, 'open', 0, H - 0.25);
         const g = { a: Math.max(zc0 - 0.34 - 2.4, back + 0.02), b: zc0 - 0.34 - 0.2 }; if (f && back === Z0) (e ? hall.gaps.A : hall.gaps.B).push({ a: -8.93 - hall.z1, b: -7.47 - hall.z1, y0: f * h.fh + 1 - y, y1: f * h.fh + 2.48 - y, k: 'win', outer: true }); join(hall, { ...gal, x0: e ? -99 : b + 1, x1: e ? a - 1 : 99, z0: Z0, z1: zc0 } as Cell, g.a, g.b, 'open', 0, 2.5, true); (e ? gal.gaps.B : gal.gaps.A).push({ a: g.a - gal.z1, b: g.b - gal.z1, y0: 0, y1: 2.5, k: 'open', outer: true });
       }
+    } else if (h.use === 'main') { // 教学楼主楼 south of the passage: entrance hall, above it a classroom beside the void; stairs at the south-west corner. The division is a guess, no plan is known
+      const XR = 4.94; /* the south-east block stands in the last metre */ const zv = -lz / 2 + 4.4 + h.t + EXT, z = [f ? zv : Z0, 0.3, 0.5, 2.9, 3.1, Z1], corr = add('corr', X0, XR, z[2], z[3], false, { light: [0.3, 0.2, 1] })!, st = add('stair', X0, -1.87, z[4], z[5], false, { light: [0.7, 0.2, 1] })!; join(st, corr, X0 + 0.12, -1.99, 'open', 0, H - 0.3);
+      if (!f) { const s = add('hall', X0, XR, z[0], z[1], true, { light: [0.9, 0.4, 1] })!; join(s, corr, X0 + 1.2, XR - 1.2, 'open', 0, H - 0.3); }
+      else { const c = add('class', X0, XR, z[0], z[1], true)!; label(c, 1); // the blackboard hangs on the east wall
+        if (f > 1 && f < 5) c.gaps.W.push({ a: c.x1 - 0.88, b: c.x1 + 0.88, y0: f * h.fh + 0.95 - y, y1: f * h.fh + 2.48 - y, k: 'win', outer: true });
+        const at = (s: number, e: number) => [c.x1 - e, c.x1 - s] as [number, number]; join(c, corr, ...at(0.45, 1.45), 'door'); join(c, corr, ...at(c.L - 1.45, c.L - 0.45), 'door'); for (const [s, e] of [[2.4, 4.4], [5.6, 7.6]]) join(c, corr, ...at(s, e), 'pane', 1.25, 2.5); }
+      [[-1.67, 1.67], [1.87, XR]].forEach(([a, b], i) => { const s = add(i ? 'wc' : 'store', a, b, z[4], z[5])!; label(s, i ? f + 1 : 2); join(s, corr, a + 0.35, a + 1.3, 'door'); });
     } else if (h.use === 'shed') { const s = add('shed', X0, X1, Z0, Z1)!; label(s, 1); }
     else {
       const span = Z1 - Z0, deep = span > 22, two = !deep && h.use !== 'dorm' && span > 12.9, f1 = Math.min(1, h.floors - 1);

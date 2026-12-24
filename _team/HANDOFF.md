@@ -48,3 +48,4 @@
 - 黑板内容在 `src/world/lessons.ts`，十种，按教室位置选。综合楼二楼北侧和三楼以上改为公共教室，用途是推测的。
 - 校名大字：`src/world/lettering.ts` 用 `src/core/brush.ts` 里的字形做立体字（`scripts/lettering/build.py` 生成，马善政毛笔楷书，SIL OFL）。真实校名由顾明远题写（2025 年 10 月西大门启用，来源百度百科），没有原字照片，现在的字只是同类毛笔字，不是原迹。
 - 开着的门板会挡人（`levels.ts`，位置与 `shell.ts` 的门扇一致），改门扇时两处一起改；南院平房处的围墙在屋外断开。
+- 教学楼主楼（`teaching.ts` mainBlock，hull `mainS`，use `main`）：门洞可通行（`lake.ts` 的 `deck()` 管红台阶和门洞地面），门洞南侧有入口、门厅、楼梯和六层。内部房间划分是推测的；北侧一小段仍不能进。

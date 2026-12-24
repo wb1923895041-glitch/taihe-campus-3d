@@ -14,7 +14,7 @@ const HALF = 0.1, _v = new THREE.Vector3(), _k = new THREE.Vector3(), _c = new T
 export const isWay = (c: Cell) => c.kind === 'corr' || c.kind === 'hall' || c.kind === 'stair' || c.kind === 'gallery';
 const outer = (c: Cell, g: Gap, s: SideId) => !!(g as any).outer || 'door' in g || g.k === 'win' || (c.hull.use === 'wing' && c.kind === 'class' && s === 'C');
 /** how far an opening reaches from the inner lining to the window frame, or through the wall */
-const deep = (c: Cell, g: Gap, s: SideId) => !outer(c, g, s) ? HALF : g.k === 'win' ? (c.hull.id === 'wing' || c.hull.id === 'south' || c.hull.id === 'kejiE' ? 0.12 : 0.1) : c.hull.t + 0.04;
+const deep = (c: Cell, g: Gap, s: SideId) => !outer(c, g, s) ? HALF : g.k === 'win' ? (c.hull.id === 'wing' || c.hull.id === 'mainS' || c.hull.id === 'south' || c.hull.id === 'kejiE' ? 0.12 : 0.1) : c.hull.t + 0.04;
 
 export class Shell {
   private map = new Map<Surf, Buf>(); private c!: Cell; private cs = 1; private sn = 0; private lit: number[] = [1, 1, 1, 0];
