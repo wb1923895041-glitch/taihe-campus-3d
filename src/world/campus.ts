@@ -12,6 +12,7 @@ import { KEJI_LOW } from './teaching';
 import { curtainGlass } from './teachmats';
 import { pictured, raised } from './fittings';
 import { bayWalls, rotundaWalls, stairTower } from './annexout';
+import { OUTER, SHED_GROUND, buildOuter } from './outer';
 
 /* Every campus building at its surveyed position (see layout.ts / research/README.md). */
 
@@ -23,9 +24,6 @@ const R = (sx0: number, sy0: number, sx1: number, sy1: number, rest: Omit<Buildi
 export const BUILDINGS: BuildingSpec[] = [
   // flanking the new west gate
   R(49, 265, 75, 315, { name: '食堂', floors: 4, style: 'mess', plain: true, capped: true, blank: { side: 'w', from: 11, last: 2 }, id: 'westN', rooms: 'w', doors: [{ side: 'e', i: 7 }], grade: '高一' }),
-  R(47, 372, 116, 386, { name: '西侧楼（南）', floors: 5, style: 'blueGrey', id: 'westS', rooms: 's', doors: [{ side: 'n', i: 9 }], grade: '高一' }),
-  // low red-trimmed range on the way from the west gate to 综合楼
-  R(116, 257, 150, 267, { name: '北侧矮楼', floors: 2, style: 'white', plain: true, id: 'annex', use: 'office', rooms: 'n', doors: [{ side: 's', i: 5 }] }),
   // 科技楼: a ring of blocks round a narrow light well; west middle section is white
   R(225, 270, 254, 287, { name: '科技楼（北）', floors: 5, style: 'domeGrey', id: 'kejiN', use: 'lab', rooms: 'n', doors: [{ side: 'n', i: 4 }] }),
   R(223, 287, 237, 315, { name: '科技楼（西）', floors: 5, style: 'dWhite', plain: true, id: 'kejiW', use: 'lab', rooms: 'w', doors: [{ side: 'w', i: 4 }] }),
@@ -39,10 +37,7 @@ export const BUILDINGS: BuildingSpec[] = [
   // south strip, west end (rusted corrugated roof) and the L-shaped wing in front of it
   R(131, 379, 149, 392, { name: '南排楼（西）', floors: 4, style: 'white', roof: 'rust', pitch: 'gable', id: 'southA', use: 'office', rooms: 's', doors: [{ side: 'n', i: 2 }] }),
   R(120, 377, 131, 406, { name: '南排楼（侧翼）', floors: 3, style: 'white', roof: 'blue', id: 'southB', use: 'office', rooms: 'e', doors: [{ side: 'w', i: 4 }] }),
-  // long low shed on the south yard
-  R(166, 414, 206, 424, { name: '南院平房', floors: 1, style: 'old', roof: 'blue', id: 'shed', use: 'shed', rooms: 's', doors: [{ side: 'n', i: 6 }] }),
-  // staff housing in the south-west corner
-  R(50, 392, 112, 400, { name: '教职工楼', floors: 4, style: 'old', id: 'staff', use: 'dorm', rooms: 's', doors: [{ side: 'n', i: 9 }] }),
+  ...OUTER, // west block's south part, 教职工楼, 后勤楼
 ];
 
 /** Glass without bays (bands, doors): rooms are laid out by position. */
@@ -104,6 +99,7 @@ export function footprints(): Rect[] {
     sv(254, 267, 340, 325),   // courtyard and the lane by 科技楼
     sv(56, 364, 214, 377),    // south road
     sv(278, 4, 402, 156),     // sports ground
+    sv(...SHED_GROUND),
   );
   // curved drive on the north side of the west garden and the corridor on the lake's south-east bank
   for (const [x, y] of [[84, 312], [86, 304], [90, 295], [95, 287], [101, 280], [110, 274], [120, 273], [130, 273], [140, 273], [148, 272]]) r.push(sv(x - 5, y - 4, x + 5, y + 4));
@@ -121,7 +117,7 @@ export function buildCampus(root: THREE.Group) {
   zonghe(b);
   keji(b);
   southStrip(b);
-  annex(b);
+  buildOuter(b);
   eastGate(b, { x: wx(EAST_GATE.sx), z: wz(EAST_GATE.sy), ry: Math.PI / 2 });
   huaxilou(b, { x: wx(299), z: wz(253) });
   flag(root, b);
@@ -223,13 +219,6 @@ function keji(b: Batch) {
   const led = textTexture('求真 务实 奋进', { w: 1024, h: 600, bg: '#0a1a3a', color: '#ffd24a', font: KAI });
   const ledMat = std({ map: led, emissive: 0xffffff, emissiveMap: led, emissiveIntensity: 0.6, roughness: 0.3, snow: 0 }); withNightEmissive(ledMat, 1.6); ledMat.userData.minEmissive = 0.6; ledMat.name = 'campus_led';
   b.add(new THREE.PlaneGeometry(6.8, 4.0), ledMat, mat4(wx(261), 9.2, fz + 0.69), { cast: false });
-}
-
-/* Low two-storey range: red fascia and red window trims along the lane side. */
-function annex(b: Batch) {
-  const M = bmats(), z = wz(267), x = wx(133);
-  b.add(new THREE.BoxGeometry(35, 0.9, 0.35), M.redSign, mat4(x, 6.9, z + 0.4));
-  b.add(new THREE.BoxGeometry(35, 0.35, 0.3), M.redSign, mat4(x, 3.3, z + 0.35));
 }
 
 /* Links between the two U-blocks, after the 2026 photo: open galleries, nothing but floors with steel rails between the blank end walls, columns

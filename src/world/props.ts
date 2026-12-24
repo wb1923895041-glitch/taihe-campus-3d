@@ -5,7 +5,7 @@ import { letters } from './lettering';
 import { T, textTexture, seed, rand, rr, pick } from '../core/textures';
 import { bmats } from './buildings';
 import { Hedges } from './hedge';
-import { wx, wz } from './layout';
+import { GATE_BED, wx, wz } from './layout';
 import { shorePoints } from './lake';
 import { buildFountain } from './fountain';
 import { GARDEN_LAMP_Y, bench, bins, foldGate, gardenPost, pictured, raised, rebuiltAt, streetMast } from './fittings';
@@ -63,6 +63,7 @@ export function buildProps(root: THREE.Group) {
     return Math.hypot(x - a[0] - dx * t, y - a[1] - dy * t) < w;
   });
   for (const [sx, sy, s] of balls) if (!onPath(sx, sy)) { rand(); hedge.ball(wx(sx), 0.1 + s * 0.8, wz(sy), s); }
+  for (const [sx, sy, s] of GATE_BED) hedge.ball(wx(sx), 0.2 + s * 0.75, wz(sy), s);
   // low clipped hedges along the west drive (as in the 2025 drone footage)
   for (const [x0, y0, x1, y1] of [
     [85.2, 292, 94.6, 277.2], [96, 298, 101, 288.5], [95.2, 330, 95.2, 316], [96.5, 356, 94.8, 334],          // west drive

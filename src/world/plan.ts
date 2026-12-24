@@ -24,7 +24,7 @@ export type Plan = { hull: Hull; frame: THREE.Matrix4; inv: THREE.Matrix4; floor
 const EXT = 0.04, HALF = 0.1; // lining of the outer wall; half an inner wall
 const TURN: Record<Side, number> = { s: 0, e: Math.PI / 2, n: Math.PI, w: -Math.PI / 2 };
 /** Buildings whose porch is modelled by hand (campus.ts): where its floor ends and how its steps run down. */
-const STEPS: Record<string, number[][]> = { mainS: [[3.4, 0.65]], mainN: [[3.4, 0.65]], kejiE: [[4.7, 0.46], [6.2, 0]], kejiS: [[3.3, 0.6], [3.65, 0.45], [4.9, 0.45], [6.4, 0]], zonghe: [[4.4, 0.6], [5.84, 0]] };
+const STEPS: Record<string, number[][]> = { mainS: [[3.4, 0.65]], mainN: [[3.4, 0.65]], kejiE: [[4.7, 0.46], [6.2, 0]], kejiS: [[3.3, 0.6], [3.65, 0.45], [4.9, 0.45], [6.4, 0]], zonghe: [[4.4, 0.6], [5.84, 0]], annex: [[2.35, 0.6], [3.4, 0]] };
 const NAMES: Partial<Record<Kind, string[]>> = { office: ['教师办公室'], strip: ['教师办公室', '备课室', '年级组办公室'], meeting: ['会议室', '研讨室', '备课室'], store: ['器材室', '资料室', '保管室'], dorm: ['宿舍'], shed: ['活动室'], read: ['图书阅览室'], art: ['书法教室', '美术教室'] };
 /** 综合楼: offices on the two lower storeys, above them rooms every class comes to. Which is where is made up. */
 const SHARED = ['多媒体教室', '录播教室', '语音教室', '选修课教室', '竞赛辅导室', '自习室'], upstairs = (h: Hull, f: number, far: boolean) => h.id === 'zonghe' && (f > 1 || (f === 1 && far));
