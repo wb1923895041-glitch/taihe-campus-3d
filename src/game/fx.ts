@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { revive } from '../core/sound';
 import { LIVE_LIGHT, type LivePass } from '../core/live';
 
 /* Rings of light at places to go to, things to pick up, and the game's own sounds (made on the spot, no recordings). */
@@ -40,12 +41,12 @@ export class Noises {
   private c: AudioContext | null = null; private hum!: OscillatorNode; private hum2!: OscillatorNode; private humG!: GainNode; private humF!: BiquadFilterNode; private road!: GainNode; private out!: GainNode; on = true;
   /** after a click only */
   start() {
-    if (this.c) { void this.c.resume(); return; } const c = this.c = new AudioContext(); this.out = c.createGain(); this.out.gain.value = 0.5; this.out.connect(c.destination);
+    if (this.c) { this.wake(); return; } const c = this.c = new AudioContext(); this.out = c.createGain(); this.out.gain.value = 0.5; this.out.connect(c.destination);
     this.humG = c.createGain(); this.humG.gain.value = 0; this.humF = c.createBiquadFilter(); this.humF.type = 'lowpass'; this.humF.frequency.value = 300; this.hum = c.createOscillator(); this.hum.type = 'sawtooth'; this.hum2 = c.createOscillator(); this.hum2.type = 'triangle'; this.hum.connect(this.humF); this.hum2.connect(this.humF); this.humF.connect(this.humG).connect(this.out); this.hum.start(); this.hum2.start();
     const n = c.sampleRate * 2, b = c.createBuffer(1, n, c.sampleRate), d = b.getChannelData(0); let v = 0; for (let i = 0; i < n; i++) d[i] = (v = v * 0.96 + (Math.random() * 2 - 1) * 0.1); const s = c.createBufferSource(); s.buffer = b; s.loop = true; this.road = c.createGain(); this.road.gain.value = 0; s.connect(this.road).connect(this.out); s.start();
-    document.addEventListener('visibilitychange', () => { if (document.hidden) void c.suspend(); else void c.resume(); });
-    for (const e of ['click', 'touchend', 'keydown']) document.addEventListener(e, () => { if (c.state !== 'running' && !document.hidden) void c.resume(); }, { passive: true }); // telephones only let sound start, or start again, from a touch
+    revive(c, () => true); // telephones only let sound start, or start again, from a touch
   }
+  private wake() { void this.c?.resume().catch(() => {}); }
   /** kind: null on foot; push 0–1 */
   drive(kind: 'car' | 'bike' | null, speed: number, push: number) {
     const c = this.c; if (!c) return; const t = c.currentTime, set = (p: AudioParam, v: number) => p.setTargetAtTime(this.on ? v : 0, t, 0.08), s = Math.abs(speed);
