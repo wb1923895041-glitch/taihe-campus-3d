@@ -35,8 +35,8 @@ export const BUILDINGS: BuildingSpec[] = [
   R(376, 285, 397, 305, { name: '报告厅', floors: 5, style: 'tGrey', roof: 'green', id: 'jxE', rooms: 'e', doors: [{ side: 'w', i: 2 }], grade: '高二' }),
   R(378, 305, 396, 321, { name: '东侧楼', floors: 4, style: 'grey', id: 'east', use: 'office', rooms: 's', doors: [{ side: 's', i: 2 }] }),
   // south strip, west end (rusted corrugated roof) and the L-shaped wing in front of it
-  R(131, 379, 149, 392, { name: '南排楼（西）', floors: 4, style: 'white', roof: 'rust', pitch: 'gable', id: 'southA', use: 'office', rooms: 's', doors: [{ side: 'n', i: 2 }] }),
-  R(120, 377, 131, 406, { name: '南排楼（侧翼）', floors: 3, style: 'white', roof: 'blue', id: 'southB', use: 'office', rooms: 'e', doors: [{ side: 'w', i: 4 }] }),
+  R(131, 379, 149, 392, { name: '南排楼（西）', floors: 4, style: 'strip', roof: 'rust', pitch: 'gable', id: 'southA', use: 'office', rooms: 's', doors: [{ side: 'n', i: 2 }] }),
+  R(120, 377, 131, 406, { name: '南排楼（侧翼）', floors: 3, style: 'strip', roof: 'blue', id: 'southB', use: 'office', rooms: 'e', doors: [{ side: 'w', i: 4 }] }),
   ...OUTER, // west block's south part, 教职工楼, 后勤楼
 ];
 
@@ -170,11 +170,11 @@ function zonghe(b: Batch) {
   b.add(new THREE.BoxGeometry(s.w + 0.7, 0.45, s.d + 0.7), wall, mat4(s.x, H + top + 1.85, s.z), { uv: 'box', uvScale: 6 });
   b.add(new THREE.BoxGeometry(s.w - 1, 0.1, s.d - 1), M.roofMembrane, mat4(s.x, H + top + 2.1, s.z), { uv: 'box', uvScale: 4 });
   const gx0 = s.x - s.w / 2 + 1.2, gx1 = s.x + s.w / 2 - 6.2, gw = gx1 - gx0, gh = 3.7, gy = H + 1.5 + gh / 2;
-  b.add(new THREE.BoxGeometry(gw, gh, 0.16), openGlass('office', 4.7, 0x9fd0ee), mat4((gx0 + gx1) / 2, gy, fz + 0.06));
+  b.add(new THREE.BoxGeometry(gw, gh, 0.16), openGlass('office', 4.7, 0xa9bccb), mat4((gx0 + gx1) / 2, gy, fz + 0.06));
   const nv = Math.round(gw / 1.2);
   for (let i = 0; i <= nv; i++) b.add(new THREE.BoxGeometry(0.07, gh, 0.12), M.rail, mat4(gx0 + (gw * i) / nv, gy, fz + 0.16), { cast: false });
   for (let k = 0; k <= 3; k++) b.add(new THREE.BoxGeometry(gw, 0.07, 0.12), M.rail, mat4((gx0 + gx1) / 2, gy - gh / 2 + (gh * k) / 3, fz + 0.16), { cast: false });
-  for (let i = 0; i < 5; i++) b.add(new THREE.BoxGeometry(0.34, gh, 0.12), M.blueGlass, mat4(gx1 + 1.4 + i * 0.85, gy, fz + 0.05));
+  for (let i = 0; i < 5; i++) b.add(new THREE.BoxGeometry(0.16, gh, 0.12), M.rail, mat4(gx1 + 1.4 + i * 0.85, gy, fz + 0.05));
   // the last bay has no windows: there hang the badge (small lozenges) and the gold name, as in the photograph from the park
   const nx = s.x + s.w / 2 - 1.75, ex0 = nx - 1.75;
   for (const [dx, dy] of [[0, 0.42], [-0.42, 0], [0.42, 0], [0, -0.42]]) b.add(new THREE.BoxGeometry(0.5, 0.5, 0.08), M.steel, mat4(ex0 + dx, H - 1.35 + dy, fz + 0.05, 0, 1, 1, 1, 0, Math.PI / 4), { cast: false });
@@ -288,7 +288,7 @@ function southStrip(b: Batch) {
   const fh = STYLES.white.floor;
   // middle: 3 storeys, blue roof, semicircular glass rotunda on the south face
   {
-    const s = R(149, 381, 177, 394, { name: '南排楼（中）', floors: 4, style: 'white', roof: 'blue', pitch: 'south', id: 'southM', rooms: 's', doors: [{ side: 'n', i: 4 }], ways: [{ side: 's', i: 1 }], halls: [{ side: 's', k: -8.56 }], grade: '高一' });
+    const s = R(149, 381, 177, 394, { name: '南排楼（中）', floors: 4, style: 'strip', roof: 'blue', pitch: 'south', id: 'southM', rooms: 's', doors: [{ side: 'n', i: 4 }], ways: [{ side: 's', i: 1, w: 1.918 }], halls: [{ side: 's', k: -8.56 }], grade: '高一' });
     const r = building(b, s);
     const H = 4 * fh, cx = s.x - s.w * 0.36, fz = s.z + s.d / 2, rad = 4.6;
     rotundaWalls(b);
@@ -306,7 +306,7 @@ function southStrip(b: Batch) {
   // east: 4 storeys, red vertical slogans, external spiral stair tower, rooftop tanks
   {
     const sx0 = 179, sy0 = 384, sx1 = 207, sy1 = 397;
-    const s = R(sx0, sy0, sx1, sy1, { name: '南排楼（东）', floors: 5, style: 'white', id: 'southE', rooms: 's', doors: [{ side: 'n', i: 4 }], ways: [{ side: 's', i: 4 }], halls: [{ side: 's', k: 1.71 }], grade: '高一' });
+    const s = R(sx0, sy0, sx1, sy1, { name: '南排楼（东）', floors: 5, style: 'strip', id: 'southE', rooms: 's', doors: [{ side: 'n', i: 4 }], ways: [{ side: 's', i: 4, w: 1.918 }], halls: [{ side: 's', k: 1.71 }], grade: '高一' });
     const r = building(b, s);
     const H = 5 * fh, fz = s.z + s.d / 2;
     const slogans = ['誓圆人生梦想 载奋斗创太中辉煌', '力向名校进军 百炼成钢 唱出青春无悔', '珍惜时间只争朝夕 成功迎而来', '坚定信念不畏险阻 为梦想全力以赴'];

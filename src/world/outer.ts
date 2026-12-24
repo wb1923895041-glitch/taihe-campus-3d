@@ -6,6 +6,7 @@ import { bmats, building, BuildingSpec, framed, Frame, STYLES, wallMat } from '.
 import { pictured } from './fittings';
 import { near, nm } from './closeup';
 import { patch, weatherFloor, weatherWall } from './teachmats';
+import { fadedSheet } from './aging';
 import { wx, wz } from './layout';
 
 /* The lesser buildings along the edge of the campus and the ground round them: the block south of the west gate, the low house behind
@@ -33,7 +34,7 @@ export const SHED_GROUND = [164, 409, 214, 428] as const;
 type B = { add: (g: THREE.BufferGeometry, m: THREE.Material, mm: THREE.Matrix4, o?: any) => void };
 
 /** painted sheet metal, streaked by years of rain */
-const tin = (hex: number) => patch(std({ color: hex, roughness: 0.52, metalness: 0.15, snow: 0.9 }), 'floor', weatherFloor);
+const tin = (hex: number) => patch(std({ color: hex, roughness: 0.55, metalness: 0.1, snow: 0.9 }), 'sheet', fadedSheet);
 
 /** Sheet-metal gable roof, ridge along x, with its standing seams. */
 function gable(b: B, sheet: THREE.Material, x: number, y: number, z: number, w: number, d: number, rise: number, end: THREE.Material, inset = 0.5) {
@@ -110,7 +111,7 @@ function veranda(b: Batch) {
 
 /** The shed, the vaulted lean-to at its east end, and the yard before it. */
 function southYard(b0: Batch) {
-  building(b0, shedSpec, YARD); const b = framed(b0, YARD), M = bmats(), { w, d } = shedSpec, H = STYLES.shed.floor + 0.5, sheet = tin(0xc4c1b2);
+  building(b0, shedSpec, YARD); const b = framed(b0, YARD), M = bmats(), { w, d } = shedSpec, H = STYLES.shed.floor + 0.5, sheet = tin(0x9b9f9f);
   gable(b, sheet, 0, H, 0, w + 0.9, d + 1, 1.75, wallMat('shed'), 0.45);
   b.add(new THREE.BoxGeometry(0.08, 1.05, 6.4), M.redSign, mat4(-w / 2 - 0.2, H - 0.75, 0), { cast: false }); // red board on the west gable; what is written on it cannot be read
   const poly = std({ color: 0x9fcbe0, roughness: 0.25, metalness: 0.1, transparent: true, opacity: 0.75, side: THREE.DoubleSide, snow: 0.6 }), x0 = w / 2 + 0.7, len = 13.4, W = 6.6, ang = 1.0, r = W / 2 / Math.sin(ang), cy = 2.9 - r * Math.cos(ang);
