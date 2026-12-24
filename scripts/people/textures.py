@@ -20,14 +20,18 @@ def raster(name):
     return out
 step = lambda a, b, x: (lambda t: t*t*(3-2*t))(np.clip((x-a)/(b-a), 0, 1))
 def uniform(im, bones):
-    r = raster('Male_Adult_10'); y, x = r[..., 0], r[..., 1]; c = np.asarray(im.convert('RGB').resize((S, S), Image.LANCZOS)).astype(np.float32) / 255; hand = nd.maximum_filter(r[..., 3] > .5, 7) & (np.arange(S)[:, None] > .832 * S)
-    lum = c @ [.299, .587, .114]; sat = c.max(2) - c.min(2); U = (np.arange(S)[None] + .5) / S; sleeve = np.broadcast_to((U < .305) | (U > .695), (S, S)); red = step(.30, .48, sat / (c.max(2) + .03)) * (c[..., 0] > c[..., 1] * 1.25) * ~hand; soft = nd.gaussian_filter(lum, 30) + .03; name = np.array(bones)[r[..., 4].astype(int)]
+    global S
+    S *= 2; a, h = uniform2(im, bones); S //= 2 # painted at twice the size, so that zip, stripes and seams come out smooth
+    return a.reshape(S, 2, S, 2, 3).mean((1, 3)), h.reshape(S, 2, S, 2).mean((1, 3)) > .5
+def uniform2(im, bones):
+    r = raster('Male_Adult_10'); y, x = r[..., 0], r[..., 1]; c = np.asarray(im.convert('RGB').resize((S, S), Image.LANCZOS)).astype(np.float32) / 255; hand = nd.maximum_filter(r[..., 3] > .5, 13) & (np.arange(S)[:, None] > .832 * S)
+    lum = c @ [.299, .587, .114]; sat = c.max(2) - c.min(2); U = (np.arange(S)[None] + .5) / S; sleeve = np.broadcast_to((U < .305) | (U > .695), (S, S)); red = step(.30, .48, sat / (c.max(2) + .03)) * (c[..., 0] > c[..., 1] * 1.25) * ~hand; soft = nd.gaussian_filter(lum, 60) + .03; name = np.array(bones)[r[..., 4].astype(int)]
     legs = np.isin(name, [b for b in bones if 'Thigh' in b or 'Calf' in b]) | (name == 'Bip01_Pelvis') & (y < 96); shoe = np.isin(name, [b for b in bones if 'Foot' in b or 'Toe' in b]) & (y < 9.5) | (y > -1) & (y < 6.5)
     navy = np.array([.068, .098, .205]); folds = 1 + .42 * (np.clip(lum / soft, .55, 1.6)[..., None] - 1); white = np.array([.80, .82, .84]); out = c.copy()
     k = red[..., None]; out = out * (1 - k) + navy * (.45 + .62 * folds) * k; black = (step(.32, .20, lum) * (sat < .12) * (legs | (y < 0)) * ~shoe * ~hand)[..., None]; out = out * (1 - black) + navy * (.35 + .72 * folds) * black
     torso = ~hand & ~legs & (y > 0) & (red > .5); arm = sleeve; chest = torso & ~arm; collar = (y > 154) & (np.abs(x) < 10)
     yoke = step(133.4, 133.9, y) * chest * ~collar; piping = (np.abs(y - 132.3) < .55) * chest; j = nd.gaussian_filter(yoke.astype(np.float32), .7)[..., None]; out = out * (1 - j) + white * np.clip(.42 + .58 * folds, .5, 1.12) * j; j = nd.gaussian_filter(piping.astype(np.float32), .6)[..., None]; out = out * (1 - j) + white * .95 * j
-    st = (lum > .42) & (sat < .16) & ~shoe & ~hand; out[st] = np.clip(c[st] * 1.05, 0, 1) # the stripes stay
+    st = (lum > .42) & (sat < .16) & ~shoe & ~hand; st = nd.gaussian_filter(nd.median_filter(st.astype(np.float32), 5), 1.2)[..., None]; out = out * (1 - st) + np.clip(c * 1.05, 0, 1) * st # the stripes stay
     rosy = (sat > .08) & ~hand & (red < .5) & ~shoe & (y > 0); out[rosy] = lum[rosy, None] * np.array([.97, .98, 1.0]); trim = shoe & (red > .3); out[trim] = navy * 1.6
     V = (np.arange(S)[:, None] + .5) / S; lum2 = out @ [.299, .587, .114]; sat2 = out.max(2) - out.min(2); hem = (V > .355) & (V < .44) & ((U < .31) | (U > .69)) & (lum2 < .3) & (sat2 < .1); out[hem] = navy * .9 # frayed black hems
     line = (V > .815) & (V < .85) & (out[..., 0] > out[..., 2] * 1.7) & (out[..., 1] < .3); out[line] = navy; lining = (V > .82) & (np.abs(U - .5) < .1); l3 = (c @ [.299, .587, .114]); lining &= (l3 < .62) | (c[..., 0] > c[..., 1] * 1.25); out[lining] = navy * (.75 + .6 * np.clip(l3[lining], 0, .7))[:, None]
@@ -50,7 +54,7 @@ def head_of(b):
     if want is None: return base
     def skinness(im): l = im @ LUM; warm = im[..., 0] - im[..., 2]; return step(.26, .44, blur(l, 1.2)) * step(.06, .13, warm) * ~((VV > .60) & (UU < .215) | (VV > .82) | (UU > .66) & (VV > .70))
     sk = skinness(base); out = tone(base, sk, want)
-    if b.get('faces'):
+    if b.get('faces') and not b.get('own'):
         face = b['faces'][0][0]; f = rgb(face, 'head_color'); f = tone(f, np.maximum(skinness(f), oval(b['oval'], .8, 1.2)), want); m = oval(b['oval'], .66, 1.04)
         fringe = step(.40, .24, blur(base @ LUM, 1.0)) * step(.262, .235, VV); m = m * (1 - fringe) # locks on the forehead stay
         low = blur(out, 34) / np.maximum(blur(f, 34), 1e-3); f = np.clip(f * (1 + (np.clip(low, .8, 1.25) - 1) * (1 - oval(b['oval'], .3, 1.0))[..., None]), 0, 1); out = out * (1 - m[..., None]) + f * m[..., None]; e = rgb('Male_Adult_09', 'head_color'); out[isl] = e[isl]
@@ -67,10 +71,14 @@ def head_of(b):
     iris = np.clip(1.5 - np.hypot(UU - .2625, (VV - .932)) / .022, 0, 1)[..., None]; out = out * (1 - iris * .5 * step(.75, .45, (out @ LUM))[..., None]) # eyes nearly black
     if n[-1] in 'af' and not n.startswith('boy'): # red patches evened out
         l = (out @ LUM)[..., None]; k = (face * (1 - np.exp(-((UU - .5) / .06) ** 2 - ((VV - .405) / .022) ** 2)) * step(.35, .5, l[..., 0]))[..., None] * .6; out = out * (1 - k) + l * np.array(want) / (np.array(want) @ LUM) * k
+    if n[:3] in ('boy', 'gir'): # young skin: folds, hollows and shine of the grown-up are levelled, brows, eyes and lips stay
+        l = out @ LUM; f = oval([.5, .375, .19, .15, .20], .8, 1.1) * step(.34, .5, l) * (1 - .8 * np.exp(-((UU - .5) / .065) ** 2 - ((VV - .405) / .02) ** 2)); w = np.maximum(blur(f, 9), 0) + 1e-3; mid = blur(l * f, 9) / w; w2 = np.maximum(blur(f, 45), 0) + 1e-3; wide = blur(l * f, 45) / w2; keep = step(.10, .03, np.abs(l - mid)); fine = 1 + (np.clip(mid / np.maximum(l, .05), .8, 1.25) - 1) * .35 * keep; k = (f * .62)[..., None]; out = out * (1 + (np.clip(wide / np.maximum(mid, .05), .8, 1.3) * fine - 1)[..., None] * k)
+        brow = np.exp(-((np.abs(UU - .5) - .085) / .05) ** 2 * .7 - ((VV - .238) / .018) ** 2)[..., None] * (.5 if n == 'girl_b' else .12); out = out * (1 - brow) + np.array(want) * .92 * brow # brows not plucked and drawn
+        blush = np.exp(-(((np.abs(UU - .5) - .115) / .055) ** 2 + ((VV - .365) / .035) ** 2)) * f; out = out * (1 + blush[..., None] * np.array([.015, -.014, -.012]))
     return np.clip(out, 0, 1)
 def face_normal(b):
     base = norm(b['head'], 'head_normal', (S // 2, S // 2))
-    if not b.get('faces'): return base
+    if not b.get('faces') or b.get('own'): return base
     m = Image.fromarray((oval(b['oval'], .7, 1.05) * 255).astype(np.uint8)).resize((S // 2, S // 2)); return Image.composite(norm(b['faces'][0][0], 'head_normal', (S // 2, S // 2)), base, m)
 def cards(b):
     """single locks: black, with the bits of forehead under them in the colour of the skin"""
@@ -87,7 +95,7 @@ for b in D['bodies']:
     else: body = np.asarray(tga(b['cloth'], 'body_color').convert('RGB').resize((S, S), Image.LANCZOS)).astype(np.float32) / 255; hand = nd.maximum_filter(raster(b['cloth'])[..., 3] > .5, 7)
     face = head[int(S*.36):int(S*.40), int(S*.40):int(S*.60)].reshape(-1, 3).mean(0); hs = body[hand & (body.max(2) - body.min(2) > .12) & (body.mean(2) > .3)]; ratio = np.clip(face / np.median(hs, 0), .7, 1.4)
     body = np.where(hand[..., None], np.clip(body * ratio, 0, 1), body); atlas = np.concatenate([body, head], 1); im = Image.fromarray((atlas * 255 + .5).astype(np.uint8)); im.save(f"shots/z-atlas-{b['name']}.jpg", quality=90)
-    nm = Image.new('RGB', (S, S // 2)); cloth = norm(b['cloth'], 'body_normal', (S//2, S//2)); nm.paste(cloth if b['cloth'] != 'Male_Adult_10' else Image.blend(cloth, Image.new('RGB', cloth.size, (128, 128, 255)), .38), (0, 0)); nm.paste(face_normal(b), (S//2, 0)); hair = cards(b)
+    nm = Image.new('RGB', (S, S // 2)); cloth = norm(b['cloth'], 'body_normal', (S//2, S//2)); nm.paste(cloth if b['cloth'] != 'Male_Adult_10' else Image.blend(cloth, Image.new('RGB', cloth.size, (128, 128, 255)), .38), (0, 0)); fn = face_normal(b); nm.paste(Image.blend(fn, Image.new('RGB', fn.size, (128, 128, 255)), .45 if b['name'][:3] in ('boy', 'gir') else 0), (S//2, 0)); hair = cards(b)
     b['img'] = b64(im, 'JPEG', quality=92); b['nm'] = b64(nm, 'JPEG', quality=86); b['hair'] = b64(hair, 'WEBP', quality=82); print(b['name'], 'face', face.round(2), len(b['img'])//1000, len(b['nm'])//1000, len(b['hair'])//1000)
-for b in D['bodies']: b.pop('faces', 0); b.pop('oval', 0)
+for b in D['bodies']: b.pop('faces', 0); b.pop('own', 0); b.pop('oval', 0)
 js = 'window.__PEOPLE=' + json.dumps(D, separators=(',', ':')) + ';'; open('public/people.js', 'w').write(js); print(round(len(js) / 1e6, 1), 'MB')
