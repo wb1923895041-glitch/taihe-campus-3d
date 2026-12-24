@@ -13,7 +13,7 @@ function skin(b: To, x: number, z: number, R: number, y0: number, y1: number, ho
   for (const [a0, a1, h0, h1] of pieces([-Q, Q, y0, y1], holes)) b.add(new THREE.CylinderGeometry(R, R, h1 - h0, Math.max(1, Math.ceil((a1 - a0) / 0.087)), 1, true, a0, a1 - a0), m, mat4(x, (h0 + h1) / 2, z), { uv: 'box', uvScale });
 }
 /** the panes are blue in every photograph; from inside the film is not seen */
-let FILM: THREE.Material | null = null; const film = () => (FILM ??= new THREE.MeshStandardMaterial({ name: 'blue film', color: 0x4f9bd6, transparent: true, opacity: 0.26, roughness: 0.12, metalness: 0, depthWrite: false }));
+let FILM: THREE.Material | null = null; const film = () => (FILM ??= new THREE.MeshBasicMaterial({ name: 'blue film', color: new THREE.Color(0.42, 0.72, 0.92), transparent: true, blending: THREE.CustomBlending, blendSrc: THREE.DstColorFactor, blendDst: THREE.ZeroFactor, depthWrite: false, fog: false, toneMapped: false }));
 /** white frames and the made-up rooms that are seen until the real ones stand */
 function glazing(b: To, x: number, z: number, R: number, [a0, a1, y0, y1]: Rect, n: number, f: number, v: [number, number], width: number, door?: Rect) {
   const M = bmats(), h = y1 - y0, y = (y0 + y1) / 2;
@@ -53,7 +53,7 @@ export function stairTower(b: To, levels: number[], H: number) {
     if (f) { put(bent(T.post, T.r + 0.02, end, 2 * Math.PI + T.from, lv - 0.16, lv), M.concrete); brick(-T.side, lv - 0.162, -T.R, T.side, lv - 0.002, -Math.sqrt(T.r * T.r - T.side * T.side) + 0.1, M.concrete); }
     // parapet of the landing: two short curved ends and the cheeks at the house
     for (const s of [-1, 1]) { const [p, q] = s < 0 ? [-meet, T.from] : [end, meet]; put(bent(T.r, T.R, p, q, foot, lv + 1.05)); brick(s < 0 ? -T.side - 0.1 : T.side, foot, -T.R, s < 0 ? -T.side : T.side + 0.1, lv + 1.05, -Math.sqrt(T.r * T.r - T.side * T.side) + 0.06); }
-    if (last) { put(bent(T.r, T.R, T.from, end, a => lv + 1.0, lv + 1.05)); for (const h of [0.35, 0.7, 1.0]) b.add(new THREE.CylinderGeometry(0.02, 0.02, T.r - T.post, 8).rotateZ(Q), M.steel, c.clone().multiply(mat4(0, lv + h, 0, T.from - Q)).multiply(mat4((T.r + T.post) / 2)), { cast: false }); return; }
+    if (last) { for (const h of [0.35, 0.7, 1.0]) b.add(new THREE.CylinderGeometry(0.02, 0.02, T.r - T.post, 8).rotateZ(Q), M.steel, c.clone().multiply(mat4(0, lv + h, 0, T.from - Q)).multiply(mat4((T.r + T.post) / 2)), { cast: false }); return; }
     const n = f ? 20 : 17, rh = up / n; for (let i = 0; i < n; i++) put(bent(T.post - 0.02, T.r + 0.02, T.from + T.sweep * i / n, T.from + T.sweep * (i + 1) / n, Math.max(0.55, lv + i * rh - 0.1), lv + (i + 1) * rh, 2), M.concrete);
     const e = Math.asin(T.door / T.R), high = (a: number) => y(a) + 1.05, low = (a: number) => y(a) - 0.25;
     if (f) put(bent(T.r, T.R, T.from, end, low, high)); else { put(bent(T.r, T.R, T.from, Q - e, 0, high)); put(bent(T.r, T.R, Q - e, Q + e, low, high)); put(bent(T.r, T.R, Q + e, end, 0, high)); // the way in lies under the highest part of the first flight
