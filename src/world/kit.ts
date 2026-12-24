@@ -261,7 +261,7 @@ export class Kit {
     else if (name === 'frame') m = this.finish(this.std('frame', { color: C(0.66, 0.67, 0.67), roughness: 0.35, metalness: 0.1 }), false);
     else if (name === 'rail') m = this.finish(this.std('rail', { color: C(0.62, 0.63, 0.64), roughness: 0.28, metalness: 0.9, envMapIntensity: 1 }), false);
     else if (name === 'plain') m = this.finish(this.std('plain', { vertexColors: true, roughness: 0.55 }), false);
-    else if (name === 'mirror') m = this.finish(this.std('mirror', { color: C(0.62, 0.68, 0.7), roughness: 0.34, metalness: 0.75, envMapIntensity: 1 }), false);
+    else if (name === 'mirror') m = this.finish(this.std('mirror', { color: C(0.5, 0.56, 0.58), roughness: 0.42, metalness: 0.25, envMapIntensity: 0.45 }), false);
     else if (name === 'lamp') m = this.finish(this.std('lamp', { color: 0x0a0a0a, emissive: C(1, 0.97, 0.92), emissiveIntensity: GLOW.lamp }), false);
     else if (name === 'wc') {
       const w = this.std('wc', { color: C(0.72, 0.73, 0.72), roughness: 0.18, envMapIntensity: 0.8 });

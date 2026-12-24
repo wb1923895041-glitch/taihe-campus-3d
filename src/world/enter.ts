@@ -30,6 +30,8 @@ export class Enter {
   constructor(private kit: Kit) { this.plans = HULLS.map(h => makePlan(h)); this.group.name = 'rooms'; this.group.add(kit.group); }
 
   static far(plan: Plan, p: THREE.Vector3) { _p.copy(p).applyMatrix4(plan.inv); return Math.hypot(Math.max(0, Math.abs(_p.x) - plan.hx), Math.max(0, Math.abs(_p.z) - plan.hz)); }
+  /** in the passage through the 教学楼, lit like a room though no cell of a plan */
+  under(p: THREE.Vector3) { return p.x > 328 - 215 && p.x < 340 - 215 && p.z > 295.4 - 330 && p.z < 299.2 - 330 && p.y < 3.4; }
   cellAt(p: THREE.Vector3): { plan: Plan; cell: Cell | null } | null {
     for (const a of this.active) { if (Enter.far(a.plan, p) > 0) continue; const f = a.plan.floors.findIndex((_, i) => p.y >= a.plan.levels[i] - 0.4 && p.y < (a.plan.levels[i + 1] ?? 1e9) - 0.4 + (i === a.plan.floors.length - 1 ? 1 : 0)); if (f < 0) return null; _q.copy(p).applyMatrix4(a.plan.inv);
       return { plan: a.plan, cell: a.plan.floors[f].find(c => _q.x > c.x0 - 0.11 && _q.x < c.x1 + 0.11 && _q.z > c.z0 - 0.11 && _q.z < c.z1 + 0.11) ?? null }; }

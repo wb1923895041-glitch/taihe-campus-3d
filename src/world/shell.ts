@@ -145,7 +145,7 @@ export class Shell {
   }
   /** The passage under the 教学楼, lined with the things rooms are made of: outside materials show no more light than paint by day. Its own frame: x east, z south, 12 by 3.8 m. */
   private passage() {
-    const keep = [this.c, this.cs, this.sn, this.lit, this.fit] as const, L = 11.86, D = 3.8, H = 2.61, U = 0.665; this.c = { ...this.c, L, D, H, m: new THREE.Matrix4().makeTranslation(328.07 - 215, U, 299.2 - 330) }; this.cs = 1; this.sn = 0; this.lit = [2.4, 1.2, 4, 2]; this.fit = null;
+    const keep = [this.c, this.cs, this.sn, this.lit, this.fit] as const, L = 11.86, D = 3.8, H = 2.61, U = 0.665; this.c = { ...this.c, L, D, H, m: new THREE.Matrix4().makeTranslation(328.07 - 215, U, 299.2 - 330) }; this.cs = 1; this.sn = 0; this.lit = [3, 1.4, 5, 2]; this.fit = null;
     const q = (s: Surf, x0: number, x1: number, y: number, up: boolean, z0 = -D + 0.03, z1 = -0.03) => this.quad(s, [x0, y, z0], [x1, y, z0], [x1, y, z1], [x0, y, z1], [0, up ? 1 : -1, 0]); q('corridorFloor', 0, L, 0, true); q('ceiling', 0, L, H, false);
     let sd = 5; const rnd = () => ((sd = (sd * 16807) % 2147483647) / 2147483647), mid = L / 2, rows = 4, rh = H / rows;
     for (const [z, n, doors] of [[-0.03, -1, [[mid - 1.2, mid + 1.2, 2.45]]], [-D + 0.03, 1, [[mid - 3.45, mid - 2.35, 2.2], [mid + 2.35, mid + 3.45, 2.2]]]] as [number, number, number[][]][]) {
