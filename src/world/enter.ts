@@ -102,6 +102,8 @@ export class Enter {
     this.refit = true; this.onRooms?.(list);
   }
   /** rooms to jump to from the menu */
+  plan(id: string) { return this.plans.find(p => p.hull.id === id); }
+  stairs(id: string, f: number) { return this.plan(id)?.floors[f]?.filter(c => c.kind === 'stair') ?? []; }
   find(id: string, kind: Cell['kind'], f = 0) { return this.plans.find(p => p.hull.id === id)?.floors[f]?.find(c => c.kind === kind); }
 }
 

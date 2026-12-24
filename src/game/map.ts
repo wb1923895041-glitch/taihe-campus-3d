@@ -53,8 +53,15 @@ export class CityMap {
   big(c: HTMLCanvasElement, x: number, z: number, heading: number, way: XZ[], blips: Blip[]) {
     const dpr = Math.min(2, devicePixelRatio), w = c.clientWidth, h = c.clientHeight; c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); const g = c.getContext('2d')!, v = this.view = { x: 5, z: -95, k: Math.min(w / 470, h / 480), w, h }, at = (X: number, Z: number): XZ => [w / 2 + (X - v.x) * v.k, h / 2 + (Z - v.z) * v.k];
     g.setTransform(dpr, 0, 0, dpr, 0, 0); g.fillStyle = '#3b4149'; g.fillRect(0, 0, w, h); const [ox, oy] = at(-HALF, -HALF); g.imageSmoothingQuality = 'high'; g.drawImage(this.base, ox, oy, HALF * 2 * v.k, HALF * 2 * v.k);
-    this.line(g, way, at, 5); g.font = '600 14px "Microsoft YaHei", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-    for (const p of POIS) if (p.label) { const [a, b] = at(p.label[0], p.label[2]); g.lineWidth = 4; g.strokeStyle = 'rgba(16,24,40,.85)'; g.strokeText(p.name, a, b - 14); g.fillStyle = '#fff'; g.fillText(p.name, a, b - 14); }
+    this.line(g, way, at, 5); const size = Math.min(w, h) < 560 ? 12 : 14; g.font = `600 ${size}px "Microsoft YaHei", sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+    // names keep clear of each other, of the marks and of the button: above the place, else below, beside, or a little further off
+    const taken: number[][] = [...[...c.parentElement!.children].filter(e => e !== c).map(e => { const b = e.getBoundingClientRect(), o = c.getBoundingClientRect(); return [b.left - o.left, b.top - o.top, b.right - o.left, b.bottom - o.top]; }), ...[...blips.filter(b => b.kind === 'start' || b.kind === 'goal' || b.kind === 'pin'), { x, z }].map(b => { const [a, c] = at(b.x, b.z); return [a - 6, c - 6, a + 6, c + 6]; })];
+    for (const p of POIS) if (p.label) {
+      const [a, b] = at(p.label[0], p.label[2]), W = g.measureText(p.name).width / 2 + 3, H = size / 2 + 3; let best: number[] | null = null, least = 1e9;
+      for (const [i, [dx, dy]] of [[0, -14], [0, 14], [W + 6, 0], [-W - 6, 0], [W * 0.6, -14], [-W * 0.6, -14], [W * 0.6, 14], [-W * 0.6, 14], [0, -22], [0, 22]].entries()) {
+        const X = Math.max(W + 4, Math.min(w - W - 4, a + dx)), Y = b + dy, box = [X - W, Y - H, X + W, Y + H], over = taken.reduce((n, t) => n + Math.max(0, Math.min(t[2], box[2]) - Math.max(t[0], box[0])) * Math.max(0, Math.min(t[3], box[3]) - Math.max(t[1], box[1])), 0); if (over * 10 + i < least) { least = over * 10 + i; best = [X, Y, ...box]; } if (!over) break; }
+      if (!best || least > 400) continue; taken.push(best.slice(2)); g.lineWidth = 4; g.strokeStyle = 'rgba(16,24,40,.85)'; g.strokeText(p.name, best[0], best[1]); g.fillStyle = '#fff'; g.fillText(p.name, best[0], best[1]);
+    }
     for (const b of blips) this.sight(g, b, at);
     for (const b of blips) this.pin(g, ...at(b.x, b.z), b, 7); this.arrow(g, ...at(x, z), -heading, 11);
   }
