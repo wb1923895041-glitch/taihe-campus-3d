@@ -143,7 +143,8 @@ export function eastGate(b0: Batch, o: { x: number; z: number; ry: number }) {
   const b = { add: (g: THREE.BufferGeometry, m: THREE.Material, mm: THREE.Matrix4, opt?: any) => b0.add(g, m, mm, opt) };
   const Wd = 16, D = 5.6, colH = 5.8, P = 0.35;
   const xs = [-7.4, -3.6, 3.6, 7.4], zs = [-D / 2, 0, D / 2];
-  b.add(new THREE.BoxGeometry(Wd + 3, P, D + 3), mats.stone, L(0, P / 2, 0), { uv: 'box', uvScale: 2.4 });
+  // the columns stand on two plinths; between them the drive runs through at the level of the street
+  for (const s of [-1, 1]) b.add(new THREE.BoxGeometry(Wd / 2 + 1.5 - 2.9, P, D + 3), mats.stone, L(s * (2.9 + (Wd / 2 + 1.5 - 2.9) / 2), P / 2, 0), { uv: 'box', uvScale: 2.4 });
   for (const x of xs) for (const z of zs) {
     b.add(new THREE.CylinderGeometry(0.36, 0.38, colH, 18), mats.column, L(x, P + colH / 2, z));
     b.add(new THREE.CylinderGeometry(0.55, 0.6, 0.34, 18), mats.whiteStone, L(x, P + 0.17, z));
@@ -202,7 +203,7 @@ export function eastGate(b0: Batch, o: { x: number; z: number; ry: number }) {
   for (const z of [1, -1]) b.add(new THREE.PlaneGeometry(5.2, 1.3), pm, L(0, beamY - 0.55, z * (D / 2 + 0.26), z > 0 ? 0 : Math.PI));
   for (const sx of [-1, 1]) { const e = L(sx * 5.4, 0, D / 2 + 2.6).elements; pictured.push({ x: e[12], z: e[14], w: 2.4, h: 3.2, d: 2.4 }); }
   // retractable gate across the central opening
-  foldGate(b.add, L(-3.0, P, -D / 2 + 0.7), 2.7, std({ color: 0xb9bcbf, roughness: 0.3, metalness: 0.9 }), std({ color: 0x24272a, roughness: 0.5, metalness: 0.4 }));
+  foldGate(b.add, L(1.15, 0.055, -D / 2 + 0.7, 0), 1.7, std({ color: 0xb9bcbf, roughness: 0.3, metalness: 0.9 }), std({ color: 0x24272a, roughness: 0.5, metalness: 0.4 }));
   // splayed screen walls (八字墙): white, orange tile coping, red lettering toward the street
   for (const [sd, text, dx, dz] of [[1, '自主发展', 4.2, 8.2], [-1, '以人为本', 1.2, 8.6]] as [number, string, number, number][]) {
     const x0 = sd * (Wd / 2 + 0.5), z0 = 0.6, len = Math.hypot(dx, dz), ry = Math.atan2(-dz, sd * dx), cx = x0 + sd * dx / 2, cz = z0 + dz / 2;

@@ -136,14 +136,14 @@ export function buildSite(root: THREE.Group, season: () => string) {
   };
   diag(27, 314, 45, 361, 2.6);
   // east gate forecourt (yellow grid as photographed)
-  flat(b, toShape([[392, 246], [399, 246], [399, 268], [392, 268]]), paveDark, 0.035);
+  flat(b, toShape([[372, 255], [380, 255], [380, 247.6], [391.5, 247], [398.6, 242.4], [399.2, 242.4], [399.2, 268], [396, 268], [396, 267], [372, 267]]), paveDark, 0.05, 2.4);
   diag(392.5, 247, 398.5, 266, 2.4);
 
   // plazas and concrete lanes
   flat(b, toShape([[202, 326], [272, 326], [330, 326], [372, 327.5], [340, 332], [308, 347], [359, 354], [355, 366], [292, 360], [214, 352], [202, 352]]), pavers('plaza'), 0.045, 4.8); // 集会广场
   flat(b, toShape([[202, 340], [226, 340], [222, 424], [202, 421]]), paveDark, 0.04, 2.4);             // N–S road west of the new block
   flat(b, toShape([[152, 260], [222, 260], [222, 271], [152, 271.5]]), paveDark, 0.05, 2.4);           // 综合楼 forecourt
-  flat(b, toShape([[221, 256.5], [396, 256.5], [396, 267], [221, 270]]), paveDark, 0.05, 2.4);         // north lane
+  flat(b, toShape([[221, 256.5], [372, 256.5], [372, 267], [221, 270]]), paveDark, 0.05, 2.4);         // north lane
   flat(b, toShape([[219, 270], [223.5, 270], [223.5, 327], [219, 327]]), paveGrey, 0.05, 2.4);         // walk west of 科技楼
   flat(b, toShape([[226, 353], [358, 362], [349, 434], [222.5, 423]]), paveGrey, 0.036, 2.4);            // around the new block
   flat(b, toShape([[131, 392], [212, 397], [212, 414], [128, 409]]), paveDark, 0.045, 2.4);            // south yard

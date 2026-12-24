@@ -8,7 +8,7 @@ import { CARS } from '../world/vehicles';
 
 /* Driving: a simple model of a car or an e-bike on the walking grid. It cannot leave the ground, run through a wall or hit anybody:
    in front of people it brakes by itself. */
-export type Pedals = { go: number; steer: number; stop: boolean };
+export type Pedals = { go: number; steer: number; stop: boolean; /** does not go faster than this by itself */ most?: number };
 export class Ride {
   v = 0; private wheel = 0; private aside = 1; readonly car: boolean; readonly half: number; readonly wide: number; private rim: [number, number][] = []; yielding = false; bump = 0;
   constructor(readonly body: Vehicle, private grid: Grid, private levels: Levels, private people: People, private traffic: Traffic) {
@@ -20,15 +20,17 @@ export class Ride {
   fits(x: number, z: number, yaw: number) { const s = Math.sin(yaw), c = Math.cos(yaw); for (const [a, b] of this.rim) if (this.solid(x + a * c + b * s, z - a * s + b * c)) return false; return true; }
 
   update(dt: number, p: Pedals) {
-    const b = this.body, top = this.top, pull = this.car ? 5.2 : 3.6; let v = this.v; this.bump = 0;
+    const b = this.body, top = Math.min(this.top, p.most ?? 99), pull = this.car ? 5.2 : 3.6; let v = this.v; this.bump = 0;
     if (p.stop) v -= Math.sign(v) * Math.min(Math.abs(v), 11 * dt);
-    else if (p.go > 0) v += (v < 0 ? 9 : pull * (1 - (v / top) ** 2)) * p.go * dt;
+    else if (p.go > 0) v += (v < 0 ? 9 : Math.max(-4, pull * (1 - (v / top) ** 2))) * p.go * dt;
     else if (p.go < 0) v += (v > 0.2 ? -9.5 : v > -(this.car ? 5 : 1.6) ? -3 : 0) * -p.go * dt;
     v -= Math.sign(v) * Math.min(Math.abs(v), (p.go ? 0 : 0.9 + Math.abs(v) * 0.12) * dt);
     // nobody gets hurt: brake early enough for whoever is ahead
     const s = Math.sin(b.yaw), c = Math.cos(b.yaw); this.yielding = false;
-    if (v > 0) for (const q of this.people.list) { const dx = q.pos.x - b.pos.x, dz = q.pos.z - b.pos.z; if (Math.abs(dx) > 40 || Math.abs(dz) > 40) continue; const ahead = dx * s + dz * c - this.half - 0.9, side = Math.abs(dx * c - dz * s); if (ahead < -this.half - 1 || ahead > 36 || side > this.wide + 0.5) continue; const most = Math.sqrt(2 * 8.5 * Math.max(0, ahead)); if (v > most) { v = most; this.yielding = true; } }
-    const lim = this.car ? 0.62 : 0.7, want = p.steer * lim / (1 + (Math.abs(v) / (this.car ? 8.5 : 6)) ** 1.6); this.wheel += (want - this.wheel) * Math.min(1, dt * 7);
+    if (v > 0) for (const q of this.people.list) { const dx = q.pos.x - b.pos.x, dz = q.pos.z - b.pos.z; if (Math.abs(dx) > 40 || Math.abs(dz) > 40) continue; const ahead = dx * s + dz * c - this.half - 0.6, off = dx * c - dz * s; if (ahead < -0.6 || ahead > 36 || Math.abs(off) > this.wide + 0.3) continue; // whoever stands beside it is no reason to stop
+      const most = Math.sqrt(2 * 8.5 * Math.max(0, ahead)); if (v > most) { v = most; this.yielding = true; } if (ahead < 3 && v < 2.5) this.people.aside(q, Math.sign(off) || 1, b.yaw, dt); }
+    // an e-bike turns by a steady 75° a second at most, however fast it goes; the bars come back quicker than they turn in
+    const want = p.steer * (this.car ? 0.62 / (1 + (Math.abs(v) / 8.5) ** 1.6) : Math.min(0.6, Math.atan(1.25 * 1.3 / Math.max(0.5, Math.abs(v))))); this.wheel += (want - this.wheel) * Math.min(1, dt * (this.car ? 7 : Math.abs(want) < Math.abs(this.wheel) || want * this.wheel < 0 ? 11 : 5.5));
     const base = this.car ? 2.72 : 1.25, n = Math.max(1, Math.ceil(Math.abs(v) * dt / 0.16)), h = dt / n;
     for (let i = 0; i < n && v; i++) {
       const yaw = b.yaw + v / base * Math.tan(this.wheel) * h, x = b.pos.x + Math.sin(yaw) * v * h, z = b.pos.z + Math.cos(yaw) * v * h;
@@ -54,9 +56,10 @@ export class Ride {
   }
   /** pushed away from other vehicles, each taken as a row of discs */
   private others() {
-    const b = this.body, discs = (v: Vehicle): [number, number, number][] => { const car = v.kind < 3, r = car ? 0.98 : 0.36, o = car ? [-1.4, 0, 1.4] : [-0.45, 0.45]; return o.map(k => [v.pos.x + Math.sin(v.yaw) * k, v.pos.z + Math.cos(v.yaw) * k, r]); };
+    const b = this.body, discs = (v: Vehicle): [number, number, number][] => { const car = v.kind < 3, r = car ? 0.98 : 0.3, o = car ? [-1.4, 0, 1.4] : [-0.45, 0.45]; return o.map(k => [v.pos.x + Math.sin(v.yaw) * k, v.pos.z + Math.cos(v.yaw) * k, r]); };
     const mine = discs(b); for (const v of this.traffic.all) { if (v === b || Math.abs(v.pos.x - b.pos.x) > 6 || Math.abs(v.pos.z - b.pos.z) > 6) continue;
       let px = 0, pz = 0, deep = 0; for (const [x, z, r] of mine) for (const [X, Z, q] of discs(v)) { const dx = x - X, dz = z - Z, d = Math.hypot(dx, dz) || 1e-3, k = r + q - d; if (k > deep) { deep = k; px = dx / d * k; pz = dz / d * k; } }
-      if (!deep) continue; if (this.fits(b.pos.x + px, b.pos.z + pz, b.yaw)) { b.pos.x += px; b.pos.z += pz; } if (Math.abs(this.v) > 1) this.bump = Math.max(this.bump, Math.abs(this.v)); this.v *= -0.12; }
+      if (!deep) continue; if (this.fits(b.pos.x + px, b.pos.z + pz, b.yaw)) { b.pos.x += px; b.pos.z += pz; } const into = (Math.sin(b.yaw) * px + Math.cos(b.yaw) * pz) / deep * Math.sign(this.v); if (into > -0.25) continue; // slides past or moves off
+      if (Math.abs(this.v) > 1) this.bump = Math.max(this.bump, Math.abs(this.v) * -into); this.v *= into < -0.75 ? -0.12 : 1 + into; }
   }
 }
