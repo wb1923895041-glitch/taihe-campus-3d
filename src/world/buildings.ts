@@ -397,6 +397,7 @@ export function building(b0: Batch, s: BuildingSpec, F: Frame = { x: 0, z: 0, ry
   if (s.pilasters) {
     /* 新教学楼, after the 2026 photo: a flat pier between every two windows through the second to fourth storey, solid-panelled rails between
        the piers, string courses below and above them, an attic with low windows, and a sloping eave far out over it. The ground storey is hidden there. */
+    // (no `cast: false` in here: the batch would then drop the shadow of everything made of the same stone, parapets included)
     const against = (side: Side, k: number, half: number) => (s.joined ?? []).some(([q, a, c]) => { const p = k + (side === 'n' || side === 's' ? s.x : s.z); return q === side && p + half > a && p - half < c; });
     const bay = STYLES[s.style].bay, y0 = fh + 0.3, y1 = (s.floors - 1) * fh + 0.2, st = { uv: 'box', uvScale: 1.2 };
     for (const side of ['n', 's', 'e', 'w'] as Side[]) {
@@ -409,15 +410,15 @@ export function building(b0: Batch, s: BuildingSpec, F: Frame = { x: 0, z: 0, ry
         if (edge && i) continue; if (i === n) continue;
         const c = -len / 2 + 0.3 + (i + 0.5) * bw, span = bw - 1.1; if (against(side, c, span / 2)) continue;
         for (let f = 1; f < s.floors - 1; f++) { // rail: kerb, solid panels set back between posts, hand rail
-          const y = f * fh + 0.3; put(M.neoStone, c, y + 0.06, 0.2, span, 0.12, 0.4, { ...st, cast: false }); put(M.neoStoneDark, c, y + 0.42, 0.27, span, 0.6, 0.07, { ...st, cast: false }); put(M.neoStone, c, y + 0.8, 0.27, span, 0.13, 0.17, { ...st, cast: false });
-          for (const q of [-0.5, -0.17, 0.17, 0.5]) put(M.neoStone, c + q * (span - 0.14), y + 0.43, 0.28, 0.13, 0.62, 0.13, { ...st, cast: false });
+          const y = f * fh + 0.3; put(M.neoStone, c, y + 0.06, 0.2, span, 0.12, 0.4); put(M.neoStoneDark, c, y + 0.42, 0.27, span, 0.6, 0.07); put(M.neoStone, c, y + 0.8, 0.27, span, 0.13, 0.17);
+          for (const q of [-0.5, -0.17, 0.17, 0.5]) put(M.neoStone, c + q * (span - 0.14), y + 0.43, 0.28, 0.13, 0.62, 0.13);
         }
       }
       // string courses run round the corners; where another block stands they are inside its wall
       for (const [y, h, o] of [[fh + 0.02, 0.2, 0.56], [fh + 0.2, 0.2, 0.48], [fh - 0.16, 0.14, 0.4], [y1 + 0.12, 0.24, 0.5], [y1 + 0.31, 0.12, 0.62], [H - 0.42, 0.18, 0.14]]) {
         const spans: [number, number][] = [[-len / 2 - o, len / 2 + o]], mid = along ? s.x : s.z;
         for (const [q, a, c] of s.joined ?? []) if (q === side) { const [u, v] = spans.pop()!; const e = a - mid, g = c - mid; if (e > u + 0.7) spans.push([u, e]); if (g < v - 0.7) spans.push([g, v]); if (!spans.length) spans.push([0, 0]); }
-        for (const [u, v] of spans) if (v > u) put(M.neoStone, (u + v) / 2, y, o / 2, v - u, h, o, { ...st, cast: false });
+        for (const [u, v] of spans) if (v > u) put(M.neoStone, (u + v) / 2, y, o / 2, v - u, h, o);
       }
     }
     eaves(b, M.neoStoneDark, M.greyRoof, s.x, H, s.z, s.w, s.d);
@@ -510,9 +511,9 @@ function lowRoof(b: ReturnType<typeof framed>, mat: THREE.Material, x: number, y
   for (const e of single ? [1] : [-1, 1]) {
     const run = single ? d : d / 2, tilt = Math.atan2(rise, single ? D : D / 2), L = run / Math.cos(tilt), mid = mat4(0, rise / 2 + (single ? 0 : -0.3 * Math.tan(tilt) / 2) + 0.05, single ? 0 : e * d / 4, 0, 1, 1, 1, e * tilt);
     put(new THREE.BoxGeometry(w, 0.07, L), mat, mid);
-    for (let k = -w / 2 + 0.2; k < w / 2; k += 0.76) put(new THREE.BoxGeometry(0.07, 0.05, L), mat, mid.clone().multiply(mat4(k, 0.05, 0)), { cast: false });
+    for (let k = -w / 2 + 0.2; k < w / 2; k += 0.76) put(new THREE.BoxGeometry(0.07, 0.05, L), mat, mid.clone().multiply(mat4(k, 0.05, 0)));
   }
-  if (!single) put(new THREE.BoxGeometry(w, 0.06, 0.4), mat, mat4(0, rise + 0.12, 0), { cast: false });
+  if (!single) put(new THREE.BoxGeometry(w, 0.06, 0.4), mat, mat4(0, rise + 0.12, 0));
 }
 
 /** Hip roof of a campus building: the ridge follows the longer side, the eaves are closed below and end in a fascia, sheet metal gets its ribs. */
@@ -525,21 +526,21 @@ function sheetRoof(b: ReturnType<typeof framed>, mat: THREE.Material, x: number,
   for (const e of [-1, 1]) { put(new THREE.BoxGeometry(L + 0.06, 0.2, 0.05), mat, mat4(0, -0.05, e * r)); put(new THREE.BoxGeometry(0.05, 0.2, D), mat, mat4(e * half, -0.05, 0)); }
   if (!ribs) return;
   for (const e of [-1, 1]) {
-    for (let k = -half + 0.45; k < half - 0.2; k += 0.76) { const t = Math.min(1, (half - Math.abs(k)) / r); put(new THREE.BoxGeometry(0.06, 0.05, slope * t), mat, mat4(k, rise * t / 2 + 0.02, e * (r - r * t / 2), 0, 1, 1, 1, e * up), { cast: false }); }
-    for (let k = -r + 0.45; k < r - 0.2; k += 0.76) { const t = (r - Math.abs(k)) / r; put(new THREE.BoxGeometry(slope * t, 0.05, 0.06), mat, mat4(e * (half - r * t / 2), rise * t / 2 + 0.02, k, 0, 1, 1, 1, 0, -e * up), { cast: false }); }
+    for (let k = -half + 0.45; k < half - 0.2; k += 0.76) { const t = Math.min(1, (half - Math.abs(k)) / r); put(new THREE.BoxGeometry(0.06, 0.05, slope * t), mat, mat4(k, rise * t / 2 + 0.02, e * (r - r * t / 2), 0, 1, 1, 1, e * up)); }
+    for (let k = -r + 0.45; k < r - 0.2; k += 0.76) { const t = (r - Math.abs(k)) / r; put(new THREE.BoxGeometry(slope * t, 0.05, 0.06), mat, mat4(e * (half - r * t / 2), rise * t / 2 + 0.02, k, 0, 1, 1, 1, 0, -e * up)); }
   }
   // caps over ridge and hips
-  if (half > r) put(new THREE.BoxGeometry(2 * (half - r) + 0.2, 0.08, 0.34), mat, mat4(0, rise + 0.03, 0), { cast: false });
+  if (half > r) put(new THREE.BoxGeometry(2 * (half - r) + 0.2, 0.08, 0.34), mat, mat4(0, rise + 0.03, 0));
   for (const ex of [-1, 1]) for (const ez of [-1, 1]) {
     const from = new THREE.Vector3(ex * half, 0.03, ez * r), to = new THREE.Vector3(ex * (half - r), rise + 0.03, 0), dir = to.clone().sub(from), m = new THREE.Matrix4().lookAt(to, from, new THREE.Vector3(0, 1, 0)).setPosition(from.clone().add(to).multiplyScalar(0.5));
-    put(new THREE.BoxGeometry(0.28, 0.07, dir.length()), mat, m, { cast: false });
+    put(new THREE.BoxGeometry(0.28, 0.07, dir.length()), mat, m);
   }
 }
 
 /** The stair head on a flat roof: a steel door with its step and hood on one side, a louvred vent on the others. */
 function stairHead(b: ReturnType<typeof framed>, x: number, y: number, z: number) {
   const M = bmats(), o = { cast: false }, add = (m: THREE.Material, w: number, h: number, d: number, dx: number, dy: number, dz: number) => b.add(new THREE.BoxGeometry(w, h, d), m, mat4(x + dx, y + dy, z + dz), o);
-  add(M.pipe, 1.12, 2.16, 0.06, 1.2, 1.18, 2.52); add(M.darkRail, 0.96, 2.04, 0.06, 1.2, 1.15, 2.54); add(M.steel, 0.04, 0.16, 0.06, 1.56, 1.15, 2.58); add(M.concrete, 1.5, 0.14, 0.8, 1.2, 0.12, 2.9); add(M.tileWhite, 1.6, 0.1, 0.8, 1.2, 2.5, 2.88);
+  add(M.pipe, 1.12, 2.16, 0.06, 1.2, 1.18, 2.52); add(M.darkRail, 0.96, 2.04, 0.06, 1.2, 1.15, 2.54); add(M.steel, 0.04, 0.16, 0.06, 1.56, 1.15, 2.58); add(M.granite, 1.5, 0.14, 0.8, 1.2, 0.12, 2.9); add(M.tileWhite, 1.6, 0.1, 0.8, 1.2, 2.5, 2.88);
   for (const [dx, dz, along] of [[-1.5, 2.52, 1], [0, -2.52, 1], [3.22, 0, 0], [-3.22, 0, 0]]) {
     add(M.pipe, along ? 1.3 : 0.06, 0.9, along ? 0.06 : 1.3, dx, 2.2, dz); const s = Math.sign(along ? dz : dx) * 0.03;
     for (let i = 0; i < 6; i++) add(M.acGrille, along ? 1.16 : 0.06, 0.06, along ? 0.06 : 1.16, dx + (along ? 0 : s), 1.86 + i * 0.135, dz + (along ? s : 0));

@@ -147,11 +147,12 @@ function canteen(b: Batch) {
   // pale screed laid in fields, two stair towers on the east side, slatted grilles in the south-west corner
   const top = H + 0.5, y = top + 0.12, slab = std({ map: T.concrete().map, normalMap: T.concrete().normal, color: 0xe6e2d6, roughness: 0.92 });
   b.add(new THREE.BoxGeometry(s.w - 0.3, 0.1, s.d - 0.3), slab, mat4(s.x, y, s.z), { uv: 'box', uvScale: 5 });
-  b.add(new THREE.BoxGeometry(0.22, 0.02, s.d - 0.4), M.roofMembrane, mat4(s.x - 1, y + 0.055, s.z), { cast: false });
-  for (let z = z0 + 9; z < z1 - 2; z += 8.2) b.add(new THREE.BoxGeometry(s.w - 0.4, 0.02, 0.14), M.roofMembrane, mat4(s.x, y + 0.055, z), { cast: false });
+  b.add(new THREE.BoxGeometry(0.22, 0.02, s.d - 0.4), M.roofMembrane, mat4(s.x - 1, y + 0.055, s.z));
+  for (let z = z0 + 9; z < z1 - 2; z += 8.2) b.add(new THREE.BoxGeometry(s.w - 0.4, 0.02, 0.14), M.roofMembrane, mat4(s.x, y + 0.055, z));
   for (const zc of [z0 + 4.2, z1 - 4.2]) {
     const xc = x1 - 4.1, h = 3.6, inn = zc < s.z ? 1 : -1;
     b.add(new THREE.BoxGeometry(8.2, h, 8.2), wall, mat4(xc, top + h / 2, zc), box);
+    b.add(new THREE.BoxGeometry(8, h - 0.1, 8), slab, mat4(xc, top + h / 2, zc)); // inside the walls: the painted walls cast no shadow of their own
     b.add(new THREE.BoxGeometry(7.7, 0.06, 7.7), slab, mat4(xc, top + h + 0.03, zc), { uv: 'box', uvScale: 5 });
     for (const e of [-1, 1]) { b.add(new THREE.BoxGeometry(8.4, 0.4, 0.2), wall, mat4(xc, top + h + 0.2, zc + e * 4.1), box); b.add(new THREE.BoxGeometry(0.2, 0.4, 8.4), wall, mat4(xc + e * 4.1, top + h + 0.2, zc), box); }
     b.add(new THREE.BoxGeometry(0.08, 2.1, 1), M.darkRail, mat4(xc - 4.12, top + 1.25, zc + 1.6 * inn), { cast: false });
@@ -252,7 +253,7 @@ function newConnectors(b0: Batch) {
       const z = zc + sd * (d / 2 - 0.25);
       for (const e of [-1, 1]) { box(M.neoStone, 0.5, tie, 0.5, e * 3.3, tie / 2, z); box(M.neoStone, 0.3, tie, 0.5, e * (w / 2 - 0.15), tie / 2, z); }
       for (let f = 1; f < 5; f++) {
-        const y = f * fh + 0.02; box(M.neoStone, w, 0.62, 0.36, 0, y - 0.31, z); box(M.neoStone, w, 0.1, 0.5, 0, y - 0.05, z, { ...st, cast: false });
+        const y = f * fh + 0.02; box(M.neoStone, w, 0.62, 0.36, 0, y - 0.31, z); box(M.neoStone, w, 0.1, 0.5, 0, y - 0.05, z);
         for (const q of [0.12, 1.08]) box(M.darkRail, w, 0.05, 0.05, 0, y + q, z, { cast: false });
         for (let k = -w / 2 + 0.1; k < w / 2; k += 0.14) box(M.darkRail, 0.02, 0.94, 0.02, k, y + 0.6, z, { cast: false });
       }
@@ -269,8 +270,11 @@ function newConnectors(b0: Batch) {
   for (const s of NEW_WINGS) for (const side of ['n', 's', 'e', 'w'] as const) { // the fronts and eaves too are only the model's own
     const along = side === 'n' || side === 's', mid = along ? s.x : s.z, half = (along ? s.w : s.d) / 2; let a = mid - half - 2.4, c = mid + half + 2.4;
     if (s.blind!.includes(side)) continue; for (const [q, u, v] of s.joined!) if (q === side) { if (u - 0.1 < mid - half) a = v; if (v + 0.1 > mid + half) c = u; } if (c - a < 1) continue;
-    const out = (along ? s.d : s.w) / 2 + 0.85, sg = side === 's' || side === 'e' ? 1 : -1;
-    along ? notPictured((a + c) / 2, s.z + sg * out, c - a, 3.3, 5 * fh + 3) : notPictured(s.x + sg * out, (a + c) / 2, 3.3, c - a, 5 * fh + 3);
+    // no higher or further out at the eaves than needed: the aerial pictures see the plaza and the steps of 科技楼 just over them
+    const sg = side === 's' || side === 'e' ? 1 : -1; for (const [reach, h] of [[2.5, 5 * fh], [1.65, 5 * fh + 1.9]]) {
+      const out = (along ? s.d : s.w) / 2 - 0.8 + (reach + 0.8) / 2, th = reach + 0.8;
+      along ? notPictured((a + c) / 2, s.z + sg * out, c - a, th, h) : notPictured(s.x + sg * out, (a + c) / 2, th, c - a, h);
+    }
   }
 }
 /** a box of the new complex (in its own frame) that the pictures, made from an earlier model, are not to paint */
