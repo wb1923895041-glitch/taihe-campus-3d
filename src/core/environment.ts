@@ -112,6 +112,7 @@ export class Environment {
       this.sun.position.copy(md).multiplyScalar(600);
       this.moon.position.copy(md).multiplyScalar(7000);
     }
+    this.sun.position.add(this.sun.target.position); // followTarget() reads the direction off these two: from the origin, shadows leaned up to 20° away from the sun once the time was changed
     (this.moon.material as THREE.MeshBasicMaterial).opacity = this.night; this.moon.visible = this.night > 0.5;
     (this.stars.material as THREE.PointsMaterial).opacity = this.night;
 
