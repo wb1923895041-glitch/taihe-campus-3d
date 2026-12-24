@@ -186,7 +186,7 @@ export class Trees {
         let set = barks[bk];
         if (!set && bk !== 'palm') { const t: any = new Tree(); t.options.branch.levels = 0; t.options.bark.type = bk; t.options.leaves.count = 0; t.generate(); const m = t.branchesMesh.material; set = barks[bk] = { map: m.map, normalMap: m.normalMap, roughnessMap: m.roughnessMap }; }
         if (!set) { const t = T.bark('light'); set = { map: t.map, normalMap: t.normal }; }
-        const m = std({ ...set, roughness: 0.95, color: ({ birch: 0xb9b3a4, oak: 0x8d8478, willow: 0x9a9184, pine: 0x7a7c7a } as Record<string, number>)[bk] ?? 0xffffff }); m.name = 'bark_' + bk; woods.set(bk, m);
+        const m = std({ ...set, roughness: 0.95, color: ({ birch: 0xb9b3a4, oak: 0x848c8b, willow: 0x939693, pine: 0x767f80 } as Record<string, number>)[bk] ?? 0xffffff }); m.name = 'bark_' + bk; woods.set(bk, m);
       }
       const make = (geos: THREE.BufferGeometry[], m: THREE.Material) => geos.map(x => { const i = new THREE.InstancedMesh(x, m, list.length); i.count = 0; i.castShadow = i.receiveShadow = true; i.frustumCulled = false; this.group.add(i); return i; });
       const set = { sp, at: list.map(p => new THREE.Vector3(p.x, 5 * p.s, p.z)), size: list.map(p => p.s), lvl: new Int8Array(list.length).fill(-1),
@@ -227,18 +227,23 @@ export class Trees {
         transformed.z += (cos(uWind * 1.1 + wph * 1.3) * 0.05 + cos(uWind * 2.7 + flut) * 0.012) * reach;`);
       // snow lies in clumps on the sprays, more towards the top, never as one white cap
       sh.fragmentShader = sh.fragmentShader.replace('float snowAmt = snowCover();', 'float clump = snowNoise(vSnowP.xz * 2.1 + vSnowP.y * 1.7) * 0.6 + snowNoise(vSnowP.zy * 6.3 + vSnowP.x * 4.0) * 0.4; float snowAmt = uSnow * uSnowMask * smoothstep(0.52, 0.86, clump + vSnowN.y * 0.26);');
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uLum; uniform vec3 uTint, uLeafSun;')
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uLum; uniform vec3 uTint, uLeafSun;\nvec2 sprig(vec2 t, float k){ return fract(vec2(dot(t, vec2(0.381, 0.619)) + k * 5.3, dot(t, vec2(0.729, 0.273)) + k * 8.9)); }')
         .replace('#include <map_fragment>', `#include <map_fragment>
-        { vec2 tz = vec2(textureSize(map, 0)); vec2 dx = dFdx(vMapUv) * tz, dy = dFdy(vMapUv) * tz; float lod = max(0.0, 0.5 * log2(max(dot(dx, dx), dot(dy, dy)))); ${sp === 'willow' || kind === 'palm' ? '' : `
+        float grain = 1.0; { vec2 tz = vec2(textureSize(map, 0)); vec2 dx = dFdx(vMapUv) * tz, dy = dFdy(vMapUv) * tz; float lod = max(0.0, 0.5 * log2(max(dot(dx, dx), dot(dy, dy)))); ${sp === 'willow' || kind === 'palm' ? '' : `
           // further off a sprig closes up into one big blot: change over to sprigs of half and a quarter of the size, so that crowns keep a fine grain
-          float k2 = smoothstep(0.9, 2.1, lod), k3 = smoothstep(1.9, 2.9, lod); if (k2 > 0.0) { float a2 = texture2D(map, vMapUv * 2.0).a * (1.0 + (lod + 1.0) * 0.10); if (k3 > 0.0) a2 = mix(a2, texture2D(map, vMapUv * 4.0).a * (1.0 + (lod + 2.0) * 0.145), k3); diffuseColor.a = mix(diffuseColor.a * (1.0 + lod * 0.17), a2, k2); } else`} diffuseColor.a *= 1.0 + ${sp === 'willow' ? 'lod * 0.10 + max(0.0, lod - 1.6) * 0.75' : 'lod * 0.17'}; } // small mip levels lose leaves otherwise
-        diffuseColor.rgb = mix(diffuseColor.rgb, uTint * min(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722)) / uLum, 2.6), ${kind === 'palm' ? '0.0' : '0.8'});`)
+          float k2 = smoothstep(0.9, 2.1, lod), k3 = smoothstep(1.9, 2.9, lod); if (k2 > 0.0) { 
+          // some of the small sprigs are left out and each has its own tone, or a card would still read as one soft puff
+            vec2 h2 = sprig(floor(vMapUv * 2.0), vColor.g); float a2 = texture2D(map, vMapUv * 2.0).a * (1.0 + (lod + 1.0) * 0.10) * step(0.24, h2.x), tone = h2.y;
+            if (k3 > 0.0) { vec2 h4 = sprig(floor(vMapUv * 4.0) + 7.0, vColor.g); a2 = mix(a2, texture2D(map, vMapUv * 4.0).a * (1.0 + (lod + 2.0) * 0.145) * step(0.32, h4.x), k3); tone = mix(tone, 0.5 * (h2.y + h4.y), k3); }
+            diffuseColor.a = mix(diffuseColor.a * (1.0 + lod * 0.17), a2, k2); grain = mix(1.0, 0.62 + 0.80 * tone, k2); } else`} diffuseColor.a *= 1.0 + ${sp === 'willow' ? 'lod * 0.10 + max(0.0, lod - 1.6) * 0.75' : 'lod * 0.17'}; } // small mip levels lose leaves otherwise
+        diffuseColor.rgb = mix(diffuseColor.rgb, uTint * min(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722)) / uLum, 2.6), ${kind === 'palm' ? '0.0' : '0.8'}); diffuseColor.rgb *= vec3(grain * grain, grain, grain);
+        diffuseColor.a *= smoothstep(0.7, 2.4, length(vViewPosition)); // sprigs right before the lens would hide the player`)
         .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize(vNormal); nonPerturbedNormal = normal;')
         .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
         #if NUM_DIR_LIGHTS > 0
           reflectedLight.directDiffuse += diffuseColor.rgb * vec3(1.05, 1.15, 0.55) * directionalLights[0].color * (0.16 + 0.3 * pow(max(dot(geometryViewDir, -directionalLights[0].direction), 0.0), 3.0)) * RECIPROCAL_PI;
         #endif`)
-        .replace('#include <dithering_fragment>', '#include <dithering_fragment>\ngl_FragColor.a = 0.40 + 0.15 * (dot(normalize(vSnowN), uLeafSun) + 1.0); // marks leaves for the relighting, and how they face the sun');
+        .replace('#include <dithering_fragment>', '#include <dithering_fragment>\ngl_FragColor.a = 0.40 + 0.15 * (clamp(dot(normalize(vSnowN), uLeafSun) + (grain - 1.0) * 1.5, -1.0, 1.0) + 1.0); // marks leaves for the relighting, and how they face the sun');
     };
     (m as any).customProgramCacheKey = () => '|snow|tree' + (sp === 'willow' ? 'w' : '') + (kind === 'palm' ? 'p' : '');
     m.name = 'leaf_' + sp; this.mats.set(key, m); return m;

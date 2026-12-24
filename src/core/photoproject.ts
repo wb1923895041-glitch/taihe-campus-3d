@@ -276,9 +276,10 @@ export class PhotoPass extends Pass {
               vec3 r1 = cross(sy, n), r2 = cross(n, sx); float det = dot(sx, r1); vec3 gr = sign(det) * (hx * r1 + hy * r2) / max(abs(det), 1e-9); float gl = length(gr); gr *= min(1.0, 0.55 / max(gl, 1e-5)); n = normalize(n - gr); } }
           vec3 gs, gb; float gk = bounce(w, flatN, leaf, gs, gb); // traced light: deep courts and eaves get less sky, shade beside sunny walls glows in their colour
           float open = mix(0.9, dot(gs, vec3(0.333)), gk), pond = step(abs(w.y + 0.57), 0.02 + dist * 0.0003) * step(0.9, n.y) * step(-100.0, w.x) * step(w.x, -53.0) * step(-45.0, w.z) * step(w.z, 32.0), snowy = 0.0, wet = 0.0;
-          if (autumn + winter < 0.5 && w.y < 0.40 && w.y > 0.02 && (leaf > 0.5 || flatN.y > 0.85)) { // a real lawn: less vivid, paler and yellower in patches, darker where it stays damp
+          if (autumn + winter < 0.5 && w.y < 0.40 && w.y > 0.02 && (leaf > 0.5 || flatN.y > 0.85 || w.y < 0.16)) { // a real lawn: less vivid, paler and yellower in patches, darker where it stays damp
             float v = leaf > 0.5 ? 1.0 : veg(c), l = dot(c, vec3(0.3, 0.55, 0.15)), a1 = vn(w.xz * 0.23 + 2.0) * 0.55 + vn(w.xz * 0.9 + 8.0) * 0.3 + vn(w.xz * 3.7) * 0.15;
-            c = mix(c, l * mix(vec3(0.88, 1.16, 0.56), vec3(1.20, 1.18, 0.66), smoothstep(0.35, 0.72, a1)) * mix(0.84, 1.06, smoothstep(0.2, 0.7, a1)), 0.80 * v); }
+            c = mix(c, l * mix(vec3(0.93, 1.09, 0.62), vec3(1.20, 1.12, 0.72), smoothstep(0.35, 0.72, a1)) * mix(0.74, 1.04, smoothstep(0.2, 0.7, a1)), 0.86 * v); }
+          if (leaf > 0.5 && w.y > 0.36) { float l = dot(c, vec3(0.3, 0.55, 0.15)); c = mix(c, l * vec3(0.98, 1.10, 0.62), 0.42 * (1.0 - max(autumn, winter)) * step(c.r, c.g)); } // crowns and hedges: olive rather than emerald
           if (autumn > 0.0 && glass < 0.5 && leaf < 0.5) {
             float v = veg(c) * (1.0 - pond) * step(-128.0, w.z), l = dot(c, vec3(0.3, 0.55, 0.15)), pick = vn(w.xz * 0.11 + 5.0) * 0.6 + vn(w.xz * 0.9) * 0.4; bool lawn = n.y > 0.85 && w.y < 0.36;
             vec3 dry = l * (lawn ? mix(vec3(1.10, 1.14, 0.50), vec3(1.38, 1.22, 0.66), pick) : vec3(1.02, 1.08, 0.52)); // grass yellows; clipped hedges are evergreen here
@@ -326,6 +327,7 @@ export class PhotoPass extends Pass {
           vec3 far = mix(horizon, skyAt(normalize(vec3(ray.x, 0.03, ray.z))), 0.4); lit = mix(lit, far, (1.0 - exp(-max(dist - mix(260.0, 110.0, winter), 0.0) * mix(0.00042, 0.0011, winter))) * 0.85); // air
         }
         lit = max(lit, 0.0) * room.z; vec3 hi = max(lit - 0.55, 0.0); lit = min(lit, 0.55) + 0.45 * (1.0 - exp(-hi / 0.45)); // soft shoulder
+        { float lead = lit.r - max(lit.g, lit.b); float k = smoothstep(0.10, 0.42, lead) * smoothstep(0.45, 0.85, lead / max(lit.r, 1e-3)); lit = mix(lit, vec3(dot(lit, vec3(0.34, 0.5, 0.16))), 0.24 * k) * (1.0 - 0.24 * k); } // sunlit red paint and cloth fade towards what a camera sees
         lit = pow(lit, vec3(1.0 / 2.2)); lit = mix(vec3(dot(lit, vec3(0.2126, 0.7152, 0.0722))), lit, mix(1.12, 0.94, clamp(lamps, 0.0, 1.0)));
         lit = mix(lit, lit * lit * (3.0 - 2.0 * lit), 0.22);
         vec2 v = vUv - 0.5; lit *= 1.0 - dot(v, v) * 0.28 * rim;
