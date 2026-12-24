@@ -27,11 +27,11 @@ export function lessonSheet() {
     const X = k % 2 * CW, Y = Math.floor(k / 2) * CH, put = (s: string, x: number, y: number, px: number, most: number, color: string) => { // chalk: every line a little askew
       g.save(); g.translate(X + x, Y + y); g.rotate(Math.sin(k * 7.3 + y) * 0.010); g.font = `${px}px ${CHALK}`; g.fillStyle = color; g.globalAlpha = 0.92; g.fillText(s, 0, 0, most); g.restore(); };
     put(q.t, 26, 40, 56, 500, '#f6e58a'); g.fillStyle = 'rgba(246,229,138,0.8)'; g.fillRect(X + 26, Y + 74, 380, 3);
-    q.l.forEach((s, i) => put(s, 30, 110 + i * 62, 46, 500, '#f4f6f2')); q.r.forEach((s, i) => put(s, 950, 52 + i * 74, 48, 550, i === 2 ? '#f7c9cf' : '#f4f6f2'));
+    q.l.forEach((s, i) => put(s, 30, 110 + i * 62, 46, 500, '#f4f6f2')); q.r.forEach((s, i) => put(s, 1085, 52 + i * 74, 48, 425, i === 2 ? '#f7c9cf' : '#f4f6f2'));
     // chalk dust: the strokes are not quite closed
     g.save(); g.beginPath(); g.rect(X, Y, CW, CH); g.clip(); g.globalCompositeOperation = 'destination-out'; for (let i = 0; i < 2600; i++) { const a = Math.sin(i * 12.9898 + k * 78.2) * 43758.5453, b = Math.sin(i * 39.346 + k * 11.1) * 24634.6345; g.globalAlpha = 0.35; g.fillRect(X + (a - Math.floor(a)) * CW, Y + (b - Math.floor(b)) * CH, 2, 2); } g.restore();
     const x = k % 5 * SW, y = CH * 5 + Math.floor(k / 5) * SH, mid = x + SW / 2; g.textAlign = 'center'; g.fillStyle = '#ffffff';
-    g.font = `500 40px ${SANS}`; g.globalAlpha = 0.85; g.fillText(q.s[0], mid, y + 70, SW - 60); g.globalAlpha = 1; g.font = `700 74px ${SANS}`; g.fillText(q.s[1], mid, y + 180, SW - 50); g.font = `400 42px ${SANS}`; g.fillText(q.s[2], mid, y + 290, SW - 60); g.textAlign = 'left';
+    g.font = `700 60px ${SANS}`; g.globalAlpha = 1; g.fillText(q.s[0], mid, y + 66, SW - 60); g.globalAlpha = 1; g.font = `700 92px ${SANS}`; g.fillText(q.s[1], mid, y + 180, SW - 50); g.font = `700 60px ${SANS}`; g.fillText(q.s[2], mid, y + 290, SW - 60); g.textAlign = 'left';
   });
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
 }
