@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
-import { DepthRenderPass, FlakePass, PhotoPass, SettlePass } from './photoproject';
+import { CrispPass, DepthRenderPass, FlakePass, PhotoPass, SettlePass } from './photoproject';
 import { LivePass } from './live';
 import { PHONE } from './lite';
 import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
@@ -94,10 +94,10 @@ export class Renderer {
     this.composer.addPass(this.photo);
     this.smaa = new SMAAPass();
     this.composer.addPass(this.smaa);
-    this.settle = new SettlePass(camera, () => this.renderPass.rt.texture);
+    this.settle = new SettlePass(camera, this.renderPass);
     this.composer.addPass(this.settle);
     this.live = new LivePass(this.renderPass, camera, this.photo); this.composer.addPass(this.live); this.photo.before = r => this.live.shadows(r);
-    this.flakes = new FlakePass(this.renderPass, camera); this.flakes.folk = this.live.rt.texture; this.composer.addPass(this.flakes);
+    this.flakes = new FlakePass(this.renderPass, camera); this.flakes.folk = this.live.rt.texture; this.composer.addPass(this.flakes); this.composer.addPass(new CrispPass());
 
     this.applyQuality();
     this.resize(w, h);
@@ -107,7 +107,7 @@ export class Renderer {
   private give = 1; private paces: number[] = []; private slow = 0;
   /** In the game even motion comes first: it aims at 60 pictures a second and may go below one picture point per CSS pixel. */
   brisk = false; lean = false; play: PlayLook = (localStorage.getItem('taihe.play') as PlayLook) || 'auto';
-  private tried: { give: number; ms: number }[] = []; private done = false;
+  private points = 1; private tried: { give: number; ms: number }[] = []; private done = false;
   get plain() { return this.quality !== 'high' || (this.brisk && (this.play === 'smooth' || (this.play === 'auto' && this.lean))); }
   setBrisk(on: boolean) { if (this.brisk === on) return; this.brisk = on; this.renew(); }
   setPlay(p: PlayLook) { this.play = p; localStorage.setItem('taihe.play', p); this.renew(); }
@@ -124,14 +124,15 @@ export class Renderer {
   pace(ms: number) {
     if (ms > 400 || document.hidden) { this.paces = []; return; } if (this.paces.push(ms) < 45) return; if (this.brisk) return this.keepUp();
     const mid = this.paces.sort((a, b) => a - b)[22]; this.paces = []; this.slow = mid > 29 ? this.slow + 1 : 0;
-    if (this.slow < 2 || this.renderer.getPixelRatio() <= 1.001) return; this.slow = 0; this.give *= 0.84; this.applyQuality();
+    if (this.slow < 2 || this.points <= 1.001) return; this.slow = 0; this.give *= 0.84; this.applyQuality();
   }
   applyQuality() {
     const hi = !this.plain;
     this.gtao.enabled = true;
     this.gtao.updateGtaoMaterial({ samples: hi ? 16 : 8 });
     const own = window.devicePixelRatio || 1, full = Math.min(own, this.quality === 'high' ? (this.brisk && this.play !== 'fine' ? 1.5 : 2) : 1.25), pr = this.brisk && this.play !== 'fine' ? Math.min(full, Math.max(0.6, full * (this.play === 'smooth' ? 0.65 : this.give))) : Math.max(Math.min(full, 1), full * this.give);
-    this.renderer.setPixelRatio(pr);
+    this.photo.plush = hi; this.points = pr;
+    this.renderer.setPixelRatio(Math.max(pr, full)); // the page always gets a full-size picture; only what is worked out behind it gets coarser
     this.composer.setPixelRatio(pr);
     localStorage.setItem(KEPT, this.quality);
   }
@@ -151,7 +152,7 @@ export class Renderer {
     this.occlusion();
     (this.grade.uniforms as any).uTime.value += dt;
     this.photo.time += dt; this.photo.frame++;
-    const el = this.renderer.domElement; this.settle.begin(el.width, el.height);
+    this.settle.begin();
     // the scene is drawn several times over (shadows, reflection, picture): its places are worked out once
     this.scene.updateMatrixWorld(); this.scene.matrixWorldAutoUpdate = false; this.composer.render(dt); this.scene.matrixWorldAutoUpdate = true; this.settle.end();
   }
