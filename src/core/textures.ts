@@ -232,7 +232,7 @@ export const T = {
     const W = 256, H = 256, rolls = 4, courses = 3;
     const { c, g } = canvas(W, H);
     const h = canvas(W, H);
-    const pal: Record<string, number[]> = { glazedGold: [196, 142, 38], glazedOrange: [196, 100, 34], glazedGreen: [38, 112, 80], grey: [92, 96, 98] };
+    const pal: Record<string, number[]> = { glazedGold: [196, 142, 38], glazedOrange: [204, 122, 50], glazedGreen: [56, 108, 84], grey: [92, 96, 98] };
     const base = pal[kind];
     seed(kind.length * 7);
     for (let i = 0; i < rolls; i++) {

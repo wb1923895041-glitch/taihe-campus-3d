@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { Batch, mat4 } from '../core/batch';
 import { std, withNightEmissive } from '../core/materials';
+import { patch } from './teachmats';
+import { agedGlaze, plainWear } from './aging';
 import { T, canvas, toTex, textTexture, KAI } from '../core/textures';
 
 /* Chinese timber-frame architecture: curved roofs, columns, painted beams, brackets. */
@@ -16,7 +18,7 @@ function makeMats() {
     for (let x = 0; x < 64; x += 16) { g.fillStyle = '#1e3f6a'; g.fillRect(x + 3, 10, 10, 54); g.fillStyle = '#e2c36a'; g.fillRect(x + 6, 12, 4, 4); }
     return toTex(c);
   })();
-  const roof = (k: RoofKind) => { const t = T.roofTiles(k); return std({ map: t.map, normalMap: t.normal, roughness: k === 'grey' ? 0.8 : 0.32, metalness: 0.0, normalScale: new THREE.Vector2(1.4, 1.4), envMapIntensity: k === 'grey' ? 0.6 : 1.3 }); };
+  const roof = (k: RoofKind) => { const t = T.roofTiles(k); return patch(std({ map: t.map, normalMap: t.normal, roughness: k === 'grey' ? 0.8 : 0.42, metalness: 0.0, normalScale: new THREE.Vector2(1.4, 1.4), envMapIntensity: k === 'grey' ? 0.6 : 1.0 }), 'glaze', agedGlaze); };
   const ridgeMat = (k: RoofKind) => std({ color: k === 'grey' ? 0x55595b : k === 'glazedGold' ? 0xc89a2c : k === 'glazedGreen' ? 0x2c6a4c : 0xb7652a, roughness: k === 'grey' ? 0.75 : 0.35 });
   return {
     roof: { glazedGold: roof('glazedGold'), glazedOrange: roof('glazedOrange'), glazedGreen: roof('glazedGreen'), grey: roof('grey') } as Record<RoofKind, THREE.Material>,
@@ -29,9 +31,9 @@ function makeMats() {
     bracketBlue: std({ color: 0x24497a, roughness: 0.65, snow: 0 }),
     gold: std({ color: 0xd2a640, roughness: 0.28, metalness: 0.85, snow: 0 }),
     stone: std({ map: T.paving('grey').map, normalMap: T.paving('grey').normal, color: 0xdedbd4, roughness: 0.75 }),
-    whiteStone: std({ color: 0xe8e5dc, roughness: 0.6 }),
+    whiteStone: patch(std({ color: 0xe0dccf, roughness: 0.7 }), 'wall3.6', plainWear),
     lattice: std({ map: T.latticeDoor().map, roughness: 0.55, snow: 0 }),
-    greyBrick: std({ map: T.greyBrick().map, normalMap: T.greyBrick().normal, roughness: 0.9 }),
+    greyBrick: patch(std({ map: T.greyBrick().map, normalMap: T.greyBrick().normal, roughness: 0.9 }), 'wall3.6', plainWear),
     whiteWall: std({ color: 0xece8de, roughness: 0.9 }),
   };
 }

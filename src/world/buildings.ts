@@ -3,9 +3,10 @@ import { Batch, mat4 } from '../core/batch';
 import { std, withNightEmissive } from '../core/materials';
 import { plaster, patch, weatherWall } from './teachmats';
 import { roomMat, RoomKind } from './rooms';
+import { agedGlaze, fadedSheet, oldFelt, plainWear, rustySheet, stripTiles, veiledStone, wallWear } from './aging';
 import { doorLights, near, nm, sashes, doorLeaf, stairRail, wallCamera } from './closeup';
 import { addHull, core, noHoles, Hole, Hull, Use } from './hulls';
-import { facade, FacadeStyle, T, textTexture, KAI, CALLI, rand, rr, seed, grimeWall } from '../core/textures';
+import { facade, FacadeStyle, T, textTexture, KAI, CALLI, rand, rr, seed, grimeWall, canvas, toTex } from '../core/textures';
 
 /* Modern campus & city buildings: tiled facades, open corridors, parapets, rooftop plant. */
 
@@ -19,6 +20,8 @@ export const STYLES: Record<string, FacadeStyle> = {
   grey: { wall: [150, 152, 154], band: [132, 134, 136], glass: [52, 74, 92], frame: '#eef0f0', bay: 3.6, floor: 3.6, winW: 0.6, winH: 0.58, sill: 0.2, mullions: 2 },
   neo: { wall: [156, 158, 156], band: [140, 142, 140], glass: [40, 54, 64], frame: '#55595c', bay: 3.6, floor: 3.9, winW: 0.66, winH: 0.66, sill: 0.16, mullions: 3, pier: [146, 148, 146] },
   white: { wall: [222, 222, 216], band: [200, 202, 200], glass: [56, 92, 120], frame: '#f4f4f2', bay: 3.4, floor: 3.3, winW: 0.56, winH: 0.58, sill: 0.24, mullions: 2, ac: true },
+  /* south row, 2021 drone picture: white strip tiles, long bands of dark blue glass between narrow piers */
+  strip: { wall: [204, 205, 204], band: [198, 199, 198], glass: [36, 56, 84], frame: '#aeb6bd', bay: 3.4, floor: 3.3, winW: 0.9, winH: 0.5, sill: 0.3, mullions: 4, ac: true },
   canteen: { wall: [226, 226, 222], glass: [52, 84, 104], frame: '#d8dadc', bay: 4.8, floor: 4.6, winW: 0.8, winH: 0.66, sill: 0.15, mullions: 4 },
   curtain: { wall: [70, 96, 120], glass: [44, 82, 118], frame: '#b8c2ca', bay: 3.0, floor: 3.7, winW: 1, winH: 1, sill: 0, curtain: true },
   cityA: { wall: [204, 200, 190], band: [186, 182, 172], glass: [70, 90, 104], frame: '#f4f4f2', bay: 3.3, floor: 3.0, winW: 0.56, winH: 0.55, sill: 0.25, mullions: 2, ac: true },
@@ -44,15 +47,15 @@ export function facadeMat(key: string, nightStrength = 2.4) {
 
 /* ---- realistic campus facades: recessed windows in a solid wall of piers and spandrels ---- */
 /** Blocks that the photographs show as smooth painted render rather than tile. */
-const PAINTED: Record<string, number> = { tGrey: 0x79777a, domeGrey: 0x8a898c, mess: 0x74788c };
+const PAINTED: Record<string, number> = { tGrey: 0x757475, domeGrey: 0x86868b, mess: 0x707b99, zhGrey: 0x777a83 };
 const wallCache = new Map<string, THREE.MeshStandardMaterial>();
 export function wallMat(key: string) {
   let m = wallCache.get(key);
   if (!m) {
     const st = STYLES[key];
-    if (PAINTED[key]) { m = plaster(PAINTED[key]); wallCache.set(key, m); return m; }
+    if (PAINTED[key]) { m = plaster(PAINTED[key], st.floor); wallCache.set(key, m); return m; }
     const t = grimeWall(st.wall);
-    m = patch(std({ map: t.map, normalMap: t.normal, normalScale: new THREE.Vector2(0.5, 0.5), roughness: 0.84, envMapIntensity: 0.45, snow: 0.5 }), 'wall', weatherWall); m.name = `wall_${key}`;
+    m = patch(std({ map: t.map, normalMap: t.normal, normalScale: new THREE.Vector2(0.5, 0.5), roughness: 0.84, envMapIntensity: 0.45, snow: 0.5 }), key === 'strip' || key === 'white' ? 'strip' : 'wall' + st.floor, key === 'strip' || key === 'white' ? stripTiles : wallWear(st.floor)); m.name = `wall_${key}`;
     wallCache.set(key, m);
   }
   return m;
@@ -62,12 +65,12 @@ function bandMat(key: string) {
   const st = STYLES[key];
   if (!st.band || PAINTED[key]) return wallMat(key);
   let m = bandCache.get(key);
-  if (!m) { const t = grimeWall(st.band); m = patch(std({ map: t.map, normalMap: t.normal, normalScale: new THREE.Vector2(0.5, 0.5), roughness: 0.84, envMapIntensity: 0.45, snow: 0.5 }), 'wall', weatherWall); m.name = `band_${key}`; bandCache.set(key, m); }
+  if (!m) { const t = grimeWall(st.band); m = patch(std({ map: t.map, normalMap: t.normal, normalScale: new THREE.Vector2(0.5, 0.5), roughness: 0.84, envMapIntensity: 0.45, snow: 0.5 }), key === 'strip' || key === 'white' ? 'strip' : 'wall' + st.floor, key === 'strip' || key === 'white' ? stripTiles : wallWear(st.floor)); m.name = `band_${key}`; bandCache.set(key, m); }
   return m;
 }
 /** What the rooms are used for, by the look of the block: staff housing, offices in 综合楼, classrooms elsewhere. */
-const USE: Record<string, RoomKind> = { zhGrey: 'office', old: 'home', white: 'office' };
-const roomWin = (key: string) => { const st = STYLES[key]; return roomMat({ kind: USE[key] ?? 'class', from: 'uv', width: st.bay * 3, storey: st.floor, share: st.winW }); };
+const USE: Record<string, RoomKind> = { zhGrey: 'office', old: 'home', white: 'office', strip: 'office' };
+const roomWin = (key: string) => { const st = STYLES[key]; return roomMat({ kind: USE[key] ?? 'class', from: 'uv', width: st.bay * 3, storey: st.floor, share: st.winW, ...(key === 'strip' ? { tint: 0x6f8fb8, cloth: 1 } : {}) }); };
 const frameCache = new Map<string, THREE.MeshStandardMaterial>();
 function frameMat(key: string) {
   let m = frameCache.get(key);
@@ -89,6 +92,34 @@ function entrance(b: ReturnType<typeof framed>, P: (k: number, y: number, out: n
     for (let i = 0; i < n; i++) for (const q of [0.05, 0.08]) near.box(nm().joint, W(k, (i + 1) * g / n + 0.001, R + 1.1 + (n - 1 - i) * 0.34 - q), w + 0.8 + (n - 1 - i) * 0.5, 0.004, 0.012); // grooves against slipping
     if (n > 2) for (const e of [-1, 1]) stairRail(W(k + e * (w / 2 + 0.36), g, R + 0.95), (n - 1) * 0.34, g * (n - 1) / n);
   }
+}
+/** Dirt that rain washes off a sill or an air conditioner: a ragged dark veil, thicker at the top. Four different ones side by side. */
+function dripMat() {
+  const W = 512, H = 256, { c, g } = canvas(W, H); seed(91);
+  for (let k = 0; k < 4; k++) for (let i = 0; i < 26; i++) {
+    const x = k * 128 + 14 + rand() * 96, l = H * (0.2 + 0.75 * rand() * rand()), w = rr(2, 11), gr = g.createLinearGradient(0, 0, 0, l), a = rr(0.10, 0.34);
+    gr.addColorStop(0, `rgba(52,48,42,${a})`); gr.addColorStop(0.45, `rgba(52,48,42,${a * 0.6})`); gr.addColorStop(1, 'rgba(52,48,42,0)'); g.fillStyle = gr; g.fillRect(x, 0, w, l);
+  }
+  const m = std({ map: toTex(c, { wrap: false }), transparent: true, depthWrite: false, roughness: 0.95, envMapIntensity: 0.3, snow: 0 }); m.polygonOffset = true; m.polygonOffsetFactor = -2; m.polygonOffsetUnits = -2; m.name = 'drips'; return m;
+}
+/** how many of the upper windows have an air conditioner outside, from the photographs of each block */
+const AC: Record<string, number> = { zhGrey: 0.62, strip: 0.12, white: 0.2, old: 0.4, tGrey: 0.12, domeGrey: 0.05 };
+const lot = (a: number, b: number, c: number, d: number) => { const v = Math.sin(a * 12.9898 + b * 78.233 + c * 37.719 + d * 4.581) * 43758.5453; return v - Math.floor(v); };
+/** What sets one bay apart from the next: the unit outside, where its owner had it hung, its pipe, and what has run down the wall. */
+function weatheredBay(b: ReturnType<typeof framed>, P: (k: number, y: number, out: number) => THREE.Matrix4, s: BuildingSpec, side: Side, f: number, i: number, kc: number, ww: number, bw: number, yb: number, R: number) {
+  const M = bmats(), q = (n: number) => lot(s.x + 'nsew'.indexOf(side) * 7, f, i, n), lane = s.id === 'jxNE' && side === 'n', share = lane ? 0.75 : AC[s.style] ?? 0;
+  const drip = (k: number, y: number, w: number, h: number, n: number) => { const g = new THREE.PlaneGeometry(w, h), u = g.attributes.uv, v = Math.floor(q(n) * 4), flip = q(n + 1) < 0.5; for (let e = 0; e < 4; e++) u.setX(e, (v + (flip ? 1 - u.getX(e) : u.getX(e))) / 4); b.add(g, M.drip, P(k, y - h / 2, R + 0.006), { cast: false }); };
+  if (q(1) < 0.62) drip(kc + (q(2) - 0.5) * 0.2 * ww, yb - 0.07, ww * (0.75 + 0.3 * q(3)), 0.5 + 1.3 * q(4) * q(5), 6);
+  if (q(8) < 0.5) drip(kc + (q(9) < 0.5 ? -1 : 1) * ww * 0.5, yb - 0.05, 0.42, 0.9 + 1.0 * q(10), 11);
+  if (!f || q(13) > share) return;
+  const big = q(14) > 0.8, w = big ? 0.92 : 0.78 + 0.06 * q(15), h = big ? 0.72 : 0.54 + 0.04 * q(16), e = q(17) < 0.72 ? 1 : -1, beside = lane && q(18) < 0.65;
+  const ax = kc + e * (beside ? (ww + (bw - ww) / 2 - 0.1) / 2 + 0.25 : ww * (0.22 + 0.2 * q(19))), ay = yb - 0.16 - h / 2 - 0.22 * q(20) + (beside ? 0.55 * q(21) : 0), m = M.acOld[Math.min(2, Math.floor(q(22) * q(22) * 3.4))], fan = q(23) < 0.8 ? -1 : 1;
+  b.add(new THREE.BoxGeometry(w, h, 0.29), m, P(ax, ay, R + 0.25));
+  b.add(new THREE.CylinderGeometry(h * 0.4, h * 0.4, 0.02, 20), M.acFan, P(ax + fan * 0.12, ay, R + 0.4).multiply(new THREE.Matrix4().makeRotationX(Math.PI / 2)), { cast: false });
+  for (let r = 1; r < 4; r++) b.add(new THREE.TorusGeometry(h * 0.1 * r + 0.02, 0.006, 4, 18), m, P(ax + fan * 0.12, ay, R + 0.412), { cast: false }); b.add(new THREE.BoxGeometry(0.012, h * 0.8, 0.008), m, P(ax + fan * 0.12, ay, R + 0.414), { cast: false }); b.add(new THREE.BoxGeometry(h * 0.8, 0.012, 0.008), m, P(ax + fan * 0.12, ay, R + 0.414), { cast: false });
+  for (const d of [-1, 1]) { b.add(new THREE.BoxGeometry(0.035, 0.035, 0.42), M.darkRail, P(ax + d * w * 0.38, ay - h / 2 - 0.02, R + 0.21), { cast: false }); b.add(new THREE.BoxGeometry(0.03, 0.34, 0.03), M.darkRail, P(ax + d * w * 0.38, ay - h / 2 - 0.16, R + 0.02), { cast: false }); }
+  const px = ax - fan * w * 0.46, up = yb + 0.3 - ay; b.add(new THREE.CylinderGeometry(0.026, 0.026, up, 6), M.pipe, P(px, ay + up / 2, R + 0.05), { cast: false });
+  if (q(24) < 0.7) drip(ax, ay - h / 2, w * 0.8, 0.8 + 1.4 * q(25), 26);
 }
 /** Builds the wall mass: inset core, corner columns, spandrel bands, piers, recessed glass, sills, AC units. */
 function realFacade(b: ReturnType<typeof framed>, s: BuildingSpec, H: number, skip: Side | undefined, F: Frame, plinth: number) {
@@ -165,14 +196,9 @@ function realFacade(b: ReturnType<typeof framed>, s: BuildingSpec, H: number, sk
         near.box(nm().rubber, W(kc, yb - 0.076, R + 0.105), ww + 0.12, 0.008, 0.012); // drip edge under the sill
         // reveal lintel shadow line
         b.add(new THREE.BoxGeometry(ww, 0.04, R - 0.05), bm, P(kc, yb + wh + 0.02, R / 2 + 0.02), { cast: false });
-        b.add(new THREE.BoxGeometry(ww + 0.16, 0.07, R + 0.12), s.style === 'mess' ? wm : M.tileWhite, P(kc, yb - 0.035, R / 2 + 0.06), { cast: false });
-        if (st.ac && f > 0 && rand() < 0.22) {
-          const ax = kc + (rand() < 0.5 ? -1 : 1) * ww * 0.25;
-          b.add(new THREE.BoxGeometry(0.82, 0.56, 0.3), M.acUnit, P(ax, yb - 0.45, R + 0.17));
-          b.add(new THREE.CylinderGeometry(0.22, 0.22, 0.02, 20), M.acGrille, P(ax + 0.12, yb - 0.45, R + 0.33).multiply(new THREE.Matrix4().makeRotationX(Math.PI / 2)), { cast: false });
-          for (const e of [-1, 1]) b.add(new THREE.BoxGeometry(0.04, 0.04, 0.4), M.darkRail, P(ax + e * 0.36, yb - 0.75, R + 0.2), { cast: false });
-          b.add(new THREE.CylinderGeometry(0.02, 0.02, 0.9, 6), M.pipe, P(ax - 0.36, yb - 0.6, R + 0.04), { cast: false });
-        }
+        b.add(new THREE.BoxGeometry(ww + 0.16, 0.07, R + 0.12), s.style === 'mess' || s.style === 'zhGrey' ? wm : M.tileWhite, P(kc, yb - 0.035, R / 2 + 0.06), { cast: false });
+        if (st.ac && f > 0 && rand() < 0.22) rand(); // keeps the later random details where they were
+        weatheredBay(b, P, s, side, f, i, kc, ww, bw, yb, R);
       }
     }
   }
@@ -189,8 +215,8 @@ function realFacade(b: ReturnType<typeof framed>, s: BuildingSpec, H: number, sk
 
 let BM: ReturnType<typeof mk> | null = null;
 function mk() {
-  const ft = (rgb: number[]) => { const t = T.facadeTile(rgb); return std({ map: t.map, normalMap: t.normal, roughness: 0.7 }); };
-  const clad = (rgb: number[]) => { const t = T.stoneClad(rgb); return std({ map: t.map, normalMap: t.normal, roughness: 0.82 }); };
+  const ft = (rgb: number[]) => { const t = T.facadeTile(rgb); return patch(std({ map: t.map, normalMap: t.normal, roughness: 0.7 }), 'wall3.6', plainWear); };
+  const clad = (rgb: number[]) => { const t = T.stoneClad(rgb); return patch(std({ map: t.map, normalMap: t.normal, roughness: 0.82 }), 'veil', veiledStone); };
   return {
     tileCream: ft([226, 214, 186]),
     tileWhite: ft([214, 212, 206]),
@@ -199,27 +225,30 @@ function mk() {
     tileDark: ft([96, 100, 104]),
     tileMid: ft([138, 142, 146]),
     tileBlueGrey: ft([114, 126, 146]),
-    neoStone: clad([160, 162, 160]),
-    neoStoneDark: clad([132, 134, 132]),
-    concrete: std({ map: T.concrete().map, normalMap: T.concrete().normal, roughness: 0.9 }),
+    neoStone: clad([146, 150, 156]),
+    neoStoneDark: clad([124, 128, 134]),
+    concrete: patch(std({ map: T.concrete().map, normalMap: T.concrete().normal, roughness: 0.9 }), 'wall3.6', plainWear),
     granite: std({ map: T.paving('grey').map, normalMap: T.paving('grey').normal, roughness: 0.6, color: 0xc9c6c0 }),
     graniteDark: std({ color: 0x4a4846, roughness: 0.45 }),
-    roofMembrane: std({ color: 0x6e706c, roughness: 0.95, map: T.concrete().map, envMapIntensity: 0.4 }),
+    roofMembrane: patch(std({ color: 0x64666a, roughness: 0.95, map: T.concrete().map, envMapIntensity: 0.4 }), 'felt', oldFelt),
     rail: std({ color: 0xeeeeea, roughness: 0.35, metalness: 0.6, snow: 0.2 }),
     darkRail: std({ color: 0x3a3e42, roughness: 0.4, metalness: 0.7, snow: 0.2 }),
     steel: std({ color: 0xb8bbbe, roughness: 0.28, metalness: 0.95, snow: 0.2 }),
     darkGlass: std({ color: 0x1d2a33, roughness: 0.06, metalness: 0.9, envMapIntensity: 1.4, snow: 0 }),
     blueGlass: std({ color: 0x2a5a80, roughness: 0.05, metalness: 0.85, envMapIntensity: 1.6, snow: 0 }),
     acUnit: std({ color: 0xe6e6e2, roughness: 0.6 }),
+    acOld: [0xdedfdc, 0xd3cfc2, 0xc6bfac].map(c => std({ color: c, roughness: 0.62, snow: 0.6 })),
+    drip: dripMat(),
     pipe: std({ color: 0xd9dbd8, roughness: 0.5, metalness: 0.1, snow: 0.2 }),
+    acFan: std({ color: 0x73777a, roughness: 0.7 }),
     acGrille: std({ color: 0x2c2f31, roughness: 0.7, metalness: 0.3 }),
     tank: std({ color: 0xcfd3d6, roughness: 0.4, metalness: 0.7 }),
     solar: std({ color: 0x1b2a4a, roughness: 0.15, metalness: 0.6, snow: 0.9 }),
-    blueRoof: std({ color: 0x3d6fa8, roughness: 0.45, metalness: 0.35 }),
-    rustRoof: std({ color: 0x9a5a3a, roughness: 0.75, metalness: 0.3, map: T.concrete().map }),
-    greenRoof: std({ color: 0x1f5a4a, roughness: 0.5, metalness: 0.25 }),
-    greyRoof: std({ map: T.roofTiles('grey').map, normalMap: T.roofTiles('grey').normal, roughness: 0.8 }),
-    redSign: patch(std({ color: 0x7a1713, roughness: 0.72, snow: 0 }), 'wall', weatherWall),
+    blueRoof: patch(std({ color: 0x3a78b0, roughness: 0.55, metalness: 0.1 }), 'sheet', fadedSheet),
+    rustRoof: patch(std({ color: 0xb9b6ae, roughness: 0.8, metalness: 0.05 }), 'rust', rustySheet),
+    greenRoof: patch(std({ color: 0x2d5f50, roughness: 0.6, metalness: 0.1 }), 'sheet', fadedSheet),
+    greyRoof: patch(std({ map: T.roofTiles('grey').map, normalMap: T.roofTiles('grey').normal, roughness: 0.8 }), 'glaze', agedGlaze),
+    redSign: patch(std({ color: 0x74241d, roughness: 0.72, snow: 0 }), 'wall', weatherWall),
     blueSign: std({ color: 0x1d4f9a, roughness: 0.5, snow: 0 }),
     banner: new Map<string, THREE.Material>(),
   };

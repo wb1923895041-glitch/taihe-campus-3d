@@ -161,7 +161,11 @@ export class PhotoPass extends Pass {
         vec3 ya = world(vUv + vec2(0.0, px.y), texture2D(tDepth, vUv + vec2(0.0, px.y)).r) - w, yb = w - world(vUv - vec2(0.0, px.y), texture2D(tDepth, vUv - vec2(0.0, px.y)).r);
         vec3 nor = normalize(cross(dot(xa, xa) < dot(xb, xb) ? xa : xb, dot(ya, ya) < dot(yb, yb) ? ya : yb));
         if (dot(nor, ray) > 0.0) nor = -nor; // toward the viewer: a picture of the other side of a thin wall must not show through
-        float dist = length(w - eye); vec3 sum = vec3(0.0); float tot = 0.0, best = 0.0, res = 0.0;
+        float dist = length(w - eye);
+        // walls and roofs of the school wear their own materials, set after photographs: the painted pictures show tiles, windows and colours that are not there. The stone bridge and the ground keep them
+        bool town = w.x < -181.0 || w.x > 192.0 || w.z > 112.0 || (w.z < -85.0 && w.z > -172.0), bridge = w.x > -112.0 && w.x < -52.0 && w.z > -16.0 && w.z < -4.0 && w.y < 5.0, leafy = own.a > 0.35 && own.a < 0.75;
+        if (!sky && !town && !bridge && !leafy && w.y > (nor.y > 0.8 ? 0.55 : 0.16)) { gl_FragColor = vec4(0.0); fineness = vec4(0.0, 0.0, own.a, 0.0); return; }
+        vec3 sum = vec3(0.0); float tot = 0.0, best = 0.0, res = 0.0;
         for (int i = 0; i < N; i++) {
           vec4 q = vp[i] * vec4(w, 1.0); if (q.w < 0.5) continue;
           vec2 u = q.xy / q.w * 0.5 + 0.5; if (u.x < 0.0 || u.x > 1.0 || u.y < 0.0 || u.y > 1.0) continue;
@@ -256,6 +260,7 @@ export class PhotoPass extends Pass {
           vec4 s = vec4(0.0105, 0.01, 0.0095, 0.02); float k = 1.0; // with no picture around: the pictures' usual step up in brightness
           for (int l = leaf > 0.5 ? 3 : 4; l < 11; l++) { s += textureLod(tRatio, vUv, float(l)) * k; k *= 0.5; }
           vec3 t = clamp(s.rgb / s.a, -0.6, 0.8); float g = dot(t, vec3(0.333)); t = exp(vec3(g) + clamp(t - g, w.y < 0.30 ? -0.20 : -9.0, w.y < 0.30 ? 0.20 : 9.0) * (leaf > 0.5 ? 0.6 * (1.0 - max(autumn, winter)) : 0.7)); /* on the ground a trace of the pictures' hue, never a stain */
+          t = mix(vec3(1.5), t, step(0.5, texture2D(tFine, vUv).a)); // walls and roofs with their own material: no tint from the pictures round about
           c = clamp(c, 0.0, 1.0); c = t * c / (1.0 + (t - 1.0) * c); // tone curve that keeps black and white
           // a little more bite in the pictures
           vec4 q = vec4(0.0); for (int i = 0; i < 4; i++) { vec2 o = (i < 2 ? vec2(1.3, 0.0) : vec2(0.0, 1.3)) * (i % 2 == 0 ? 1.0 : -1.0); vec4 y = texture2D(tPaint, vUv + o * px); q += vec4(y.rgb * y.a, y.a); }
