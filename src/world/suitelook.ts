@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Cell, Gap } from './plan';
 import type { Shell } from './shell';
+import { sunGate } from '../core/roomlight';
 import { shapes, type Part } from './furn';
 import { HALL, outfit, rake, type Box, type Card, type Form, type Lamp, type Stuff } from './suites';
 
@@ -60,7 +61,7 @@ function daylight(c: Cell, lamps: Lamp[]) {
   add(c.gaps.W, v => [v, 0], 0, -1); add(c.gaps.C, v => [v, -c.D], 0, 1); add(c.gaps.A, v => [0, v], 1, 0); add(c.gaps.B, v => [c.L, v], -1, 0);
   const nx = Math.ceil(c.L / 0.8) + 1, nz = Math.ceil(c.D / 0.8) + 1, G = new Float32Array(nx * nz * 4), lampAt = (x: number, z: number) => lamps.reduce((s, [a, b, hx, hz, y]) => { const u = Math.max(0, Math.abs(x - a) - hx), v = Math.max(0, Math.abs(z - b) - hz), h = Math.max(1, y - 0.8), q = h * h / (h * h + u * u + v * v); return s + q * q; }, 0); let mean = 0, high = 0;
   for (let k = 0; k < nz; k++) for (let i = 0; i < nx; i++) { const x = i / (nx - 1) * c.L, z = -k / (nz - 1) * c.D, o = (k * nx + i) * 4; let e = 0, dx = 0, dz = 0; for (const [a, y, b, p, q, A] of wins) { const u = a - x, w = b - z, v = y - 1, d2 = u * u + w * w + v * v, d = Math.sqrt(d2) + 1e-3, face = Math.max(0.03, -(u * p + w * q) / d), s = A * face / (Math.PI * (d2 + A * 0.45)); e += s; dx += s * u / d; dz += s * w / d; } G[o] = e; G[o + 1] = dx; G[o + 2] = dz; G[o + 3] = lampAt(x, z); mean += e; high = Math.max(high, G[o + 3]); }
-  mean /= nx * nz; for (let i = 3; i < G.length; i += 4) G[i] /= high || 1; const [day, sun, lamp] = c.light, out = [0, 0, 0, 2], floor = c.tread ? (x: number, z: number) => rake(c, x, z) : () => 0;
+  mean /= nx * nz; for (let i = 3; i < G.length; i += 4) G[i] /= high || 1; const [day, sun, lamp] = c.light, out = [0, 0, 0, sunGate(c)], floor = c.tread ? (x: number, z: number) => rake(c, x, z) : () => 0;
   return (x: number, y: number, z: number, a: number, b: number, d: number) => {
     const u = Math.min(nx - 1.001, Math.max(0, x / c.L * (nx - 1))), v = Math.min(nz - 1.001, Math.max(0, -z / c.D * (nz - 1))), i = u | 0, k = v | 0, s = u - i, t = v - k, o = (k * nx + i) * 4, w = nx * 4, at = (q: number) => (G[o + q] * (1 - s) + G[o + 4 + q] * s) * (1 - t) + (G[o + w + q] * (1 - s) + G[o + w + 4 + q] * s) * t;
     const e = at(0), lean = a * at(1) + d * at(2), h = Math.max(0, y - floor(x, z)), low = h < 0.72 && b < -0.5 ? 0.42 : b > 0.5 && h > 0.04 && h < 0.36 ? 0.55 : b < 0.5 && h < 1 ? 0.72 + 0.28 * h : 1, D = 0.62 * Math.max(0.12 * e, e * (0.52 + 0.1 * b) + lean * 0.62) + mean * 0.42, far = Math.max(-z, 0), L = b < -0.5 && h > 2 ? 0.66 + 0.2 * at(3) : 0.42 + at(3) * (b > 0.5 ? 0.72 : 0.56);

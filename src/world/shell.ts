@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { stairOf, type Cell, type Gap, type Plan } from './plan';
 import { furnish, shapes, shelves, type Part } from './furn';
 import { isSuite } from './suites';
+import { sunGate } from '../core/roomlight';
 import { COLOURED, suite, type Fabric } from './suitelook';
 import { bendsOf, fitOf, unfitPoint, type Fit, type RoomSort } from './kit';
 
@@ -201,7 +202,7 @@ export class Shell {
   }
 
   add(c: Cell) {
-    this.c = c; this.fit = KIT[c.kind] ? fitOf(c.kind as RoomSort, c.L, c.D, c.H) : null; this.bend = this.fit ? bendsOf(c.kind as RoomSort, this.fit).x : []; const e = c.m.elements; this.cs = e[0]; this.sn = -e[2]; const way = isWay(c); this.lit = [...c.light, way || !KIT[c.kind] ? 2 : c.flip ? 1 : 0]; if (c.kind === 'gallery') return; if (isSuite(c)) { suite(this, c); return; }
+    this.c = c; this.fit = KIT[c.kind] ? fitOf(c.kind as RoomSort, c.L, c.D, c.H) : null; this.bend = this.fit ? bendsOf(c.kind as RoomSort, this.fit).x : []; const e = c.m.elements; this.cs = e[0]; this.sn = -e[2]; const way = isWay(c); this.lit = [...c.light, isSuite(c) ? sunGate(c) : way || !KIT[c.kind] ? 2 : c.flip ? 1 : 0]; if (c.kind === 'gallery') return; if (isSuite(c)) { suite(this, c); return; }
     const st = c.kind === 'stair', s = st ? stairOf(this.plan, c) : null, wall: Surf = c.kind === 'wc' ? 'wc' : way ? 'corridorWall' : 'wall', z1 = s && c.f > 0 ? s.foot : 0, high = st && !c.top ? c.rise : c.H;
     this.flat(c.kind === 'wc' ? 'wc' : way ? 'corridorFloor' : 'floor', 0, true, -c.D, z1); this.flat('ceiling', c.H, false, -c.D, s && !c.top ? s.foot : 0);
     if (s && c.f > 0) this.quad('stair', [0, -0.17, s.foot], [c.L, -0.17, s.foot], [c.L, 0, s.foot], [0, 0, s.foot], [0, 0, 1]);
