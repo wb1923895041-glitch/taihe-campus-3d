@@ -55,16 +55,16 @@ export class People {
           fragmentShader: /* glsl */ `#define HAIR ${pass}
           ${LIVE_LIGHT} uniform sampler2D map, nm, hair; varying vec3 vN, vW, vL, vWay; varying vec4 vGlow; varying vec2 vUv; varying float vK, vT;
           void main(){
-            float gone = hidden(0.03); if (gone <= 0.01) discard; vec3 n = normalize(vN), ray = normalize(vW - eye), c; float a = 1.0; if (dot(n, ray) > 0.0) n = -n; bool face = vK > 1.5 && vK < 2.5, strand = vK > 2.5 && vK < 3.5, skin = vK > 0.5 && vK < 1.5;
+            float gone = hidden(0.03); if (gone <= 0.01) discard; vec3 n = normalize(vN), ray = normalize(vW - eye), c; float a = 1.0; bool face = vK > 1.5 && vK < 2.5, strand = vK > 2.5 && vK < 3.5, skin = vK > 0.5 && vK < 1.5; float away = dot(n, ray); if (away > 0.0) n = strand || !gl_FrontFacing ? -n : normalize(n - ray * away * 1.02); // at the rim of a cheek the normal only just turns away: bent back, not flipped into the light
             if (strand) { vec4 h = texture2D(hair, vUv); c = h.rgb; a = h.a; } else if (vK > 3.5) c = vec3(0.10); else { vec2 q = vec2(clamp(vUv.x, 0.002, 0.998) * 0.5 + (face ? 0.5 : 0.0), vUv.y); c = texture2D(map, q).rgb;
               vec3 t = texture2D(nm, q).xyz * 2.0 - 1.0, dx = dFdx(vW), dy = dFdy(vW); vec2 ux = dFdx(vUv), uy = dFdy(vUv); vec3 T = dx * uy.y - dy * ux.y, B = dy * ux.x - dx * uy.x; float det = ux.x * uy.y - ux.y * uy.x, s = det < 0.0 ? -1.0 : 1.0, len = max(dot(T, T), dot(B, B)); if (len > 0.0) { float k = s / sqrt(len); n = normalize(n * max(t.z, 0.2) + T * k * t.x * 0.9 + B * k * t.y * 0.9); } }
             if (HAIR == 0) { if (strand && a < 0.62) discard; a = 1.0; } else { if (a < 0.03) discard; a = smoothstep(0.03, 0.62, a); }
-            float warm = c.r - c.b; bool flesh = skin || (face && warm > 0.13 && c.r > 0.32); vec3 alb = pow(clamp(c, 0.0, 1.0), vec3(2.2)); if (flesh) alb *= mix(vec3(0.98, 1.02, 1.16), vec3(1.10, 1.17, 1.38), vT); else if (face || strand) alb *= mix(0.75, 1.5, fract(vT * 7.3)); else alb *= mix(0.92, 1.06, fract(vT * 3.7));
+            float warm = c.r - c.b; bool flesh = skin || (face && warm > 0.13 && c.r > 0.32); vec3 alb = pow(clamp(c, 0.0, 1.0), vec3(2.2)); if (flesh) alb *= mix(vec3(0.96, 0.96, 0.96), vec3(1.08, 1.11, 1.17), vT); else if (face || strand) alb *= mix(0.8, 1.35, fract(vT * 7.3)); else alb *= mix(0.92, 1.06, fract(vT * 3.7));
             float wrap = flesh ? 0.28 : strand ? 0.30 : 0.10, ndl = dot(n, dir), nl = max((ndl + wrap) / (1.0 + wrap), 0.0), gk = 0.0, sh = 0.0; vec3 gs, gb, amb, sun = sunC;
             if (vGlow.w > 0.5) { if (flesh) alb *= 1.28; amb = glowOn(vGlow.rgb, vWay, n); sh = nl > 0.0 ? sunny3(vW, normalize(vN)) : 0.0; } else { sh = nl > 0.0 ? sunny3(vW, normalize(vN)) : 0.0; amb = skyC * mix(0.58, 1.0, n.y * 0.5 + 0.5) + sunC * 0.09 * (0.5 - 0.5 * n.y); gk = bounce(vW + vec3(0.0, 0.3, 0.0), n, 0.0, gs, gb); if (gk > 0.0) amb = mix(amb, skyC * skyShare(gs) + sunC * gb * BACK, gk); if (lamps > 0.0) amb += lamps * (lampLight(vW, n, 0.15) + vec3(0.9, 0.76, 0.58) * 0.045); amb *= mix(0.62, 1.0, smoothstep(-0.05, 0.8, vL.y)); }
             float under = face || strand ? mix(0.62, 1.0, smoothstep(-0.75, 0.15, n.y)) : 1.0; amb *= under; // chin and brow shade themselves
             vec3 lit = alb * (amb + sun * nl * sh); if (flesh) lit += alb * vec3(0.32, 0.07, 0.03) * sun * sh * smoothstep(0.35, 0.0, abs(ndl - 0.08)) * 0.55;
-            vec3 h = normalize(dir - ray); float gloss = flesh ? 26.0 : strand || face ? 40.0 : 9.0, amt = flesh ? 0.05 : strand || face ? 0.05 : 0.018, fr = pow(1.0 - max(dot(-ray, n), 0.0), 4.0); lit += sun * sh * pow(max(dot(n, h), 0.0), gloss) * amt * max(ndl, 0.0) * 3.0 + amb * fr * 0.05;
+            vec3 h = normalize(dir - ray); float gloss = flesh ? 26.0 : strand || face ? 22.0 : 7.0, amt = flesh ? 0.05 : strand || face ? 0.012 : 0.006, fr = pow(1.0 - max(dot(-ray, n), 0.0), 4.0); lit += sun * sh * pow(max(dot(n, h), 0.0), gloss) * amt * max(ndl, 0.0) * 3.0 + amb * fr * 0.05;
             a *= gone; gl_FragColor = vec4((vGlow.w > 0.5 ? roomFinish(lit) : film(lit)) * a, a); }` });
         m.blending = THREE.CustomBlending; m.blendSrc = THREE.OneFactor; m.blendDst = THREE.OneMinusSrcAlphaFactor; m.transparent = pass === 1; m.depthWrite = pass === 0; return m;
       };
@@ -93,7 +93,7 @@ export class People {
   add(body: number, o: Partial<Someone> & { pose: Pose }) { if (this.list.length < MAX) this.list.push(this.make(body, o, this.list.length)); }
   make(body: number, o: Partial<Someone> & { pose: Pose }, i: number): Someone {
     const r = (k: number) => { const v = Math.sin(i * 127.1 + k * 311.7) * 43758.5453; return v - Math.floor(v); }, set = VARIANTS[o.pose];
-    return { body, clip: set[Math.floor(r(1) * set.length)], pos: new THREE.Vector3(), yaw: 0, size: 0.945 + r(2) * 0.05, tint: r(3), phase: r(5), rate: 0.94 + r(6) * 0.12, at: 0, dirn: 1, side: 0, seed: r(7) * 100, glasses: body < 5 && r(8) < 0.42, seat: 0, ...o };
+    return { body, clip: set[Math.floor(r(1) * set.length)], pos: new THREE.Vector3(), yaw: 0, size: (body < 5 ? 0.925 : 0.95) + r(2) * 0.05, tint: r(3), phase: r(5), rate: 0.94 + r(6) * 0.12, at: 0, dirn: 1, side: 0, seed: r(7) * 100, glasses: body < 5 && r(8) < 0.42, seat: 0, ...o };
   }
 
   /** the figure the player steers, drawn in full; `ground`: height of paving, lawn or bridge at a point (set by populate) */
