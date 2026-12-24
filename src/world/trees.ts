@@ -95,6 +95,25 @@ function flare(p: Part, c0: THREE.Vector3, c1: THREE.Vector3, r0: number, r1: nu
   for (let j = 0; j < M; j++) for (let i = 0; i < N; i++) { const a = base + j * (N + 1) + i, b = a + 1, c = a + N + 1, d = c + 1; p.idx.push(a, c, b, b, c, d); }
 }
 
+/** Branches grow in tufts, which gave the crowns knobs with holes between them: sprigs that crowd each other move apart, some way along the
+    crown, until the leaves lie evenly. `R` is the reach of a sprig in metres. No random numbers are drawn, so all else stays as it was. */
+function spread(cards: { v: Float32Array; stem: THREE.Vector3 }[], R: number, clear: number) {
+  const n = cards.length, from = cards.map(k => k.stem.clone()), push = new THREE.Vector3(), d = new THREE.Vector3();
+  for (let turn = 0; turn < 5; turn++) {
+    const cell = new Map<number, number[]>(), key = (x: number, y: number, z: number) => (x + 64) * 16384 + (y + 64) * 128 + z + 64, at = (q: number) => Math.floor(q / R);
+    cards.forEach((k, i) => { const h = key(at(k.stem.x), at(k.stem.y), at(k.stem.z)), l = cell.get(h); l ? l.push(i) : cell.set(h, [i]); });
+    const to = cards.map(k => k.stem.clone());
+    for (let i = 0; i < n; i++) {
+      const s = cards[i].stem, cx = at(s.x), cy = at(s.y), cz = at(s.z); push.set(0, 0, 0); let near = 0;
+      for (let a = -1; a < 2; a++) for (let b = -1; b < 2; b++) for (let c = -1; c < 2; c++) for (const j of cell.get(key(cx + a, cy + b, cz + c)) ?? []) { if (j === i) continue; d.copy(s).sub(cards[j].stem); const l = d.length(); if (l > R || l < 1e-5) continue; push.addScaledVector(d, (1 - l / R) / l); near++; }
+      if (near) to[i].addScaledVector(push, R * 0.55 / Math.sqrt(near) / (1 + 0.5 * Math.sqrt(near)));
+      d.copy(to[i]).sub(from[i]); const l = d.length(); if (l > R * 0.95) to[i].copy(from[i]).addScaledVector(d, R * 0.95 / l);
+    }
+    cards.forEach((k, i) => k.stem.copy(to[i]));
+  }
+  cards.forEach((k, i) => { d.copy(k.stem).sub(from[i]); let low = 1e9; for (let q = 1; q < k.v.length; q += 3) low = Math.min(low, k.v[q]); if (low + d.y < clear) { k.stem.y += clear - low - d.y; d.y = clear - low; } for (let q = 0; q < k.v.length; q += 3) { k.v[q] += d.x; k.v[q + 1] += d.y; k.v[q + 2] += d.z; } });
+}
+
 function grow(sp: Species, v: number): Grown {
   const R = RECIPES[sp]!; seed(v * 911 + sp.length * 37);
   const t: any = new Tree(); const cut: number[] = [], orig = t.generateBranch.bind(t);
@@ -120,6 +139,7 @@ function grow(sp: Species, v: number): Grown {
     const a = new Float32Array(24); for (let q = 0; q < 8; q++) { a[q * 3] = lv[i + q * 3] * w; a[q * 3 + 1] = lv[i + q * 3 + 1] * s; a[q * 3 + 2] = lv[i + q * 3 + 2] * w; lo = Math.min(lo, a[q * 3 + 1]); }
     cards.push({ v: a, uv: new Float32Array(t.leaves.uvs.slice(i / 3 * 2, i / 3 * 2 + 16)), idx: [0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7], stem: new THREE.Vector3((a[3] + a[6]) / 2, (a[4] + a[7]) / 2, (a[5] + a[8]) / 2), shade: [rr(0.8, 1.2), rr(-0.35, 0.35)] });
   }
+  if (sp === 'camphor' || sp === 'plane' || sp === 'osmanthus' || sp === 'ginkgo') spread(cards, sp === 'osmanthus' ? 0.5 : 0.95, clear);
   for (let i = cards.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [cards[i], cards[j]] = [cards[j], cards[i]]; } // thinning takes sprigs from all over
   const c = new THREE.Vector3(0, (lo + H) / 2, 0), r = new THREE.Vector3(side * w * 0.9, (H - lo) / 2, side * w * 0.9);
   if (!barks[R.bark]) { t.options.bark.type = R.bark; t.options.bark.textureScale = { x: 1, y: R.bark === 'birch' ? 1 : 2 }; t.generate(); const m = t.branchesMesh.material; barks[R.bark] = { map: m.map, normalMap: m.normalMap, roughnessMap: m.roughnessMap }; }

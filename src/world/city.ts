@@ -83,23 +83,23 @@ export function buildCity(root: THREE.Group) {
     m.name = 'city_' + i;
     m.onBeforeCompile = (sh) => {
       sh.uniforms.uNight = globalUniforms.uNight;
-      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vCp; varying vec3 vCn;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvCp = (modelMatrix * vec4(position, 1.0)).xyz; vCn = normalize(mat3(modelMatrix) * normal);');
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vCp; varying vec3 vCn; varying vec2 vCu;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvCp = (modelMatrix * vec4(position, 1.0)).xyz; vCn = normalize(mat3(modelMatrix) * normal); vCu = uv;');
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-        varying vec3 vCp; varying vec3 vCn; uniform float uNight; float cityGlass = 0.0; vec3 cityLit = vec3(0.0);
+        varying vec3 vCp; varying vec3 vCn; varying vec2 vCu; uniform float uNight; float cityGlass = 0.0; vec3 cityLit = vec3(0.0);
         float ch(vec2 p){ return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
         float cn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(ch(i), ch(i + vec2(1.0, 0.0)), f.x), mix(ch(i + vec2(0.0, 1.0)), ch(i + vec2(1.0, 1.0)), f.x), f.y); }`)
         .replace('#include <color_fragment>', `#include <color_fragment>
         if (abs(vCn.y) < 0.5) {
           bool sideX = abs(vCn.x) > abs(vCn.z);
-          vec2 q = vec2(sideX ? vCp.z : vCp.x, vCp.y) / vec2(3.3, 3.0);
-          vec2 id = floor(q), f = fract(q), aa = fwidth(q) + 1e-4;
+          float bays = max(1.0, floor(vCu.y / 3.4 + 0.5)); vec2 q = vec2(vCu.x / vCu.y * bays, vCp.y / 3.0); // whole windows on every face: metres along it and its length come with the box
+          vec2 id = floor(q), f = fract(q), aa = fwidth(q) + 1e-4; float col = min(id.x, bays - 1.0); id.x = col + floor(vCu.y * 53.0) * 3.0 + (vCn.x + vCn.z > 0.0 ? 17.0 : 0.0);
           float wide = ch(vec2(id.x, sideX ? 1.0 : 2.0)) < 0.5 ? 0.18 : 0.27;
           vec2 a = smoothstep(vec2(wide, 0.3) - aa, vec2(wide, 0.3) + aa, f) * (1.0 - smoothstep(vec2(1.0 - wide, 0.82) - aa, vec2(1.0 - wide, 0.82) + aa, f));
           float win = a.x * a.y * step(1.0, id.y + 1.0);
           float mull = 1.0 - smoothstep(0.012, 0.012 + aa.x, abs(f.x - 0.5));
           float fade = 1.0 - clamp(max(aa.x, aa.y) * 1.6 - 0.35, 0.0, 1.0);
-          float r = ch(id + floor(vCp.xz * 0.02));
+          float r = ch(id);
           // rendered walls: tone drifting over metres, rain runs from the sills, a pour line at every storey, dust near the street
           float al = q.x * 3.3, big = cn(vec2(al, vCp.y) * 0.16) * 0.6 + cn(vec2(al, vCp.y) * 0.6 + 9.0) * 0.4;
           diffuseColor.rgb *= 0.86 + 0.24 * big;
@@ -121,6 +121,14 @@ export function buildCity(root: THREE.Group) {
           cityGlass = win * (1.0 - frame * fade);
           diffuseColor.rgb = mix(diffuseColor.rgb, glass, win * mix(0.6, 0.94, fade));
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.58, 0.59, 0.58), frame * fade);
+          // what hangs on the walls of the lanes: rain pipes between the bays, a cooler under some windows with its rust, bars before the ground floor
+          float pipe = step(0.62, ch(vec2(id.x, 41.0))) * (1.0 - smoothstep(0.016, 0.016 + aa.x, abs(f.x - 0.035))), clip = 1.0 - 0.35 * (1.0 - smoothstep(0.02, 0.02 + aa.y, abs(f.y - 0.5)));
+          diffuseColor.rgb = mix(diffuseColor.rgb * (1.0 - 0.35 * step(0.62, ch(vec2(id.x, 41.0))) * (1.0 - smoothstep(0.012, 0.012 + aa.x, abs(f.x - 0.062))) * fade), vec3(0.50, 0.50, 0.47) * clip, pipe * fade);
+          if (id.y > 0.5 && ch(id * 1.9 + 21.0) < 0.24) { vec2 k = vec2(f.x - 0.63, f.y - 0.145) * vec2(3.3, 3.0), h = abs(k) - vec2(0.42, 0.27); vec2 ks = vec2(k.x - 0.05, k.y + 0.09); vec2 hs = abs(ks) - vec2(0.44, 0.27);
+            float body = 1.0 - smoothstep(0.0, aa.x * 3.3, max(h.x, h.y)), under = 1.0 - smoothstep(0.0, 0.05 + aa.x * 3.3, max(hs.x, hs.y)), fan = length(k + vec2(0.12, 0.0));
+            vec3 cool = mix(vec3(0.60, 0.60, 0.57), vec3(0.17), (1.0 - smoothstep(0.20, 0.20 + aa.x * 3.3, fan)) * (0.75 + 0.25 * sin(fan * 90.0) * fade));
+            diffuseColor.rgb = mix(diffuseColor.rgb * (1.0 - 0.45 * under * fade), cool, body * fade); }
+          if (id.y < 0.5) { float bar = 1.0 - smoothstep(0.07, 0.07 + aa.x * 24.0, abs(fract(f.x * 24.0) - 0.5) - 0.02); bar = max(bar, 1.0 - smoothstep(0.012, 0.012 + aa.y, abs(f.y - 0.56))); cityGlass *= 1.0 - win * bar * fade * 0.8; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.34, 0.35, 0.35), win * bar * fade * 0.8); }
           float home = ch(id * 1.7 + 3.0), tone = ch(id * 2.3 + 11.0), drape = ch(id * 3.1 + 5.0); // some at home, each with lamps of its own, many behind curtains
           vec3 lampC = tone < 0.5 ? vec3(1.0, 0.70, 0.38) : tone < 0.82 ? vec3(1.0, 0.86, 0.66) : tone < 0.95 ? vec3(0.80, 0.92, 1.0) : vec3(0.42, 0.55, 0.85);
           float cloth = drape < 0.45 ? 0.55 + 0.12 * sin(f.x * 70.0) * fade : drape < 0.7 && f.x < 0.5 ? 0.5 : 1.0, glowIn = mix(1.0, 0.72 + 0.5 * smoothstep(0.3, 0.8, f.y), fade);
@@ -130,7 +138,7 @@ export function buildCity(root: THREE.Group) {
         .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += cityLit * 1.05;')
         .replace('#include <fog_fragment>', '#include <fog_fragment>\n#ifdef USE_FOG\n gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, 0.03);\n#endif');
     };
-    m.customProgramCacheKey = () => 'citywin2';
+    m.customProgramCacheKey = () => 'citywin3';
     return m;
   });
   const silTop = sil.clone(); silTop.color.set(0x9aa1a7); silTop.onBeforeCompile = sil.onBeforeCompile; silTop.customProgramCacheKey = () => 'silhouette';
@@ -142,7 +150,8 @@ export function buildCity(root: THREE.Group) {
     const x = wx((sx0 + sx1) / 2), z = wz((sy0 + sy1) / 2), w = sx1 - sx0, d = sy1 - sy0;
     const H = floors * (style === 'shop' ? 4 : 3);
     const target = Math.hypot(x, z) > 560 ? far : near;
-    target.add(new THREE.BoxGeometry(w, H, d), style === 'dorm' ? PAL[8] : pick(TOWN), mat4(x, H / 2, z));
+    const body = new THREE.BoxGeometry(w, H, d), uv = body.attributes.uv, nor = body.attributes.normal; for (let i = 0; i < uv.count; i++) { const len = Math.abs(nor.getX(i)) > 0.5 ? d : w; uv.setXY(i, uv.getX(i) * len, len); }
+    target.add(body, style === 'dorm' ? PAL[8] : pick(TOWN), mat4(x, H / 2, z));
     if (target === near) houses.push([bx, floors, H]);
     target.add(new THREE.BoxGeometry(w + 0.4, 0.8, d + 0.4), target === near ? ledge : silTop, mat4(x, H + 0.4, z), { cast: false });
     if (floors > 10) target.add(new THREE.BoxGeometry(w * 0.4, 3.6, d * 0.45), silTop, mat4(x, H + 1.8, z), { cast: false });

@@ -364,9 +364,9 @@ export function cityTreePlacements(O: { ox: number; oy: number }): Placement[] {
   seed(99);
   const t = (sx: number, sy: number) => P.push({ sp: 'plane', x: sx - O.ox + rr(-0.3, 0.3), z: sy - O.oy + rr(-0.3, 0.3), s: rr(0.85, 1.15) });
   // 国泰路: both kerbs + median
-  for (let y = -300; y <= 760; y += 8) { const gate = y > 296 && y < 378; if (!gate) { t(27, y); t(1, y); if ((y / 8) % 2 === 0) t(14, y); } else if (y > 346 || y < 296 + 5) t(1, y); }
+  for (let y = -300; y <= 760; y += 8) { const gate = y > 296 && y < 378; if (!gate) { t(27, y); t(1, y); if ((y / 8) % 2 === 0) t(14, y); } else if (y === 356 || y === 300) t(1, y); } // opposite the gate they stand wide apart, so that the shops can be seen
   // 观音堂街 (east street) and its southward bend
-  for (let y = -300; y <= 326; y += 8) { const ex = y < 60 ? 410 + (60 - y) * 0.0065 : y < 200 ? 410 - (y - 60) * 0.0286 : 406 - (y - 200) * 0.045; if (y < 230) t(ex - 6, y); if (y < 240 || y > 276) t(ex + 6, y); }
+  for (let y = -300; y <= 326; y += 8) { const ex = y < 60 ? 410 + (60 - y) * 0.0065 : y < 200 ? 410 - (y - 60) * 0.0286 : 406 - (y - 200) * 0.045; if (y < 230) t(ex - 6, y); if ((y < 240 || y > 276) && (y < 150 || ((y + 300) / 8) % 2 === 0)) t(ex + 6, y); }
   // north lane, cross street at sy≈152, lane west of the sports ground
   for (let x = 34; x <= 148; x += 9) t(x, 164.5);
   for (let y = -300; y <= 150; y += 9) { t(151, y); t(161, y); }
