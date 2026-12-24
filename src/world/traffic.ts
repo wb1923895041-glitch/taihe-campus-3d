@@ -2,17 +2,20 @@ import * as THREE from 'three';
 import { LIVE_LIGHT, LivePass } from '../core/live';
 import type { PhotoPass } from '../core/photoproject';
 import { wx, wz } from './layout';
-import { CARS, CarSpec, bikeGeometry, carGeometry } from './vehicles';
+import { CARS, CarSpec, EXTRA, bikeGeometry, carGeometry } from './vehicles';
 
 /* Cars and e-bikes on the two streets beside the campus. They are made up; the real streets are simply as busy as this.
    Drawn with everything that moves (LivePass), over the relit picture: no street picture is ever projected onto them. */
 const G = (v: number) => v.toFixed(3);
-const MAX = 90, near2 = 46 * 46;
+const MAX = 90, near2 = 46 * 46, close2 = 13 * 13;
 
-const vertexShader = /* glsl */ `attribute vec3 zone; attribute vec2 hub; attribute vec4 place, paint, state; varying vec3 vL, vN, vW, vZ; varying vec2 vHub; varying vec4 vPaint, vState; varying vec2 vSC;
+/** pieces only some vehicles have */
+const HAS = /* glsl */ `uniform float winter; bool has(float e, float seed, float on){ return e < 0.5 ? true : e < ${G(EXTRA.fiveSpokes + 0.5)} ? seed < 0.5 : e < ${G(EXTRA.tenSpokes + 0.5)} ? seed >= 0.5 : e < ${G(EXTRA.box + 0.5)} ? fract(seed * 11.3) < 0.28 : e < ${G(EXTRA.basket + 0.5)} ? fract(seed * 17.7) < 0.32 : e < ${G(EXTRA.parked + 0.5)} ? on < 0.5 : winter > 0.5 && fract(seed * 23.1) < 0.6; }`;
+const vertexShader = /* glsl */ `${HAS} attribute vec3 zone; attribute vec2 hub; attribute vec4 place, paint, state; varying vec3 vL, vN, vW, vZ; varying vec2 vHub; varying vec4 vPaint, vState; varying vec2 vSC;
   void main(){ vec3 p = position, n = normal; vL = p; vZ = zone; vHub = hub; vPaint = paint; vState = state;
     if (zone.x > 4.5 && zone.x < 6.5) { float a = state.x / hub.x, c = cos(a), s = sin(a); vec2 q = p.yz - hub; p.yz = hub + vec2(q.x * c - q.y * s, q.x * s + q.y * c); n.yz = vec2(n.y * c - n.z * s, n.y * s + n.z * c); }
-    float c = cos(place.w), s = sin(place.w); mat3 R = mat3(c, 0.0, -s, 0.0, 1.0, 0.0, s, 0.0, c); vSC = vec2(s, c); vN = R * n; vW = R * p + place.xyz; gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.0); }`;
+    float c = cos(place.w), s = sin(place.w); mat3 R = mat3(c, 0.0, -s, 0.0, 1.0, 0.0, s, 0.0, c); vSC = vec2(s, c); vN = R * n; vW = R * p + place.xyz; gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.0);
+    if (zone.x > 5.5 && abs(zone.x - 12.0) > 0.5 && abs(zone.x - 33.0) > 0.5 && !has(zone.z, state.z, mod(state.w, 2.0))) gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }`;
 
 /** light and mirror image of the street for something shiny */
 const SHINE = /* glsl */ `uniform vec3 horizon, zenith;
@@ -28,9 +31,23 @@ const SHINE = /* glsl */ `uniform vec3 horizon, zenith;
     vec3 gs, gb; float nl = max(dot(n, dir), 0.0); sh = nl > 0.0 ? sunny3(w, n) : 0.0; vec3 amb = skyC * mix(0.42, 1.0, n.y * 0.5 + 0.5) + sunC * 0.10 * (0.5 - 0.5 * n.y); float gk = bounce(w + vec3(0.0, 0.3, 0.0), n, 0.0, gs, gb); if (gk > 0.0) amb = mix(amb, skyC * skyShare(gs) + sunC * gb * BACK, gk);
     return (amb + (lamps > 0.0 ? lamps * lampLight(w, n, 0.0) : vec3(0.0))) * mix(0.42, 1.0, smoothstep(0.0, 0.75, y + 0.5 * max(n.y, 0.0))); }`;
 
+/** number plates, drawn once: blue, green for electric cars, white for e-bikes. Every number holds an I or an O, letters that real plates leave out, so none belongs to anybody. */
+function plates() {
+  const c = document.createElement('canvas'), W = 256, H = 84; c.width = W * 4; c.height = H * 4; const g = c.getContext('2d')!; g.textAlign = 'center'; g.textBaseline = 'middle';
+  ['I3O82', '7O6I5', 'AI29O', '4O1I8', 'O58I2', 'I9O37', 'B6IO4', '2IO73', 'DI20O5', 'D8O4I1', 'DO63I7', 'D5IO92', 'I0274', 'O5836', '4I907', '71O62'].forEach((t, k) => {
+    const x = k % 4 * W, y = (k >> 2) * H, kind = k < 8 ? 0 : k < 12 ? 1 : 2, ink = kind ? '#101214' : '#f4f5f6'; let fill: string | CanvasGradient = kind ? '#eef0ee' : '#123a9c'; if (kind === 1) { fill = g.createLinearGradient(0, y, 0, y + H); fill.addColorStop(0, '#dfeee2'); fill.addColorStop(1, '#4fae6a'); }
+    g.fillStyle = fill; g.fillRect(x, y, W, H); g.strokeStyle = ink; g.lineWidth = 2.5; g.strokeRect(x + 5, y + 5, W - 10, H - 10); g.fillStyle = ink;
+    if (kind === 2) { g.font = '600 24px sans-serif'; g.fillText('太和', x + W / 2, y + 22); g.font = '700 42px Arial, sans-serif'; g.fillText(t, x + W / 2, y + 56, W - 40); return; }
+    g.font = '600 50px "Heiti SC", "Microsoft YaHei", sans-serif'; g.fillText('皖', x + 36, y + H / 2 + 2, 44); g.font = '700 58px "DIN Alternate", "Arial Narrow", Arial, sans-serif'; g.fillText('K', x + 78, y + H / 2 + 3, 32); g.beginPath(); g.arc(x + 101, y + H / 2, 4, 0, 7); g.fill();
+    const step = 142 / t.length; [...t].forEach((q, i) => g.fillText(q, x + 108 + step * (i + 0.5), y + H / 2 + 3, step - 3));
+  });
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.NoColorSpace; t.anisotropy = 8; return t;
+}
+const PLATE = /* glsl */ `uniform sampler2D tPlates; vec3 plate(vec2 uv, float row, float n, float seed){ float k = floor(fract(seed * 13.7) * n); vec2 c = vec2(mod(k, 4.0), row + floor(k / 4.0)); return pow(texture2D(tPlates, vec2((c.x + uv.x) / 4.0, 1.0 - (c.y + 1.0 - uv.y) / 4.0)).rgb, vec3(2.2)); }`;
+
 function carShader(c: CarSpec) {
   const wz1 = c.mid - c.base / 2, wz2 = c.mid + c.base / 2, nose = c.top[c.top.length - 1][1], tail = c.top[0][1], van = c.name === 'van', suv = c.name === 'suv', sedan = c.name === 'sedan';
-  return /* glsl */ `${LIVE_LIGHT} ${SHINE} varying vec3 vL, vN, vW, vZ; varying vec2 vHub, vSC; varying vec4 vPaint, vState;
+  return /* glsl */ `${LIVE_LIGHT} ${SHINE} ${PLATE} varying vec3 vL, vN, vW, vZ; varying vec2 vHub, vSC; varying vec4 vPaint, vState;
   const float HW = ${G(c.W / 2)}, HL = ${G(c.L / 2)}, WR = ${G(c.wheel)}, RA = ${G(c.wheel + 0.055)}, SILL = ${G(c.sill)}, B0 = ${G(c.side[0])}, B1 = ${G(c.side[1])}, B2 = ${G(c.side[2])};
   float beltAt(float z){ return mix(${G(c.belt[0])}, ${G(c.belt[1])}, clamp((z + HL) / (1.3 + HL), 0.0, 1.0)); }
   float sideWindow(float z, float a, float b, float grow){ // a: above the belt line, b: below the roof rail
@@ -40,6 +57,8 @@ function carShader(c: CarSpec) {
     vec3 col = light * 0.022; float x1 = r.x > 0.0 ? HW - 0.20 : 0.20 - HW, tx = abs(r.x) > 1e-3 ? (x1 - p.x) / r.x : 99.0, z1 = r.z > 0.0 ? ${G((c.screen[0] + c.screen[1]) / 2)} : ${G(c.back[1])}, tz = abs(r.z) > 1e-3 ? (z1 - p.z) / r.z : 99.0; if (tz < 0.0) tz = 99.0; if (tx < 0.0) tx = 99.0;
     float t = min(tx, tz); vec3 q = p + r * t; float belt = beltAt(q.z), top = belt + ${G(sedan ? 0.40 : suv ? 0.50 : 0.62)}; bool out1 = q.y > belt + 0.03 && q.y < top && (tx < tz ? q.z > B0 + 0.12 && q.z < B2 && abs(q.z - B1) > 0.05 : abs(q.x) < HW - 0.30);
     if (out1) col = street(rw, 1.0) * 0.62; else if (q.y < belt) col *= 0.7;
+    if (r.y < -0.01) { float td = (belt - 0.015 - p.y) / r.y; vec3 s = p + r * td; if (td > 0.0 && td < t && s.z > B2 - 0.42 && abs(s.x) < HW - 0.12) { col = light * mix(0.030, 0.055, smoothstep(B2 - 0.40, B2 + 0.1, s.z)); t = td; } } // dashboard
+    { float zw = B1 + 0.62, tw = (zw - p.z) / r.z; if (tw > 0.0 && tw < t) { vec3 s = p + r * tw; float o = length(vec2(s.x - 0.37, s.y - beltAt(zw) - 0.03)); col = mix(col, light * 0.065, max(smoothstep(0.022, 0.010, abs(o - 0.180)), smoothstep(0.06, 0.05, o))); } } // steering wheel
     for (int i = 0; i < 2; i++) { float zs = i == 0 ? B1 - 0.02 : B0 + ${G(sedan ? 0.32 : 0.55)}, ts = (zs - p.z) / r.z; if (ts <= 0.0 || ts >= t) continue; vec3 s = p + r * ts; float ax = abs(abs(s.x) - 0.37), b0 = beltAt(zs);
       float seat = min(box2(vec2(ax, s.y - b0 + 0.22), vec2(0.235, 0.36), 0.10), box2(vec2(ax, s.y - b0 - 0.24), vec2(0.13, 0.075), 0.05)); col = mix(col, light * 0.045, smoothstep(0.012, -0.012, seat));
       if (i == 0 && vState.w > 0.5) { float zh = zs + 0.12, th = (zh - p.z) / r.z; if (th > 0.0 && th < t) { vec3 h = p + r * th; vec2 e = vec2(h.x - 0.37, h.y - b0 - 0.21); float man = min(length(e * vec2(1.15, 0.9)) - 0.105, box2(vec2(h.x - 0.37, h.y - b0 + 0.22), vec2(0.22, 0.27), 0.12)); col = mix(col, light * (e.y > -0.02 ? vec3(0.075, 0.05, 0.038) : vec3(0.05) * (0.5 + fract(vState.z * 5.3))), smoothstep(0.012, -0.012, man)); } } }
@@ -47,7 +66,8 @@ function carShader(c: CarSpec) {
   void main(){
     float gone = hidden(0.04); if (gone <= 0.01) discard; int kind = int(vZ.x + 0.5); float ay = vL.y, ax = abs(vL.x), z = vL.z, seed = vState.z, ev = step(1.5, mod(vState.w, 4.0)), moving = step(0.5, mod(vState.w, 2.0)), night = clamp(lamps * 2.2, 0.0, 1.0);
     vec3 n = normalize(vN), ray = normalize(vW - eye), alb = pow(vPaint.rgb, vec3(2.2)), glow = vec3(0.0); if (dot(n, ray) > 0.0 && kind != 4) n = normalize(n - 1.02 * dot(n, ray) * ray);
-    float metal = vPaint.w, shine = 1.0, gloss = 700.0, glass = 0.0; // shine: how much of the clear coat's mirror image shows
+    vec3 rl = vec3(ray.x * vSC.y - ray.z * vSC.x, ray.y, ray.x * vSC.x + ray.z * vSC.y); vec2 deep = vL.xy + rl.xy * (0.045 / max(abs(rl.z), 0.3)); // where the look goes 4.5 cm behind the skin of nose and tail
+    float metal = vPaint.w, shine = 1.0, gloss = 700.0, glass = 0.0, hollow = 0.0; // shine: how much of the clear coat's mirror image shows
     float front = HL - z, rear = z + HL;
     if (kind <= 3) {
       float belt = beltAt(z), a = vZ.y, b = vZ.z, dark = 0.0, gap = 0.0, arch = min(length(vec2(z - ${G(wz1)}, ay - WR)), length(vec2(z - ${G(wz2)}, ay - WR))) - RA;
@@ -56,56 +76,96 @@ function carShader(c: CarSpec) {
         float zA = B2 - 0.02 - 0.10 * smoothstep(0.5, 0.2, ay), zC = B0 + ${G(sedan ? 0.42 : suv ? 0.72 : 0.50)};
         float low = smoothstep(0.0, 0.012, ay - SILL - 0.10); gap = max(max(seam(z - zA, 0.0045), seam(z - B1 + 0.02, 0.0045)) * low, seam(ay - SILL - 0.10, 0.004) * step(zC, z) * step(z, zA));
         float rearEdge = max(zC, ${G(wz1)} + sqrt(max(0.0, (RA + 0.07) * (RA + 0.07) - (ay - WR) * (ay - WR)))); gap = max(gap, seam(z - rearEdge, 0.0045) * low);
-        for (int i = 0; i < 2; i++) { vec2 h = vec2(z - (i == 0 ? B1 + 0.13 : zC + 0.17), ay - belt + 0.105); float e = box2(h, vec2(0.095, 0.014), 0.013); gap = max(gap, 0.75 * smoothstep(0.020, 0.0, abs(box2(h + vec2(0.0, 0.006), vec2(0.075, 0.030), 0.03))) * step(h.y, 0.0)); if (e < 0.0) n = normalize(n + vec3(0.0, h.y * 40.0, 0.0)); }
+        for (int i = 0; i < 2; i++) { vec2 h = vec2(z - (i == 0 ? B1 + 0.13 : zC + 0.17), ay - belt + 0.105); float e = 0.0; gap = max(gap, 0.55 * smoothstep(0.004, -0.018, box2(h, vec2(0.070, 0.026), 0.024))); }
+        { float cr = ay - SILL - 0.30 - 0.05 * (z + 1.0); n.y -= 0.16 * (smoothstep(-0.05, -0.004, cr) - smoothstep(0.004, 0.012, cr)) * smoothstep(${G(wz1)} + RA, ${G(wz1)} + RA + 0.4, z) * smoothstep(${G(wz2)} - RA, ${G(wz2)} - RA - 0.4, z); n = normalize(n); } // lower crease
+        gap = max(gap, seam(box2(vec2(z - ${G(wz1)} - 0.02, ay - belt + 0.20), vec2(0.075, 0.075), 0.02), 0.004) * step(vL.x, 0.0)); // filler flap
         dark = max(dark, ${suv ? 'max(edge(arch - 0.055), edge(ay - SILL - 0.13))' : 'edge(ay - SILL - 0.028)'});
       } else if (kind == 1) {
         float w = sideWindow(z, a, b, 0.0); glass = edge(w); dark = edge(sideWindow(z, a, b, 0.018)) * (1.0 - glass); float post = edge(abs(z - B1 - a * 0.06) - 0.040)${van ? ' + edge(abs(z + 0.86) - 0.05)' : ''}; if (glass > 0.0) { dark = max(dark, post); glass *= 1.0 - min(post, 1.0); }
+        ${van ? '' : 'float trim = edge(abs(a - 0.012) - 0.007) * step(B0 + 0.02, z) * step(z, B2 + 0.16); if (trim > 0.0) { alb = mix(alb, vec3(0.45), trim); metal = mix(metal, 0.9, trim); dark *= 1.0 - trim; }'}
       } else if (kind == 2) {
-        float roofIn = vZ.y, scr = max(max(${G(c.screen[0])} - z, z - ${G(c.screen[1] - 0.03)}), 0.050 - roofIn), bck = max(max(${G(c.back[0])} - z, z - (${G(c.back[1])})), 0.075 - roofIn); float w = min(scr, bck); glass = edge(w + 0.035); dark = edge(w) * (1.0 - glass); // black print round the glued-in glass
+        float roofIn = vZ.y, scr = max(max(${G(c.screen[0])} - z, z - ${G(c.screen[1] - 0.03)}), 0.050 - roofIn), bck = max(max(${G(c.back[0])} - z, z - (${G(c.back[1])})), 0.075 - roofIn); ${sedan ? '' : `float roofY = ${G(c.name === 'suv' ? 1.60 : 1.70)}; bck = z < ${G(c.name === 'suv' ? -1.80 : -1.95)} ? max(max(${G(c.belt[0] + 0.075)} - ay, ay - roofY), 0.085 - roofIn) : 1.0; if (bck > 0.0 && z < -1.7) { gap = max(gap, seam(roofIn - 0.030, 0.005)); }`} float w = min(scr, bck); glass = edge(w + 0.035); dark = edge(w) * (1.0 - glass); // black print round the glued-in glass
         dark = max(dark, edge(abs(z - ${G(c.screen[1])}) - 0.035) * step(0.03, roofIn)); if (z > ${G(c.screen[1] + 0.03)}) gap = seam(ax - HW * 0.80 + 0.03 * (z - 1.2), 0.0045); ${sedan ? 'if (z < -1.72) gap = max(seam(ax - HW * 0.78, 0.0045), seam(z + 1.70, 0.005));' : ''}
       }
-      // face and back
+      // the face: lamps that run back into the wings, grille and air intakes lying behind the skin
       if (front < 0.75) {
-        float yl = ${G(nose - 0.055)} + 0.24 * front, ht = (0.056 - 0.045 * front) * smoothstep(0.30, 0.50, ax), lamp = edge(max(max(abs(ay - yl) - ht, 0.40 - ax), front - 0.60));
-        float grille = ev < 0.5 ? edge(box2(vec2(vL.x, ay - ${G(nose - 0.135)}), vec2(0.40 - 0.35 * max(${G(nose - 0.135)} - ay, 0.0), ${suv ? '0.115' : '0.080'}), 0.035)) : 0.0, intake = edge(box2(vec2(vL.x, ay - ${G(c.sill + 0.10)}), vec2(0.58, 0.055), 0.03)); if (front > 0.32 || (kind != 3 && kind != 0)) grille = intake = 0.0;
-        float slats = smoothstep(0.25, 0.5, abs(fract(ay * 32.0) - 0.5)) * (1.0 - smoothstep(0.012, 0.04, fwidth(ay))); dark = max(dark, max(grille, intake)); if (kind == 0 || kind == 3) dark = max(dark, edge(ay - SILL - 0.045));
-        if (grille > 0.5) { alb = vec3(0.012 + 0.10 * slats); dark = 0.0; metal = 0.0; shine = 0.35 * slats; gloss = 80.0; }
-        float plate = kind == 3 ? box2(vec2(vL.x, ay - ${G(c.sill + 0.20)}), vec2(0.22, 0.07), 0.008) : 1.0; if (plate < 0.0) { alb = mix(mix(vec3(0.012, 0.065, 0.36), mix(vec3(0.10, 0.42, 0.16), vec3(0.55, 0.62, 0.55), smoothstep(0.0, 0.14, ay - ${G(c.sill + 0.13)})), ev), vec3(0.6), smoothstep(-0.010, -0.007, plate) * step(plate, -0.003)); dark = 0.0; metal = 0.0; shine = 0.25; gap = 0.0; }
-        if (lamp > 0.0) { float s1 = length(vec2(ax - 0.56, ay - yl + 0.004)) - 0.032, s2 = length(vec2(ax - 0.67, ay - yl - 0.004)) - 0.028, strip = abs(ay - yl + ht * 0.72) - 0.006; vec3 in1 = mix(vec3(0.05), vec3(0.42), 0.5 + 0.5 * sin(ax * 90.0) * step(abs(ay - yl), ht * 0.4)); float beam = smoothstep(0.006, -0.006, min(s1, s2)); in1 = mix(in1, vec3(0.62), beam);
-          alb = mix(alb, in1, lamp); metal *= 1.0 - lamp; dark *= 1.0 - lamp; gap *= 1.0 - lamp; glow += lamp * moving * (vec3(1.0, 0.96, 0.88) * (beam * 5.5 + 0.35) * night + vec3(1.0) * smoothstep(0.004, -0.004, strip) * mix(0.55, 1.6, night)); }
+        float back = max(front, 0.0), s = ax + back * 0.85, yl = ${G(nose - 0.055)} + 0.24 * back, ht = mix(0.026, 0.050, smoothstep(0.42, 0.62, s)) * (1.0 - 0.8 * smoothstep(0.86, 1.20, s)), ld = max(max(abs(ay - yl) - ht, 0.415 + 0.5 * (yl - ay) - s), s - 1.20), lamp = edge(ld);
+        bool skin = kind == 3 || kind == 0, open = front < 0.32 && skin; float type = floor(fract(seed * 3.7) * 3.0);
+        if (open) {
+          vec2 gc = vec2(0.0, ${G(nose - 0.135)}), gh = vec2(0.40, ${suv ? '0.115' : '0.080'}); vec2 q = vL.xy - gc; float k = 0.35 * max(-q.y, 0.0), gr = ev < 0.5 ? box2(q, gh - vec2(k, 0.0), 0.035) : 1.0, gi = min(box2(vL.xy - vec2(0.0, ${G(c.sill + 0.10)}), vec2(0.56, 0.050), 0.03), box2(vec2(ax - 0.70, ay - ${G(c.sill + 0.16)}), vec2(0.055, 0.075), 0.03)), frame = edge(abs(gr - 0.004) - 0.007);
+          vec2 d = deep - gc; float in1 = ev < 0.5 ? box2(d, gh - vec2(0.35 * max(-d.y, 0.0), 0.0), 0.035) : 1.0, in2 = min(box2(deep - vec2(0.0, ${G(c.sill + 0.10)}), vec2(0.56, 0.050), 0.03), box2(vec2(abs(deep.x) - 0.70, deep.y - ${G(c.sill + 0.16)}), vec2(0.055, 0.075), 0.03)), wide = 1.0 - smoothstep(0.012, 0.04, fwidth(ay));
+          float hole = max(edge(gr), edge(gi)), floorIt = step(gr, 0.0) * step(in1, 0.0) + step(gi, 0.0) * step(in2, 0.0);
+          if (hole > 0.0) {
+            vec2 m = gr < 0.0 ? d : deep; float bars = gr < 0.0 && type < 0.5 ? smoothstep(0.22, 0.34, abs(fract(m.y * 30.0) - 0.5)) : gr < 0.0 && type < 1.5 ? smoothstep(0.24, 0.36, abs(fract(m.x * 26.0) - 0.5)) : max(smoothstep(0.32, 0.44, abs(fract((m.x + m.y * 0.6) * 24.0) - 0.5)), smoothstep(0.32, 0.44, abs(fract((m.x - m.y * 0.6) * 24.0) - 0.5)));
+            bars = mix(0.4, bars, wide) * min(floorIt, 1.0); alb = mix(alb, vec3(0.006) + vec3(gr < 0.0 && type < 1.5 ? 0.22 : 0.035) * bars, hole); metal = mix(metal, 0.6 * bars, hole); shine = mix(shine, 0.30 * bars, hole); gloss = 60.0; hollow = hole; dark = 0.0;
+            float fog = length(vec2(ax - 0.70, ay - ${G(c.sill + 0.16)})) - 0.030; if (gi < 0.0 && fog < 0.0) { alb = vec3(0.42); shine = 0.8; hollow = 0.0; }
+          }
+          if (ev < 0.5 && type < 1.5 && frame > 0.0) { alb = mix(alb, vec3(0.50), frame); metal = mix(metal, 0.95, frame); shine = mix(shine, 0.8, frame); hollow *= 1.0 - frame; }
+          float badge = length(vL.xy - vec2(0.0, ${G(nose - (suv ? 0.115 : 0.105))})) - 0.036; if (badge < 0.0) { float e = edge(badge); alb = mix(alb, vec3(0.52) * (0.45 + 0.55 * step(-0.008, badge)), e); metal = 0.9; shine = 0.8; hollow = 0.0; } // a plain disc, nobody's badge
+          gap = max(gap, seam(box2(vL.xy - vec2(0.33, ${G(c.sill + 0.22)}), vec2(0.026, 0.026), 0.008), 0.003)); for (int i = 0; i < 2; i++) { float se = length(vec2(ax - (i == 0 ? 0.34 : 0.62), ay - ${G(c.sill + 0.29)})) - 0.011; gap = max(gap, 0.6 * edge(abs(se) - 0.0015)); }
+        }
+        if (skin) { dark = max(dark, edge(ay - SILL - 0.040)); gap = max(gap, seam(ay - yl + ht + 0.018, 0.0045) * step(0.62, s) * step(front, ${G(c.L / 2 - (c.mid + c.base / 2) - c.wheel - 0.055)})); } // bumper against wing
+        if (kind >= 2) gap = max(gap, seam(ay - ${G(nose + 0.004)} - 0.02 * (1.0 - ax), 0.0045) * step(ax, 0.60) * step(front, 0.35)); // bonnet lid
+        if (lamp > 0.0) { // clear cover, dark housing, two lenses, a line of light along the top and an amber corner
+          float dx = (abs(deep.x) - ax) * 0.8, sx = s + dx, dy = deep.y - yl; float l1 = length(vec2(sx - 0.60, dy + 0.004)), l2 = length(vec2(sx - 0.70, dy + 0.002)), R1 = 0.030, lens = min(l1, l2); float strip = max(abs(ay - yl - ht * 0.66) - 0.0055, 0.46 - s), low = max(abs(ay - yl + ht * 0.72) - 0.004, s - 0.98);
+          vec3 in1 = mix(vec3(0.020), vec3(0.13), smoothstep(0.3, 0.9, abs(sin(sx * 60.0))) * step(0.76, sx)); in1 = mix(in1, vec3(0.42), smoothstep(R1 + 0.007, R1 + 0.003, lens) * smoothstep(R1 - 0.002, R1 + 0.001, lens)); float orb = smoothstep(R1, R1 - 0.003, lens); in1 = mix(in1, vec3(0.05, 0.06, 0.075) + 0.5 * smoothstep(0.012, 0.0, length(vec2((l1 < l2 ? sx - 0.60 : sx - 0.70) + 0.010, dy - 0.010))), orb);
+          in1 = mix(in1, vec3(0.60), max(edge(strip), 0.6 * edge(low))); in1 = mix(in1, vec3(0.42, 0.13, 0.012), smoothstep(1.02, 1.05, s) * step(dy, ht * 0.5) * 0.7); in1 *= mix(0.35, 1.0, smoothstep(0.0, -0.007, ld));
+          alb = mix(alb, in1, lamp); metal *= 1.0 - lamp; dark *= 1.0 - lamp; gap *= 1.0 - lamp; hollow *= 1.0 - lamp; shine = mix(shine, 0.9, lamp); glow += lamp * moving * (vec3(1.0, 0.96, 0.88) * (orb * 5.5 + 0.30) * night + vec3(1.0) * edge(strip) * mix(0.75, 1.8, night)); }
       }
-      if (rear < 0.6) {
-        float yt = ${G(tail - (sedan ? 0.075 : 0.13))}, ht = ${sedan ? '0.052' : suv ? '0.085' : '0.16'}, inn = ${sedan ? '0.42' : suv ? '0.50' : '0.62'}, lamp = edge(max(max(abs(ay - yt) - ht, inn - ax), rear - ${sedan ? '0.40' : '0.26'}));${sedan ? ' if (seed > 0.55 && kind != 2) lamp = max(lamp, edge(max(abs(ay - yt - 0.02) - 0.014, rear - 0.3)));' : ''}
-        if (kind == 0 || kind == 3) dark = max(dark, edge(ay - ${G(c.sill + (sedan ? 0.09 : 0.15))}));
-        ${sedan ? '' : `if (kind == 3) gap = max(gap, seam(ay - ${G(c.sill + 0.30)}, 0.005));`}
-        float plate = kind == 3 ? box2(vec2(vL.x, ay - ${G(c.sill + 0.41)}), vec2(0.22, 0.07), 0.008) : 1.0; if (plate < 0.0) { alb = mix(mix(vec3(0.012, 0.065, 0.36), vec3(0.30, 0.52, 0.32), ev), vec3(0.6), smoothstep(-0.010, -0.007, plate) * step(plate, -0.003)); dark = gap = metal = 0.0; shine = 0.25; } else if (plate < 0.035) alb *= 0.55;
-        if (lamp > 0.0) { float rib = 0.75 + 0.25 * sin(ay * 160.0); alb = mix(alb, vec3(0.30, 0.012, 0.012) * rib, lamp); metal *= 1.0 - lamp; dark *= 1.0 - lamp; gap *= 1.0 - lamp; glow += lamp * moving * vec3(1.0, 0.045, 0.02) * (0.55 * night + 1.5 * vState.y); }
+      if (rear < 0.75 && z < 0.0) {
+        float back = max(rear, 0.0), s = ax + back * 0.9; bool skin = kind == 3 || kind == 0;
+        float yt = ${G(tail - (sedan ? 0.085 : 0.13))} + ${sedan ? '0.10' : '0.0'} * back, ht = ${sedan ? '0.054 * (1.0 - 0.45 * smoothstep(0.80, 1.10, s))' : suv ? '0.080' : '0.165'}, inn = ${sedan ? '0.43' : suv ? '0.47' : '0.64'}, ld = max(max(abs(ay - yt) - ht, inn + ${van ? '0.0' : '0.4 * (yt - ay)'} - s), s - ${sedan ? '1.12' : '1.02'}), lamp = edge(ld), band = 0.0;${van ? '' : ` if (seed > 0.55 && kind != 2) { band = edge(max(abs(ay - yt - 0.012) - 0.013, s - inn - 0.03)); lamp = max(lamp, band); }`}
+        if (skin) { dark = max(dark, edge(ay - ${G(c.sill + 0.03)} - ${suv ? '0.12' : '0.075 * smoothstep(0.50, 0.12, rear)'}));
+          float lip = ${G(c.sill + (sedan ? 0.30 : 0.31))}; gap = max(gap, max(seam(ay - lip, 0.0045) * step(${sedan ? '0.0' : '0.0'}, 0.66 - ax) * step(kind == 3 ? 0.0 : 9.0, 1.0), kind == 3 ? seam(ax - 0.66, 0.0045) * step(lip, ay) : 0.0)); gap = max(gap, seam(ay - yt + ht + 0.014, 0.0045) * step(0.70, s) * step(rear, ${G(c.L / 2 + (c.mid - c.base / 2) - c.wheel - 0.055)}));
+          float refl = edge(box2(vec2(ax - 0.62, ay - ${G(c.sill + (sedan ? 0.135 : 0.195))}), vec2(0.075, 0.013), 0.008)) * step(rear, 0.35); if (refl > 0.0) { alb = mix(alb, vec3(0.30, 0.012, 0.012) * (0.7 + 0.6 * step(0.5, fract(ax * 90.0))), refl); metal *= 1.0 - refl; dark *= 1.0 - refl; }
+          float cup = kind == 3 ? box2(vL.xy - vec2(0.0, ${G(c.sill + (sedan ? 0.43 : 0.45))}), vec2(0.31, 0.105), 0.03) : 1.0; if (cup < 0.0) { n.y += 0.35 * smoothstep(-0.05, 0.0, cup) * sign(${G(c.sill + (sedan ? 0.43 : 0.45))} - ay); n = normalize(n); alb *= mix(0.55, 0.85, smoothstep(${G(c.sill + 0.53)}, ${G(c.sill + 0.36)}, ay)); } else gap = max(gap, 0.35 * edge(cup - 0.004));
+          float bar = kind == 3 ? edge(box2(vL.xy - vec2(0.0, ${G(c.sill + (sedan ? 0.555 : 0.575))}), vec2(0.30, 0.011), 0.008)) : 0.0; alb = mix(alb, vec3(0.42), bar); metal = mix(metal, 0.9, bar); for (int i = 0; i < 2; i++) { float se = length(vec2(ax - (i == 0 ? 0.26 : 0.56), ay - ${G(c.sill + 0.235)})) - 0.011; gap = max(gap, 0.6 * edge(abs(se) - 0.0015)); } }
+        ${sedan ? '' : `if (kind == 2) { float stop = edge(box2(vec2(vL.x, ay - ${G(suv ? 1.625 : 1.725)}), vec2(0.15, 0.008), 0.006)); alb = mix(alb, vec3(0.26, 0.012, 0.012), stop); metal *= 1.0 - stop; glow += stop * moving * vec3(1.0, 0.045, 0.02) * 2.0 * vState.y; }`}
+        if (lamp > 0.0) { // red cover over a dark tray, a bent line of light, white and amber places below
+          float lx = s + (abs(deep.x) - ax) * 0.8, dy = ay - yt; float tube = edge(min(max(abs(dy - ht * 0.55) - 0.0065, inn + 0.03 - s), max(abs(s - ${sedan ? '1.02' : '0.92'}) - 0.0065, abs(dy) - ht * 0.6)) ), cell = 0.7 + 0.3 * step(0.5, fract(lx * 34.0)) * step(0.3, fract(deep.y * 60.0)); vec3 in1 = vec3(0.21, 0.008, 0.009) * cell; in1 = mix(in1, vec3(0.42, 0.03, 0.025), tube);
+          float white = edge(max(abs(dy + ht * 0.52) - ht * 0.26, max(inn + 0.05 - s, s - inn - 0.17))) * (1.0 - band), amber = edge(max(abs(dy + ht * 0.52) - ht * 0.26, max(inn + 0.18 - s, s - inn - 0.31))) * (1.0 - band); in1 = mix(in1, vec3(0.34, 0.33, 0.33) * cell, white); in1 = mix(in1, vec3(0.34, 0.11, 0.015) * cell, amber); in1 *= mix(0.35, 1.0, max(smoothstep(0.0, -0.007, ld), band));
+          alb = mix(alb, in1, lamp); metal *= 1.0 - lamp; dark *= 1.0 - lamp; gap *= 1.0 - lamp; shine = mix(shine, 0.9, lamp); glow += lamp * moving * vec3(1.0, 0.045, 0.02) * (night * (0.22 + 1.5 * max(tube, band * 0.7)) + vState.y * (1.0 - max(white, amber)) * 1.5); }
       }
-      if (dark > 0.0) { alb = mix(alb, vec3(0.013), dark); metal *= 1.0 - dark; shine = mix(shine, 0.30, dark); gloss = mix(gloss, 60.0, dark); }
+      if (dot(normalize(vN), ray) > 0.25) { dark = 1.0; glass = 0.0; shine = 0.0; } // the inside of the sheet metal, seen past a wheel
+      if (dark > 0.0) { alb = mix(alb, vec3(0.013), dark); metal *= 1.0 - dark; shine = mix(shine, min(shine, 0.30), dark); gloss = mix(gloss, 60.0, dark); }
       alb *= 1.0 - 0.88 * min(gap, 1.0); shine *= 1.0 - 0.7 * min(gap, 1.0); alb = mix(alb, vec3(0.16, 0.145, 0.12), 0.16 * smoothstep(0.55, 0.2, ay) * (1.0 - glass)); // road dust low down
       if (winter > 0.5 && kind >= 1 && n.y > 0.35) { float s = n1(vL.x * 7.0 + seed * 40.0) * 0.5 + n1(vL.z * 6.0 + vL.x * 3.0) * 0.5, lie = smoothstep(0.45, 0.85, n.y + (s - 0.5) * 0.5) * (moving > 0.5 ? smoothstep(0.50, 0.72, s) * (1.0 - glass) : 1.0); alb = mix(alb, vec3(0.80, 0.84, 0.90), lie); glass *= 1.0 - lie; metal *= 1.0 - lie; shine *= 1.0 - lie; }
     } else if (kind == 4) { if (ay < SILL + 0.012) discard; alb = vec3(0.006); metal = shine = 0.0; }
     else if (kind == 5) { float r = length(vL.yz - vHub) / vHub.x; alb = vec3(0.022) * (r > 0.96 ? 1.25 + 0.4 * sin(vL.x * 260.0) : 1.0 - 0.35 * smoothstep(0.02, 0.0, abs(r - 0.86))); alb = mix(alb, vec3(0.10, 0.09, 0.075), 0.22); metal = 0.0; shine = 0.10; gloss = 14.0; }
+    else if (kind == 6 && vZ.y < 0.001) { float r = length(vL.yz - vHub) / vHub.x; float out1 = smoothstep(-0.115, -0.060, abs(vL.x) - HW + 0.035 - 0.0); alb = vec3(0.21, 0.215, 0.225) * mix(0.12, 1.0, out1) * (seed > 0.8 ? 0.35 : 1.0); metal = 0.55; shine = 0.45; gloss = 60.0; }
     else if (kind == 6) { vec2 q = vL.yz - vHub; float r = length(q) / vZ.y, a = atan(q.x, q.y) / 6.2831853, five = abs(fract(a * 5.0 + 0.5) - 0.5) * 2.0, spoke = seed < 0.5 ? smoothstep(0.42, 0.30, five) * (1.0 - 0.7 * smoothstep(0.10, 0.02, five) * smoothstep(0.3, 0.6, r)) : smoothstep(0.55, 0.40, abs(fract(a * 10.0) - 0.5) * 2.0 * (0.5 + r)), rimE = smoothstep(0.86, 0.90, r), hubE = smoothstep(0.26, 0.22, r), k = max(max(spoke, rimE), hubE); k = mix(k, 0.6, smoothstep(0.02, 0.10, fwidth(r)));
-      alb = mix(vec3(0.015), vec3(0.42, 0.43, 0.45), k); metal = 0.55 * k; shine = 0.35 * k; gloss = 60.0; }
-    else { if (dot(n, vec3(vSC.x, 0.0, vSC.y)) < -0.75) { alb = vec3(0.02); shine = 6.0; metal = 0.0; } else if (ay < beltAt(z) + 0.05) { alb = vec3(0.013); metal = 0.0; shine = 0.3; } }
-    float sh; vec3 light = daylight(vW, n, ay, sh); float nl = max(dot(n, dir), 0.0), cs = max(dot(-ray, n), 0.0); vec3 r = reflect(ray, n), env = street(r, ay);
+      alb = mix(vec3(0.015), vec3(0.21, 0.215, 0.225), k); metal = 0.55 * k; shine = 0.35 * k; gloss = 60.0; }
+    else if (kind == 8) { alb = vec3(0.42); metal = 0.85; shine = 0.7; gloss = 90.0; if (z < -HL + 0.17 && dot(vN, ray) > 0.0) { alb = vec3(0.012); metal = shine = 0.0; } }
+    else if (kind == 9) { alb = vec3(0.014); metal = 0.0; shine = 0.35; gloss = 60.0; }
+    else if (kind == 10) { if (${suv || van ? 'rear < 0.5 && ' : 'false && '}seed < 0.35) { alb = vec3(0.013); metal = 0.0; } }
+    else if (kind == 11) { float r = length(vL.yz - vHub) / vZ.y; alb = vec3(0.20) * (0.85 + 0.15 * sin(r * 160.0)) * (r < 0.52 ? 0.35 : 1.0); metal = 0.7; shine = 0.25; gloss = 30.0; }
+    else if (kind == 12) { alb = plate(vZ.yz, ev > 0.5 ? 2.0 : 0.0, ev > 0.5 ? 4.0 : 8.0, seed) * 0.62; metal = 0.0; shine = 0.25; gloss = 60.0; }
+    else { if (dot(n, vec3(vSC.x, 0.0, vSC.y)) < -0.75) { alb = vec3(0.02); shine = 6.0; metal = 0.0; } else if (ay < beltAt(z) + 0.05) { alb = vec3(0.013); metal = 0.0; shine = 0.3; } else if (abs(ay - beltAt(z) - 0.078) < 0.005 && ax > HW + 0.06) { alb = vec3(0.20, 0.075, 0.014); metal = 0.0; } }
+    float sh; vec3 light = daylight(vW, n, ay, sh); if (hollow > 0.0) { light *= mix(1.0, 0.45, hollow); sh *= mix(1.0, 0.25, hollow); } float nl = max(dot(n, dir), 0.0), cs = max(dot(-ray, n), 0.0); vec3 r = reflect(ray, n), env = street(r, ay);
     if (lamps > 0.0) env += lamps * lampGlint(vW, r, 260.0);
     vec3 body = alb * (light + sunC * nl * sh) * (1.0 - 0.45 * metal) + alb * metal * (env * 0.55 + sunC * sh * pow(max(dot(normalize(dir - ray), n), 0.0), 18.0) * 0.8);
     float fr = 0.045 + 0.955 * pow(1.0 - cs, 5.0); body += min(env, vec3(1.6)) * fr * shine + sunC * sh * pow(max(dot(r, dir), 0.0), gloss) * shine * (gloss > 300.0 ? 2.6 : 0.12);
-    if (glass > 0.0) { vec3 rl = vec3(ray.x * vSC.y - ray.z * vSC.x, ray.y, ray.x * vSC.x + ray.z * vSC.y), inn = cabin(vL, rl, ray, skyC * 0.8 + sunC * 0.25 + lamps * 0.12) * (kind == 1 && z < B1 ? vec3(0.42, 0.46, 0.45) : vec3(0.74, 0.80, 0.78)), pane = inn * (1.0 - fr) + min(env, vec3(1.4)) * (fr + 0.02) + sunC * sh * pow(max(dot(r, dir), 0.0), 900.0) * 2.6; body = mix(body, pane, glass); }
+    if (glass > 0.0) { vec3 inn = cabin(vL, rl, ray, skyC * 0.8 + sunC * 0.25 + lamps * 0.12) * (kind == 1 && z < B1 ? vec3(0.42, 0.46, 0.45) : vec3(0.74, 0.80, 0.78)), pane = inn * (1.0 - fr) + min(env, vec3(1.4)) * (fr + 0.02) + sunC * sh * pow(max(dot(r, dir), 0.0), 900.0) * 2.6; body = mix(body, pane, glass); }
     body += glow; float air = (1.0 - exp(-max(length(vW - eye) - mix(260.0, 110.0, winter), 0.0) * mix(0.00042, 0.0011, winter))) * 0.85; body = mix(body, horizon, air);
     gl_FragColor = vec4(finish(body, vW) * gone, gone); }`;
 }
-const bikeShader = /* glsl */ `${LIVE_LIGHT} ${SHINE} varying vec3 vL, vN, vW, vZ; varying vec2 vHub, vSC; varying vec4 vPaint, vState;
+const bikeShader = /* glsl */ `${LIVE_LIGHT} ${SHINE} ${PLATE} varying vec3 vL, vN, vW, vZ; varying vec2 vHub, vSC; varying vec4 vPaint, vState;
   vec3 pickc(float s, vec3 a, vec3 b, vec3 c, vec3 d){ return s < 0.25 ? a : s < 0.5 ? b : s < 0.75 ? c : d; }
   void main(){ float gone = hidden(0.04); if (gone <= 0.01) discard; int kind = int(vZ.x + 0.5) - 20, k0 = int(vZ.x + 0.5); float s = vState.z, moving = step(0.5, vState.w), night = clamp(lamps * 2.2, 0.0, 1.0); vec3 n = normalize(vN), ray = normalize(vW - eye), alb = pow(vPaint.rgb, vec3(2.2)), glow = vec3(0.0); if (dot(n, ray) > 0.0) n = -n; float shine = 1.0, gloss = 300.0;
-    if (k0 == 5) { alb = vec3(0.022); shine = 0.08; gloss = 14.0; } else if (k0 == 6) { vec2 q = vL.yz - vHub; float a = atan(q.x, q.y); alb = mix(vec3(0.02), vec3(0.22), max(step(0.72, abs(fract(a / 6.2831853 * 5.0) - 0.5) * 2.0), step(length(q), 0.055))); shine = 0.2; gloss = 40.0; }
-    else if (kind == 1) { alb = vec3(0.018); shine = 0.25; gloss = 40.0; } else if (kind == 2) { alb = vec3(0.022, 0.020, 0.019); shine = 0.3; gloss = 30.0; } else if (kind == 7) { alb = vec3(0.30); shine = 0.6; }
+    if (k0 == 5) { alb = vec3(0.022); shine = 0.08; gloss = 14.0; } else if (k0 == 6 && vZ.y < 0.001) { float r = length(vL.yz - vHub); alb = s < 0.6 ? vec3(0.035) : vec3(0.30); if (r > 0.150) alb = vec3(0.34); if (r < 0.082 && abs(vL.x) < 0.05 && vHub.y < 0.0) alb = vec3(0.16) * (0.75 + 0.25 * sin(atan(vL.y - vHub.x, vL.z - vHub.y) * 40.0) * step(0.055, r)); shine = 0.45; gloss = 50.0; }
+    else if (k0 == 6) { vec2 q = vL.yz - vHub; float a = atan(q.x, q.y); alb = mix(vec3(0.02), vec3(0.22), max(step(0.72, abs(fract(a / 6.2831853 * 5.0) - 0.5) * 2.0), step(length(q), 0.055))); shine = 0.2; gloss = 40.0; }
+    else if (kind == 0) { float g = seam(abs(vL.z + 0.36) - 0.002, 0.003) * step(vL.y, 0.66) * step(0.05, abs(vL.x)) * step(vL.z, 0.0); alb *= 1.0 - 0.8 * g; shine *= 1.0 - g; }
+    else if (kind == 1) { alb = vec3(0.018); shine = 0.25; gloss = 40.0; float fw = 1.0 - smoothstep(0.004, 0.02, fwidth(vL.z) + fwidth(vL.x)); if (vL.y > 0.306 && vL.y < 0.325 && n.y > 0.7) alb *= 1.0 + 0.9 * fw * (step(0.6, fract(vL.z * 42.0)) - 0.4); if (vL.y > 1.0 && abs(vL.x) > 0.215 && vL.z < 0.335) alb *= 1.0 + 0.8 * fw * (step(0.5, fract(abs(vL.x) * 110.0)) - 0.5); if (vL.y > 1.17 && dot(n, vec3(vSC.x, 0.0, vSC.y)) < -0.8 && abs(vL.x) > 0.24) { alb = vec3(0.02); shine = 5.0; } }
+    else if (kind == 2) { alb = vec3(0.022, 0.020, 0.019); if (s > 0.7) alb = vec3(0.10, 0.052, 0.028); float st = max(seam(abs(vL.x) - 0.098, 0.0022), seam(vL.z + 0.385, 0.004)) * step(0.745, vL.y); alb *= 1.0 - 0.6 * st; shine = 0.3; gloss = 30.0; } else if (kind == 7) { alb = vec3(0.30); shine = 0.6; float w = (vL.y - 0.31) / 0.16; if (vL.z < -0.44 && vL.z > -0.57 && w > 0.0 && w < 1.0 && abs(vL.x) > 0.082) { alb = mix(vec3(0.02), vec3(0.34, 0.02, 0.02), step(0.45, fract(vL.y * 62.0))); } }
+    else if (kind == 12) { alb = s < 0.35 ? alb * 0.55 : s < 0.7 ? vec3(0.045) : vec3(0.42); shine = 0.8; } else if (kind == 13) { alb = plate(vZ.yz, 3.0, 4.0, s) * 0.7; shine = 0.15; gloss = 30.0; } else if (kind == 14) { alb = vec3(0.42, 0.14, 0.015); }
+    else if (kind == 15) { vec2 q = vL.yz - vHub; float r = length(q), a = atan(q.x, q.y); if (r < 0.058 && abs(fract(a * 0.7957747) - 0.5) < 0.30) discard; alb = vec3(0.30) * (1.0 - 0.8 * step(0.7, fract(a * 3.8197186)) * step(abs(r - 0.073), 0.004)); shine = 0.4; gloss = 40.0; }
+    else if (kind == 16) { alb = vec3(0.01); shine = 1.2; if (n.y > 0.4 && abs(vL.x) < 0.045) glow = moving * vec3(0.10, 0.45, 0.55) * step(0.5, fract(vL.x * 55.0)) * step(abs(vL.y - 1.024), 0.008) * 0.8; }
+    else if (kind == 17) { vec3 g3 = abs(fract(vL * vec3(48.0, 48.0, 48.0)) - 0.5); float fw = max(max(fwidth(vL.x), fwidth(vL.y)), fwidth(vL.z)) * 48.0, w = max(0.09, fw * 0.5), k = max(abs(vN.y) > 0.6 ? step(g3.y, -1.0) : step(g3.y, w), max(step(g3.x, w) * step(abs(dot(n, vec3(vSC.y, 0.0, -vSC.x))), 0.6), step(g3.z, w) * step(abs(dot(n, vec3(vSC.x, 0.0, vSC.y))), 0.6))); if (k < 0.5) discard; alb = vec3(0.04); shine = 0.3; gloss = 40.0; }
+    else if (kind == 18) { vec2 q = vL.xy * vec2(11.0, 11.0); float d = min(abs(fract(q.x + q.y) - 0.5), abs(fract(q.x - q.y) - 0.5)); alb = pickc(fract(s * 4.3), vec3(0.05, 0.075, 0.17), vec3(0.23, 0.035, 0.05), vec3(0.055), vec3(0.20, 0.15, 0.11)) * mix(0.55, 1.08, smoothstep(0.0, 0.16, d)); shine = 0.05; gloss = 10.0; } else if (kind == 19) { alb = vec3(0.012); shine = 0.2; gloss = 30.0; }
     else if (kind == 3) { alb = pickc(fract(s * 7.13), vec3(0.030, 0.045, 0.11), vec3(0.055), vec3(0.24, 0.23, 0.20), vec3(0.16, 0.025, 0.030)); alb *= 0.85 + 0.3 * n1(vL.y * 26.0 + sin(vL.x * 14.0) * 2.0); shine = 0.05; gloss = 12.0; }
     else if (kind == 4) { alb = pickc(fract(s * 3.71), vec3(0.022, 0.026, 0.040), vec3(0.035), vec3(0.07, 0.085, 0.13), vec3(0.09, 0.08, 0.065)); alb *= 0.85 + 0.3 * n1(vL.y * 22.0 + vL.z * 9.0); shine = 0.03; gloss = 12.0; }
-    else if (kind == 5) { alb = vec3(0.40, 0.235, 0.165); shine = 0.15; gloss = 24.0; } else if (kind == 6) { alb = pickc(fract(s * 5.37), vec3(0.70), vec3(0.03, 0.10, 0.34), vec3(0.62, 0.40, 0.035), vec3(0.03)); } else if (kind == 11) { alb = vec3(0.012); shine = 1.5; } else if (kind == 10) { alb = fract(s * 9.1) < 0.5 ? vec3(0.5) : vec3(0.03); shine = 0.1; gloss = 20.0; }
-    else if (kind == 8) { alb = vec3(0.45); glow = moving * night * vec3(1.0, 0.95, 0.85) * 3.0; } else if (kind == 9) { alb = vec3(0.28, 0.012, 0.012); glow = moving * night * vec3(1.0, 0.04, 0.02) * 0.7; }
+    else if (kind == 5) { alb = vec3(0.40, 0.235, 0.165); shine = 0.15; gloss = 24.0; if (vL.y > 1.5 && vL.z > -0.12) { vec2 e = vec2(abs(vL.x) - 0.027, vL.y - 1.548); alb = mix(alb, vec3(0.035, 0.022, 0.018), max(edge(length(e * vec2(0.55, 1.2)) - 0.0065), 0.8 * edge(box2(e - vec2(0.002, 0.021), vec2(0.015, 0.003), 0.003)))); } if (vL.y > 1.48 && vL.y < 1.51 && vL.z > -0.10) alb = mix(alb, vec3(0.30, 0.10, 0.085), 0.8 * edge(box2(vec2(vL.x, vL.y - 1.492), vec2(0.019, 0.0045), 0.004))); } else if (kind == 6) { alb = pickc(fract(s * 5.37), vec3(0.70), vec3(0.03, 0.10, 0.34), vec3(0.62, 0.40, 0.035), vec3(0.03)); } else if (kind == 11) { alb = vec3(0.012); shine = 1.5; } else if (kind == 10) { alb = fract(s * 9.1) < 0.5 ? vec3(0.5) : vec3(0.03); shine = 0.1; gloss = 20.0; }
+    else if (kind == 8) { vec2 q = vL.xy - vec2(0.0, 0.927); float ring = box2(q, vec2(0.066, 0.030), 0.024), orb = length(vec2(abs(q.x) - 0.026, q.y)) - 0.018; alb = mix(vec3(0.05), vec3(0.6), max(edge(abs(ring) - 0.005), 0.0)); alb = mix(alb, vec3(0.30, 0.33, 0.37), edge(orb)); glow = moving * (night * vec3(1.0, 0.95, 0.85) * (0.4 + 4.5 * edge(orb)) + vec3(0.9) * edge(abs(ring) - 0.005) * mix(0.5, 1.4, night)); } else if (kind == 9) { alb = vec3(0.28, 0.012, 0.012); glow = moving * night * vec3(1.0, 0.04, 0.02) * 0.7; }
     if (winter > 0.5 && moving < 0.5 && n.y > 0.4) alb = mix(alb, vec3(0.80, 0.84, 0.90), smoothstep(0.45, 0.8, n.y + 0.3 * (n1(vL.z * 9.0 + s * 30.0) - 0.5)));
     float sh; vec3 light = daylight(vW, n, vL.y, sh); float nl = max(dot(n, dir), 0.0); vec3 r = reflect(ray, n), env = street(r, vL.y); if (lamps > 0.0) env += lamps * lampGlint(vW, r, 120.0); float fr = 0.04 + 0.96 * pow(1.0 - max(dot(-ray, n), 0.0), 5.0);
     vec3 lit = alb * (light + sunC * nl * sh) + min(env, vec3(1.6)) * fr * shine + sunC * sh * pow(max(dot(r, dir), 0.0), gloss) * shine * (gloss > 200.0 ? 1.8 : 0.10) + glow; gl_FragColor = vec4(finish(lit, vW) * gone, gone); }`;
@@ -127,7 +187,7 @@ export class Traffic {
   private s = 4711; private rnd() { return (this.s = (this.s * 16807) % 2147483647) / 2147483647; }
 
   constructor(live: LivePass, light: PhotoPass['light']) {
-    const uniforms = { ...live.uniforms, horizon: { value: light.horizon }, zenith: { value: light.zenith } };
+    const uniforms = { ...live.uniforms, horizon: { value: light.horizon }, zenith: { value: light.zenith }, tPlates: { value: plates() } };
     const fleet = (geos: THREE.BufferGeometry[], fragmentShader: string) => {
       const mat = new THREE.ShaderMaterial({ uniforms, vertexShader, fragmentShader, toneMapped: false, side: THREE.DoubleSide }), f: Fleet = { meshes: [], attrs: [], count: [] };
       for (const src of geos) {
@@ -137,8 +197,8 @@ export class Traffic {
       }
       this.fleets.push(f);
     };
-    for (const c of CARS) fleet([carGeometry(c, true), carGeometry(c, false)], carShader(c));
-    fleet([bikeGeometry(true, 0.024), bikeGeometry(true, 0.055)], bikeShader); fleet([bikeGeometry(false, 0.024), bikeGeometry(false, 0.055)], bikeShader);
+    for (const c of CARS) fleet([carGeometry(c, 0), carGeometry(c, 1), carGeometry(c, 2)], carShader(c));
+    for (const rider of [true, false]) fleet([bikeGeometry(rider, 0), bikeGeometry(rider, 1), bikeGeometry(rider, 2)], bikeShader);
     const flat = (fragment: string) => {
       const g = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2); g.setAttribute('tone', new THREE.InstancedBufferAttribute(new Float32Array(MAX * 3), 1));
       const m = new THREE.InstancedMesh(g, new THREE.ShaderMaterial({ uniforms, vertexShader: `attribute float tone; varying vec2 q; varying float vT; void main(){ q = uv * 2.0 - 1.0; vT = tone; gl_Position = projectionMatrix * viewMatrix * instanceMatrix * vec4(position, 1.0); }`, fragmentShader: `${LIVE_LIGHT} varying vec2 q; varying float vT; void main(){ ${fragment} }`, transparent: true, depthWrite: false, toneMapped: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor }), MAX * 3);
@@ -207,7 +267,7 @@ export class Traffic {
     const put = (mesh: THREE.InstancedMesh, i: number, c: Vehicle, w: number, len: number, fwd: number, y: number, k: number) => { mesh.setMatrixAt(i, this.m.makeRotationY(c.yaw + Math.PI).scale(this.sc.set(w, 1, len)).setPosition(c.pos.x + Math.sin(c.yaw) * fwd, c.pos.y + y, c.pos.z + Math.cos(c.yaw) * fwd)); mesh.geometry.attributes.tone.setX(i, k); };
     for (const c of this.all) {
       const d2 = c.pos.distanceToSquared(cam.position); if (d2 > this.reach * this.reach || (c.kind > 2 && d2 > 190 * 190)) continue; this.ball.center.copy(c.pos).y += 0.8; this.ball.radius = d2 < 4900 ? 7 : 3; if (!this.seen.intersectsSphere(this.ball)) continue;
-      const f = this.fleets[c.kind], lod = d2 < near2 ? 0 : 1, i = f.count[lod]; if (i >= MAX) continue; f.count[lod]++; const [a, b, s] = f.attrs[lod]; a.setXYZW(i, c.pos.x, c.pos.y, c.pos.z, c.yaw); b.setXYZW(i, c.paint.x, c.paint.y, c.paint.z, c.paint.w); s.setXYZW(i, c.roll, c.brake, c.seed, c.flags); const car = c.kind < 3;
+      const f = this.fleets[c.kind], lod = d2 < close2 ? 0 : d2 < near2 ? 1 : 2, i = f.count[lod]; if (i >= MAX) continue; f.count[lod]++; const [a, b, s] = f.attrs[lod]; a.setXYZW(i, c.pos.x, c.pos.y, c.pos.z, c.yaw); b.setXYZW(i, c.paint.x, c.paint.y, c.paint.z, c.paint.w); s.setXYZW(i, c.roll, c.brake, c.seed, c.flags); const car = c.kind < 3;
       if (d2 < 150 * 150 && shade < MAX * 3) put(this.blob, shade++, c, car ? CARS[c.kind].W + 0.45 : 0.7, car ? c.half * 2 + 0.5 : 2, 0, 0.022, car ? 1 : 0.55);
       if (night > 0.02 && c.flags & 1 && beam < MAX * 3) put(this.beams, beam++, c, car ? 5.6 : 2.2, car ? 17 : 7, car ? c.half + 8.4 : 4.4, 0.045, car ? 1 : 0.45);
     }
