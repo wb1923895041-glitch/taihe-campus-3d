@@ -462,7 +462,7 @@ export class CrispPass extends Pass {
   amount = 0.5; private quad = new FullScreenQuad();
   private m = raw(/* glsl */ `precision highp float; uniform sampler2D t; uniform float amount; varying vec2 vUv;
     void main(){ vec2 p = 1.0 / vec2(textureSize(t, 0)); vec3 e = texture2D(t, vUv).rgb, a = texture2D(t, vUv + vec2(0.0, p.y)).rgb, b = texture2D(t, vUv - vec2(0.0, p.y)).rgb, c = texture2D(t, vUv + vec2(p.x, 0.0)).rgb, d = texture2D(t, vUv - vec2(p.x, 0.0)).rgb;
-      vec3 lo = min(e, min(min(a, b), min(c, d))), hi = max(e, max(max(a, b), max(c, d))), k = sqrt(clamp(min(lo, 1.0 - hi) / max(hi, 1e-4), 0.0, 1.0)); float w = -k.g / mix(8.0, 5.0, amount);
+      vec3 lo = min(e, min(min(a, b), min(c, d))), hi = max(e, max(max(a, b), max(c, d))), k = sqrt(clamp(min(lo, 1.0 - hi) / max(hi, 1e-4), 0.0, 1.0)); float w = -k.g / mix(8.0, 5.0, amount) * smoothstep(0.08, 0.40, e.g) * smoothstep(0.012, 0.06, hi.g - lo.g); // grain in the dark and on plain walls is left alone
       gl_FragColor = vec4(clamp(((a + b + c + d) * w + e) / (1.0 + 4.0 * w), 0.0, 1.0), 1.0); }`, { t: { value: null }, amount: { value: 0.5 } });
   override setSize() {}
   override render(renderer: THREE.WebGLRenderer, writeBuffer: THREE.WebGLRenderTarget, readBuffer: THREE.WebGLRenderTarget) {
