@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import type { Cell } from './plan';
+import { isSuite, outfit, seatsOf } from './suites';
 
 /* Plain furniture for the rooms without a Blender kit. What stands in them is assumed, not surveyed: the usual things for the use of the room.
    Boxes are [x0, y0, z0, x1, y1, z1, colour] in the cell's own frame; rectangles that block the way go to cell.solid. */
@@ -18,7 +19,7 @@ let made: Record<Shape, THREE.BufferGeometry> | null = null;
 export const shapes = () => made ??= { cyl: flat(new THREE.CylinderGeometry(1, 1, 1, 12)), pot: flat(new THREE.CylinderGeometry(1, 0.74, 1, 14)), ball: flat(new THREE.SphereGeometry(1, 12, 8)), bead: flat(new THREE.SphereGeometry(1, 7, 5)), bar: flat(new THREE.BoxGeometry(2, 2, 2)), soft: flat(new RoundedBoxGeometry(2, 2, 2, 1, 0.42)), leaf: leaf() };
 /** seats at the tables of the reading and the calligraphy rooms: x, z and the way they face (0 = +z) */
 export function places(c: Cell): [number, number, number][] {
-  const r: [number, number, number][] = [];
+  const r: [number, number, number][] = []; if (c.kind === 'mess' || c.kind === 'bureau') return seatsOf(c);
   if (c.kind === 'read') for (let x = 0.9; x < c.L - 4.3; x += 2.5) for (let z = -1.1; z > -c.D + 2.3; z -= 2.3) for (const q of [0.45, 1.35]) r.push([x + q, z + 0.33, Math.PI], [x + q, z - 1.13, 0]);
   if (c.kind === 'art') for (let x = 1.1; x < c.L - 1.9; x += 2.15) for (let z = -1.0; z > -c.D + 2.2; z -= 1.75) for (const q of [0.38, 1.05]) r.push([x + q, z - 1.05, 0]);
   return r;
@@ -34,6 +35,7 @@ export function shelves(c: Cell): [number, number, number, number][] {
 }
 
 export function furnish(c: Cell): { boxes: Bx[]; parts: Part[]; mirror: number[][] } {
+  if (isSuite(c)) { outfit(c); return { boxes: [], parts: [], mirror: [] }; } // drawn by suitelook.ts; here only what blocks the way
   const B: Bx[] = [], G: Part[] = [], mirror: number[][] = [], S: number[][] = [], { L, D, H } = c, rnd = (i: number) => { const v = Math.sin(i * 91.7 + c.x0 * 3.1 + c.z0 * 7.7 + c.f * 13.3) * 43758.5; return v - Math.floor(v); };
   const box = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, k: number) => { B.push([Math.min(x0, x1), y0, Math.min(z0, z1), Math.max(x0, x1), y1, Math.max(z0, z1), k]); };
   const solid = (x0: number, z0: number, x1: number, z1: number) => S.push([Math.min(x0, x1), Math.min(z0, z1), Math.max(x0, x1), Math.max(z0, z1)]);

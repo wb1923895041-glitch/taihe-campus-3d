@@ -1,11 +1,13 @@
 import * as THREE from 'three';
 import { stairOf, type Cell, type Gap, type Plan } from './plan';
 import { furnish, shapes, shelves, type Part } from './furn';
+import { isSuite } from './suites';
+import { COLOURED, suite, type Fabric } from './suitelook';
 import { bendsOf, fitOf, unfitPoint, type Fit, type RoomSort } from './kit';
 
 /* Floors, walls, ceilings, window reveals, doors and stairs of one storey, merged into one mesh per material (world coordinates).
    Every vertex also knows its place in the Blender room it stands for (aKit), so traced light and pictures fall where they belong. */
-export type Surf = 'floor' | 'corridorFloor' | 'wall' | 'corridorWall' | 'ceiling' | 'door' | 'frame' | 'glass' | 'stair' | 'rail' | 'wc' | 'plain' | 'lamp' | 'mirror' | 'plate';
+export type Surf = 'floor' | 'corridorFloor' | 'wall' | 'corridorWall' | 'ceiling' | 'door' | 'frame' | 'glass' | 'stair' | 'rail' | 'wc' | 'plain' | 'lamp' | 'mirror' | 'plate' | Fabric;
 /** the vertices of one material, in arrays that double when full (plain lists cost most of the time a storey takes) */
 class Buf {
   n = 0; cap = 0; pos = new Float32Array(0); nor = this.pos; uv = this.pos; kit = this.pos; lit = this.pos; turn = this.pos; col = this.pos;
@@ -31,13 +33,17 @@ export class Shell {
   plates: { name: string; at: THREE.Matrix4; w: number; h: number }[] = [];
   /** printed things on the walls (boards.ts) */
   prints: { name: string; at: THREE.Matrix4; w: number; h: number }[] = [];
+  /** the same from the sheet in suitelook.ts */
+  cards: { name: string; at: THREE.Matrix4; w: number; h: number }[] = [];
+  /** light worked out corner by corner (rooms of suites.ts): day, sun and lamps at a point for a face looking along n */
+  shade: ((x: number, y: number, z: number, nx: number, ny: number, nz: number) => number[]) | null = null;
   constructor(private plan: Plan) {}
 
   private fit: Fit | null = null; private bend: number[] = [];
   private kit(p: P3): P3 { if (!this.fit) return p; const v = unfitPoint(this.c.kind as RoomSort, this.fit, _k.set(...p)); return [v.x, v.y, v.z]; } // the same place in the Blender room
   private vert(b: Buf, p: P3, n: P3, u: number, v: number, col: number) {
     b.room(1); const i = b.n++, o = i * 3, k = this.kit(p); _v.set(p[0], p[1], p[2]).applyMatrix4(this.c.m); b.pos[o] = _v.x; b.pos[o + 1] = _v.y; b.pos[o + 2] = _v.z; _v.set(n[0], n[1], n[2]).transformDirection(this.c.m); b.nor[o] = _v.x; b.nor[o + 1] = _v.y; b.nor[o + 2] = _v.z;
-    b.uv[i * 2] = u; b.uv[i * 2 + 1] = v; b.kit[o] = k[0]; b.kit[o + 1] = k[1]; b.kit[o + 2] = k[2]; _c.setHex(col); b.tail(i, this.lit, this.cs, this.sn);
+    b.uv[i * 2] = u; b.uv[i * 2 + 1] = v; b.kit[o] = k[0]; b.kit[o + 1] = k[1]; b.kit[o + 2] = k[2]; _c.setHex(col); b.tail(i, this.shade?.(p[0], p[1], p[2], n[0], n[1], n[2]) ?? this.lit, this.cs, this.sn);
   }
   private buf(s: Surf) { let b = this.map.get(s); if (!b) this.map.set(s, b = new Buf()); return b; }
   /** a flat four-sided piece; the winding follows the wanted normal */
@@ -53,14 +59,14 @@ export class Shell {
     if (!skip.includes('z')) q([0, 0, -1], [x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0]); if (!skip.includes('Z')) q([0, 0, 1], [x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]);
   }
   /** many small unit shapes of plain furniture: the same as geo(), with the matrices worked out once for each */
-  private parts(list: Part[]) {
-    const o = this.buf('plain'), M = new THREE.Matrix4(), W = new THREE.Matrix4(), N = new THREE.Matrix3(), all = shapes();
+  parts(list: Part[], s: Surf = 'plain', all: Record<string, THREE.BufferGeometry> = shapes()) {
+    const o = this.buf(s), M = new THREE.Matrix4(), W = new THREE.Matrix4(), N = new THREE.Matrix3(), R = new THREE.Vector3(), I = new THREE.Matrix3();
     for (const [k, x, y, z, a, b, d, ry, col] of list) {
-      const g = all[k], P = g.attributes.position.array, Q = g.attributes.normal.array, U = g.attributes.uv.array, c = P.length / 3; o.room(c); M.makeRotationY(ry).scale(_v.set(a, b, d)).setPosition(x, y, z); const m = M.elements, w = W.multiplyMatrices(this.c.m, M).elements, n = N.getNormalMatrix(W).elements; _c.setHex(col);
+      const g = all[k], P = g.attributes.position.array, Q = g.attributes.normal.array, U = g.attributes.uv.array, c = P.length / 3; o.room(c); M.makeRotationY(ry).scale(_v.set(a, b, d)).setPosition(x, y, z); const m = M.elements, w = W.multiplyMatrices(this.c.m, M).elements, n = N.getNormalMatrix(W).elements; I.getNormalMatrix(M); _c.setHex(col);
       for (let j = 0; j < c; j++) {
         const i = o.n++, t = i * 3, px = P[j * 3], py = P[j * 3 + 1], pz = P[j * 3 + 2], qx = Q[j * 3], qy = Q[j * 3 + 1], qz = Q[j * 3 + 2], nx = n[0] * qx + n[3] * qy + n[6] * qz, ny = n[1] * qx + n[4] * qy + n[7] * qz, nz = n[2] * qx + n[5] * qy + n[8] * qz, l = 1 / (Math.sqrt(nx * nx + ny * ny + nz * nz) || 1);
         o.pos[t] = w[0] * px + w[4] * py + w[8] * pz + w[12]; o.pos[t + 1] = w[1] * px + w[5] * py + w[9] * pz + w[13]; o.pos[t + 2] = w[2] * px + w[6] * py + w[10] * pz + w[14]; o.nor[t] = nx * l; o.nor[t + 1] = ny * l; o.nor[t + 2] = nz * l; o.uv[i * 2] = U[j * 2]; o.uv[i * 2 + 1] = U[j * 2 + 1];
-        o.kit[t] = m[0] * px + m[4] * py + m[8] * pz + m[12]; o.kit[t + 1] = m[1] * px + m[5] * py + m[9] * pz + m[13]; o.kit[t + 2] = m[2] * px + m[6] * py + m[10] * pz + m[14]; o.tail(i, this.lit, this.cs, this.sn);
+        o.kit[t] = m[0] * px + m[4] * py + m[8] * pz + m[12]; o.kit[t + 1] = m[1] * px + m[5] * py + m[9] * pz + m[13]; o.kit[t + 2] = m[2] * px + m[6] * py + m[10] * pz + m[14]; if (this.shade) R.set(qx, qy, qz).applyMatrix3(I).normalize(); o.tail(i, this.shade?.(o.kit[t], o.kit[t + 1], o.kit[t + 2], R.x, R.y, R.z) ?? this.lit, this.cs, this.sn);
       }
     }
   }
@@ -74,10 +80,10 @@ export class Shell {
   private nrm(w: SideId): P3 { return w === 'W' ? [0, 0, -1] : w === 'C' ? [0, 0, 1] : w === 'A' ? [1, 0, 0] : [-1, 0, 0]; }
   private bar(s: Surf, w: SideId, s0: number, s1: number, y0: number, y1: number, o0: number, o1: number, col = 0xffffff) { const a = this.pt(w, s0, y0, o0), b = this.pt(w, s1, y1, o1); this.box(s, Math.min(a[0], b[0]), y0, Math.min(a[2], b[2]), Math.max(a[0], b[0]), y1, Math.max(a[2], b[2]), col); }
 
-  private wall(w: SideId, y0: number, y1: number, s: Surf) {
+  wall(w: SideId, y0: number, y1: number, s: Surf) {
     const c = this.c, along = w === 'W' || w === 'C', lo = along ? 0 : -c.D, hi = along ? c.L : 0, n = this.nrm(w), gaps = c.gaps[w], uniq = (l: number[], a: number, b: number) => [...new Set(l.filter(v => v > a + 0.004 && v < b - 0.004).map(v => +v.toFixed(4)))].sort((p, q) => p - q);
-    const cut: number[] = []; if (KIT[c.kind]) { if (along) cut.push(...this.bend); }
-    const X = [lo, ...uniq([...gaps.flatMap(g => [g.a, g.b]), ...cut], lo, hi), hi], Y = [y0, ...uniq([...gaps.flatMap(g => [g.y0, g.y1]), ...(KIT[c.kind] ? [2.3] : [])], y0, y1), y1];
+    const cut: number[] = []; if (KIT[c.kind]) { if (along) cut.push(...this.bend); } if (this.shade) for (let v = lo + 1.2; v < hi - 0.4; v += 1.2) cut.push(v);
+    const X = [lo, ...uniq([...gaps.flatMap(g => [g.a, g.b]), ...cut], lo, hi), hi], Y = [y0, ...uniq([...gaps.flatMap(g => [g.y0, g.y1]), ...(KIT[c.kind] ? [2.3] : []), ...(this.shade ? [0.5, 1.4, 2.5, 4, 5.5] : [])], y0, y1), y1];
     for (let i = 0; i < X.length - 1; i++) for (let j = 0; j < Y.length - 1; j++) { const mx = (X[i] + X[i + 1]) / 2, my = (Y[j] + Y[j + 1]) / 2; if (gaps.some(g => mx > g.a && mx < g.b && my > g.y0 && my < g.y1)) continue; this.quad(s, this.pt(w, X[i], Y[j]), this.pt(w, X[i + 1], Y[j]), this.pt(w, X[i + 1], Y[j + 1]), this.pt(w, X[i], Y[j + 1]), n); }
     // skirting
     if (y0 < 0.01 && s !== 'wc' && !(c.kind === 'stair' && c.f > 0 && w === 'W')) { const end = c.kind === 'stair' && !along ? stairOf(this.plan, c).foot : hi; let p = lo; for (const g of [...gaps.filter(g => g.y0 < 0.1).sort((a, b) => a.a - b.a), { a: end, b: end }]) { if (g.a - 0.07 > p) this.bar('stair', w, p, g.a - 0.07, 0, 0.1, 0, -0.012); p = Math.max(p, g.b + 0.07); } }
@@ -87,7 +93,7 @@ export class Shell {
       this.quad(g.y0 > 0.03 ? 'stair' : 'corridorFloor', this.pt(w, g.a, dn), this.pt(w, g.b, dn), this.pt(w, g.b, dn, d), this.pt(w, g.a, dn, d), [0, 1, 0]);
       if (g.k === 'win') { this.bar('stair', w, g.a - 0.05, g.b + 0.05, dn - 0.03, dn + 0.012, d - 0.03, -0.035); this.quad('glass', this.pt(w, g.a, dn, d + 0.03), this.pt(w, g.b, dn, d + 0.03), this.pt(w, g.b, up, d + 0.03), this.pt(w, g.a, up, d + 0.03), n); }
       const room = !isWay(c);
-      if (g.k === 'pane' && room) { // a sliding window toward the corridor
+      if (g.k === 'pane' && room && c.kind !== 'galley') { // a sliding window toward the corridor
         const m = (g.a + g.b) / 2, f = (a: number, b: number, y: number, z: number) => this.bar('frame', w, a, b, y, z, HALF - 0.03, HALF + 0.03);
         f(g.a, g.b, g.y0, g.y0 + 0.05); f(g.a, g.b, g.y1 - 0.05, g.y1); f(g.a, g.a + 0.05, g.y0, g.y1); f(g.b - 0.05, g.b, g.y0, g.y1); f(m - 0.03, m + 0.03, g.y0, g.y1);
         this.quad('glass', this.pt(w, g.a, g.y0, HALF), this.pt(w, g.b, g.y0, HALF), this.pt(w, g.b, g.y1, HALF), this.pt(w, g.a, g.y1, HALF), n);
@@ -194,7 +200,7 @@ export class Shell {
   }
 
   add(c: Cell) {
-    this.c = c; this.fit = KIT[c.kind] ? fitOf(c.kind as RoomSort, c.L, c.D, c.H) : null; this.bend = this.fit ? bendsOf(c.kind as RoomSort, this.fit).x : []; const e = c.m.elements; this.cs = e[0]; this.sn = -e[2]; const way = isWay(c); this.lit = [...c.light, way || !KIT[c.kind] ? 2 : c.flip ? 1 : 0]; if (c.kind === 'gallery') return;
+    this.c = c; this.fit = KIT[c.kind] ? fitOf(c.kind as RoomSort, c.L, c.D, c.H) : null; this.bend = this.fit ? bendsOf(c.kind as RoomSort, this.fit).x : []; const e = c.m.elements; this.cs = e[0]; this.sn = -e[2]; const way = isWay(c); this.lit = [...c.light, way || !KIT[c.kind] ? 2 : c.flip ? 1 : 0]; if (c.kind === 'gallery') return; if (isSuite(c)) { suite(this, c); return; }
     const st = c.kind === 'stair', s = st ? stairOf(this.plan, c) : null, wall: Surf = c.kind === 'wc' ? 'wc' : way ? 'corridorWall' : 'wall', z1 = s && c.f > 0 ? s.foot : 0, high = st && !c.top ? c.rise : c.H;
     this.flat(c.kind === 'wc' ? 'wc' : way ? 'corridorFloor' : 'floor', 0, true, -c.D, z1); this.flat('ceiling', c.H, false, -c.D, s && !c.top ? s.foot : 0);
     if (s && c.f > 0) this.quad('stair', [0, -0.17, s.foot], [c.L, -0.17, s.foot], [c.L, 0, s.foot], [0, 0, s.foot], [0, 0, 1]);
@@ -211,7 +217,7 @@ export class Shell {
 
   build(): Map<Surf, THREE.BufferGeometry> {
     const out = new Map<Surf, THREE.BufferGeometry>();
-    for (const [k, b] of this.map) { const g = new THREE.BufferGeometry(), at = (n: string, a: Float32Array<ArrayBuffer>, i: number) => g.setAttribute(n, new THREE.BufferAttribute(a.slice(0, b.n * i), i)); at('position', b.pos, 3); at('normal', b.nor, 3); at('uv', b.uv, 2); at('aKit', b.kit, 3); at('aLit', b.lit, 4); at('aTurn', b.turn, 2); if (k === 'plain') at('color', b.col, 3); g.computeBoundingSphere(); out.set(k, g); }
+    for (const [k, b] of this.map) { const g = new THREE.BufferGeometry(), at = (n: string, a: Float32Array<ArrayBuffer>, i: number) => g.setAttribute(n, new THREE.BufferAttribute(a.slice(0, b.n * i), i)); at('position', b.pos, 3); at('normal', b.nor, 3); at('uv', b.uv, 2); at('aKit', b.kit, 3); at('aLit', b.lit, 4); at('aTurn', b.turn, 2); if (k === 'plain' || COLOURED.has(k)) at('color', b.col, 3); g.computeBoundingSphere(); out.set(k, g); }
     this.map.clear(); return out;
   }
 }
