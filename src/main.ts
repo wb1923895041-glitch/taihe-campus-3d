@@ -33,7 +33,7 @@ import { Kit } from './world/kit';
 import { near } from './world/closeup';
 import { fill } from './world/pupils';
 import { cores, HULLS } from './world/hulls';
-import { PHONE, slim } from './core/lite';
+import { PHONE, lighten, slim } from './core/lite';
 import type { Cell } from './world/plan';
 import { furnish } from './world/furn';
 import { KIT } from './world/shell';
@@ -155,7 +155,7 @@ async function startPlay() {
   busy = true; setTour(false); flight = null; dodge.set(0, 0, 0); await fade(true, '正在进入校园…'); while (!enter) await nextFrame(); await nextFrame();
   walkLevels(); if (mode === 'walk') walker.stop(); setMode('walk');
   play ??= new Play({ camera, dom: R.renderer.domElement, live: R.live, people, traffic: traffic!, levels: levels!, grid: ground(), roofs, enter, hour: () => env.hour, setTime: h => { timeAnim = null; setTime(h); }, season: s => { applySeason(s); env.setTime(env.hour); }, leave: stopPlay, look: p => { if (p) R.setPlay(p); return R.play; } });
-  R.setBrisk(true); reflection.every = 3; enter.rest = 5;
+  if (PHONE) setTimeout(() => lighten(world), 2500); R.setBrisk(true); reflection.every = 3; enter.rest = 5;
   play.start(); warmRooms(); camera.updateMatrixWorld(); enter.update(camera, true); if (!sound.on) $('#sound').classList.toggle('on', sound.toggle()); busy = false; await fade(false);
 }
 function stopPlay() {
@@ -212,7 +212,7 @@ async function build() {
     await new Promise(r => setTimeout(r, 30));
     steps[i][1]();
   }
-  slim(scene); label.textContent = '正在把实景图铺到校园上…'; await new Promise(r => setTimeout(r, 30));
+  slim(scene, 1024, true); label.textContent = '正在把实景图铺到校园上…'; await new Promise(r => setTimeout(r, 30));
   const t0 = performance.now(), took = (n: string) => ((window as any).__load ??= []).push([n, Math.round(performance.now() - t0), (R.renderer.info.programs ?? []).length]);
   await trees.ready; took('trees'); R.photo.fallen = trees.fallen();
   roofs = new Roofs(R.renderer, scene, [trees.group, env.sky]);
@@ -231,7 +231,7 @@ async function build() {
   flyTo(first, first === POIS[0] ? 5.5 : 2.5); took('shown');
   // the campus can already be looked at; its people and the insides of its buildings follow
   const pause = (ms: number) => new Promise(r => setTimeout(r, ms));
-  await pause(400); await people.load(R.live).then(() => { populate(people, world); return warm(R, people.group, false); }).catch(e => console.warn('people not available', e)); took('people');
+  await pause(400); await people.load(R.live).then(() => { slim(people.group); populate(people, world); return warm(R, people.group, false); }).catch(e => console.warn('people not available', e)); took('people');
   ($('#play') as HTMLButtonElement).textContent = '正在准备教室…'; await pause(200); await loadRooms().catch(e => console.warn('rooms not available', e)); took('rooms');
   const b = $('#play') as HTMLButtonElement; if (people.ready && enter) { b.disabled = false; b.textContent = '开始游戏'; if (location.hash === '#play') void startPlay(); } else b.remove();
 }
@@ -366,6 +366,7 @@ $('#play').onclick = () => void startPlay();
 $('#walk').onclick = () => (mode === 'walk' ? stopWalk() : startWalk());
 $('#enter').onclick = () => { const c = enter?.find('wing', 'class', 1); if (c) startWalk(c); };
 $('#walk-exit').onclick = () => stopWalk();
+if (PHONE) R.renderer.domElement.addEventListener('webglcontextrestored', () => location.reload()); // shapes and pictures are no longer kept twice there (lite.ts)
 if (PHONE) $('#walk-lock').textContent = '左半边按住走路，右半边滑动转头';
 const sound = new Sound(); let walked = 0; const lastStep = new THREE.Vector3(), spring = new THREE.Vector3(206 - OX, 1, 303 - OY);
 $('#sound').onclick = () => $('#sound').classList.toggle('on', sound.toggle());
