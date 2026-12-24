@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { HULLS, SIDES, cores, openHulls, type Hull } from './hulls';
+import { annexes } from './annex';
 import { makePlan, type Cell, type Gap, type Plan } from './plan';
 import { Shell, isWay, type Surf } from './shell';
 import { boardSheet, boardUV } from './boards';
@@ -20,16 +21,24 @@ function blind(plan: Plan) {
   return g;
 }
 
+/** the ground a house and its round parts cover, in the turn of the house: middle and half size */
+function ground(p: Plan) {
+  const h = p.hull, c = Math.cos(h.ry), s = Math.sin(h.ry), b = [-h.w / 2, h.w / 2, -h.d / 2, h.d / 2];
+  for (const a of p.annexes ?? []) for (const x of [-a.hx, a.hx]) for (const z of [-a.hz, a.hz]) { _p.set(x, 0, z).applyMatrix4(a.frame); const dx = _p.x - h.x, dz = _p.z - h.z, u = c * dx - s * dz, v = s * dx + c * dz; b[0] = Math.min(b[0], u); b[1] = Math.max(b[1], u); b[2] = Math.min(b[2], v); b[3] = Math.max(b[3], v); }
+  const u = (b[0] + b[1]) / 2, v = (b[2] + b[3]) / 2; return [h.x + c * u + s * v, h.z - s * u + c * v, (b[1] - b[0]) / 2 + 0.3, (b[3] - b[2]) / 2 + 0.3];
+}
+
 export class Enter {
   readonly group = new THREE.Group(); readonly plans: Plan[]; private active: Active[] = []; private kept: Active[] = []; private beat = 0; /** pictures between two storeys being built */ rest = 1;
   /** the furnished rooms in view, nearest first */
   rooms: Cell[] = []; here: { plan: Plan; cell: Cell | null } | null = null; changed = true; /** the rooms to be furnished are others, the walls are the same */ refit = false;
   onRooms: ((rooms: Cell[]) => void) | null = null;
   private key = '';
-  constructor(private kit: Kit) { this.plans = HULLS.map(h => makePlan(h)); this.group.name = 'rooms'; this.group.add(kit.group); }
+  constructor(private kit: Kit) { this.plans = HULLS.map(h => makePlan(h)); annexes(this.plans); this.group.name = 'rooms'; this.group.add(kit.group); }
 
   static far(plan: Plan, p: THREE.Vector3) { _p.copy(p).applyMatrix4(plan.inv); return Math.hypot(Math.max(0, Math.abs(_p.x) - plan.hx), Math.max(0, Math.abs(_p.z) - plan.hz)); }
   cellAt(p: THREE.Vector3): { plan: Plan; cell: Cell | null } | null {
+    for (const a of this.active) for (const x of a.plan.annexes ?? []) { _q.copy(p).applyMatrix4(x.inv); if (Math.abs(_q.x) > x.hx || Math.abs(_q.z) > x.hz || p.y < x.levels[0] || !x.within(_q.x, _q.z, p.y)) continue; let f = x.floors.length - 1; while (f && p.y < x.levels[f] - 0.4) f--; return { plan: x, cell: x.floors[f][0] }; }
     for (const a of this.active) { if (Enter.far(a.plan, p) > 0) continue; const f = a.plan.floors.findIndex((_, i) => p.y >= a.plan.levels[i] - 0.4 && p.y < (a.plan.levels[i + 1] ?? 1e9) - 0.4 + (i === a.plan.floors.length - 1 ? 1 : 0)); if (f < 0) return null; _q.copy(p).applyMatrix4(a.plan.inv);
       return { plan: a.plan, cell: a.plan.floors[f].find(c => _q.x > c.x0 - 0.11 && _q.x < c.x1 + 0.11 && _q.z > c.z0 - 0.11 && _q.z < c.z1 + 0.11) ?? null }; }
     return null;
@@ -50,7 +59,7 @@ export class Enter {
   }
 
   private raise(a: Active) { // the ground floor first, then up; the made-up window rooms make way when all storeys stand
-    const f = a.next++, sh = new Shell(a.plan); for (const c of a.plan.floors[f]) sh.add(c);
+    const f = a.next++, sh = new Shell(a.plan); for (const c of a.plan.floors[f]) sh.add(c); for (const x of a.plan.annexes ?? []) x.raise(sh, f);
     for (const [name, g] of sh.build()) { const m = new THREE.Mesh(g, this.kit.surface(name as Exclude<Surf, 'plate'>)); m.name = name; m.castShadow = name !== 'glass' && name !== 'lamp'; m.receiveShadow = true; m.matrixAutoUpdate = false; if (name === 'glass') m.renderOrder = 2; m.userData.floor = f; a.group.add(m); }
     if (sh.plates.length) { a.plate ??= this.signs(a.plan); this.hang(a, sh.plates.flatMap(p => { const i = this.slots.get(a.plan.hull.id + p.name); return i === undefined ? [] : [{ ...p, uv: [(i % 8) / 8, 1 - (Math.floor(i / 8) + 1) / 16, (i % 8 + 1) / 8, 1 - Math.floor(i / 8) / 16] }]; }), f, a.plate.mat); }
     if (sh.prints.length) this.hang(a, sh.prints.map(p => ({ ...p, uv: boardUV(p.name) })), f, (this.sheet ??= this.kit.textured(boardSheet())));
@@ -60,7 +69,7 @@ export class Enter {
   private drop(a: Active) { a.group.traverse(o => (o as THREE.Mesh).geometry?.dispose()); a.plate?.tex.dispose(); a.plate?.mat.dispose(); }
   private swap() {
     const up = this.active.filter(a => a.group.visible); for (const c of cores) c.mesh.visible = !up.some(a => a.plan.hull.id === c.hull);
-    for (let i = 0; i < 4; i++) { const h = up[i]?.plan.hull; openHulls.uOpen.value[i].set(h?.x ?? 0, h?.z ?? 0, h ? h.w / 2 + 0.3 : -1, h ? h.d / 2 + 0.3 : -1); openHulls.uOpenR.value[i].set(h ? Math.cos(h.ry) : 1, h ? Math.sin(h.ry) : 0); }
+    for (let i = 0; i < 4; i++) { const h = up[i]?.plan.hull, [x, z, w, d] = up[i] ? ground(up[i].plan) : [0, 0, -1, -1]; openHulls.uOpen.value[i].set(x, z, w, d); openHulls.uOpenR.value[i].set(h ? Math.cos(h.ry) : 1, h ? Math.sin(h.ry) : 0); }
   }
 
   /* door plates: one picture per building */
