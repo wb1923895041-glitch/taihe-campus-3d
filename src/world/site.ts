@@ -67,6 +67,7 @@ export function buildSite(root: THREE.Group, season: () => string) {
   const paveGrey = patch(std({ map: T.paving('grey').map, normalMap: T.paving('grey').normal, roughness: 0.78 }), 'slabs', laidSlabs);
   const paveWarm = patch(std({ map: T.paving('warm').map, normalMap: T.paving('warm').normal, roughness: 0.74 }), 'slabs', laidSlabs);
   const paveDark = patch(std({ map: T.paving('grey').map, normalMap: T.paving('grey').normal, color: 0x9a9a98, roughness: 0.7 }), 'slabs', laidSlabs);
+  const oldConcrete = patch(std({ map: T.concrete().map, normalMap: T.concrete().normal, color: 0xe0d6c6, roughness: 0.92 }), 'floor', weatherFloor); // the north lane: worn cast concrete, pale and warm in the sun (photograph from the roof)
   const sidewalk = patch(std({ map: T.paving('grey').map, normalMap: T.paving('grey').normal, color: 0xc7c2b8, roughness: 0.8 }), 'slabs', laidSlabs);
   const curb = std({ color: 0xb9b6ae, roughness: 0.7, map: T.concrete().map });
   const paint = std({ color: 0xe9e6da, roughness: 0.6 });
@@ -145,7 +146,7 @@ export function buildSite(root: THREE.Group, season: () => string) {
   flat(b, toShape([[202, 326], [272, 326], [330, 326], [372, 327.5], [340, 332], [308, 347], [359, 354], [355, 366], [292, 360], [214, 352], [202, 352]]), pavers('plaza'), 0.045, 4.8); // 集会广场
   flat(b, toShape([[202, 340], [226, 340], [222, 424], [202, 421]]), paveDark, 0.04, 2.4);             // N–S road west of the new block
   flat(b, toShape([[152, 260], [222, 260], [222, 271], [152, 271.5]]), paveDark, 0.05, 2.4);           // 综合楼 forecourt
-  flat(b, toShape([[221, 256.5], [372, 256.5], [372, 267], [221, 270]]), paveDark, 0.05, 2.4);         // north lane
+  flat(b, toShape([[221, 256.5], [372, 256.5], [372, 267], [221, 270]]), oldConcrete, 0.05, 5);         // north lane
   flat(b, toShape([[219, 270], [223.5, 270], [223.5, 327], [219, 327]]), paveGrey, 0.05, 2.4);         // walk west of 科技楼
   flat(b, toShape([[226, 353], [358, 362], [349, 434], [222.5, 423]]), paveGrey, 0.036, 2.4);            // around the new block
   flat(b, toShape([[131, 392], [212, 397], [212, 414], [128, 409]]), paveDark, 0.045, 2.4);            // south yard

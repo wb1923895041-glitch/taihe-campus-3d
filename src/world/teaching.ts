@@ -4,6 +4,7 @@ import { Batch, mat4 } from '../core/batch';
 import { std } from '../core/materials';
 import { KAI, textTexture, seed, rand, rr } from '../core/textures';
 import { bmats } from './buildings';
+import { pictured } from './fittings';
 import { wx, wz } from './layout';
 import { addHull, core, noHoles, type Hole } from './hulls';
 import { DOME } from './annex';
@@ -340,6 +341,7 @@ function paving(b: Batch) {
   slab(266, 283.4, 328, 312, 0.075, pavers('beige'));
   for (const dz of [-6, 0, 6]) slab(269, C.sx + dz - 0.45, 326.5, C.sx + dz + 0.45, 0.085, pavers('band'));
   for (let x = 277; x < 326; x += 8) slab(x - 0.45, 287.5, x + 0.45, 310.2, 0.087, pavers('band'));
+  for (const [x, z, w, d] of [[93.4, -28.6, 4.4, 2.6], [94.4, -34.6, 6.6, 3.6]]) pictured.push({ x, z, w, h: 0.2, d }); // one picture leaves streaks of the sculpture on the paving in front of it
 }
 
 /** Low shrubs in the strip at the foot of the south hall (survey x, y, scale). */
