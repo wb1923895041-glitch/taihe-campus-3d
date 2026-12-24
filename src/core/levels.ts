@@ -67,7 +67,7 @@ export class Levels {
     for (const H of this.houses) H.plan.floors.forEach((cells, f) => { const S = H.storeys[f]; S.goods.forEach(b => (b.length = 0)); S.solids = [];
       for (const c of cells) {
         const kit = KIT[c.kind], list = (this.rects[c.kind] ?? []).map(([a, b, d, e]) => kit ? [fitX(kit, c.L, a), b / 8 * c.D, fitX(kit, c.L, d), e / 8 * c.D] : [a, b, d, e]);
-        for (const [a, b, d, e] of [...list, ...(c.solid ?? [])]) { const X = c.turn ? [c.x1 - a, c.x1 - d] : [c.x0 + a, c.x0 + d], Z = c.turn ? [c.z0 - b, c.z0 - e] : [c.z1 + b, c.z1 + e], r = [Math.min(...X), Math.min(...Z), Math.max(...X), Math.max(...Z)];
+        for (const [a, b, d, e, top = 0] of [...list, ...(c.solid ?? [])]) { const X = c.turn ? [c.x1 - a, c.x1 - d] : [c.x0 + a, c.x0 + d], Z = c.turn ? [c.z0 - b, c.z0 - e] : [c.z1 + b, c.z1 + e], r = [Math.min(...X), Math.min(...Z), Math.max(...X), Math.max(...Z), top];
           S.solids.push(r); this.each(H, r[0] - REACH, r[1] - REACH, r[2] + REACH, r[3] + REACH, k => S.goods[k].push(r)); }
       } });
   }
@@ -144,6 +144,13 @@ export class Levels {
     const on = this.look(x, z, y); if (on === 'none') return null; const H = this.house; if (!H) return 'out';
     const k = this.bin(H, this.px, this.pz); if (k >= 0) for (const g of H.storeys[this.f].walls[k]) if (near(this.px, this.pz, g) < 0.0225) return null;
     return on === 'in' ? 'in' : 'out';
+  }
+  /** Indoors only: may the camera be here, `up` metres above the storey at height y? Not in a cupboard, not above the ceiling or in the flight of stairs overhead. */
+  view(x: number, y: number, z: number, up: number): boolean {
+    if (this.look(x, z, y) !== 'in' || !this.house || !this.area) return false; const c = this.area.cell, H = this.house, rel = y + up - this.h; if (rel < 0.2) return false;
+    if (c.kind === 'stair') return rel < 2.05; if (rel > Math.min(2.75, c.H - 0.14)) return false;
+    const k = this.bin(H, this.px, this.pz); if (k >= 0) for (const g of H.storeys[this.f].goods[k]) if (rel < g[4] + 0.08 && this.px > g[0] - 0.1 && this.px < g[2] + 0.1 && this.pz > g[1] - 0.1 && this.pz < g[3] + 0.1) return false;
+    return true;
   }
   /** Nearest place to stand around a point, on the same floor. */
   nearestFree(x: number, y: number, z: number, r: number): [number, number] {

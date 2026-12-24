@@ -19,7 +19,7 @@ export function furnish(c: Cell): Bx[] {
   const solid = (x0: number, z0: number, x1: number, z1: number) => S.push([Math.min(x0, x1), Math.min(z0, z1), Math.max(x0, x1), Math.max(z0, z1)]);
   const table = (x0: number, z0: number, x1: number, z1: number, h: number, k: number) => { box(x0, h - 0.035, z0, x1, h, z1, k); for (const x of [x0 + 0.04, x1 - 0.08]) for (const z of [z0 + 0.04, z1 - 0.08]) box(x, 0, z, x + 0.04, h - 0.035, z + 0.04, STEEL); solid(x0, z0, x1, z1); };
   /** seat centre and the way the back rest lies: 0 +z, 1 +x, 2 -z, 3 -x */
-  const chair = (x: number, z: number, back: number, k = DARK) => { box(x - 0.21, 0.43, z - 0.21, x + 0.21, 0.47, z + 0.21, k); for (const a of [-0.18, 0.15]) for (const b of [-0.18, 0.15]) box(x + a, 0, z + b, x + a + 0.03, 0.43, z + b + 0.03, STEEL); const n = back === 0 || back === 1 ? 1 : -1; if (back % 2 === 0) box(x - 0.2, 0.5, z + n * 0.19, x + 0.2, 0.86, z + n * 0.22, k); else box(x + n * 0.19, 0.5, z - 0.2, x + n * 0.22, 0.86, z + 0.2, k); };
+  const chair = (x: number, z: number, back: number, k = DARK) => { box(x - 0.21, 0.43, z - 0.21, x + 0.21, 0.47, z + 0.21, k); for (const a of [-0.18, 0.15]) for (const b of [-0.18, 0.15]) box(x + a, 0, z + b, x + a + 0.03, 0.43, z + b + 0.03, STEEL); const n = back === 0 || back === 1 ? 1 : -1; if (back % 2 === 0) box(x - 0.2, 0.5, z + n * 0.19, x + 0.2, 0.86, z + n * 0.22, k); else box(x + n * 0.19, 0.5, z - 0.2, x + n * 0.22, 0.86, z + 0.2, k); solid(x - 0.2, z - 0.2, x + 0.2, z + 0.2); };
   /** doors in a wall keep a clear strip in front of them */
   const free = (w: 'C' | 'W' | 'A' | 'B', a: number, b: number) => c.gaps[w].every(g => g.k === 'win' || g.k === 'pane' || g.b < a - 0.15 || g.a > b + 0.15);
   const cupboard = (x: number, w: number, side: 'W' | 'C', h = 1.85) => { if (!free(side, x, x + w)) return; const z0 = side === 'C' ? -D + 0.02 : -0.44, z1 = z0 + 0.42, f = side === 'C' ? z1 : z0, s = side === 'C' ? 1 : -1; box(x, 0.05, z0, x + w, h, z1, GREY); box(x + w / 2 - 0.005, 0.08, f, x + w / 2 + 0.005, h - 0.03, f + s * 0.004, DARK); for (const e of [-1, 1]) box(x + w / 2 + e * 0.07 - 0.01, h * 0.5, f, x + w / 2 + e * 0.07 + 0.01, h * 0.5 + 0.12, f + s * 0.02, DARK); solid(x, z0, x + w, z1); };
@@ -65,5 +65,5 @@ export function furnish(c: Cell): Bx[] {
       if (L * D > 60) { for (const [w, x] of [['A', 0.3], ['B', L - 0.3]] as ['A' | 'B', number][]) for (const q of open[w].filter(q => q.k === 'win')) { const m = (q.a + q.b) / 2; box(x - 0.19, 0.4, m - 0.9, x + 0.19, 0.45, m + 0.9, WOOD); for (const e of [-0.8, 0.76]) box(x - 0.16, 0, m + e, x + 0.16, 0.4, m + e + 0.04, STEEL); solid(x - 0.2, m - 0.9, x + 0.2, m + 0.9); }
         const d = ways('W')[0]; if (d) { box(d.a, 0.0, -1.5, d.b, 0.012, -0.15, 0x57312b); } } }
   }
-  void H; c.solid = S; return B;
+  void H; c.solid = S.map(r => [...r, Math.max(0, ...B.filter(b => Math.min(b[3], r[2]) - Math.max(b[0], r[0]) > 0.02 && Math.min(b[5], r[3]) - Math.max(b[2], r[1]) > 0.02).map(b => b[4]))]); return B; // the last number is how high it stands, for the camera
 }

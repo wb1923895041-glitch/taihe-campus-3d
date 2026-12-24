@@ -6,3 +6,8 @@ export { annexes } from '../src/world/annex';
 export { Levels } from '../src/core/levels';
 export { Grid, Walker } from '../src/core/walk';
 export { furnish } from '../src/world/furn';
+export { Nav } from '../src/game/nav';
+export { Indoors } from '../src/game/indoors';
+export { MISSIONS } from '../src/game/missions';
+export { wx, wz } from '../src/world/layout';
+export { stepOn } from '../src/core/walk';

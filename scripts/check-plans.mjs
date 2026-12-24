@@ -3,21 +3,20 @@
 //   node scripts/check-plans.mjs --cached                     uses the last read (after a change in plan.ts / levels.ts only)
 import { spawn, spawnSync } from 'node:child_process'; import fs from 'node:fs'; import path from 'node:path'; import zlib from 'node:zlib'; import { fileURLToPath, pathToFileURL } from 'node:url';
 import { build } from 'vite';
-/** another Chromium can be named in CHROME */
-const BROWSER = process.env.CHROME ?? 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), tmp = root + '/shots/.check', port = 9402, W = t => new Promise(r => setTimeout(r, t));
+const browser = process.env.BROWSER_PATH ?? ['C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', '/opt/pw-browsers/chromium'].find(f => fs.existsSync(f)), sandbox = process.platform === 'linux' ? ['--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : [];
 fs.mkdirSync(tmp, { recursive: true });
 await build({ root, configFile: false, logLevel: 'error', publicDir: false, build: { ssr: root + '/scripts/check-plans.entry.ts', outDir: tmp, emptyOutDir: false, minify: false, rollupOptions: { output: { format: 'es', entryFileNames: 'code.mjs' } } } });
 
 async function readPage() {
-  const prof = tmp + '/prof', p = spawn(BROWSER, ['--headless=new', '--remote-debugging-port=' + port, '--user-data-dir=' + prof, '--window-size=640,360', '--no-first-run', '--guest', '--disable-sync', '--allow-file-access-from-files', 'about:blank']);
+  const prof = tmp + '/prof', p = spawn(browser, [...sandbox, '--headless=new', '--remote-debugging-port=' + port, '--user-data-dir=' + prof, '--window-size=640,360', '--no-first-run', '--guest', '--disable-sync', '--allow-file-access-from-files', 'about:blank']);
   try {
     let list; for (let i = 0; i < 40 && !list; i++) { await W(500); list = await fetch(`http://127.0.0.1:${port}/json`).then(r => r.json()).catch(() => null); }
     const ws = new WebSocket(list.find(x => x.type === 'page').webSocketDebuggerUrl); await new Promise(r => (ws.onopen = r)); let id = 0; const wait = new Map(); ws.onmessage = e => { const d = JSON.parse(e.data); wait.get(d.id)?.(d.result ?? d.error); };
     const call = (method, params = {}) => new Promise(r => { wait.set(++id, r); ws.send(JSON.stringify({ id, method, params })); });
     const ev = async e => { const r = await call('Runtime.evaluate', { expression: e, awaitPromise: true, returnByValue: true, replMode: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description); return r.result?.value; };
     await call('Page.navigate', { url: pathToFileURL(root + '/dist/index.html').href });
-    for (let i = 0; i < 200 && !(await ev("!!document.querySelector('#loader')?.classList.contains('done')").catch(() => 0)); i++) await W(500);
+    for (let i = 0; i < 1200 && !(await ev("!!document.querySelector('#loader')?.classList.contains('done')").catch(() => 0)); i++) await W(500);
     const s = await ev(`await (async()=>{const g=__taihe.campusGrid,z=new Response(new Blob([g.data]).stream().pipeThrough(new CompressionStream('gzip'))),u=new Uint8Array(await z.arrayBuffer());let b='';for(let i=0;i<u.length;i+=32768)b+=String.fromCharCode(...u.subarray(i,i+32768));return JSON.stringify({hulls:__taihe.HULLS,grid:{x0:g.x0,z0:g.z0,w:g.w,h:g.h,cell:g.cell,data:btoa(b)}})})()`);
     fs.writeFileSync(tmp + '/world.json', s); await call('Browser.close').catch(() => {});
   } finally { p.kill(); await W(800); try { fs.rmSync(prof, { recursive: true, force: true }); } catch {} }
@@ -26,7 +25,7 @@ if (!process.argv.includes('--cached') || !fs.existsSync(tmp + '/world.json')) a
 
 /* ---- the world, rebuilt here ---- */
 globalThis.addEventListener ??= () => {}; globalThis.document ??= { addEventListener() {}, pointerLockElement: null };
-const { THREE, HULLS, annexes, makePlan, furnish, stairOf, Levels, Grid, Walker } = await import(pathToFileURL(tmp + '/code.mjs').href + '?' + Date.now());
+const { THREE, HULLS, annexes, makePlan, furnish, stairOf, Levels, Grid, Walker, Nav, Indoors, MISSIONS, wx, wz, stepOn } = await import(pathToFileURL(tmp + '/code.mjs').href + '?' + Date.now());
 const world = JSON.parse(fs.readFileSync(tmp + '/world.json', 'utf8')); HULLS.push(...world.hulls);
 const g0 = world.grid, grid = new Grid(g0.x0, g0.z0, g0.x0 + g0.w * g0.cell, g0.z0 + g0.h * g0.cell, g0.cell); grid.data = new Uint8Array(zlib.gunzipSync(Buffer.from(g0.data, 'base64'))); grid.w = g0.w; grid.h = g0.h;
 const plans = HULLS.map(h => makePlan(h)); annexes(plans); for (const p of plans) for (const c of p.floors.flat()) if (!['class', 'lab', 'office'].includes(c.kind)) furnish(c); // cupboards, tables, beds
@@ -43,10 +42,10 @@ const rows = [], notes = [];
 for (const p of plans) {
   const h = p.hull, bad = [], warn = [], v = new THREE.Vector3(), X = p.hx - h.t, Z = p.hz - h.t, cells = p.floors.flat(), counts = {}; cells.forEach(c => (counts[c.kind] = (counts[c.kind] ?? 0) + 1));
   // (a) the way to each door
-  let ways = 0; const wing = h.use === 'wing';
+  let ways = 0; const wing = h.use === 'wing', main = h.use === 'main', mouth = [111, -32.7]; // the two halves of the 教学楼 open into its passage, 3 m wide and 0.65 m up: one gets there over the red steps at its west end
   for (const o of p.porches) for (const t of wing ? [-17.5, -7.5, 2.5, 12.5, 22.5] : [o.mid]) {
-    let stop = null; for (let d = 0.02; d <= o.end + 3 && stop === null; d += 0.05) { const w = o.sign * (o.wall + d); o.axis === 'z' ? out(p, t, w, v) : out(p, w, t, v); const y = levels.ground(v.x, v.z, Math.max(0, h.g * Math.min(1, 1 - (d - o.flat) / (o.end - o.flat + 1e-6)))); if (!levels.free(v.x, y, v.z, R)) stop = d; }
-    const w = o.sign * (o.wall + o.end + 0.4); o.axis === 'z' ? out(p, t, w, v) : out(p, w, t, v); const l = onLand(v.x, v.z); if (l && (stop === null || stop > o.end)) ways++; if (!l) bad.push(`door at ${q(t)} (${o.axis}${o.sign}) is not on ground that can be reached`); if (stop !== null) (stop < Math.max(3, o.end) ? bad : warn).push(`door at ${q(t)} (${o.axis}${o.sign}): something stands ${q(stop)} m in front of it`);
+    let stop = null; for (let d = 0.02; d <= (main ? 1.2 : o.end + 3) && stop === null; d += 0.05) { const w = o.sign * (o.wall + d); o.axis === 'z' ? out(p, t, w, v) : out(p, w, t, v); const y = levels.ground(v.x, v.z, Math.max(0, h.g * Math.min(1, 1 - (d - o.flat) / (o.end - o.flat + 1e-6)))); if (!levels.free(v.x, y, v.z, R)) stop = d; }
+    const w = o.sign * (o.wall + o.end + 0.4); o.axis === 'z' ? out(p, t, w, v) : out(p, w, t, v); const l = main ? onLand(...mouth) : onLand(v.x, v.z); if (l && (stop === null || stop > o.end)) ways++; if (!l) bad.push(`door at ${q(t)} (${o.axis}${o.sign}) is not on ground that can be reached`); if (stop !== null) (stop < Math.max(3, o.end) ? bad : warn).push(`door at ${q(t)} (${o.axis}${o.sign}): something stands ${q(stop)} m in front of it`);
   }
   if (!p.porches.length) bad.push('no outer door');
   // the openings are really there in the walls that are drawn (ground floor, in the grid made from the meshes)
@@ -78,7 +77,7 @@ for (const p of plans) {
   if (head < 2) bad.push('headroom on the stairs only ' + q(head));
   // (b) flood fill, with the body drawn in as in a doorway, from outside the first door over all storeys
   const s = 0.1, m = 8, slim = 0.2, W2 = Math.ceil((2 * p.hx + 2 * m) / s), H2 = Math.ceil((2 * p.hz + 2 * m) / s), key = (i, j, y) => (Math.round(y / 0.6) * H2 + j) * W2 + i, from = new Map(), queue = [], at = (i, j) => out(p, -p.hx - m + i * s, -p.hz - m + j * s, v);
-  { const o = p.porches[0], w = o.sign * (o.wall + o.end + 0.4), t = wing ? 2.5 : o.mid, [a, b] = o.axis === 'z' ? [t, w] : [w, t], i = Math.round((a + p.hx + m) / s), j = Math.round((b + p.hz + m) / s); queue.push([i, j, 0]); from.set(key(i, j, 0), null); }
+  { const o = p.porches[0], w = o.sign * (o.wall + o.end + 0.4), t = wing ? 2.5 : o.mid, [a, b] = o.axis === 'z' ? [t, w] : [w, t], at0 = main ? v.set(mouth[0], 0, mouth[1]).applyMatrix4(p.inv) : null, i = Math.round(((at0 ? at0.x : a) + p.hx + m) / s), j = Math.round(((at0 ? at0.z : b) + p.hz + m) / s); queue.push([i, j, 0]); from.set(key(i, j, 0), null); }
   for (let n = 0; n < queue.length; n++) { const [i, j, y] = queue[n]; if (y === 0 && n > 0) { at(i, j); if (levels.ground(v.x, v.z, 0) === 0 && n > 9000 && !p.porches.some(o => o.x0 - 1 < -p.hx - m + i * s && o.x1 + 1 > -p.hx - m + i * s && o.z0 - 1 < -p.hz - m + j * s && o.z1 + 1 > -p.hz - m + j * s)) continue; }
     for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const u = i + a, w = j + b; if (u < 0 || w < 0 || u >= W2 || w >= H2) continue; at(u, w); if (!levels.free(v.x, y, v.z, slim)) continue; const y2 = levels.ground(v.x, v.z, y), k = key(u, w, y2); if (from.has(k)) continue; from.set(k, [i, j, y]); queue.push([u, w, y2]); } }
   const inCell = new Map(); for (const [i, j, y] of queue) { at(i, j); const c = y > 0.05 && levels.where(v.x, y, v.z)?.cell; if (c && c.hull === h) (inCell.get(c) ?? inCell.set(c, []).get(c)).push([i, j, y]); }
@@ -114,6 +113,14 @@ for (const p of plans) for (const a of p.annexes ?? []) {
   for (const b of bad) console.log(a.id, 'FAIL', b); rows.push({ bad: bad.length });
 }
 
+/* ---- the jobs of the game: somebody who only follows the yellow line gets to every place ---- */
+{ const nav = new Nav(grid), lost = [], place = s => levels.nearestFree(wx(s[0]), levels.ground(wx(s[0]), wz(s[1]), 3), wz(s[1]), 0.3);
+  const follow = (line, who, what) => { let i = 0; for (let t = 0, last = 0; t < 60000 && i < line.length; t++) { while (i < line.length && Math.hypot(line[i][0] - who.pos.x, line[i][1] - who.pos.z) < 0.5) { i++; last = t; } if (i === line.length) return true; const dx = line[i][0] - who.pos.x, dz = line[i][1] - who.pos.z, l = Math.hypot(dx, dz); stepOn(levels, who, dx / l * 0.05, dz / l * 0.05, [0.24, 0.2]); if (t - last > 400) break; } lost.push(`${what}: stuck at survey ${q(who.pos.x + 215)}, ${q(who.pos.z + 330)}, ${q(who.floorY)}`); return false; };
+  for (const m of MISSIONS) { const [x, z] = place(m.start), who = { pos: new THREE.Vector3(x, 0, z), floorY: 0, side: 1 }; m.steps.forEach((s, n) => { const what = `${m.name} step ${n + 1}`, go = ([a, b]) => { if (!follow(nav.route(who.pos.x, who.pos.z, a, b), who, what)) { who.pos.x = a; who.pos.z = b; who.floorY = levels.ground(a, b, 3); } };
+    if (s.do === 'go') go(place(s.to)); if (s.do === 'collect') for (const at of s.at) go(place(at));
+    if (s.do === 'room') { const c = plans.find(p => p.hull.id === s.id)?.floors[s.f]?.find(c => c.kind === s.kind); if (!c) return lost.push(what + ': no such room'); const v = new THREE.Vector3(c.L - 1, 0, -c.D + 1).applyMatrix4(c.m), [a, b] = levels.nearestFree(v.x, c.y, v.z, 0.26), inner = new Indoors(levels, { x: a, z: b, y: c.y }); if (!inner.door) return lost.push(what + ': no door found'); go(inner.door); const w = inner.way(who.pos.x, who.pos.z, who.floorY); if (!w) return lost.push(what + ': no way from the door'); follow(w, who, what); } }); }
+  for (const l of lost) console.log('jobs FAIL', l); rows.push({ id: 'jobs', bad: lost.length }); }
+
 /* ---- drawings ---- */
 const COL = { class: '#cfe3f7', lab: '#d8f0d3', office: '#fbe3c0', strip: '#fbe3c0', meeting: '#f3d3e6', store: '#ddd', wc: '#c9ecec', dorm: '#e6dcf5', shed: '#eee', corr: '#fff8d6', hall: '#ffeaa0', stair: '#f5b8a8', gallery: '#fff8d6' };
 for (const f of [0, 1]) for (let page = 0; page < 3; page++) {
@@ -128,5 +135,5 @@ for (const f of [0, 1]) for (let page = 0; page < 3; page++) {
     if (!f) for (const o of p.porches) body += rect(o.x0, o.z0, o.x1, o.z1, 'fill="none" stroke="#d02020" stroke-dasharray="3 2"'); y += d * K + (p.hull.use === 'wing' ? 34 : 60); }
   fs.writeFileSync(`${root}/shots/plans-${f + 1}-${page + 1}.svg`, `<svg xmlns="http://www.w3.org/2000/svg" width="860" height="${Math.ceil(y)}" font-family="Microsoft YaHei,sans-serif"><rect width="100%" height="100%" fill="#fff"/>${body}</svg>`);
 }
-for (const f of fs.readdirSync(root + '/shots').filter(f => /^plans-.*\.svg$/.test(f))) { const h = /height="(\d+)"/.exec(fs.readFileSync(root + '/shots/' + f, 'utf8'))[1]; spawnSync(BROWSER, ['--headless=new', '--user-data-dir=' + tmp + '/prof2', '--no-first-run', '--hide-scrollbars', '--window-size=860,' + h, '--screenshot=' + root + '/shots/' + f.replace('.svg', '.png'), pathToFileURL(root + '/shots/' + f).href], { stdio: 'ignore' }); }
+for (const f of fs.readdirSync(root + '/shots').filter(f => /^plans-.*\.svg$/.test(f))) { const h = /height="(\d+)"/.exec(fs.readFileSync(root + '/shots/' + f, 'utf8'))[1]; spawnSync(browser, [...sandbox, '--headless=new', '--user-data-dir=' + tmp + '/prof2', '--no-first-run', '--hide-scrollbars', '--window-size=860,' + h, '--screenshot=' + root + '/shots/' + f.replace('.svg', '.png'), pathToFileURL(root + '/shots/' + f).href], { stdio: 'ignore' }); }
 const failed = rows.reduce((n, r) => n + r.bad, 0); console.log(failed ? failed + ' problems' : 'all checks passed'); process.exit(failed ? 1 : 0);
