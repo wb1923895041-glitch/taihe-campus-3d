@@ -187,7 +187,7 @@ export class PhotoPass extends Pass {
       }`, { tScene: { value: this.source.rt.texture }, tDepth: { value: this.source.rt.depthTexture }, tShore: waterUniforms.tShore, photos: { value: this.photos.texture }, depths: { value: this.depths.texture }, inv: { value: new THREE.Matrix4() }, vp: { value: vp }, pos: { value: pos }, fw: { value: fw }, fl: { value: fl }, eye: { value: new THREE.Vector3() }, focal: { value: 1 }, winter: { value: 0 } }, { N: n });
     this.measure = raw(/* glsl */ `uniform sampler2D tDiffuse, tPaint, tDepth; varying vec2 vUv; ${BACK_GLSL} void main(){
         vec4 p = texture2D(tPaint, vUv); float a = texture2D(tDepth, vUv).r >= 0.9999999 ? 0.0 : p.a * p.a;
-        vec3 c = clamp(recovered(texture2D(tDiffuse, vUv).rgb), 0.04, 0.96), q = clamp(p.rgb, 0.04, 0.96);
+        vec3 c = clamp(recovered(texture2D(tDiffuse, vUv).rgb), 0.04, 0.96), q = clamp(p.rgb, 0.04, 0.96); a *= 1.0 - smoothstep(0.2, 0.4, max(c.r, q.r) - max(max(c.g, q.g), max(c.b, q.b))) * 0.97; // red cloth says nothing about the wall beside it
         gl_FragColor = vec4(clamp(log(q * (1.0 - c) / (c * (1.0 - q))), -1.6, 1.6) * a, a); }`,
       { tDiffuse: { value: null }, tPaint: { value: this.paint.texture }, tDepth: { value: this.source.rt.depthTexture }, ...dayBack.uniforms });
     this.mix = raw(/* glsl */ `precision highp float; precision highp sampler2DShadow;

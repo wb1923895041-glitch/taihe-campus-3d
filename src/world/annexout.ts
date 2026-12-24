@@ -33,9 +33,11 @@ export function rotundaWalls(b: To) {
   const M = bmats(), { x, z, R } = ROTUNDA, door = rotundaDoor(), bands = [0, 1, 2, 3].map(rotundaGlass), c = mat4(x, 0, z);
   skin(b, x, z, R, 0, 13.2, [...bands, door], M.tileWhite, 1); b.add(new THREE.CylinderGeometry(R, R, 0.02, 40, 1, false, -Q, Math.PI), M.tileWhite, mat4(x, 13.19, z));
   bands.forEach((g, f) => glazing(b, x, z, R + 0.03, g, 9, f, [0.275, 0.825], Math.round(R * 29) / 10, f ? undefined : door));
-  for (const s of [-1, 1]) { b.add(bent(R - 0.09, R + 0.05, s * door[1], s * (door[1] + 0.02), 0.6, door[3]), M.darkRail, c, { cast: false }); // frame and two leaves standing open into the hall
-    b.add(new THREE.BoxGeometry(0.04, 2.02, 0.84), M.darkRail, c.clone().multiply(mat4(s * (ROTUNDA.door - 0.03), 0.6 + 1.02, R - 0.62)), { cast: false }); }
-  b.add(bent(R - 0.09, R + 0.05, door[0], door[1], door[3] - 0.07, door[3]), M.darkRail, c, { cast: false }); b.add(bent(0.4, R + 0.3, -0.24, 0.24, 0.45, 0.592), M.granite, c, { uv: 'box', uvScale: 2.4 });
+  for (const s of [-1, 1]) { b.add(bent(R - 0.09, R + 0.05, s * door[1], s * (door[1] + 0.02), 0.6, door[3]), M.steel, c, { cast: false }); // frame and two leaves standing open into the hall
+    // aluminium frame of the leaf, its pane is with the room behind
+    for (const [y0, y1, z0, z1] of [[0.6, 2.62, 0, 0.07], [0.6, 2.62, 0.77, 0.84], [0.6, 0.84, 0.07, 0.77], [2.54, 2.62, 0.07, 0.77], [1.55, 1.6, 0.07, 0.77]]) b.add(new THREE.BoxGeometry(0.045, y1 - y0, z1 - z0), M.steel, c.clone().multiply(mat4(s * (ROTUNDA.door - 0.03), (y0 + y1) / 2, R - 1.04 + (z0 + z1) / 2)), { cast: false });
+    b.add(new THREE.BoxGeometry(0.11, 0.5, 0.025), M.steel, c.clone().multiply(mat4(s * (ROTUNDA.door - 0.03), 1.6, R - 0.95)), { cast: false }); }
+  b.add(bent(R - 0.09, R + 0.05, door[0], door[1], door[3] - 0.07, door[3]), M.steel, c, { cast: false }); b.add(bent(0.4, R + 0.3, -0.24, 0.24, 0.45, 0.592), M.granite, c, { uv: 'box', uvScale: 2.4 });
 }
 
 /** 科技楼: the stair bay */
@@ -48,7 +50,6 @@ export function bayWalls(b: To) {
 
 /** 南排楼（东）: an open spiral stair of five storeys between white curved parapets, a landing at the house on every storey */
 export function stairTower(b: To, levels: number[], H: number) {
-  pictured.push({ x: TOWER.x + 0.6, z: TOWER.z, w: 2 * TOWER.R + 2, h: H + 2.5, d: 2 * TOWER.R + 0.3 });
   const M = bmats(), T = TOWER, c = mat4(T.x, 0, T.z), end = T.from + T.sweep, box = { uv: 'box', uvScale: 1 }, meet = Math.PI - Math.asin(T.side / T.r), put = (g: THREE.BufferGeometry, m = M.tileWhite, o: any = box) => b.add(g, m, c, o), brick = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, m = M.tileWhite) => b.add(new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0), m, c.clone().multiply(mat4((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2)), box);
   put(new THREE.CylinderGeometry(T.post, T.post, H + 2, 24).translate(0, (H + 2) / 2, 0)); put(new THREE.CylinderGeometry(T.R + 0.3, T.R + 0.3, 0.35, 48).translate(0, H + 2, 0));
   put(new THREE.CylinderGeometry(T.R, T.R, 0.6, 48).translate(0, 0.3, 0), M.concrete); brick(-T.side, 0, -T.R, T.side, 0.598, -1.4, M.concrete);
