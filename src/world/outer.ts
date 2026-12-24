@@ -111,7 +111,7 @@ function veranda(b: Batch) {
 
 /** The shed, the vaulted lean-to at its east end, and the yard before it. */
 function southYard(b0: Batch) {
-  building(b0, shedSpec, YARD); const b = framed(b0, YARD), M = bmats(), { w, d } = shedSpec, H = STYLES.shed.floor + 0.5, sheet = tin(0xc4c1b2);
+  building(b0, shedSpec, YARD); const b = framed(b0, YARD), M = bmats(), { w, d } = shedSpec, H = STYLES.shed.floor + 0.5, sheet = tin(0x9b9f9f);
   gable(b, sheet, 0, H, 0, w + 0.9, d + 1, 1.75, wallMat('shed'), 0.45);
   b.add(new THREE.BoxGeometry(0.08, 1.05, 6.4), M.redSign, mat4(-w / 2 - 0.2, H - 0.75, 0), { cast: false }); // red board on the west gable; what is written on it cannot be read
   const poly = std({ color: 0x9fcbe0, roughness: 0.25, metalness: 0.1, transparent: true, opacity: 0.75, side: THREE.DoubleSide, snow: 0.6 }), x0 = w / 2 + 0.7, len = 13.4, W = 6.6, ang = 1.0, r = W / 2 / Math.sin(ang), cy = 2.9 - r * Math.cos(ang);

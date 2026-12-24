@@ -70,8 +70,8 @@ export const rustySheet: Patch = (sh) => after(sh, `
 export const oldFelt: Patch = (sh) => after(sh, `
     if (vSnowN.y > 0.5) { vec2 q = vSnowP.xz; float s = q.y, w = fwidth(s), n = agF(q * 0.23), m = agF(q * 0.9 + 4.0), h = snowHash(vec2(floor(s), floor(q.x / 9.0 + 0.37 * floor(s))));
       diffuseColor.rgb *= (0.62 + 0.62 * n) * (0.96 + 0.08 * h);
-      float pond = smoothstep(0.56, 0.62, agF(q * 0.17 + 40.0)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.30, 0.285, 0.25) * (0.6 + 0.6 * m), 0.55 * pond);
-      diffuseColor.rgb *= 1.0 + 0.30 * smoothstep(0.03, 0.0, abs(agF(q * 0.17 + 40.0) - 0.57)); /* the rim a puddle leaves */
+      float po = agF(q * 0.17 + 40.0) + 0.08 * (m - 0.5), pond = smoothstep(0.60, 0.72, po); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.30, 0.285, 0.25) * (0.6 + 0.6 * m), 0.42 * pond);
+      diffuseColor.rgb *= 1.0 + 0.16 * smoothstep(0.03, 0.0, abs(po - 0.61)); /* the rim a puddle leaves */
       diffuseColor.rgb *= 1.0 - 0.16 * (1.0 - smoothstep(0.012, 0.03 + w, abs(fract(s) - 0.5)));
       vec2 pc = floor(q / vec2(3.1, 2.3)); if (snowHash(pc + 5.0) > 0.93) { vec2 f = abs(fract(q / vec2(3.1, 2.3)) - 0.5); if (max(f.x, f.y) < 0.34) diffuseColor.rgb = mix(diffuseColor.rgb, snowHash(pc) > 0.5 ? vec3(0.055) : vec3(0.36, 0.37, 0.38), 0.75); }
     }`);
@@ -90,7 +90,7 @@ export const castYard: Patch = (sh) => {
       if (h2 > 0.90) diffuseColor.rgb *= 0.80; /* a bay cast anew */
       float wob = (snowNoise(q * 1.3) - 0.5) * 0.06, j = min(e.x, e.y) + wob, gap = 0.018 + 0.05 * smoothstep(0.5, 0.8, snowNoise(q * 0.31 + 3.0)); diffuseColor.rgb *= 1.0 - 0.62 * (1.0 - smoothstep(gap, gap + 0.02 + px, j)) * min(1.0, 0.06 / max(px, 0.02));
       float cr = abs(agF(q * 0.21 + (vec2(snowNoise(q * 1.7), snowNoise(q * 1.7 + 8.0)) - 0.5) * 0.10 + h * 40.0) - 0.5), crack = (1.0 - smoothstep(0.0008, 0.0022 + px * 0.10, cr)) * smoothstep(0.45, 0.62, snowNoise(q * 0.12 + 27.0)) * min(1.0, 0.04 / max(px, 0.02)); diffuseColor.rgb *= 1.0 - 0.6 * crack;
-      float st = agF(q * vec2(0.20, 0.34) + 61.0) + 0.10 * (fine - 0.5), stain = smoothstep(0.655, 0.675, st); diffuseColor.rgb *= 1.0 - 0.36 * stain * (0.7 + 0.3 * mid);
+      float st = agF(q * vec2(0.20, 0.34) + 61.0) + 0.10 * (fine - 0.5), stain = smoothstep(0.69, 0.71, st); diffuseColor.rgb *= 1.0 - 0.34 * stain * (0.7 + 0.3 * mid);
       diffuseColor.rgb *= 1.0 - 0.14 * smoothstep(0.55, 0.75, agF(q * 0.7 + 90.0));
     }`);
 };

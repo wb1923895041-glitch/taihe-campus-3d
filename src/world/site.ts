@@ -69,7 +69,7 @@ export function buildSite(root: THREE.Group, season: () => string) {
   const paveWarm = patch(std({ map: T.paving('warm').map, normalMap: T.paving('warm').normal, roughness: 0.74 }), 'slabs', laidSlabs);
   const paveDark = patch(std({ map: T.paving('grey').map, normalMap: T.paving('grey').normal, color: 0x9a9a98, roughness: 0.7 }), 'slabs', laidSlabs);
   const sidewalk = patch(std({ map: T.paving('grey').map, normalMap: T.paving('grey').normal, color: 0xc7c2b8, roughness: 0.8 }), 'slabs', laidSlabs);
-  const cast = patch(std({ map: T.concrete().map, normalMap: T.concrete().normal, color: 0xe2dacb, roughness: 0.9 }), 'cast', castYard); // old yards and lanes: beige concrete in every aerial photograph
+  const cast = patch(std({ map: T.concrete().map, normalMap: T.concrete().normal, color: 0xbdb6a9, roughness: 0.9 }), 'cast', castYard); // old yards and lanes: beige concrete in every aerial photograph
   const curb = std({ color: 0xb9b6ae, roughness: 0.7, map: T.concrete().map });
   const paint = std({ color: 0xe9e6da, roughness: 0.6 });
   const yellow = std({ color: 0xe0b42a, roughness: 0.6 });
@@ -149,7 +149,8 @@ export function buildSite(root: THREE.Group, season: () => string) {
   flat(b, toShape([[152, 260], [222, 260], [222, 271], [152, 271.5]]), cast, 0.05, 4);           // 综合楼 forecourt
   flat(b, toShape([[221, 256.5], [372, 256.5], [372, 267], [221, 270]]), cast, 0.05, 4);         // north lane
   flat(b, toShape([[219, 270], [223.5, 270], [223.5, 327], [219, 327]]), paveGrey, 0.05, 2.4);         // walk west of 科技楼
-  flat(b, toShape([[226, 353], [358, 362], [349, 434], [222.5, 423]]), paveGrey, 0.036, 2.4);            // around the new block
+  flat(b, toShape([[226, 353], [358, 362], [349, 434], [222.5, 423]]), cast, 0.05, 4);            // around the new block
+  flat(b, toShape([[330, 268], [395, 268], [394, 325], [364, 346], [330, 350]]), cast, 0, 4);              // open ground between the teaching block and the east street
   flat(b, toShape([[131, 392], [212, 397], [212, 414], [128, 409]]), cast, 0.045, 4);            // south yard
   flat(b, toShape([[54, 312], [84, 312], [81, 326], [81, 336], [88, 362], [54, 363]]), paveWarm, 0.045, 2.4); // terrace inside the west gate
 

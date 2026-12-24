@@ -58,8 +58,9 @@ function pipes(b: Batch, F: THREE.Matrix4, k: number, H: number) {
 }
 function condenser(b: Batch, F: THREE.Matrix4, k: number, y: number) {
   const M = bmats();
-  b.add(new THREE.BoxGeometry(0.8, 0.56, 0.3), M.acUnit, at(F, k, y, 0.24));
+  b.add(new THREE.BoxGeometry(0.8, 0.56, 0.3), M.acOld[Math.floor(Math.abs(Math.sin(k * 17.3 + y * 5.1)) * 2.99)], at(F, k, y, 0.24));
   b.add(new THREE.CylinderGeometry(0.21, 0.21, 0.02, 24).rotateX(Math.PI / 2), M.acGrille, at(F, k - 0.12, y, 0.4), { cast: false });
+  { const g = new THREE.PlaneGeometry(0.75, 1.5), u = g.attributes.uv, v = Math.floor(Math.abs(Math.sin(k * 7.7 + y)) * 3.99); for (let e = 0; e < 4; e++) u.setX(e, (v + u.getX(e)) / 4); b.add(g, M.drip, at(F, k, y - 1.05, 0.008), { cast: false }); }
   for (let i = 0; i < 6; i++) b.add(new THREE.TorusGeometry(0.035 + i * 0.034, 0.004, 4, 24), M.pipe, at(F, k - 0.12, y, 0.412), { cast: false });
   for (const e of [-0.3, 0.3]) b.add(new THREE.BoxGeometry(0.04, 0.04, 0.42), M.darkRail, at(F, k + e, y - 0.3, 0.2), { cast: false });
   b.add(new THREE.CylinderGeometry(0.018, 0.018, 1.1, 6), M.pipe, at(F, k + 0.44, y + 0.35, 0.04), { cast: false });
@@ -237,7 +238,7 @@ function northWing(b: Batch) {
   for (let i = 0; i <= 10; i++) b.add(new THREE.BoxGeometry(0.42, H, 0.5), plaster(GREY_DARK), at(FO, -L / 2 + (i * L) / 10, H / 2, 0.08), { uv: 'box', uvScale: 2.4 });
   // rear and roof
   const FN = plane('n', cxs, zN), rear = grid(L, 3.3, 1.8, 1.55, 0.95, 0, 6);
-  wall(b, FN, L, 0, H + 1.2, rear, plaster(GREY)); rear.forEach(h => { slider(b, FN, h, 'plaza'); if (h.y > FH && rand() < 0.14) condenser(b, FN, h.k + 1.5, h.y); }); courses(b, FN, L, [1, 2, 3, 4, 5, 6].map(f => f * FH + 0.35));
+  wall(b, FN, L, 0, H + 1.2, rear, plaster(GREY)); rear.forEach(h => { slider(b, FN, h, 'plaza'); if (h.y > FH) { const q = rand(), v = Math.abs(Math.sin(h.k * 91.7 + h.y * 37.3)); if (q < 0.72) condenser(b, FN, h.k + (v < 0.75 ? 1.5 : -1.5) + (v - 0.5) * 0.3, h.y + (q * 13 % 1 - 0.35) * 1.1); } }); // the lane side is full of them courses(b, FN, L, [1, 2, 3, 4, 5, 6].map(f => f * FH + 0.35));
   core('wing', L, H - 0.2, zC - zN - 1.4, mat4(wx(cxs), H / 2, wz((zN + zC) / 2)));
   addHull({ id: 'wing', name: '教学楼北翼', use: 'wing', x: wx((x0 + x1) / 2), z: wz((zN + zT) / 2), ry: 0, w: x1 - x0, d: zT - zN, floors: 6, fh: FH, g: 0.54, t: TH, holes: { ...noHoles(), n: [...rear, ...[-28.75, 28.75].flatMap(c => grid(7.5, 3.6, 1.8, 1.55, 0.95, 0, 6).map(h => ({ ...h, k: h.k + c })))], s: [...inner, ...doors].map(h => ({ ...h, k: h.k + cxs - (x0 + x1) / 2 })) }, grade: '高三' });
   b.add(new THREE.BoxGeometry(L, 0.14, zO - zN - 0.3), M.roofMembrane, mat4(wx(cxs), H + 0.25, wz((zN + zO) / 2)), { uv: 'box', uvScale: 4 });
@@ -306,7 +307,7 @@ function scienceEast(b: Batch) {
   addHull({ id: 'kejiE', name: '科技楼（东）', use: 'lab', x: wx(258), z: wz(304), ry: 0, w: 16, d: 42, floors: 5, fh: FH, g: 0.46, t: TH, holes: hs, rooms: 'e', steps: false, halls: [{ side: 'w', k: 18.8 }, { side: 'w', k: 8.46, f: 4 }] }); // the stair bay on the south side, the way up to the observatory
   const M = bmats(), dx = wx(255), dz = wz(311), y = 5 * FH + 0.2;
   b.add(new THREE.CylinderGeometry(4.6, 4.6, 3.2, 48, 1, true), plaster(GREY_LIGHT), mat4(dx, y + 1.6, dz), { uv: 'box', uvScale: 2.4 });
-  const skin = std({ color: 0xb9bdc0, roughness: 0.34, metalness: 0.9, envMapIntensity: 1.2 });
+  const skin = std({ color: 0xb4b8bb, roughness: 0.5, metalness: 0.35, envMapIntensity: 1.2 });
   b.add(new THREE.CylinderGeometry(4.75, 4.75, 0.9, 64, 1, true), skin, mat4(dx, y + 3.6, dz)); b.add(new THREE.SphereGeometry(4.7, 72, 28, 0, Math.PI * 2, 0, Math.PI / 2), skin, mat4(dx, y + 4.0, dz));
   for (let i = 0; i < 36; i++) b.add(new THREE.TorusGeometry(4.71, 0.045, 5, 20, Math.PI / 2), skin, mat4(dx, y + 4.0, dz, (i / 36) * Math.PI * 2), { cast: false });
   for (const e of [-0.6, 0.6]) b.add(new THREE.TorusGeometry(4.78, 0.07, 6, 28, Math.PI * 0.62).rotateY(-Math.PI / 2).translate(e, 0, 0), M.steel, mat4(dx, y + 4.0, dz), { cast: false });

@@ -21,7 +21,7 @@ export const STYLES: Record<string, FacadeStyle> = {
   neo: { wall: [156, 158, 156], band: [140, 142, 140], glass: [40, 54, 64], frame: '#55595c', bay: 3.6, floor: 3.9, winW: 0.66, winH: 0.66, sill: 0.16, mullions: 3, pier: [146, 148, 146] },
   white: { wall: [222, 222, 216], band: [200, 202, 200], glass: [56, 92, 120], frame: '#f4f4f2', bay: 3.4, floor: 3.3, winW: 0.56, winH: 0.58, sill: 0.24, mullions: 2, ac: true },
   /* south row, 2021 drone picture: white strip tiles, long bands of dark blue glass between narrow piers */
-  strip: { wall: [204, 205, 204], band: [198, 199, 198], glass: [36, 56, 84], frame: '#aeb6bd', bay: 3.4, floor: 3.3, winW: 0.9, winH: 0.5, sill: 0.3, mullions: 4, ac: true },
+  strip: { wall: [194, 195, 194], band: [188, 189, 188], glass: [36, 56, 84], frame: '#aeb6bd', bay: 3.4, floor: 3.3, winW: 0.9, winH: 0.5, sill: 0.3, mullions: 4, ac: true },
   canteen: { wall: [226, 226, 222], glass: [52, 84, 104], frame: '#d8dadc', bay: 4.8, floor: 4.6, winW: 0.8, winH: 0.66, sill: 0.15, mullions: 4 },
   curtain: { wall: [70, 96, 120], glass: [44, 82, 118], frame: '#b8c2ca', bay: 3.0, floor: 3.7, winW: 1, winH: 1, sill: 0, curtain: true },
   cityA: { wall: [204, 200, 190], band: [186, 182, 172], glass: [70, 90, 104], frame: '#f4f4f2', bay: 3.3, floor: 3.0, winW: 0.56, winH: 0.55, sill: 0.25, mullions: 2, ac: true },
@@ -49,7 +49,7 @@ export function facadeMat(key: string, nightStrength = 2.4) {
 
 /* ---- realistic campus facades: recessed windows in a solid wall of piers and spandrels ---- */
 /** Blocks that the photographs show as smooth painted render rather than tile. */
-const PAINTED: Record<string, number> = { tGrey: 0x757475, domeGrey: 0x86868b, mess: 0x707b99, zhGrey: 0x777a83, lilac: 0x9092a6 };
+const PAINTED: Record<string, number> = { tGrey: 0x757475, domeGrey: 0x86868b, mess: 0x737a90, zhGrey: 0x77787e, lilac: 0x9092a6 };
 const wallCache = new Map<string, THREE.MeshStandardMaterial>();
 export function wallMat(key: string) {
   let m = wallCache.get(key);
@@ -230,7 +230,7 @@ function mk() {
   const clad = (rgb: number[]) => { const t = T.stoneClad(rgb); return patch(std({ map: t.map, normalMap: t.normal, roughness: 0.82 }), 'veil', veiledStone); };
   return {
     tileCream: ft([226, 214, 186]),
-    tileWhite: ft([214, 212, 206]),
+    tileWhite: ft([192, 192, 188]),
     tileRed: ft([168, 70, 52]),
     tileGrey: ft([170, 172, 172]),
     tileDark: ft([96, 100, 104]),
@@ -255,11 +255,11 @@ function mk() {
     acGrille: std({ color: 0x2c2f31, roughness: 0.7, metalness: 0.3 }),
     tank: std({ color: 0xcfd3d6, roughness: 0.4, metalness: 0.7 }),
     solar: std({ color: 0x1b2a4a, roughness: 0.15, metalness: 0.6, snow: 0.9 }),
-    blueRoof: patch(std({ color: 0x3a78b0, roughness: 0.55, metalness: 0.1 }), 'sheet', fadedSheet),
+    blueRoof: patch(std({ color: 0x33709f, roughness: 0.55, metalness: 0.1 }), 'sheet', fadedSheet),
     rustRoof: patch(std({ color: 0xb9b6ae, roughness: 0.8, metalness: 0.05 }), 'rust', rustySheet),
     greenRoof: patch(std({ color: 0x2d5f50, roughness: 0.6, metalness: 0.1 }), 'sheet', fadedSheet),
     greyRoof: patch(std({ map: T.roofTiles('grey').map, normalMap: T.roofTiles('grey').normal, roughness: 0.8 }), 'glaze', agedGlaze),
-    redSign: patch(std({ color: 0x74241d, roughness: 0.72, snow: 0 }), 'wall', weatherWall),
+    redSign: patch(std({ color: 0x64231d, roughness: 0.72, snow: 0 }), 'wall', weatherWall),
     blueSign: std({ color: 0x1d4f9a, roughness: 0.5, snow: 0 }),
     banner: new Map<string, THREE.Material>(),
   };
@@ -609,7 +609,11 @@ export function tower(b: Batch, x: number, z: number, w: number, d: number, floo
 /** Balconies, AC units, solar water heaters and a stair hut on a plain box building. */
 let _bg: THREE.MeshStandardMaterial | undefined;
 /** Enclosed balconies of the neighbouring flats: pale reflective glass with curtains behind, not black. */
-const balconyGlass = () => (_bg ??= std({ color: 0x8d9a9c, roughness: 0.22, metalness: 0.1, snow: 0 }));
+const balconyGlass = () => (_bg ??= patch(std({ color: 0x46586c, roughness: 0.2, metalness: 0.1, snow: 0 }), 'balcony', sh => { // closed-in balconies: white bars, every pane a little different, washing and curtains behind some
+  sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+    { float al = (abs(vSnowN.x) > abs(vSnowN.z) ? vSnowP.z : vSnowP.x) / 0.78, y = vSnowP.y / 3.0, w = fwidth(al), v = fwidth(y); vec2 id = vec2(floor(al), floor(y)); float h = snowHash(id), g = snowHash(vec2(floor(al / 3.0), id.y) + 5.0), fy = fract(y);
+      diffuseColor.rgb *= 0.55 + 0.9 * h; if (g > 0.6) diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.34, 0.33, 0.30), vec3(0.20, 0.26, 0.36), step(0.82, g)), 0.65);
+      float bar = max(1.0 - smoothstep(0.035, 0.035 + w, min(fract(al), 1.0 - fract(al))), 1.0 - smoothstep(0.010, 0.010 + v, abs(fy - 0.74))); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.63, 0.63), bar * min(1.0, 0.07 / max(w, 0.05))); }`); }));
 
 export function towerDetail(b: Batch, x: number, z: number, w: number, d: number, floors: number, fh: number, resi: boolean, ry = 0) {
   const M = bmats(), H = floors * fh, F = mat4(x, 0, z, ry);
