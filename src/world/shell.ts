@@ -62,10 +62,11 @@ export class Shell {
   parts(list: Part[], s: Surf = 'plain', all: Record<string, THREE.BufferGeometry> = shapes()) {
     const o = this.buf(s), M = new THREE.Matrix4(), W = new THREE.Matrix4(), N = new THREE.Matrix3(), R = new THREE.Vector3(), I = new THREE.Matrix3();
     for (const [k, x, y, z, a, b, d, ry, col] of list) {
-      const g = all[k], P = g.attributes.position.array, Q = g.attributes.normal.array, U = g.attributes.uv.array, c = P.length / 3; o.room(c); M.makeRotationY(ry).scale(_v.set(a, b, d)).setPosition(x, y, z); const m = M.elements, w = W.multiplyMatrices(this.c.m, M).elements, n = N.getNormalMatrix(W).elements; I.getNormalMatrix(M); _c.setHex(col);
+      const g = all[k], P = g.attributes.position.array, Q = g.attributes.normal.array, U = g.attributes.uv.array, c = P.length / 3; o.room(c); const real = !!this.shade && COLOURED.has(s) && s !== 'glow' && (k as string) !== 'rod'; M.makeRotationY(ry).scale(_v.set(a, b, d)).setPosition(x, y, z); const m = M.elements, w = W.multiplyMatrices(this.c.m, M).elements, n = N.getNormalMatrix(W).elements; I.getNormalMatrix(M); _c.setHex(col);
       for (let j = 0; j < c; j++) {
         const i = o.n++, t = i * 3, px = P[j * 3], py = P[j * 3 + 1], pz = P[j * 3 + 2], qx = Q[j * 3], qy = Q[j * 3 + 1], qz = Q[j * 3 + 2], nx = n[0] * qx + n[3] * qy + n[6] * qz, ny = n[1] * qx + n[4] * qy + n[7] * qz, nz = n[2] * qx + n[5] * qy + n[8] * qz, l = 1 / (Math.sqrt(nx * nx + ny * ny + nz * nz) || 1);
         o.pos[t] = w[0] * px + w[4] * py + w[8] * pz + w[12]; o.pos[t + 1] = w[1] * px + w[5] * py + w[9] * pz + w[13]; o.pos[t + 2] = w[2] * px + w[6] * py + w[10] * pz + w[14]; o.nor[t] = nx * l; o.nor[t + 1] = ny * l; o.nor[t + 2] = nz * l; o.uv[i * 2] = U[j * 2]; o.uv[i * 2 + 1] = U[j * 2 + 1];
+        if (real) { const f = (j - j % 3) * 3, sum = (e: number) => Math.abs(Q[f + e] + Q[f + e + 3] + Q[f + e + 6]), u = sum(0), v = sum(1), e = sum(2), X = px * a, Y = py * b, Z = pz * d; o.uv[i * 2] = v > u && v > e || e >= u ? X : Z; o.uv[i * 2 + 1] = v > u && v > e ? Z : Y; } // woven cloth and grain in their true size
         o.kit[t] = m[0] * px + m[4] * py + m[8] * pz + m[12]; o.kit[t + 1] = m[1] * px + m[5] * py + m[9] * pz + m[13]; o.kit[t + 2] = m[2] * px + m[6] * py + m[10] * pz + m[14]; if (this.shade) R.set(qx, qy, qz).applyMatrix3(I).normalize(); o.tail(i, this.shade?.(o.kit[t], o.kit[t + 1], o.kit[t + 2], R.x, R.y, R.z) ?? this.lit, this.cs, this.sn);
       }
     }

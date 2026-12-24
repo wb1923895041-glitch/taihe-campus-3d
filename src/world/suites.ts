@@ -76,7 +76,7 @@ export function rake(c: Cell, x: number, z: number) {
 /* ------------------------------ furniture ------------------------------ */
 /** what a thing is made of: painted or plastic, veneer, cloth, brushed steel, polished stone, a lit face */
 export type Stuff = 'plain' | 'oak' | 'cloth' | 'steel' | 'stone' | 'glow';
-export type Form = 'rod' | 'disc' | 'pad' | 'ball' | 'fold' | 'leaf';
+export type Form = 'rod' | 'disc' | 'round' | 'pad' | 'ball' | 'fold' | 'leaf';
 export type Box = [Stuff, number, number, number, number, number, number, number];
 /** a round or soft thing: its middle, half sizes and turn about y */
 export type Bit = [Stuff, Form, number, number, number, number, number, number, number, number];
@@ -103,6 +103,11 @@ class Outfit {
   free(w: 'W' | 'C' | 'A' | 'B', a: number, b: number, tall = false) { return this.c.gaps[w].every(g => (!tall && g.y0 > 0.7) || g.b < a - 0.12 || g.a > b + 0.12); }
   lamp(x: number, z: number, hx = 0.6, hz = 0.15, y = this.c.H - 0.05) { this.lamps.push([x, z, hx, hz, y]); }
 
+  /** somebody may eat here: a seat looking along `to`, and before it a steel tray with rice and two dishes */
+  meal(x: number, z: number, to: number, y: number, reach = 0.42) {
+    if (this.rnd() > 0.15) return; this.seats.push([x, z, to]); const u = x + Math.sin(to) * reach, v = z + Math.cos(to) * reach, a = Math.abs(Math.sin(to)) > 0.7; this.put('steel', u, y, v, a ? 0.27 : 0.38, 0.018, a ? 0.38 : 0.27, 0xd3d8d9);
+    for (const [k, col] of [[-1, 0xf2efe4], [0, 0x6f8f3a], [1, 0xb5622f]]) { const p = u + (a ? 0 : k * 0.115), q = v + (a ? k * 0.115 : 0); this.bit('plain', 'ball', p, y + 0.02, q, 0.05, k < 0 ? 0.035 : 0.02, 0.05, col); } this.put('oak', u + (a ? 0 : 0.2), y + 0.019, v + (a ? 0.2 : 0), a ? 0.23 : 0.012, 0.008, a ? 0.012 : 0.23, 0xc9a36c);
+  }
   plant(x: number, z: number, k = 1) {
     this.bit('plain', 'disc', x, 0.17 * k, z, 0.18 * k, 0.17 * k, 0.18 * k, 0xd9d4c8); this.bit('plain', 'disc', x, 0.33 * k, z, 0.155 * k, 0.012, 0.155 * k, 0x3a2b20);
     for (let i = 0; i < 20; i++) { const l = i % 3, r = (0.44 - l * 0.05 + this.rnd() * 0.1) * k; this.bit('plain', 'leaf', x, (0.42 + l * 0.2 + this.rnd() * 0.08) * k, z, r, r * [0.8, 1.2, 1.6][l], r, this.pick([GREEN, 0x2f5a2c, 0x4a7a3c]), i * 2.4 + x); }
@@ -124,7 +129,7 @@ class Outfit {
   }
   /** screen, keyboard, mouse, papers and a cup; the user sits on the side `e` (+1: toward +z) of the desk */
   work(x: number, z: number, e: number, y = 0.75) {
-    this.put('plain', x, y + 0.13, z - e * 0.18, 0.54, 0.32, 0.028, 0x1b1e20); this.put('glow', x, y + 0.145, z - e * 0.18 + e * 0.0145, 0.51, 0.29, 0.002, 0x24384a); this.put('plain', x, y, z - e * 0.2, 0.05, 0.16, 0.03, DARK); this.put('plain', x, y, z - e * 0.19, 0.2, 0.012, 0.15, DARK);
+    this.put('plain', x, y + 0.13, z - e * 0.18, 0.54, 0.32, 0.028, 0x1b1e20); this.put('glow', x, y + 0.145, z - e * 0.18 + e * 0.0145, 0.51, 0.29, 0.002, this.pick([0x1c2f44, 0x23413c, 0x101316, 0x2a3350])); if (this.rnd() < 0.7) { const s = z - e * 0.18 + e * 0.0165, u = x + (this.rnd() - 0.5) * 0.14; this.put('glow', u, y + 0.17, s, 0.33, 0.24, 0.002, 0xb9bfc4); this.put('glow', u, y + 0.395, s + e * 0.001, 0.33, 0.015, 0.002, 0x2f5f9a); for (let i = 0; i < 6; i++) { const w = 0.1 + this.rnd() * 0.17; this.put('glow', u - 0.14 + w / 2, y + 0.36 - i * 0.03, s + e * 0.001, w, 0.007, 0.002, 0x5b6268); } } this.put('plain', x, y, z - e * 0.2, 0.05, 0.16, 0.03, DARK); this.put('plain', x, y, z - e * 0.19, 0.2, 0.012, 0.15, DARK);
     this.put('plain', x - 0.04, y, z + e * 0.13, 0.42, 0.018, 0.13, this.pick([0x25282a, 0xd8d9d4])); this.bit('plain', 'pad', x + e * 0.27, y + 0.014, z + e * 0.13, 0.03, 0.014, 0.05, DARK);
     for (let i = 0, h = y; i < 1 + this.rnd() * 5; i++) { const t = 0.008 + this.rnd() * 0.026; this.put('plain', x - 0.52 + this.rnd() * 0.03, h, z + this.rnd() * 0.05, 0.21, t, 0.29, this.pick([PAPER, PAPER, 0x37598c, 0x9a3a32, 0xd3c49c])); h += t; }
     if (this.rnd() < 0.7) this.bit('plain', 'disc', x + 0.46, y + 0.05, z - 0.05, 0.036, 0.05, 0.036, this.pick([WHITE, 0x3a5f94, 0xc7a06a, 0x55735c]));
@@ -153,22 +158,22 @@ class Outfit {
 /** four stools on one frame round a table; both ends stay open so that one gets in */
 function set4(o: Outfit, x: number, z: number, top: number, seat: number) {
   o.put('plain', x, 0.725, z, 1.2, 0.03, 0.6, top); o.put('steel', x, 0.7, z, 1.21, 0.026, 0.61, STEEL);
-  for (const e of [-0.36, 0.36]) { o.put('steel', x + e, 0.03, z, 0.05, 0.67, 0.05, STEEL); o.put('steel', x + e, 0, z, 0.06, 0.03, 1.1, STEEL); o.put('steel', x + e, 0.27, z, 0.04, 0.04, 1.02, STEEL); for (const s of [-1, 1]) { const zs = z + s * 0.56; o.rod(x + e, zs, 0.03, 0.42, 0.022); o.bit('plain', 'disc', x + e, 0.435, zs, 0.155, 0.018, 0.155, seat); o.seats.push([x + e, zs, s > 0 ? Math.PI : 0]); } }
+  for (const e of [-0.36, 0.36]) { o.put('steel', x + e, 0.03, z, 0.05, 0.67, 0.05, STEEL); o.put('steel', x + e, 0, z, 0.06, 0.03, 1.1, STEEL); o.put('steel', x + e, 0.27, z, 0.04, 0.04, 1.02, STEEL); for (const s of [-1, 1]) { const zs = z + s * 0.56; o.rod(x + e, zs, 0.03, 0.42, 0.022); o.bit('plain', 'disc', x + e, 0.435, zs, 0.155, 0.018, 0.155, seat); o.meal(x + e, zs, s > 0 ? Math.PI : 0, 0.755, 0.41); } }
   o.solid(x - 0.6, z - 0.72, x + 0.6, z + 0.72, 0.75);
 }
 function booth(o: Outfit, x: number, z: number, seat: number) { // two padded benches back to back with their neighbours
   o.box('oak', x - 0.36, 0.72, z - 0.6, x + 0.36, 0.75, z + 0.6, 0xc49a69); o.rod(x, z, 0.02, 0.72, 0.04); o.bit('steel', 'disc', x, 0.015, z, 0.26, 0.015, 0.26, STEEL);
-  for (const e of [-1, 1]) { o.put('oak', x + e * 0.68, 0, z, 0.4, 0.34, 1.16, WALNUT); o.bit('cloth', 'pad', x + e * 0.67, 0.4, z, 0.215, 0.06, 0.58, seat); o.bit('cloth', 'pad', x + e * 0.9, 0.74, z, 0.045, 0.3, 0.58, seat); for (const q of [-0.3, 0.3]) o.seats.push([x + e * 0.66, z + q, e > 0 ? -Math.PI / 2 : Math.PI / 2]); }
+  for (const e of [-1, 1]) { o.put('oak', x + e * 0.68, 0, z, 0.4, 0.34, 1.16, WALNUT); o.bit('cloth', 'pad', x + e * 0.67, 0.4, z, 0.215, 0.06, 0.58, seat); o.bit('cloth', 'pad', x + e * 0.9, 0.74, z, 0.045, 0.3, 0.58, seat); for (const q of [-0.3, 0.3]) o.meal(x + e * 0.66, z + q, e > 0 ? -Math.PI / 2 : Math.PI / 2, 0.75, 0.47); }
   o.solid(x - 0.95, z - 0.6, x + 0.95, z + 0.6, 1.05);
 }
 function round8(o: Outfit, x: number, z: number, cloth: number) {
-  o.bit('oak', 'disc', x, 0.735, z, 0.78, 0.016, 0.78, 0xa9784a); o.bit('steel', 'disc', x, 0.77, z, 0.38, 0.012, 0.38, 0xcfd8d9); o.rod(x, z, 0.03, 0.72, 0.06); o.bit('steel', 'disc', x, 0.02, z, 0.34, 0.02, 0.34, STEEL);
-  for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3 + 0.3, u = x + Math.sin(a) * 1.02, v = z + Math.cos(a) * 1.02; o.bit('cloth', 'pad', u, 0.44, v, 0.21, 0.04, 0.21, cloth, a); o.bit('cloth', 'pad', u + Math.sin(a) * 0.21, 0.74, v + Math.cos(a) * 0.21, 0.2, 0.22, 0.03, cloth, a); for (const [p, q] of [[-0.17, -0.17], [0.17, -0.17], [-0.17, 0.17], [0.17, 0.17]]) o.put('oak', u + p, 0, v + q, 0.03, 0.41, 0.03, WALNUT); o.seats.push([u, v, a + Math.PI]); }
+  o.bit('oak', 'round', x, 0.735, z, 0.78, 0.016, 0.78, 0xa9784a); o.bit('steel', 'round', x, 0.77, z, 0.38, 0.012, 0.38, 0xcfd8d9); o.rod(x, z, 0.03, 0.72, 0.06); o.bit('steel', 'disc', x, 0.02, z, 0.34, 0.02, 0.34, STEEL);
+  for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3 + 0.3, u = x + Math.sin(a) * 1.02, v = z + Math.cos(a) * 1.02; o.bit('cloth', 'pad', u, 0.44, v, 0.21, 0.04, 0.21, cloth, a); o.bit('cloth', 'pad', u + Math.sin(a) * 0.21, 0.74, v + Math.cos(a) * 0.21, 0.2, 0.22, 0.03, cloth, a); for (const [p, q] of [[-0.17, -0.17], [0.17, -0.17], [-0.17, 0.17], [0.17, 0.17]]) o.put('oak', u + p, 0, v + q, 0.03, 0.41, 0.03, WALNUT); o.meal(u, v, a + Math.PI, 0.752, 0.42); }
   o.solid(x - 1.05, z - 1.05, x + 1.05, z + 1.05, 0.9);
 }
 function bench(o: Outfit, x: number, z: number, top: number) { // a long table with two benches
   o.box('oak', x - 1.05, 0.71, z - 0.34, x + 1.05, 0.75, z + 0.34, top); for (const e of [-0.85, 0.85]) { o.put('steel', x + e, 0, z, 0.05, 0.71, 0.5, 0x5b6265); for (const s of [-1, 1]) o.put('steel', x + e, 0, z + s * 0.6, 0.05, 0.41, 0.22, 0x5b6265); }
-  for (const s of [-1, 1]) { o.box('oak', x - 1.05, 0.41, z + s * 0.6 - 0.14, x + 1.05, 0.45, z + s * 0.6 + 0.14, top); for (const q of [-0.72, 0, 0.72]) o.seats.push([x + q, z + s * 0.6, s > 0 ? Math.PI : 0]); } o.solid(x - 1.05, z - 0.74, x + 1.05, z + 0.74, 0.75);
+  for (const s of [-1, 1]) { o.box('oak', x - 1.05, 0.41, z + s * 0.6 - 0.14, x + 1.05, 0.45, z + s * 0.6 + 0.14, top); for (const q of [-0.72, 0, 0.72]) o.meal(x + q, z + s * 0.6, s > 0 ? Math.PI : 0, 0.75, 0.42); } o.solid(x - 1.05, z - 0.74, x + 1.05, z + 0.74, 0.75);
 }
 
 function mess(o: Outfit) {
@@ -179,7 +184,7 @@ function mess(o: Outfit) {
   const clear = (x: number, z: number, a: number, b: number) => cols.every(([u, v]) => Math.abs(u - x) > a + 0.42 || Math.abs(v - z) > b + 0.42);
   const tops = [0xdfe3e0, 0xe8e2d2][f % 2], X1 = L - 4.3, tint = [[0x2f6fa8, 0x2f6fa8, 0xd98a2b], [0x4c8a5d], [], []][f] ?? [];
   if (f === 0) for (let x = 1.5, i = 0; x < X1; x += i % 6 === 5 ? 2.7 : 1.66, i++) for (let z = -1.35; z > -D + 2.5; z -= 2.02) { if (clear(x, z, 0.6, 0.72)) set4(o, x, z, tops, tint[Math.floor(i / 6) % 3 === 1 ? 2 : 0]); }
-  if (f === 1) { for (let x = 1.5; x < X1; x += 2.0) booth(o, x, -0.95, o.c.x0 + x < -4 ? 0x9c4a2c : 0x3f6b5a); for (let x = 1.5, i = 0; x < X1; x += i % 5 === 4 ? 2.8 : 1.7, i++) for (let z = -3.6; z > -D + 2.5; z -= 2.1) if (clear(x, z, 0.6, 0.72)) set4(o, x, z, tops, tint[0]); }
+  if (f === 1) { for (let x = 1.5; x < X1; x += 2.0) booth(o, x, -0.95, o.c.x0 + x < -4 ? 0x8f5a42 : 0x3f6b5a); for (let x = 1.5, i = 0; x < X1; x += i % 5 === 4 ? 2.8 : 1.7, i++) for (let z = -3.6; z > -D + 2.5; z -= 2.1) if (clear(x, z, 0.6, 0.72)) set4(o, x, z, tops, tint[0]); }
   if (f === 2) for (let x = 2.1, i = 0; x < X1; x += 3.52, i++) for (let z = -1.9; z > -D + 2.6; z -= 2.95) if (clear(x, z, 1.05, 1.05)) round8(o, x, z, i % 2 ? 0x7b2f2a : 0x6b5a46);
   if (f === 3) for (let x = 2.1; x < X1; x += 2.95) for (let z = -1.5; z > -D + 2.6; z -= 2.2) if (clear(x, z, 1.05, 0.74)) bench(o, x, z, 0xb98752);
   // the serving side: a tiled front, a steel ledge for trays, glass and a lit sign over every window
@@ -189,7 +194,7 @@ function mess(o: Outfit) {
   // clean trays and chopsticks by the queue, the return for used ones by the washing place, soup in between
   { const z = -D + 0.42, x = 9.5; if (o.free('C', x, x + 2.6)) { o.box('steel', x, 0.08, z - 0.36, x + 2.6, 0.86, z + 0.3, 0xc4c9ca); for (let i = 0; i < 4; i++) { const u = x + 0.35 + i * 0.63; for (let k = 0; k < 6 + i % 3 * 3; k++) o.put('steel', u, 0.862 + k * 0.022, z, 0.42, 0.012, 0.3, k % 2 ? 0xd4d8d8 : 0xaeb4b5); } o.solid(x, z - 0.4, x + 2.6, z + 0.32, 1.1); } }
   { const x = L - 3.4; for (const [u, k] of [[x - 1.2, 0x4f7f4a], [x - 0.5, 0x5b6063]]) if (o.free('C', u - 0.3, u + 0.3)) { o.put('plain', u, 0, -D + 0.36, 0.5, 0.82, 0.5, k); o.put('plain', u, 0.82, -D + 0.36, 0.54, 0.05, 0.54, 0x34383a); o.solid(u - 0.27, -D, u + 0.27, -D + 0.62, 0.87); } }
-  o.box('plain', 0, 2.62, -D * 0.5 - 3.2, 0.03, 3.16, -D * 0.5 + 3.2, 0x8a1d18); o.card('grain', 0.034, 2.89, -D / 2, Math.PI / 2, 6.3, 0.5);
+  o.box('plain', 0, 2.62, -D * 0.5 - 2.65, 0.03, 3.1, -D * 0.5 + 2.65, 0x8a1d18); o.card('grain', 0.034, 2.89, -D / 2, Math.PI / 2, 5.2, 0.41);
   if (o.free('A', -D / 2 - 1.2, -D / 2 + 1.2, true)) o.card('thrift', 0.02, 1.7, -D / 2, Math.PI / 2, 0.7, 0.95);
   // strip lamps and ceiling fans in turn, two screens hung from the ceiling
   for (let i = 0; i < 9; i++) for (let k = 0; k < 4; k++) { const x = 2.2 + i * (L - 4) / 8.5, z = -(k + 0.5) * D / 4; if (x < L - 1.6) o.lamp(x, z); }
@@ -205,7 +210,8 @@ function galley(o: Outfit) {
     const x0 = 3.2, x1 = L - 1.6, z = -4.2; o.box('steel', x0, 0, z - 0.5, x1, 0.8, z + 0.5, 0xaab0b1); for (let x = x0 + 0.62; x < x1 - 0.4; x += 1.16) { o.bit('plain', 'disc', x, 0.83, z, 0.43, 0.03, 0.43, 0x2b2c2d); o.bit('plain', 'disc', x, 0.862, z, 0.37, 0.004, 0.37, 0x47494a); o.bit('steel', 'disc', x, 0.5, z + 0.505, 0.03, 0.03, 0.03, 0x6b7173); o.rod(x, z - 0.42, 0.8, 1.12, 0.014); } o.solid(x0, z - 0.52, x1, z + 0.52, 1.1); hood(x0 - 0.1, x1 + 0.1, z);
   } else { const x = L - 0.5; for (let z = -2; z > -6; z -= 1.3) { o.put('steel', x, 0.05, z, 0.8, 1.8, 1.1, 0xc3c8c9); o.put('steel', x - 0.41, 0.15, z, 0.02, 1.6, 1.0, 0xd2d6d7); o.put('plain', x - 0.43, 0.9, z + 0.4, 0.02, 0.3, 0.03, DARK); o.solid(x - 0.45, z - 0.56, L, z + 0.56, 1.85); } }
   for (const [x0, x1, z] of [[3.2, 5.6, -7.6], [6.8, L - 1.8, -7.6], [3.2, L - 1.8, f ? -4.2 : -10.2]]) { o.box('steel', x0, 0.82, z - 0.4, x1, 0.86, z + 0.4, 0xd0d5d6); o.box('steel', x0 + 0.05, 0.22, z - 0.34, x1 - 0.05, 0.25, z + 0.34, STEEL); for (const x of [x0 + 0.05, x1 - 0.05]) for (const e of [-0.35, 0.35]) o.put('steel', x, 0, z + e, 0.045, 0.82, 0.045, STEEL); o.solid(x0, z - 0.42, x1, z + 0.42, 0.9);
-    for (let x = x0 + 0.35; x < x1 - 0.2; x += 0.55 + o.rnd() * 0.4) { const q = o.rnd(); if (q < 0.4) o.bit('steel', 'disc', x, 0.93, z, 0.2, 0.07, 0.2, 0xc9cecf); else if (q < 0.7) { o.put('oak', x, 0.86, z, 0.42, 0.04, 0.3, 0xcfa873); o.put('steel', x + 0.05, 0.9, z, 0.24, 0.004, 0.09, 0xdfe3e4); } else for (let i = 0; i < 5; i++) o.bit('plain', 'ball', x + (o.rnd() - 0.5) * 0.24, 0.905, z + (o.rnd() - 0.5) * 0.24, 0.045, 0.045, 0.045, o.pick([0xb23a2a, 0x4f7a36, 0xd8a93c, 0xc9b28a])); if (o.rnd() < 0.5) o.bit('steel', 'disc', x, 0.38, z, 0.22, 0.13, 0.22, 0xb4babb); } }
+    for (let x = x0 + 0.35; x < x1 - 0.2; x += 0.55 + o.rnd() * 0.4) { const q = o.rnd(); if (q < 0.4) o.bit('steel', 'disc', x, 0.93, z, 0.2, 0.07, 0.2, 0xc9cecf); else if (q < 0.7) { o.put('oak', x, 0.86, z, 0.42, 0.04, 0.3, 0xcfa873); o.put('steel', x + 0.05, 0.9, z, 0.24, 0.004, 0.09, 0xdfe3e4); } else for (let i = 0; i < 5; i++) o.bit('plain', 'ball', x + (o.rnd() - 0.5) * 0.24, 0.905, z + (o.rnd() - 0.5) * 0.24, 0.045, 0.045, 0.045, o.pick([0xb23a2a, 0x4f7a36, 0xd8a93c, 0xc9b28a])); if (o.rnd() < 0.5) o.bit('steel', 'disc', x, 0.38, z, 0.22, 0.13, 0.22, 0xb4babb); }
+    for (let i = 0; i < 7; i++) if (o.rnd() < 0.75) o.bit('plain', 'disc', x1 - 0.12 - i * 0.09, 0.96, z + 0.3, 0.034, 0.1, 0.034, o.pick([0x3a2418, 0xb98a3a, 0xd9d3c2, 0x7a2a1c])); for (let i = 0; i < 9; i++) o.bit('plain', 'disc', x0 + 0.16, 0.875 + i * 0.022, z - 0.24, 0.1, 0.012, 0.1, i % 2 ? 0xe6e4dc : 0xcfd6d8); }
   { const z = -D + 0.38, x0 = 1.6; if (o.free('C', x0, x0 + 4)) { o.box('steel', x0, 0.5, z - 0.36, x0 + 4, 0.84, z + 0.3, 0xbfc5c6); for (let i = 0; i < 3; i++) { o.put('plain', x0 + 0.7 + i * 1.3, 0.841, z, 1.05, 0.003, 0.5, 0x6d7577); o.rod(x0 + 0.7 + i * 1.3, z - 0.28, 0.84, 1.16, 0.014); o.put('steel', x0 + 0.7 + i * 1.3, 1.14, z - 0.17, 0.024, 0.024, 0.24, STEEL); } for (const u of [0.1, 3.9]) o.put('steel', x0 + u, 0, z, 0.05, 0.5, 0.5, STEEL); o.solid(x0, -D, x0 + 4, z + 0.32, 1.2); } }
   o.card('hygiene', 0.02, 1.7, -D + 0.35, Math.PI / 2, 0.4, 0.54); for (const x of [2.4, L / 2 + 0.6, L - 1.4]) for (const z of [-2, -6, -9, -12.6]) o.lamp(x, z);
 }
@@ -218,13 +224,13 @@ function wash(o: Outfit) { // two long basins one washes hands and bowls at from
 
 /** the red folds behind the stage, the hall's seats and lamps; its floor and panelling are in suitelook.ts */
 function audi(o: Outfit) {
-  const { c } = o, { L, D, H } = c, q = HALL, y0 = q.rise, red = 0x7d1a1c, blue = 0x2d4a78;
+  const { c } = o, { L, D, H } = c, q = HALL, y0 = q.rise, red = 0x7d1a1c, blue = 0x3f5470;
   for (let z = -0.55; z > -D + 0.3; z -= 1.1) o.bit('cloth', 'fold', 0.42, y0 + 2.45, z - 0.0, 0.56, 2.45, 0.08, red, Math.PI / 2); for (const e of [0, 1]) for (const x of [1.5, 2.9]) o.bit('cloth', 'fold', x, y0 + 2.45, e ? -D + 0.55 : -0.55, 0.5, 2.45, 0.07, red); o.bit('cloth', 'fold', q.stage - 0.25, y0 + 5.0, -D / 2, D / 2 - 0.05, 0.42, 0.06, red, Math.PI / 2);
   o.box('plain', 0.6, y0 + 1.35, -D / 2 - 2.6, 0.66, y0 + 4.3, -D / 2 + 2.6, 0x1b1d1f); o.card('screen', 0.672, y0 + 2.825, -D / 2, Math.PI / 2, 5.0, 2.8);
   // a table for the panel under a dark cloth, a lectern, loudspeakers
   for (const z of [-D / 2 - 1.35, -D / 2, -D / 2 + 1.35]) { o.put('oak', 2.3, y0 + 0.72, z, 0.6, 0.035, 1.3, WALNUT); o.bit('cloth', 'fold', 2.6, y0 + 0.37, z, 0.65, 0.36, 0.02, 0x24405f, Math.PI / 2); for (const e of [-0.33, 0.33]) { o.chair(1.75, z + e, 1, 0x5a2f24, true, y0); o.put('plain', 2.35, y0 + 0.755, z + e, 0.1, 0.1, 0.2, WHITE); o.bit('plain', 'disc', 2.2, y0 + 0.81, z + e + 0.18, 0.035, 0.055, 0.035, WHITE); o.put('plain', 2.42, y0 + 0.755, z + e - 0.18, 0.05, 0.02, 0.07, DARK); o.put('steel', 2.4, y0 + 0.77, z + e - 0.18, 0.008, 0.26, 0.008, 0x3a3f42); } o.solid(2, z - 0.65, 2.6, z + 0.65, y0 + 1); }
   { const z = -2.3, x = 3.3; o.put('oak', x, y0, z, 0.42, 1.02, 0.62, 0x8a5a35); o.put('oak', x - 0.02, y0 + 1.02, z, 0.52, 0.04, 0.72, WALNUT); o.put('steel', x + 0.12, y0 + 1.06, z, 0.01, 0.3, 0.01, 0x3a3f42); o.solid(x - 0.24, z - 0.34, x + 0.26, z + 0.34, y0 + 1.1); }
-  for (const z of [-1.9, -D + 1.9]) { o.put('plain', 4.75, 0, z, 0.55, 1.15, 0.6, 0x1d1f21); o.put('plain', 5.03, 0.1, z, 0.01, 0.95, 0.5, 0x33373a); o.solid(4.45, z - 0.3, 5.04, z + 0.3, 1.15); }
+  for (const z of [-2.9, -D + 2.9]) { o.put('plain', 4.75, 0, z, 0.55, 1.15, 0.6, 0x1d1f21); o.put('plain', 5.03, 0.1, z, 0.01, 0.95, 0.5, 0x33373a); o.solid(4.45, z - 0.3, 5.04, z + 0.3, 1.15); }
   // rows of tip-up seats, each with its number of the row at the aisle
   const row = (x: number, y: number, r: number) => { for (const s of [-1, 1]) { const z0 = -D / 2 + s * (q.gangway / 2 + q.seats * q.seat / 2), a = z0 - q.seats * q.seat / 2; for (let i = 0; i < q.seats; i++) { const z = a + (i + 0.5) * q.seat, down = o.rnd() < 0.12; if (down) o.bit('cloth', 'pad', x + 0.02, y + 0.44, z, 0.22, 0.05, 0.225, blue); else o.bit('cloth', 'pad', x + 0.2, y + 0.6, z, 0.05, 0.21, 0.225, blue); o.bit('cloth', 'pad', x + 0.31, y + 0.72, z, 0.045, 0.29, 0.235, blue); o.put('plain', x + 0.365, y + 0.36, z, 0.02, 0.6, 0.45, 0x24272b); }
       for (let i = 0; i <= q.seats; i++) { const z = a + i * q.seat; o.put('oak', x + 0.08, y + 0.62, z, 0.36, 0.03, 0.05, 0x8a5a35); o.put('plain', x + 0.16, y, z, 0.14, 0.62, 0.035, 0x24272b); } for (const z of [a - 0.022, a + q.seats * q.seat + 0.022]) o.put('oak', x + 0.14, y + 0.05, z, 0.42, 0.56, 0.016, 0x9a6b42); o.solid(x - 0.12, a - 0.03, x + 0.38, a + q.seats * q.seat + 0.03, y + 1.02); if (r % 3 === 0) o.put('glow', x + 0.14, y + 0.14, s > 0 ? a - 0.032 : a + q.seats * q.seat + 0.032, 0.09, 0.03, 0.006, 0xffd9a0); } };
@@ -280,7 +286,7 @@ function print(o: Outfit) { // copiers under the window, paper on shelves
   if (L > 5) for (let x = 3; x < L - 2; x += 2.6) { const z = -D / 2 - 0.2; o.table(x - 0.7, z - 0.4, x + 0.7, z + 0.4, 0xcfae83); o.work(x, z, -1); o.swivel(x, z - 0.72, 0); } for (const x of L > 5 ? [L * 0.2, L / 2, L * 0.8] : [L / 2]) for (const z of [-D * 0.25, -D * 0.7]) o.lamp(x, z);
 }
 function archive(o: Outfit) { // sliding racks on rails
-  const { L, D } = o.c, x0 = 1.55, x1 = L - 0.06; for (const x of [x0 + 0.2, x1 - 0.2]) o.box('steel', x - 0.02, 0.002, -D + 1.6, x + 0.02, 0.012, -0.9, 0x8c9294); let z = -1.2, k = 0; for (; z > -D + 2.0; z -= k === 3 ? 1.55 : 0.6, k++) { o.box('plain', x0, 0.06, z - 0.28, x1, 2.15, z + 0.28, 0xc9cdca); o.box('plain', x0 - 0.02, 0.05, z - 0.285, x0, 2.17, z + 0.285, 0x7d93a3); o.bit('steel', 'disc', x0 - 0.05, 1.05, z, 0.03, 0.03, 0.03, 0x33383a); for (const a of [0, 2.09, 4.19]) o.rod(x0 - 0.06, z + Math.cos(a) * 0.09, 1.05 + Math.sin(a) * 0.09, 1.09 + Math.sin(a) * 0.09, 0.012); o.put('plain', x0 - 0.022, 1.45, z, 0.004, 0.1, 0.18, PAPER); o.solid(x0 - 0.08, z - 0.29, x1, z + 0.29, 2.17); }
+  const { L, D } = o.c, x0 = 1.55, x1 = L - 0.06; for (const x of [x0 + 0.2, x1 - 0.2]) o.box('steel', x - 0.02, 0.002, -D + 1.6, x + 0.02, 0.012, -0.9, 0x8c9294); let z = -1.2, k = 0; for (; z > -D + 2.0; z -= k === 3 ? 1.55 : 0.6, k++) { o.box('plain', x0, 0.06, z - 0.28, x1, 2.15, z + 0.28, 0xc9cdca); o.box('plain', x0 - 0.02, 0.05, z - 0.285, x0, 2.17, z + 0.285, 0x7d93a3); o.put('steel', x0 - 0.05, 1.02, z, 0.08, 0.06, 0.06, 0x5b6063); for (let i = 0; i < 14; i++) { const a = i * Math.PI / 7; o.bit('steel', 'ball', x0 - 0.08, 1.05 + Math.sin(a) * 0.15, z + Math.cos(a) * 0.15, 0.012, 0.036, 0.036, 0x4a5053); } o.put('steel', x0 - 0.08, 0.9, z, 0.012, 0.3, 0.022, 0x7f8688); o.put('steel', x0 - 0.08, 1.04, z, 0.012, 0.022, 0.3, 0x7f8688); o.put('plain', x0 - 0.022, 1.45, z, 0.004, 0.1, 0.18, PAPER); o.solid(x0 - 0.08, z - 0.29, x1, z + 0.29, 2.17); }
   o.lamp(L / 2, -D * 0.27); o.lamp(L / 2, -D * 0.73);
 }
 

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import type { Cell } from './plan';
-import { isSuite, outfit, seatsOf } from './suites';
+import { isSuite, outfit, seatsOf, SUITES } from './suites';
 
 /* Plain furniture for the rooms without a Blender kit. What stands in them is assumed, not surveyed: the usual things for the use of the room.
    Boxes are [x0, y0, z0, x1, y1, z1, colour] in the cell's own frame; rectangles that block the way go to cell.solid. */
@@ -105,7 +105,8 @@ export function furnish(c: Cell): { boxes: Bx[]; parts: Part[]; mirror: number[]
     if (L > 3 && D > 3) { const open = c.gaps, by = (g: { a: number; b: number }[], v: number) => g.every(q => q.b < v - 0.55 || q.a > v + 0.55), ways = (w: 'W' | 'C' | 'A' | 'B') => open[w].filter(q => q.y0 < 0.3);
       for (const [x, z, a, b] of [[0.4, -0.4, 'A', 'W'], [L - 0.4, -0.4, 'B', 'W'], [0.4, -D + 0.4, 'A', 'C'], [L - 0.4, -D + 0.4, 'B', 'C']] as [number, number, 'A' | 'B', 'W' | 'C'][]) if (by(ways(a), z) && by(ways(b), x)) plant(x, z);
       if (L * D > 60) { for (const [w, x] of [['A', 0.3], ['B', L - 0.3]] as ['A' | 'B', number][]) for (const q of open[w].filter(q => q.k === 'win')) { const m = (q.a + q.b) / 2; box(x - 0.19, 0.4, m - 0.9, x + 0.19, 0.45, m + 0.9, WOOD); for (const e of [-0.8, 0.76]) box(x - 0.16, 0, m + e, x + 0.16, 0.4, m + e + 0.04, STEEL); solid(x - 0.2, m - 0.9, x + 0.2, m + 0.9); }
-        for (const q of [-D * 0.34, -D * 0.6]) { const x = L / 2; if (L < 7) break; for (const e of [-0.95, 0.95]) { part('cyl', x + e, 0.95, q, 0.025, 1.9, 0.025, STEEL); part('cyl', x + e, 0.015, q, 0.2, 0.03, 0.2, 0x7f888b); } box(x - 0.93, 0.72, q - 0.02, x + 0.93, 1.88, q + 0.02, 0xb9bfc2); solid(x - 1.1, q - 0.2, x + 1.1, q + 0.2); }
+        for (const q of [-D * 0.34, -D * 0.6]) { const x = L / 2; if (L < 7 || SUITES[c.hull.id]) break; /* there the street door faces the way in */ for (const e of [-0.95, 0.95]) { part('cyl', x + e, 0.95, q, 0.025, 1.9, 0.025, STEEL); part('cyl', x + e, 0.015, q, 0.2, 0.03, 0.2, 0x7f888b); } box(x - 0.93, 0.72, q - 0.02, x + 0.93, 1.88, q + 0.02, 0xb9bfc2); solid(x - 1.1, q - 0.2, x + 1.1, q + 0.2); }
+        if (SUITES[c.hull.id]) for (const [w, x] of [['A', 0.3], ['B', L - 0.3]] as ['A' | 'B', number][]) for (const m of [-D * 0.36, -D * 0.64]) if (open[w].every(q => q.b < m - 0.95 || q.a > m + 0.95)) { for (const e of [-0.14, 0, 0.14]) box(x + e - 0.06, 0.41, m - 0.85, x + e + 0.06, 0.45, m + 0.85, WOOD); for (const e of [-0.7, 0.66]) box(x - 0.18, 0, m + e, x + 0.18, 0.41, m + e + 0.04, STEEL); solid(x - 0.2, m - 0.87, x + 0.2, m + 0.87); }
         const d = ways('W')[0]; if (d) { box(d.a, 0.0, -1.5, d.b, 0.012, -0.15, 0x57312b); } } }
   }
   void H; c.solid = S; return { boxes: B, parts: G, mirror };
