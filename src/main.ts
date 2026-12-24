@@ -13,7 +13,7 @@ import { buildCity } from './world/city';
 import { loadBrush } from './core/textures';
 import { buildProps, buildWestGate, buildGlowPools } from './world/props';
 import { Trees, leafSun, leafSnow } from './world/trees';
-import { pictureBlocks } from './world/fittings';
+import { pictureBlocks, rebuilt } from './world/fittings';
 import { GhostTrees, campusTreePlacements, cityTreePlacements, windUniform, Season } from './world/vegetation';
 import { POIS, POI, OX, OY } from './world/layout';
 import { buildSpray } from './world/fountain';
@@ -253,7 +253,7 @@ async function loadLight() {
 }
 let photoLook = false;
 const AERIALS: Record<string, [number, number, number]> = { aerial_sw: [-130, 170, 190], aerial_se: [190, 170, 185], aerial_ne: [205, 170, -205], aerial_nw: [-140, 170, -205] };
-const PHOTO_EXTRAS: Record<string, PhotoView['mask']> = { eastgate: [[0.505, 0.33, 0.17, 0.07]], westgate: [[0.51, 0.89, 0.1, 0.085]], teaching: [[0.605, 0.69, 0.045, 0.06]], park: [[0.51, 0.47, 0.2, 0.14]] };
+const PHOTO_EXTRAS: Record<string, PhotoView['mask']> = { westgate: [[0.51, 0.89, 0.1, 0.085]], teaching: [[0.605, 0.69, 0.045, 0.06]], park: [[0.51, 0.47, 0.2, 0.14]] };
 async function loadPhotos() {
   const w = window as any;
   try {
@@ -262,7 +262,7 @@ async function loadPhotos() {
   const views: PhotoView[] = POIS.map(p => ({ id: p.id, pos: orbitClamp(p.cam, p.target), target: new THREE.Vector3(...p.target), fov: p.fov ?? 42, mask: PHOTO_EXTRAS[p.id] }));
   for (const [id, cam] of Object.entries(AERIALS)) views.push({ id, pos: orbitClamp(cam, [10, 0, -10]), target: new THREE.Vector3(10, 0, -10), fov: 42 });
   trees.group.visible = false; ghosts!.group.visible = true; const blocks = pictureBlocks(); scene.add(blocks);
-  await R.photo.load(R.renderer, scene, views, w.__PHOTOS);
+  await R.photo.load(R.renderer, scene, views, w.__PHOTOS, rebuilt);
   scene.remove(blocks); trees.group.visible = true; world.remove(ghosts!.group); ghosts!.group.traverse(o => (o as THREE.Mesh).geometry?.dispose()); ghosts = null;
   delete w.__PHOTOS;
   setPhotoLook(true);

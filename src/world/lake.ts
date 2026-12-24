@@ -7,7 +7,7 @@ import { wx, wz } from './layout';
 import { tmats } from './traditional';
 import { stones, block, boulder, lathe } from './stone';
 import { waterUniforms } from '../core/water';
-import { hexPavilion, corridorRun, raisedPavilion } from './classical';
+import { hexPavilion, corridorRun, twinPavilion } from './classical';
 
 /*
  * 状元湖, a remnant of the old city moat: two ponds joined under a three-arch white stone bridge
@@ -173,9 +173,9 @@ export function buildLake(root: THREE.Group) {
     }
   }
 
-  // curved corridor: short straight bays following the bank, raised double-eave pavilion in the middle
+  // curved corridor: short straight bays following the bank, two joined pavilions in the middle
   for (let i = 0; i < CORRIDOR.length - 1; i++) corridorRun(b, wx(CORRIDOR[i][0]), wz(CORRIDOR[i][1]), wx(CORRIDOR[i + 1][0]), wz(CORRIDOR[i + 1][1]), { width: 2.6 });
-  raisedPavilion(b, mat4(wx(163.9), 0, wz(345), -0.28), 4.6, 4.5, 'glazedGreen');
+  twinPavilion(b, mat4(wx(163.9), 0, wz(345), -0.28), 3.3, 3.45, 'glazedGreen');
 
   // lake stones in twos and threes on the lawn side of the coping
   const big = [0, 1, 2, 3, 4].map(k => boulder(k + 1, [1.25, 0.85, 1.05, 0.7, 1.4][k]));

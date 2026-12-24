@@ -5,8 +5,8 @@ import { canvas, toTex } from '../core/textures';
 import { lathe } from './stone';
 
 /* Parts of traditional timber buildings: ridge beasts, bracket sets, rafters, open fretwork, leaning benches, the dragon panel.
-   Which parts the school's buildings have follows research/README.md; the shape of each part is the customary one (清式做法), not
-   measured from the real buildings. */
+   Which parts the buildings have, their colours and proportions follow the photographs kept with the project (not in this repository, see
+   research/README.md); profiles too small to make out there are the customary ones (清式做法). */
 type Adder = { add: (g: THREE.BufferGeometry, m: THREE.Material, mm: THREE.Matrix4, o?: any) => unknown };
 const plain = { cast: false };
 const memo = <T>(f: () => T) => { let v: T | undefined; return () => (v ??= f()); };
@@ -22,7 +22,7 @@ function cut(pts: [number, number][], depth: number, bevel = 0, smooth = false) 
 /** 正吻: the dragon at the end of the main ridge, 1 high; it bites the ridge on its -x side and curls its tail back over it */
 const owl = memo(() => cut([[0.30, 0], [0.34, 0.30], [0.32, 0.58], [0.22, 0.82], [0.04, 0.97], [-0.16, 1.0], [-0.30, 0.92], [-0.31, 0.80], [-0.20, 0.76], [-0.12, 0.82], [-0.05, 0.74], [-0.08, 0.60], [-0.20, 0.52], [-0.34, 0.50], [-0.46, 0.42], [-0.38, 0.34], [-0.24, 0.30], [-0.38, 0.20], [-0.42, 0.06], [-0.34, 0]], 0.26, 0.035, true));
 /** 走兽: a small seated beast, 1 high, looking along +x */
-const beast = memo(() => cut([[-0.30, 0], [-0.40, 0.22], [-0.52, 0.48], [-0.42, 0.52], [-0.30, 0.36], [-0.20, 0.58], [-0.06, 0.74], [-0.10, 0.96], [0.02, 0.88], [0.12, 0.98], [0.20, 0.84], [0.40, 0.76], [0.38, 0.66], [0.20, 0.62], [0.16, 0.44], [0.22, 0.10], [0.32, 0]], 0.36, 0.05));
+export const ridgeBeast = memo(() => cut([[-0.30, 0], [-0.40, 0.22], [-0.52, 0.48], [-0.42, 0.52], [-0.30, 0.36], [-0.20, 0.58], [-0.06, 0.74], [-0.10, 0.96], [0.02, 0.88], [0.12, 0.98], [0.20, 0.84], [0.40, 0.76], [0.38, 0.66], [0.20, 0.62], [0.16, 0.44], [0.22, 0.10], [0.32, 0]], 0.36, 0.05));
 /** 仙人: the rider at the very corner */
 const rider = memo(() => cut([[-0.36, 0], [-0.44, 0.34], [-0.20, 0.44], [-0.14, 0.76], [-0.08, 1.0], [0.06, 1.0], [0.08, 0.80], [0.16, 0.52], [0.40, 0.56], [0.50, 0.44], [0.34, 0.32], [0.24, 0]], 0.34, 0.05));
 
@@ -32,7 +32,7 @@ export function ridgeEnd(b: Adder, F: THREE.Matrix4, h: number, m: THREE.Materia
 export function hipBeasts(b: Adder, at: (t: number) => THREE.Vector3, F: THREE.Matrix4, h: number, m: THREE.Material, n = 5) {
   for (let k = 0; k <= n; k++) {
     const t = 0.97 - k * 0.045 - (k === n ? 0.05 : 0), p = at(t), q = at(t + 0.02), ry = Math.atan2(-(q.z - p.z), q.x - p.x), s = k === n ? h * 1.7 : h; // the last one, higher up, is the large 垂兽
-    b.add(k ? beast() : rider(), m, F.clone().multiply(mat4(p.x, p.y, p.z, ry, s, s, s)), plain);
+    b.add(k ? ridgeBeast() : rider(), m, F.clone().multiply(mat4(p.x, p.y, p.z, ry, s, s, s)), plain);
   }
 }
 
@@ -83,51 +83,70 @@ export function fretwork(b: Adder, F: THREE.Matrix4, len: number, h: number, m: 
     line(a, 0, a, -h); line(d, 0, d, -h); line(a, -h, d, -h); line(x, y1, a, y1); line(d, y1, x + c, y1); line(x + c * 0.36, y1, x + c * 0.64, y1); line(x + c * 0.36, y2, x + c * 0.64, y2); line(x + c * 0.36, y1, x + c * 0.36, y2); line(x + c * 0.64, y1, x + c * 0.64, y2); line(x + c * 0.5, 0, x + c * 0.5, y1); line(x + c * 0.5, y2, x + c * 0.5, -h); }
 }
 
-const wing = memo(() => cut([[0, 0], [1, 0], [0.98, -0.1], [0.84, -0.13], [0.74, -0.26], [0.58, -0.24], [0.48, -0.38], [0.34, -0.36], [0.26, -0.5], [0.12, -0.52], [0.08, -0.62], [0, -0.62]], 1));
-/** 雀替: carved brace in the corner of column and beam; F at the corner, reaching along +x */
-export function brace(b: Adder, F: THREE.Matrix4, len: number, gold: THREE.Material, paint: THREE.Material) { b.add(wing(), gold, F.clone().multiply(mat4(0, 0, 0, 0, len, len, 0.1)), plain); b.add(wing(), paint, F.clone().multiply(mat4(len * 0.04, -len * 0.03, 0, 0, len * 0.86, len * 0.84, 0.13)), plain); }
+const WING: [number, number][] = [[0, 0], [1, 0], [0.96, -0.12], [0.86, -0.15], [0.82, -0.27], [0.66, -0.27], [0.58, -0.38], [0.42, -0.36], [0.34, -0.47], [0.2, -0.46], [0.16, -0.62], [0, -0.62]];
+const wing = memo(() => cut(WING, 1));
+/** 雀替: painted brace in the corner of column and beam; F at the corner, reaching along +x */
+export function brace(b: Adder, F: THREE.Matrix4, len: number) { b.add(wing(), bracePaint(), F.clone().multiply(mat4(0, 0, 0, 0, len, len, 0.12)), plain); }
 
-/** 美人靠: bench with a back of bent slats leaning out over the edge. F: middle of its length on the floor, +z outwards. */
-export function leaningBench(b: Adder, F: THREE.Matrix4, len: number, m: THREE.Material) {
-  const at = (x: number, y: number, z: number, rx = 0) => F.clone().multiply(mat4(x, y, z, 0, 1, 1, 1, rx)), box = (w: number, h: number, d: number, x: number, y: number, z: number, rx = 0) => b.add(new THREE.BoxGeometry(w, h, d), m, at(x, y, z, rx), plain);
-  box(len, 0.06, 0.42, 0, 0.45, -0.1); box(len, 0.09, 0.05, 0, 0.39, -0.27); box(len, 0.05, 0.05, 0, 0.05, 0);
-  const n = Math.max(2, Math.round(len / 0.17)); for (let i = 0; i <= n; i++) { const x = -len / 2 + 0.03 + (len - 0.06) * i / n; if (i % 2 === 0) box(0.03, 0.36, 0.03, x, 0.24, 0); box(0.03, 0.24, 0.035, x, 0.58, 0.115, 0.22); box(0.03, 0.24, 0.035, x, 0.80, 0.21, 0.6); }
-  box(len, 0.055, 0.075, 0, 0.92, 0.28); box(len, 0.035, 0.045, 0, 0.69, 0.15);
+/** 坐凳: seat board on short posts with a rail under it, between two columns. F: middle of its length on the floor, +z outwards. */
+export function seatRail(b: Adder, F: THREE.Matrix4, len: number, m: THREE.Material) {
+  const box = (w: number, h: number, d: number, x: number, y: number) => b.add(new THREE.BoxGeometry(w, h, d), m, F.clone().multiply(mat4(x, y, 0)), plain);
+  box(len, 0.07, 0.34, 0, 0.5); box(len, 0.09, 0.07, 0, 0.42); box(len, 0.06, 0.06, 0, 0.1); const n = Math.max(2, Math.round(len / 0.45)); for (let i = 0; i <= n; i++) box(0.05, 0.4, 0.05, -len / 2 + 0.03 + (len - 0.06) * i / n, 0.25);
 }
 
 /** 宝顶 of a pointed roof, h high */
-export const finial = (h: number) => lathe(([[0.30, 0], [0.30, 0.10], [0.20, 0.14], [0.15, 0.20], [0.20, 0.25], [0.29, 0.33], [0.31, 0.42], [0.27, 0.52], [0.16, 0.60], [0.10, 0.64], [0.13, 0.69], [0.17, 0.75], [0.15, 0.82], [0.08, 0.89], [0.03, 0.95], [0.001, 1]] as [number, number][]).map(([r, y]) => [r * h, y * h] as [number, number]), 20);
+export const finial = (h: number, k = 1) => lathe(([[0.30, 0], [0.30, 0.10], [0.20, 0.14], [0.15, 0.20], [0.20, 0.25], [0.29, 0.33], [0.31, 0.42], [0.27, 0.52], [0.16, 0.60], [0.10, 0.64], [0.13, 0.69], [0.17, 0.75], [0.15, 0.82], [0.08, 0.89], [0.03, 0.95], [0.001, 1]] as [number, number][]).map(([r, y]) => [r * h * k, y * h] as [number, number]), 20);
 
-/** 团龙: coiled dragon in a roundel on a red panel with a blue border */
+/** 团龙 panel of the east gate: yellow brick frame, teal ground with blue clouds in the corners, a red ring and a red dragon on yellow */
 export const dragonPanel = memo(() => {
   const S = 1024, { c, g } = canvas(S), TAU = Math.PI * 2, C = S / 2; g.lineCap = g.lineJoin = 'round';
-  const rect = (i: number, f: string) => { g.fillStyle = f; g.fillRect(i, i, S - 2 * i, S - 2 * i); };
-  rect(0, '#cfa544'); rect(26, '#24508f'); rect(74, '#d9b252'); rect(86, '#b3241a');
-  g.strokeStyle = '#e3bd5c'; g.lineWidth = 7; for (let i = 0; i < 4; i++) { g.save(); g.translate(C, C); g.rotate(i * Math.PI / 2); // meander on the border, cloud scrolls in the corners
-    for (let k = -8; k <= 8; k++) { const x = k * 52; g.beginPath(); g.moveTo(x - 18, -C + 62); g.lineTo(x - 18, -C + 38); g.lineTo(x + 18, -C + 38); g.lineTo(x + 18, -C + 56); g.lineTo(x - 2, -C + 56); g.stroke(); }
-    g.save(); g.translate(-C + 100, -C + 100); g.lineWidth = 9; for (const [x, y, r, a] of [[62, 62, 34, 0], [128, 44, 24, 0.6], [44, 128, 24, -2.2]]) { g.beginPath(); for (let t = 0; t <= 1; t += 0.05) { const q = a + t * 9; g.lineTo(x + Math.cos(q) * r * (1 - t * 0.85), y + Math.sin(q) * r * (1 - t * 0.85)); } g.stroke(); } g.beginPath(); g.moveTo(16, 215); g.quadraticCurveTo(20, 20, 215, 16); g.stroke(); g.restore(); g.restore(); }
-  const disc = (r: number, f: string) => { g.beginPath(); g.arc(C, C, r, 0, TAU); g.fillStyle = f; g.fill(); }; disc(372, '#d9b252'); disc(358, '#24508f'); disc(330, '#d9b252'); disc(320, '#a81f17');
-  g.strokeStyle = '#d9b252'; g.lineWidth = 6; for (let k = 0; k < 40; k++) { const a = k / 40 * TAU; g.beginPath(); g.arc(C + Math.cos(a) * 344, C + Math.sin(a) * 344, 8, 0, TAU); g.stroke(); }
-  // clouds
-  g.strokeStyle = '#3f6fae'; g.lineWidth = 11; for (const [x, y, k] of [[330, 300, 1], [735, 420, -1], [690, 745, 1], [300, 640, -1], [520, 235, 1]]) { g.beginPath(); g.arc(x, y, 20, 0.4, 5.2); g.stroke(); g.beginPath(); g.arc(x + 34 * k, y + 8, 15, 3.4, 8.2); g.stroke(); g.beginPath(); g.moveTo(x - 30 * k, y + 22); g.quadraticCurveTo(x, y + 34, x + 62 * k, y + 22); g.stroke(); }
+  const RED = '#b8432e', TAN = '#cf9f5c', rect = (i: number, f: string) => { g.fillStyle = f; g.fillRect(i, i, S - 2 * i, S - 2 * i); };
+  rect(0, '#d9a01e'); g.fillStyle = '#7a4a12'; for (let i = 0; i < 4; i++) { g.save(); g.translate(C, C); g.rotate(i * Math.PI / 2); for (let k = 0; k <= 14; k++) g.fillRect(-C + k * S / 14 - 4, -C, 8, 62); g.restore(); }
+  rect(62, '#2c4f9c'); rect(78, '#e9e2c4'); rect(86, '#4fa79a');
+  for (let i = 0; i < 4; i++) { g.save(); g.translate(C, C); g.rotate(i * Math.PI / 2); g.translate(-C + 96, -C + 96); // a cloud in every corner
+    for (const [w, f] of [[44, '#e9e2c4'], [32, '#2f55b4']] as [number, string][]) { g.strokeStyle = f; g.lineWidth = w; g.beginPath(); g.moveTo(24, 210); g.quadraticCurveTo(20, 24, 210, 24); g.moveTo(40, 40); g.lineTo(96, 96); g.stroke(); for (const [x, y] of [[190, 40], [40, 190], [100, 100]]) { g.beginPath(); g.arc(x, y, 14, 0, TAU); g.stroke(); } }
+    g.strokeStyle = '#d9708c'; g.lineWidth = 9; for (const [x, y] of [[190, 40], [40, 190], [100, 100]]) { g.beginPath(); g.arc(x, y, 10, 0.5, 5.4); g.stroke(); } g.restore(); }
+  const disc = (r: number, f: string) => { g.beginPath(); g.arc(C, C, r, 0, TAU); g.fillStyle = f; g.fill(); }; disc(392, '#e9e2c4'); disc(382, RED); disc(346, TAN);
+  // small clouds round the dragon
+  g.strokeStyle = RED; g.lineWidth = 11; for (let k = 0; k < 9; k++) { const a = k / 9 * TAU + 0.25, r = 300 + (k % 2) * 14, x = C + Math.cos(a) * r, y = C + Math.sin(a) * r; g.beginPath(); g.arc(x, y, 17, a, a + 4.6); g.stroke(); g.beginPath(); g.arc(x + Math.cos(a + 1.6) * 30, y + Math.sin(a + 1.6) * 30, 12, a + 2, a + 6.2); g.stroke(); }
   // body: from the head near the middle once round and out to the tail
-  const P: [number, number, number][] = []; for (let i = 0; i <= 150; i++) { const t = i / 150, a = -0.75 + t * 7.0, r = 92 + 172 * Math.pow(t, 0.72) + 14 * Math.sin(t * 19); P.push([C + Math.cos(a) * r, C + 14 + Math.sin(a) * r * 0.97, 37 * Math.min(1, 0.72 + t * 1.4) * Math.pow(1 - t, 0.5) + 6]); }
-  const run = (k: number, add: number, f: string) => { g.fillStyle = f; for (const [x, y, w] of P) { g.beginPath(); g.arc(x, y, w * k + add, 0, TAU); g.fill(); } };
-  const leg = (i: number, side: number, bend: number) => { const [x, y] = P[i], [x2, y2] = P[i + 2], a = Math.atan2(y2 - y, x2 - x) + side * 1.25, kx = x + Math.cos(a) * 58, ky = y + Math.sin(a) * 58, q = a + bend, fx = kx + Math.cos(q) * 48, fy = ky + Math.sin(q) * 48;
-    for (const [w, f] of [[27, '#5e140d'], [18, '#efc65f']] as [number, string][]) { g.strokeStyle = f; g.lineWidth = w; g.beginPath(); g.moveTo(x, y); g.lineTo(kx, ky); g.lineTo(fx, fy); g.stroke(); g.lineWidth = w * 0.5; for (const o of [-1.1, -0.4, 0.35, 1.05]) { g.beginPath(); g.moveTo(fx, fy); g.quadraticCurveTo(fx + Math.cos(q + o) * 24, fy + Math.sin(q + o) * 24, fx + Math.cos(q + o * 1.35) * 40, fy + Math.sin(q + o * 1.35) * 40); g.stroke(); } } };
-  leg(34, -1, 0.9); leg(52, 1, -1.0); leg(92, -1, 0.9); leg(108, 1, -1.0);
-  // back fin, outline, body, belly, scales
-  g.fillStyle = '#3f8a68'; for (let i = 6; i < 146; i += 3) { const [x, y, w] = P[i], [x2, y2] = P[i + 2], a = Math.atan2(y2 - y, x2 - x) - Math.PI / 2, o = w + 17; g.beginPath(); g.moveTo(x + Math.cos(a - 0.55) * w, y + Math.sin(a - 0.55) * w); g.lineTo(x + Math.cos(a + 0.35) * o, y + Math.sin(a + 0.35) * o); g.lineTo(x + Math.cos(a + 0.6) * w, y + Math.sin(a + 0.6) * w); g.fill(); }
-  run(1, 5, '#5e140d'); run(1, 0, '#e9bb52'); g.lineWidth = 3.4; g.strokeStyle = '#9a5f1c';
-  for (let i = 3; i < 140; i += 2) { const [x, y, w] = P[i], [x2, y2] = P[i + 2], a = Math.atan2(y2 - y, x2 - x); for (const k of i % 4 === 3 ? [-0.55, 0.1] : [-0.22, 0.42]) { const u = x - Math.sin(a) * w * k, v = y + Math.cos(a) * w * k; g.beginPath(); g.arc(u, v, w * 0.32, a - 1.35, a + 1.35); g.stroke(); } }
-  { const [x, y] = P[150]; g.strokeStyle = '#3f8a68'; g.lineWidth = 9; for (const o of [-0.7, -0.2, 0.3, 0.8]) { g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + 24, y - 10 + o * 30, x + 40 + o * 8, y - 28 + o * 52); g.stroke(); } }
-  // head, seen from the front: mane, horns, snout, eyes, whiskers
-  g.save(); g.translate(C, C - 6); g.scale(1.36, 1.36); g.strokeStyle = '#3f8a68'; g.lineWidth = 9; for (let k = 0; k < 13; k++) { const a = Math.PI * (0.92 + k / 12 * 1.16); g.beginPath(); g.moveTo(Math.cos(a) * 40, Math.sin(a) * 34); g.quadraticCurveTo(Math.cos(a) * 72, Math.sin(a) * 58, Math.cos(a - 0.22) * 90, Math.sin(a - 0.22) * 78); g.stroke(); }
-  for (const e of [-1, 1]) { for (const [w, f] of [[17, '#5e140d'], [10, '#f7e3a4']] as [number, string][]) { g.strokeStyle = f; g.lineWidth = w; g.beginPath(); g.moveTo(e * 18, -34); g.quadraticCurveTo(e * 30, -66, e * 54, -84); g.moveTo(e * 30, -60); g.lineTo(e * 28, -84); g.stroke(); } }
-  const oval = (x: number, y: number, a: number, b: number, f: string) => { g.beginPath(); g.ellipse(x, y, a, b, 0, 0, TAU); g.fillStyle = f; g.fill(); }; oval(0, -4, 51, 45, '#5e140d'); oval(0, -4, 45, 39, '#efc65f'); oval(0, 34, 42, 29, '#5e140d'); oval(0, 32, 37, 24, '#f0ca68'); oval(0, 47, 24, 10, '#7a140e'); g.fillStyle = '#fff6df'; for (const e of [-1, 1]) { g.beginPath(); g.moveTo(e * 12, 40); g.lineTo(e * 20, 40); g.lineTo(e * 15, 54); g.fill(); }
-  for (const e of [-1, 1]) { oval(e * 21, -10, 14, 11, '#5e140d'); oval(e * 21, -10, 11, 8.5, '#fff6df'); oval(e * 19, -9, 5, 5.5, '#160c08'); oval(e * 12, 23, 5, 4, '#7a140e'); g.strokeStyle = '#3f8a68'; g.lineWidth = 8; g.beginPath(); g.moveTo(e * 8, -26); g.quadraticCurveTo(e * 24, -36, e * 40, -22); g.stroke(); g.strokeStyle = '#f7e3a4'; g.lineWidth = 5; g.beginPath(); g.moveTo(e * 26, 26); g.bezierCurveTo(e * 62, 20, e * 58, 58, e * 88, 44); g.stroke(); } g.restore();
+  const P: [number, number, number][] = []; for (let i = 0; i <= 150; i++) { const t = i / 150, a = -0.75 + t * 6.6, r = 84 + 158 * Math.pow(t, 0.75) + 20 * Math.sin(t * 21); P.push([C + Math.cos(a) * r, C + 10 + Math.sin(a) * r, 30 * Math.min(1, 0.72 + t * 1.4) * Math.pow(1 - t, 0.5) + 6]); }
+  g.strokeStyle = RED; for (const [i, side, bend] of [[30, -1, 0.9], [50, 1, -1.0], [88, -1, 0.9], [106, 1, -1.0]]) { const [x, y] = P[i], [x2, y2] = P[i + 2], a = Math.atan2(y2 - y, x2 - x) + side * 1.25, kx = x + Math.cos(a) * 62, ky = y + Math.sin(a) * 62, q = a + bend, fx = kx + Math.cos(q) * 40, fy = ky + Math.sin(q) * 40;
+    g.lineWidth = 19; g.beginPath(); g.moveTo(x, y); g.lineTo(kx, ky); g.lineTo(fx, fy); g.stroke(); g.lineWidth = 9; for (const o of [-1.1, -0.4, 0.35, 1.05]) { g.beginPath(); g.moveTo(fx, fy); g.quadraticCurveTo(fx + Math.cos(q + o) * 20, fy + Math.sin(q + o) * 20, fx + Math.cos(q + o * 1.35) * 36, fy + Math.sin(q + o * 1.35) * 36); g.stroke(); } }
+  g.fillStyle = RED; for (let i = 6; i < 146; i += 4) { const [x, y, w] = P[i], [x2, y2] = P[i + 2], a = Math.atan2(y2 - y, x2 - x) - Math.PI / 2, o = w + 17; g.beginPath(); g.moveTo(x + Math.cos(a - 0.55) * w, y + Math.sin(a - 0.55) * w); g.lineTo(x + Math.cos(a + 0.35) * o, y + Math.sin(a + 0.35) * o); g.lineTo(x + Math.cos(a + 0.6) * w, y + Math.sin(a + 0.6) * w); g.fill(); }
+  for (const [x, y, w] of P) { g.beginPath(); g.arc(x, y, w, 0, TAU); g.fill(); } g.lineWidth = 4; g.strokeStyle = TAN; // scales
+  for (let i = 3; i < 140; i += 2) { const [x, y, w] = P[i], [x2, y2] = P[i + 2], a = Math.atan2(y2 - y, x2 - x); for (const k of i % 4 === 3 ? [-0.55, 0.1] : [-0.22, 0.42]) { g.beginPath(); g.arc(x - Math.sin(a) * w * k, y + Math.cos(a) * w * k, w * 0.32, a - 1.35, a + 1.35); g.stroke(); } }
+  // head from the front: mane, horns, snout, eyes, whiskers
+  g.save(); g.translate(C, C - 6); g.scale(1.3, 1.3); g.strokeStyle = RED; g.lineWidth = 9; for (let k = 0; k < 13; k++) { const a = Math.PI * (0.92 + k / 12 * 1.16); g.beginPath(); g.moveTo(Math.cos(a) * 40, Math.sin(a) * 34); g.quadraticCurveTo(Math.cos(a) * 72, Math.sin(a) * 58, Math.cos(a - 0.22) * 88, Math.sin(a - 0.22) * 76); g.stroke(); }
+  for (const e of [-1, 1]) { g.lineWidth = 12; g.beginPath(); g.moveTo(e * 18, -34); g.quadraticCurveTo(e * 30, -66, e * 54, -84); g.moveTo(e * 30, -60); g.lineTo(e * 28, -84); g.stroke(); }
+  const oval = (x: number, y: number, a: number, b: number, f: string) => { g.beginPath(); g.ellipse(x, y, a, b, 0, 0, TAU); g.fillStyle = f; g.fill(); }; oval(0, -4, 51, 45, TAN); oval(0, -4, 45, 39, RED); oval(0, 34, 42, 29, TAN); oval(0, 32, 37, 24, RED); oval(0, 47, 24, 8, TAN);
+  for (const e of [-1, 1]) { oval(e * 21, -10, 14, 11, TAN); oval(e * 19, -9, 6, 6.5, RED); oval(e * 12, 23, 5, 4, TAN); g.strokeStyle = RED; g.lineWidth = 6; g.beginPath(); g.moveTo(e * 26, 26); g.bezierCurveTo(e * 62, 20, e * 58, 58, e * 88, 44); g.stroke(); } g.restore();
   return std({ map: toTex(c, { wrap: false }), roughness: 0.45, snow: 0 });
 });
+
+/** Painted beam of the east gate, one bay wide: blue, teal and white zigzags at both ends, a flower, a long cartouche in the middle. `box`: the short field beside the name board */
+export const gateBeam = memo(() => {
+  const make = (W: number, box: boolean) => { const H = 160, { c, g } = canvas(W, H), M = H / 2; g.fillStyle = '#3f9d90'; g.fillRect(0, 0, W, H); g.lineJoin = 'miter';
+    const flower = (x: number, y: number, r: number, f: string, k: string) => { g.fillStyle = f; for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2; g.beginPath(); g.arc(x + Math.cos(a) * r * 0.62, y + Math.sin(a) * r * 0.62, r * 0.36, 0, 7); g.fill(); } g.fillStyle = k; g.beginPath(); g.arc(x, y, r * 0.42, 0, 7); g.fill(); };
+    const scrolls = (x0: number, x1: number, f: string) => { g.strokeStyle = f; g.lineWidth = 7; for (let x = x0, i = 0; x < x1; x += 34, i++) { g.beginPath(); g.arc(x, M + (i % 2 ? 9 : -9), 14, i % 2 ? 0.4 : 3.4, i % 2 ? 4.6 : 7.6); g.stroke(); } };
+    if (box) for (const e of [0, 1]) { const x = e ? W - 170 : 10; g.fillStyle = '#1f6d55'; g.fillRect(x, 0, 160, H); g.fillStyle = '#efe7cc'; g.fillRect(x + 16, 14, 128, H - 28); g.fillStyle = '#6fae7c'; g.fillRect(x + 24, 22, 112, H - 44); flower(x + 80, M, 46, '#e6c94f', '#c9566e'); }
+    else { for (const e of [0, 1]) { g.save(); if (e) { g.translate(W, 0); g.scale(-1, 1); }
+        for (const [x, w, f] of [[22, 16, '#efe7cc'], [44, 18, '#2747a6'], [66, 10, '#efe7cc'], [262, 14, '#efe7cc'], [284, 18, '#2747a6'], [306, 12, '#7fd0d2']] as [number, number, string][]) { g.strokeStyle = f; g.lineWidth = w; g.beginPath(); for (let k = 0; k <= 4; k++) g.lineTo(x + (k % 2 ? 26 : 0), H * k / 4); g.stroke(); }
+        flower(172, M, 52, '#e6c94f', '#3b7f58'); g.restore(); }
+      g.fillStyle = '#e8c65a'; g.beginPath(); g.moveTo(350, M); g.lineTo(390, 26); g.lineTo(W - 390, 26); g.lineTo(W - 350, M); g.lineTo(W - 390, H - 26); g.lineTo(390, H - 26); g.fill(); g.fillStyle = '#d98aa0'; g.beginPath(); g.moveTo(364, M); g.lineTo(396, 36); g.lineTo(W - 396, 36); g.lineTo(W - 364, M); g.lineTo(W - 396, H - 36); g.lineTo(396, H - 36); g.fill(); scrolls(412, W - 400, '#f3e08a'); }
+    g.fillStyle = '#d9b84f'; g.fillRect(0, 0, W, 7); g.fillRect(0, H - 7, W, 7); return std({ map: toTex(c, { wrap: false }), roughness: 0.55, snow: 0 }); };
+  return { side: make(1024, false), mid: make(1024, true) };
+});
+/** The gate's braces: pink and blue scrolls on red with a gold and green edge; laid out over the outline of `wing` */
+const bracePaint = memo(() => {
+  const S = 512, { c, g } = canvas(S, S); g.fillStyle = '#ad4038'; g.fillRect(0, 0, S, S); const pts = WING.map(([x, y]) => [x * S, -y * S]); g.lineJoin = 'round'; g.lineCap = 'round';
+  const path = () => { g.beginPath(); pts.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath(); };
+  for (const [w, f] of [[62, '#e2c25a'], [40, '#3f9d84'], [16, '#efe7cc']] as [number, string][]) { path(); g.strokeStyle = f; g.lineWidth = w; g.stroke(); }
+  for (const [x, y, r, f] of [[70, 82, 34, '#3550b8'], [78, 190, 30, '#d98aa8'], [170, 70, 30, '#d98aa8'], [180, 128, 24, '#3550b8'], [270, 68, 26, '#7a55b0'], [350, 58, 20, '#d98aa8'], [430, 40, 14, '#e2c25a']] as [number, number, number, string][]) for (const [w, k] of [[15, '#efe0b0'], [9, f]] as [number, string][]) { g.strokeStyle = k; g.lineWidth = w; g.beginPath(); for (let t = 0; t <= 1; t += 0.05) g.lineTo(x + Math.cos(t * 8) * r * (1 - t * 0.8), y + Math.sin(t * 8) * r * (1 - t * 0.8)); g.stroke(); }
+  return std({ map: toTex(c), roughness: 0.55, snow: 0 });
+});
+/** Boards between the bracket sets (垫栱板): red, with a gold flame */
+export const flameBoard = memo(() => { const { c, g } = canvas(128, 128); g.fillStyle = '#5e1f1a'; g.fillRect(0, 0, 128, 128); for (const [k, f] of [[1, '#a8763c'], [0.78, '#7c2a20'], [0.5, '#b0843f'], [0.3, '#2a5a4a']] as [number, string][]) { g.fillStyle = f; g.beginPath(); g.moveTo(64, 112 - 96 * k); g.bezierCurveTo(64 + 16 * k, 112 - 50 * k, 64 + 58 * k, 112 - 34 * k, 64 + 50 * k, 112); g.lineTo(64 - 50 * k, 112); g.bezierCurveTo(64 - 58 * k, 112 - 34 * k, 64 - 16 * k, 112 - 50 * k, 64, 112 - 96 * k); g.fill(); } return std({ map: toTex(c), roughness: 0.6, snow: 0 }); });
 
 /** Tube through rings of different size, for figures: every ring a point and two half-widths (sideways, up). */
 export function limb(rings: [number, number, number, number, number?][], sides = 12, steps = 5) {
