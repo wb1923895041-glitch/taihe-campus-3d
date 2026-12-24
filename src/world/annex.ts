@@ -95,7 +95,21 @@ const block = (c: Cell, x0: number, z0: number, x1: number, z1: number) => { c.s
 type Bit = [x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, col: number];
 const bench = (x: number, z: number, w: number, d: number, col = POOL.wood): Bit[] => [[x - w / 2, 0.4, z - d / 2, x + w / 2, 0.45, z + d / 2, col], [x - w / 2 + 0.06, 0, z - d / 2 + 0.05, x - w / 2 + 0.12, 0.4, z + d / 2 - 0.05, POOL.steel], [x + w / 2 - 0.12, 0, z - d / 2 + 0.05, x + w / 2 - 0.06, 0.4, z + d / 2 - 0.05, POOL.steel]];
 const table = (x: number, z: number, w: number, d: number): Bit[] => [[x - w / 2, 0.71, z - d / 2, x + w / 2, 0.75, z + d / 2, POOL.wood], ...[-1, 1].flatMap(a => [-1, 1].map((b): Bit => [x + a * (w / 2 - 0.05) - 0.02, 0, z + b * (d / 2 - 0.05) - 0.02, x + a * (w / 2 - 0.05) + 0.02, 0.71, z + b * (d / 2 - 0.05) + 0.02, POOL.steel]))];
-const plant = (x: number, z: number): Bit[] => [[x - 0.17, 0, z - 0.17, x + 0.17, 0.36, z + 0.17, 0xd9d6cc], ...Array.from({ length: 22 }, (_, i): Bit => { const a = i * 2.4, r = 0.05 + (i * 7 % 5) * 0.045, X = x + Math.cos(a) * r, Z = z + Math.sin(a) * r, y = 0.38 + i * 0.036; return [X - 0.08, y, Z - 0.05, X + 0.08, y + 0.03, Z + 0.05, [0x2f5a2c, 0x3f7236, 0x264c26][i % 3]]; })];
+/** one arching leaf along +z, seen from both sides */
+const blade = (long: number, wide: number, rise: number) => {
+  const n = 6, at = (t: number) => [long * Math.sin(t * 1.25) / Math.sin(1.25), rise * Math.sin(t * 2.3) / 0.9], half = (t: number) => wide / 2 * Math.max(0.04, Math.sin(Math.PI * Math.min(1, 0.12 + t * 0.88)) ** 0.7), pos: number[] = [], nor: number[] = [], uv: number[] = [];
+  for (let i = 0; i < n; i++) for (const s of [-1, 1]) { // folded along the middle rib
+    const [t, u] = [i / n, (i + 1) / n], [z0, y0] = at(t), [z1, y1] = at(u), a = [0, y0, z0], b = [0, y1, z1], c = [s * half(u), y1 + half(u) * 0.35, z1], d = [s * half(t), y0 + half(t) * 0.35, z0], w = new THREE.Vector3(-s * 0.33, z1 - z0, y0 - y1).setX(-s * 0.33 * Math.hypot(z1 - z0, y1 - y0)).normalize();
+    for (const up of [1, -1]) for (const q of (s * up > 0 ? [a, b, c, a, c, d] : [a, c, b, a, d, c])) { pos.push(q[0], q[1] - (up < 0 ? 0.0015 : 0), q[2]); nor.push(w.x * up, w.y * up, w.z * up); uv.push(0, 0); }
+  }
+  const g = new THREE.BufferGeometry(); for (const [k, v, m] of [['position', pos, 3], ['normal', nor, 3], ['uv', uv, 2]] as [string, number[], number][]) g.setAttribute(k, new THREE.Float32BufferAttribute(v, m)); return g;
+};
+/** a potted plant: long leaves that rise round a short stem and hang over */
+const plant = (sh: Shell, x: number, z: number) => {
+  sh.geo('plain', new THREE.CylinderGeometry(0.185, 0.135, 0.34, 20), mat4(x, 0.17, z), 0xd9d6cc); sh.geo('plain', new THREE.CylinderGeometry(0.195, 0.195, 0.035, 20), mat4(x, 0.335, z), 0xe4e1d8); sh.geo('plain', new THREE.CylinderGeometry(0.165, 0.165, 0.006, 16), mat4(x, 0.353, z), 0x3a2b20);
+  for (const e of [-1, 1]) sh.geo('plain', new THREE.CylinderGeometry(0.012, 0.018, 0.4 + e * 0.1, 6), mat4(x + e * 0.03, 0.54 + e * 0.05, z), 0x5d5238);
+  for (let i = 0; i < 30; i++) { const k = i / 29, d = (i * 7 % 11) / 11, L = 0.24 + 0.16 * (1 - k) + d * 0.07; sh.geo('plain', blade(L, 0.075 + d * 0.02, 0.10 + k * 0.17), mat4(x + (i % 2 ? 0.03 : -0.03), 0.42 + k * 0.42, z, i * 2.4 + x), [0x356b2f, 0x447d3a, 0x2a5527, 0x4c8740][i % 4]); }
+};
 
 /* ---------------- 南排楼（中）: the glazed rotunda, an entrance hall and above it a round room on every storey ---------------- */
 function rotunda(host: Plan): Annex {
@@ -103,16 +117,17 @@ function rotunda(host: Plan): Annex {
   // openings of the house behind it: the way in and the window of the room next to it
   const way: [number, number] = [-8.56 - 0.96 + 10.08, -8.56 + 0.96 + 10.08], win: [number, number] = [-11.99 - 0.96 + 10.08, -11.99 + 0.96 + 10.08], inside = (px: number, pz: number) => pz > cz - 1e-6 && Math.hypot(px, pz - cz) < R || Math.abs(px) < door && pz > 0;
   const cells = levels.map((lv, f): Made => ({ name: f ? '圆厅' : '圆形门厅', tread: () => lv, segs: [[-R, cz + 0.17, way[0], cz + 0.17], [way[1], cz + 0.17, R, cz + 0.17], [way[0], cz, way[0], cz + 0.17], [way[1], cz, way[1], cz + 0.17], ...(f ? ring(r, -quarter, quarter, cz) : [...ring(r, -quarter, -away, cz), ...ring(r, away, quarter, cz), ...[-1, 1].map(s => [s * door, cz + r * Math.cos(away), s * door, hz])])] }));
-  const bits = (f: number): { boxes: Bit[]; solid: number[][] } => f === 0 // a bench along the glass on either side of the door, plants
-    ? { boxes: [...bench(-2.75, 0.55, 1.5, 0.4), ...bench(2.75, 0.55, 1.5, 0.4), ...plant(-1.55, 1.45), ...plant(1.55, 1.45)], solid: [[-3.5, 0.35, -2, 0.75], [2, 0.35, 3.5, 0.75], [-1.75, 1.25, -1.35, 1.65], [1.35, 1.25, 1.75, 1.65]] }
-    : { boxes: [...table(-1.7, 0.1, 1.5, 0.9), ...bench(-1.7, -0.62, 1.3, 0.34), ...bench(-1.7, 0.82, 1.3, 0.34), ...table(1.6, 0.5, 1.3, 0.8), ...bench(1.6, 1.13, 1.1, 0.32), ...plant(3.55, -1.35)], solid: [[-2.45, -0.8, -0.95, 1.0], [0.95, 0.1, 2.25, 1.3], [3.35, -1.55, 3.75, -1.15]] };
+  const pots = (f: number) => f ? [[3.55, -1.35]] : [[-1.55, 1.45], [1.55, 1.45]], bits = (f: number): { boxes: Bit[]; solid: number[][] } => f === 0 // a bench along the glass on either side of the door, plants
+    ? { boxes: [...bench(-2.75, 0.55, 1.5, 0.4), ...bench(2.75, 0.55, 1.5, 0.4)], solid: [[-3.5, 0.35, -2, 0.75], [2, 0.35, 3.5, 0.75], [-1.75, 1.25, -1.35, 1.65], [1.35, 1.25, 1.75, 1.65]] }
+    : { boxes: [...table(-1.7, 0.1, 1.5, 0.9), ...bench(-1.7, -0.62, 1.3, 0.34), ...bench(-1.7, 0.82, 1.3, 0.34), ...table(1.6, 0.5, 1.3, 0.8), ...bench(1.6, 1.13, 1.1, 0.32)], solid: [[-2.45, -0.8, -0.95, 1.0], [0.95, 0.1, 2.25, 1.3], [3.35, -1.55, 3.75, -1.15]] };
   const a = part('rotunda', host, [x, z + hz, 0], R, hz, levels, 0, cells, (px, pz, y) => y > levels[0] - UP && inside(px, pz), (sh, f) => {
     const m = begin(sh, a, f, f ? [1.5, 0.6, 1] : [1.3, 0.6, 1]), lv = levels[f], H = host.levels[f + 1] - lv - 0.17, C = mat4(0, 0, cz), rel = (g: Rect): Rect => [g[0], g[1], g[2] - lv, g[3] - lv], d = rel(rotundaDoor());
     sh.geo('corridorFloor', bent(0.01, R - 0.03, -quarter, quarter, -0.12, 0), C); sh.geo('ceiling', bent(0.01, R - 0.03, -quarter, quarter, H, H + 0.03), C);
     curved(sh, r, R, [-quarter, quarter, 0, H], [rel(rotundaGlass(f))], f ? [] : [[d[0], d[1], 0, d[3]]], C);
     const top = f * 3.3 + 0.792 + 1.914 - lv; lining(sh, -r, r, 0, H, [[way[0], way[1], 0, top], [win[0], win[1], f * 3.3 + 0.792 - lv, top]], cz); sh.quad('corridorWall', [3.95, 0, cz + 0.13], [R, 0, cz + 0.13], [R, H, cz + 0.13], [3.95, H, cz + 0.13], [0, 0, -1]); // the last: the back of the lining, seen through a classroom window that the round wall cuts
     for (const [lx, lz] of [[-1.9, -0.9], [1.9, -0.9], [0, 0.7]]) lamp(sh, lx, H, lz);
-    for (const b of bits(f).boxes) sh.box('plain', ...b);
+    for (const b of bits(f).boxes) sh.box('plain', ...b); for (const [px, pz] of pots(f)) plant(sh, px, pz);
+    if (!f) for (const s of [-1, 1]) { const px = s * (ROTUNDA.door - 0.03), z0 = cz + R - 1.04, y0 = 0.6 - lv; sh.quad('glass', [px, y0 + 0.24, z0 + 0.07], [px, y0 + 0.24, z0 + 0.77], [px, y0 + 1.94, z0 + 0.77], [px, y0 + 1.94, z0 + 0.07], [-s, 0, 0]); } // panes of the two open leaves
     card(sh, m, f ? 'study' : 'honour', 3.35, f ? 1.95 : 1.55, cz + 0.2, 0, f ? 1.5 : 1.5, f ? 0.375 : 0.75);
   }, [{ x0: -door - 0.25, x1: door + 0.25, z0: hz - 0.5, z1: hz + 2.6, axis: 'z', sign: 1, wall: hz, flat: 0.05, end: 2.6, g: 0.6, half: door, mid: 0, steps: [[0.05, 0.6], [0.35, 0.45], [1.4, 0.45], [2.25, 0]] }]);
   a.floors.forEach(([c], f) => bits(f).solid.forEach(s => block(c, s[0], s[1], s[2], s[3]))); return a;
@@ -191,7 +206,7 @@ function link(host: Plan, other: Plan, side: number): [Annex, Annex] {
   const raise = (me: () => Annex, half: number) => (sh: Shell, f: number) => {
     if (f < 1 || f > levels.length) return; const a = me(), m = begin(sh, a, f - 1, [1.5, 0.8, 1]), last = f === levels.length, H = last ? 3.4 : 3.73, i = (f + (half > 0 ? 1 : 0)) % 4;
     for (const q of [-2, 2]) { lamp(sh, half * 2.4, H, q); if (last) for (const o of [-0.4, 0.4]) sh.box('frame', half * 2.4 + o - 0.006, H, q - 0.006, half * 2.4 + o + 0.006, 4.4, q + 0.006); } // under the open gable they hang on rods
-    const [bx, bz] = seats[half < 0 ? 0 : 1]; for (const b of bench(bx, bz, 2.0, 0.42)) sh.box('plain', ...b); if (half < 0) for (const b of plant(...pot)) sh.box('plain', ...b);
+    const [bx, bz] = seats[half < 0 ? 0 : 1]; for (const b of bench(bx, bz, 2.0, 0.42)) sh.box('plain', ...b); if (half < 0) plant(sh, ...pot);
     card(sh, m, ['notice', 'times', 'study', 'rules'][i], half * (hx - 0.02), 1.65, back * 2, -half * Math.PI / 2, ...([[2.2, 1.1], [1.15, 0.9], [2.1, 0.525], [0.95, 0.95]] as [number, number][])[i]);
   };
   const a: Annex = part('link' + (side < 0 ? 'N' : 'S'), host, at, hx, hz, levels, 1, cells, (_x, _z, y) => y > y0, raise(() => a, -1)); a.floors.forEach(([q]) => { for (const [x, z] of seats) block(q, x - 1, z - 0.21, x + 1, z + 0.21); block(q, pot[0] - 0.2, pot[1] - 0.2, pot[0] + 0.2, pot[1] + 0.2); });

@@ -1,4 +1,5 @@
 import { LESSON_STEP, lessonSheet, lessonUV } from './lessons';
+import { softShade } from './softshade';
 import * as THREE from 'three';
 import { loadInterior } from './interior';
 import { RoomLight, fitDepth, roomView, ROOM_SPEC, ROOM_D, ROOM_H, SQUASH, PIVOT, type Fit, type RoomSort } from '../core/roomlight';
@@ -161,7 +162,7 @@ export class Kit {
     this.atlas.viewport.set(0, 0, W, H); r.setRenderTarget(was); r.setClearColor(cc, ca); r.autoClear = ac; flat.forEach(m => m.dispose()); sheet.geometry.dispose(); paste.dispose();
   }
 
-  private finish<T extends THREE.MeshStandardMaterial>(m: T, pictures: boolean) { this.lights.patch(m); if (pictures) this.photos.patch(m); this.lit.push(m); if (this.probe) m.envMap = this.probe.texture; return m; }
+  private finish<T extends THREE.MeshStandardMaterial>(m: T, pictures: boolean) { this.lights.patch(m); if (pictures) this.photos.patch(m); this.lit.push(m); if (this.probe) m.envMap = this.probe.texture; return softShade(m); }
   private std(name: string, p: THREE.MeshStandardMaterialParameters) { const m = new THREE.MeshStandardMaterial({ envMapIntensity: 0.5, side: THREE.DoubleSide, ...p }); m.name = name; return m; }
   private makeLooks(maps: Map<string, THREE.Texture | null>, books: (THREE.Texture | null)[]) {
     /** roughness and metalness (or glow) come with the corners, so that all plain parts are one draw */
