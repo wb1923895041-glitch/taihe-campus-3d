@@ -72,9 +72,9 @@ export class Environment {
   /** hour: 5 = dawn, 12 = noon, 18.3 = sunset, 21 = night */
   setTime(hour: number) {
     this.hour = hour;
-    // Taihe ~33°N, approximate solar path: high in summer (a noon shadow is less than half as long as the wall is tall), lower in autumn, low in winter.
+    // Taihe ~33°N, approximate solar path: high in summer (at noon a wall throws a shadow a quarter of its height, as on the photograph of the north lane), lower in autumn, low in winter.
     const dayFrac = (hour - 6) / 12; // 0 at 6:00, 1 at 18:00
-    const elevDeg = Math.sin(Math.PI * THREE.MathUtils.clamp(dayFrac, -0.25, 1.25)) * ({ summer: 68, autumn: 50, winter: 38 })[this.season] - 2;
+    const elevDeg = Math.sin(Math.PI * THREE.MathUtils.clamp(dayFrac, -0.25, 1.25)) * ({ summer: 78, autumn: 50, winter: 38 })[this.season] - 2;
     const azDeg = -90 + dayFrac * 180; // east → south → west
     const elev = THREE.MathUtils.degToRad(elevDeg);
     const az = THREE.MathUtils.degToRad(azDeg);

@@ -116,7 +116,7 @@ export const alu = () => memo('alu_white', () => std({ color: 0xe9ebea, roughnes
 export const chrome = () => memo('chrome', () => refl(std({ color: 0xd6d8da, roughness: 0.2, metalness: 1, envMapIntensity: 1, snow: 0.3 }), 'court'));
 export const goldBall = () => memo('goldball', () => refl(std({ color: 0xe0a53a, roughness: 0.16, metalness: 1, envMapIntensity: 1.1, snow: 0 }), 'court'));
 export const redGranite = () => memo('redgranite', () => {
-  const S = 256, { c, g } = canvas(S); noiseFill(g, S, S, [84, 34, 28], [112, 48, 40], 16, 4, 3, 1.2); seed(8); speckle(g, S, S, 5000, ['#2a100c', '#b98a7c', '#6b2a22'], 0.4, 1.2, 0.7);
+  const S = 256, { c, g } = canvas(S); noiseFill(g, S, S, [56, 30, 27], [80, 42, 37], 16, 4, 3, 1.2); seed(8); speckle(g, S, S, 5000, ['#2a100c', '#b98a7c', '#6b2a22'], 0.4, 1.2, 0.7);
   return std({ map: toTex(c), roughness: 0.42, envMapIntensity: 1, snow: 0.8 });
 });
 export const groove = () => memo('groove', () => std({ color: 0x3c3b3a, roughness: 0.95, envMapIntensity: 0.5, snow: 0 }));
