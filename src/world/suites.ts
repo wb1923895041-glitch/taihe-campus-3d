@@ -286,12 +286,20 @@ function print(o: Outfit) { // copiers under the window, paper on shelves
   if (L > 5) for (let x = 3; x < L - 2; x += 2.6) { const z = -D / 2 - 0.2; o.table(x - 0.7, z - 0.4, x + 0.7, z + 0.4, 0xcfae83); o.work(x, z, -1); o.swivel(x, z - 0.72, 0); } for (const x of L > 5 ? [L * 0.2, L / 2, L * 0.8] : [L / 2]) for (const z of [-D * 0.25, -D * 0.7]) o.lamp(x, z);
 }
 function archive(o: Outfit) { // sliding racks on rails
-  const { L, D } = o.c, x0 = 1.55, x1 = L - 0.06; for (const x of [x0 + 0.2, x1 - 0.2]) o.box('steel', x - 0.02, 0.002, -D + 1.6, x + 0.02, 0.012, -0.9, 0x8c9294); let z = -1.2, k = 0; for (; z > -D + 2.0; z -= k === 3 ? 1.55 : 0.6, k++) { o.box('plain', x0, 0.06, z - 0.28, x1, 2.15, z + 0.28, 0xc9cdca); o.box('plain', x0 - 0.02, 0.05, z - 0.285, x0, 2.17, z + 0.285, 0x7d93a3); o.put('steel', x0 - 0.05, 1.02, z, 0.08, 0.06, 0.06, 0x5b6063); for (let i = 0; i < 14; i++) { const a = i * Math.PI / 7; o.bit('steel', 'ball', x0 - 0.08, 1.05 + Math.sin(a) * 0.15, z + Math.cos(a) * 0.15, 0.012, 0.036, 0.036, 0x4a5053); } o.put('steel', x0 - 0.08, 0.9, z, 0.012, 0.3, 0.022, 0x7f8688); o.put('steel', x0 - 0.08, 1.04, z, 0.012, 0.022, 0.3, 0x7f8688); o.put('plain', x0 - 0.022, 1.45, z, 0.004, 0.1, 0.18, PAPER); o.solid(x0 - 0.08, z - 0.29, x1, z + 0.29, 2.17); }
+  const { L, D } = o.c, x0 = 1.55, x1 = L - 0.06; for (const x of [x0 + 0.2, x1 - 0.2]) o.box('steel', x - 0.02, 0.002, -D + 1.6, x + 0.02, 0.012, -0.9, 0x8c9294); let z = -1.2, k = 0; for (; z > -D + 2.0; z -= k === 3 ? 1.55 : 0.6, k++) { o.box('plain', x0, 0.06, z - 0.28, x1, 2.15, z + 0.28, 0xc9cdca); o.box('plain', x0 - 0.02, 0.05, z - 0.285, x0, 2.17, z + 0.285, 0x7d93a3); o.put('steel', x0 - 0.05, 1.02, z, 0.08, 0.06, 0.06, 0x5b6063); for (let i = 0; i < 26; i++) { const a = i * Math.PI / 13; o.bit('steel', 'ball', x0 - 0.08, 1.05 + Math.sin(a) * 0.15, z + Math.cos(a) * 0.15, 0.012, 0.024, 0.024, 0x4a5053); } o.put('steel', x0 - 0.08, 0.9, z, 0.012, 0.3, 0.022, 0x7f8688); o.put('steel', x0 - 0.08, 1.04, z, 0.012, 0.022, 0.3, 0x7f8688); o.put('plain', x0 - 0.022, 1.45, z, 0.004, 0.1, 0.18, PAPER); o.solid(x0 - 0.08, z - 0.29, x1, z + 0.29, 2.17); }
   o.lamp(L / 2, -D * 0.27); o.lamp(L / 2, -D * 0.73);
 }
 
 const MAKE: Record<Suite, (o: Outfit) => void> = { mess, galley, wash, audi, forum, bureau, chief, lounge, print, archive };
-export function outfit(c: Cell) { const o = new Outfit(c); MAKE[c.kind as Suite](o); c.solid = o.solids; return o; }
+/** A meeting room whose front wall has windows, while the far one has none, is furnished the other way round: made for the mirrored room and then mirrored back. */
+function mirrored(c: Cell) {
+  const { L, gaps: G } = c, turn = (l: Gap[]) => l.map(g => ({ ...g, a: L - g.b, b: L - g.a })), o = new Outfit({ ...c, gaps: { W: turn(G.W), C: turn(G.C), A: G.B, B: G.A } }); MAKE[c.kind as Suite](o);
+  for (const b of o.boxes) [b[1], b[4]] = [L - b[4], L - b[1]]; for (const b of o.bits) { b[2] = L - b[2]; b[9] = -b[9]; } for (const k of o.cards) { k[1] = L - k[1]; k[4] = -k[4]; } for (const l of o.lamps) l[0] = L - l[0]; for (const q of o.seats) { q[0] = L - q[0]; q[2] = -q[2]; } for (const q of o.solids) [q[0], q[2]] = [L - q[2], L - q[0]];
+  return o;
+}
+export function outfit(c: Cell) {
+  const wall = (w: 'A' | 'B') => c.gaps[w].every(g => g.b < -c.D / 2 - 1.4 || g.a > -c.D / 2 + 1.4), back = c.kind === 'forum' && !wall('A') && wall('B'), o = back ? mirrored(c) : new Outfit(c); if (!back) MAKE[c.kind as Suite](o); c.solid = o.solids; return o;
+}
 /** where people may sit: x, z and the way they face */
 const seated = new WeakMap<Cell, Seat[]>();
 export function seatsOf(c: Cell) { let s = seated.get(c); if (!s) seated.set(c, s = outfit(c).seats); return s; }
