@@ -6,7 +6,7 @@ import type { Cell } from './plan';
    Boxes are [x0, y0, z0, x1, y1, z1, colour] in the cell's own frame; rectangles that block the way go to cell.solid. */
 export type Bx = [number, number, number, number, number, number, number];
 /** round and soft things: a unit shape, its middle, its half sizes (cyl, pot: radius, height, radius), a turn about y and a colour */
-export type Shape = 'cyl' | 'pot' | 'ball' | 'soft' | 'leaf';
+export type Shape = 'cyl' | 'pot' | 'ball' | 'bead' | 'bar' | 'soft' | 'leaf';
 export type Part = [Shape, number, number, number, number, number, number, number, number];
 const flat = (g: THREE.BufferGeometry) => g.index ? g.toNonIndexed() : g;
 function leaf() { // a bent blade one metre long along +z, seen from both sides
@@ -15,7 +15,7 @@ function leaf() { // a bent blade one metre long along +z, seen from both sides
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(new Array(p.length / 3 * 2).fill(0), 2)); g.computeVertexNormals(); return g;
 }
 let made: Record<Shape, THREE.BufferGeometry> | null = null;
-export const shapes = () => made ??= { cyl: flat(new THREE.CylinderGeometry(1, 1, 1, 12)), pot: flat(new THREE.CylinderGeometry(1, 0.74, 1, 14)), ball: flat(new THREE.SphereGeometry(1, 12, 8)), soft: flat(new RoundedBoxGeometry(2, 2, 2, 1, 0.42)), leaf: leaf() };
+export const shapes = () => made ??= { cyl: flat(new THREE.CylinderGeometry(1, 1, 1, 12)), pot: flat(new THREE.CylinderGeometry(1, 0.74, 1, 14)), ball: flat(new THREE.SphereGeometry(1, 12, 8)), bead: flat(new THREE.SphereGeometry(1, 7, 5)), bar: flat(new THREE.BoxGeometry(2, 2, 2)), soft: flat(new RoundedBoxGeometry(2, 2, 2, 1, 0.42)), leaf: leaf() };
 /** seats at the tables of the reading and the calligraphy rooms: x, z and the way they face (0 = +z) */
 export function places(c: Cell): [number, number, number][] {
   const r: [number, number, number][] = [];
@@ -40,7 +40,7 @@ export function furnish(c: Cell): { boxes: Bx[]; parts: Part[]; mirror: number[]
   const table = (x0: number, z0: number, x1: number, z1: number, h: number, k: number) => { box(x0, h - 0.035, z0, x1, h, z1, k); for (const x of [x0 + 0.04, x1 - 0.08]) for (const z of [z0 + 0.04, z1 - 0.08]) box(x, 0, z, x + 0.04, h - 0.035, z + 0.04, STEEL); solid(x0, z0, x1, z1); };
   const part = (s: Shape, x: number, y: number, z: number, a: number, b: number, d: number, k: number, ry = 0) => { G.push([s, x, y, z, a, b, d, ry, k]); };
   /** an office chair: five feet, a gas spring, padded seat and back; back as in chair() */
-  const swivel = (x: number, z: number, back: number) => { const n = back === 0 || back === 1 ? 1 : -1, w = back % 2 === 0; for (let i = 0; i < 5; i++) { const a = i * 1.2566 + x; part('soft', x + Math.cos(a) * 0.14, 0.07, z + Math.sin(a) * 0.14, 0.15, 0.018, 0.02, DARK, -a); part('ball', x + Math.cos(a) * 0.28, 0.03, z + Math.sin(a) * 0.28, 0.03, 0.03, 0.03, 0x16181a); }
+  const swivel = (x: number, z: number, back: number) => { const n = back === 0 || back === 1 ? 1 : -1, w = back % 2 === 0; for (let i = 0; i < 5; i++) { const a = i * 1.2566 + x; part('bar', x + Math.cos(a) * 0.14, 0.07, z + Math.sin(a) * 0.14, 0.15, 0.018, 0.02, DARK, -a); part('bead', x + Math.cos(a) * 0.28, 0.03, z + Math.sin(a) * 0.28, 0.03, 0.03, 0.03, 0x16181a); }
     part('cyl', x, 0.25, z, 0.025, 0.34, 0.025, STEEL); part('soft', x, 0.46, z, 0.24, 0.045, 0.24, 0x2f3438); part('soft', x + (w ? 0 : n * 0.24), 0.82, z + (w ? n * 0.24 : 0), w ? 0.22 : 0.035, 0.26, w ? 0.035 : 0.22, 0x2f3438); box(x + (w ? -0.025 : n * 0.2), 0.44, z + (w ? n * 0.2 : -0.025), x + (w ? 0.025 : n * 0.27), 0.66, z + (w ? n * 0.27 : 0.025), DARK); };
   const cup = (x: number, y: number, z: number, k = WHITE) => part('cyl', x, y + 0.05, z, 0.036, 0.1, 0.036, k);
   /** seat centre and the way the back rest lies: 0 +z, 1 +x, 2 -z, 3 -x */
@@ -86,7 +86,7 @@ export function furnish(c: Cell): { boxes: Bx[]; parts: Part[]; mirror: number[]
     const n = Math.max(1, Math.floor((L - 0.1) / 0.98)), w = (L - 0.06) / n, d = Math.min(1.25, D - 1.5);
     if (d > 0.8 && !both) { for (let i = 0; i <= n; i++) box(0.02 + i * w, 0.12, -d, 0.045 + i * w, 1.85, -0.03, 0x4a6684); for (let i = 0; i < n; i++) { const x = 0.045 + i * w; box(x + 0.02, 0.12, -d - 0.02, x + w * 0.24, 1.85, -d, 0x4a6684); box(x + w * 0.24, 0.14, -d - 0.015, x + w * 0.24 + 0.6 * w, 1.8, -d + 0.01, 0xd4d2c8); box(x + w * 0.24 + 0.5 * w, 0.98, -d - 0.035, x + w * 0.24 + 0.55 * w, 1.06, -d - 0.015, STEEL); for (const y of [0.4, 1.5]) box(x + w * 0.24 - 0.015, y, -d - 0.024, x + w * 0.24 + 0.015, y + 0.09, -d - 0.015, STEEL); for (const e of [0.1, w * 0.92]) box(x + e, 0, -d - 0.02, x + e + 0.03, 0.12, -d + 0.01, STEEL); box(x + w / 2 - 0.22, 0, -0.85, x + w / 2 + 0.22, 0.16, -0.25, WHITE); } box(0.02, 1.85, -d - 0.025, 0.02 + n * w, 1.89, -d + 0.015, STEEL); solid(0, -d - 0.02, L, 0); }
     if (free('B', -D, -d)) { const z0 = -D + 0.15, z1 = -d - 0.35; if (z1 - z0 > 0.6 && free(near, L - 0.6, L)) { const Z = (z: number) => turned ? -D - z : z, m = Math.max(1, Math.round((z1 - z0) / 0.8)), st = (z1 - z0) / m; box(L - 0.55, 0.78, z0, L - 0.02, 0.82, z1, 0xdfe1de); box(L - 0.555, 0.7, z0, L - 0.53, 0.82, z1, 0xcfd2cf); box(L - 0.4, 0, z0 + 0.05, L - 0.1, 0.78, z1 - 0.05, 0xc9cdcb); box(L - 0.04, 0.82, z0, L - 0.02, 0.92, z1, 0xdfe1de);
-      for (let i = 0; i < m; i++) { const z = z0 + (i + 0.5) * st; part('cyl', L - 0.32, 0.822, Z(z), 0.18, 0.008, 0.23, 0xf4f5f3); part('cyl', L - 0.32, 0.8265, Z(z), 0.155, 0.003, 0.205, 0xaeb7b9); part('cyl', L - 0.32, 0.829, Z(z), 0.022, 0.003, 0.022, 0x5d666a); part('cyl', L - 0.11, 0.9, Z(z), 0.014, 0.16, 0.014, STEEL); box(L - 0.25, 0.965, z - 0.011, L - 0.1, 0.985, z + 0.011, STEEL); part('ball', L - 0.11, 0.995, Z(z), 0.026, 0.016, 0.026, STEEL); }
+      for (let i = 0; i < m; i++) { const z = z0 + (i + 0.5) * st; part('cyl', L - 0.32, 0.822, Z(z), 0.18, 0.008, 0.23, 0xf4f5f3); part('cyl', L - 0.32, 0.8265, Z(z), 0.155, 0.003, 0.205, 0xaeb7b9); part('cyl', L - 0.32, 0.829, Z(z), 0.022, 0.003, 0.022, 0x5d666a); part('cyl', L - 0.11, 0.9, Z(z), 0.014, 0.16, 0.014, STEEL); box(L - 0.25, 0.965, z - 0.011, L - 0.1, 0.985, z + 0.011, STEEL); part('bead', L - 0.11, 0.995, Z(z), 0.026, 0.016, 0.026, STEEL); }
       { const mx = L - 0.02; box(mx, 1.13, z0, L - 0.004, 1.92, z1, 0x8d9597); mirror.push([mx - 0.003, 1.16, Z(z0 + 0.03), 1.89, Z(z1 - 0.03)]); }
       if (D > 5) { part('pot', L - 0.28, 0.16, Z(z1 + 0.22), 0.15, 0.32, 0.15, 0x8c3a34); part('cyl', L - 0.2, 0.75, Z(z1 + 0.24), 0.013, 1.3, 0.013, 0xb99a5e); } solid(L - 0.55, z0, L, z1); } } }
   } else if (c.kind === 'dorm') { // bunk beds along both walls, a table by the window
