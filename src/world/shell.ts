@@ -1,12 +1,22 @@
 import * as THREE from 'three';
 import { stairOf, type Cell, type Gap, type Plan } from './plan';
-import { furnish, shelves } from './furn';
+import { furnish, shapes, shelves, type Part } from './furn';
 import { bendsOf, fitOf, unfitPoint, type Fit, type RoomSort } from './kit';
 
 /* Floors, walls, ceilings, window reveals, doors and stairs of one storey, merged into one mesh per material (world coordinates).
    Every vertex also knows its place in the Blender room it stands for (aKit), so traced light and pictures fall where they belong. */
-export type Surf = 'floor' | 'corridorFloor' | 'wall' | 'corridorWall' | 'ceiling' | 'door' | 'frame' | 'glass' | 'stair' | 'rail' | 'wc' | 'plain' | 'lamp' | 'plate';
-type Buf = { pos: number[]; nor: number[]; uv: number[]; kit: number[]; lit: number[]; turn: number[]; col: number[] };
+export type Surf = 'floor' | 'corridorFloor' | 'wall' | 'corridorWall' | 'ceiling' | 'door' | 'frame' | 'glass' | 'stair' | 'rail' | 'wc' | 'plain' | 'lamp' | 'mirror' | 'plate';
+/** the vertices of one material, in arrays that double when full (plain lists cost most of the time a storey takes) */
+class Buf {
+  n = 0; cap = 0; pos = new Float32Array(0); nor = this.pos; uv = this.pos; kit = this.pos; lit = this.pos; turn = this.pos; col = this.pos;
+  room(more: number) {
+    if (this.n + more <= this.cap) return; this.cap = Math.max(512, this.cap * 2, this.n + more);
+    const to = (a: Float32Array, w: number) => { const b = new Float32Array(this.cap * w); b.set(a.subarray(0, this.n * w)); return b as Float32Array<ArrayBuffer>; };
+    this.pos = to(this.pos, 3); this.nor = to(this.nor, 3); this.uv = to(this.uv, 2); this.kit = to(this.kit, 3); this.lit = to(this.lit, 4); this.turn = to(this.turn, 2); this.col = to(this.col, 3);
+  }
+  /** light and turn of the room, colour */
+  tail(i: number, lit: number[], cs: number, sn: number) { const l = i * 4, t = i * 2, c = i * 3; this.lit[l] = lit[0]; this.lit[l + 1] = lit[1]; this.lit[l + 2] = lit[2]; this.lit[l + 3] = lit[3]; this.turn[t] = cs; this.turn[t + 1] = sn; this.col[c] = _c.r; this.col[c + 1] = _c.g; this.col[c + 2] = _c.b; }
+}
 type P3 = [number, number, number];
 type SideId = 'W' | 'C' | 'A' | 'B';
 export const KIT = { class: { x: 0, L: 10 }, lab: { x: 20.48, L: 12 }, office: { x: 32.72, L: 8 } } as Record<string, { x: number; L: number }>;
@@ -26,9 +36,10 @@ export class Shell {
   private fit: Fit | null = null; private bend: number[] = [];
   private kit(p: P3): P3 { if (!this.fit) return p; const v = unfitPoint(this.c.kind as RoomSort, this.fit, _k.set(...p)); return [v.x, v.y, v.z]; } // the same place in the Blender room
   private vert(b: Buf, p: P3, n: P3, u: number, v: number, col: number) {
-    _v.set(...p).applyMatrix4(this.c.m); b.pos.push(_v.x, _v.y, _v.z); _v.set(...n).transformDirection(this.c.m); b.nor.push(_v.x, _v.y, _v.z); b.uv.push(u, v); b.kit.push(...this.kit(p)); b.lit.push(...this.lit); b.turn.push(this.cs, this.sn); _c.setHex(col); b.col.push(_c.r, _c.g, _c.b);
+    b.room(1); const i = b.n++, o = i * 3, k = this.kit(p); _v.set(p[0], p[1], p[2]).applyMatrix4(this.c.m); b.pos[o] = _v.x; b.pos[o + 1] = _v.y; b.pos[o + 2] = _v.z; _v.set(n[0], n[1], n[2]).transformDirection(this.c.m); b.nor[o] = _v.x; b.nor[o + 1] = _v.y; b.nor[o + 2] = _v.z;
+    b.uv[i * 2] = u; b.uv[i * 2 + 1] = v; b.kit[o] = k[0]; b.kit[o + 1] = k[1]; b.kit[o + 2] = k[2]; _c.setHex(col); b.tail(i, this.lit, this.cs, this.sn);
   }
-  private buf(s: Surf) { let b = this.map.get(s); if (!b) this.map.set(s, b = { pos: [], nor: [], uv: [], kit: [], lit: [], turn: [], col: [] }); return b; }
+  private buf(s: Surf) { let b = this.map.get(s); if (!b) this.map.set(s, b = new Buf()); return b; }
   /** a flat four-sided piece; the winding follows the wanted normal */
   quad(s: Surf, a: P3, b: P3, c: P3, d: P3, n: P3, col = 0xffffff) {
     const o = this.buf(s), ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = d[0] - a[0], vy = d[1] - a[1], vz = d[2] - a[2], f = (uy * vz - uz * vy) * n[0] + (uz * vx - ux * vz) * n[1] + (ux * vy - uy * vx) * n[2] > 0;
@@ -41,9 +52,21 @@ export class Shell {
     if (!skip.includes('y') && y0 > 0.02) q([0, -1, 0], [x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]); if (!skip.includes('Y')) q([0, 1, 0], [x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1]);
     if (!skip.includes('z')) q([0, 0, -1], [x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0]); if (!skip.includes('Z')) q([0, 0, 1], [x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]);
   }
+  /** many small unit shapes of plain furniture: the same as geo(), with the matrices worked out once for each */
+  private parts(list: Part[]) {
+    const o = this.buf('plain'), M = new THREE.Matrix4(), W = new THREE.Matrix4(), N = new THREE.Matrix3(), all = shapes();
+    for (const [k, x, y, z, a, b, d, ry, col] of list) {
+      const g = all[k], P = g.attributes.position.array, Q = g.attributes.normal.array, U = g.attributes.uv.array, c = P.length / 3; o.room(c); M.makeRotationY(ry).scale(_v.set(a, b, d)).setPosition(x, y, z); const m = M.elements, w = W.multiplyMatrices(this.c.m, M).elements, n = N.getNormalMatrix(W).elements; _c.setHex(col);
+      for (let j = 0; j < c; j++) {
+        const i = o.n++, t = i * 3, px = P[j * 3], py = P[j * 3 + 1], pz = P[j * 3 + 2], qx = Q[j * 3], qy = Q[j * 3 + 1], qz = Q[j * 3 + 2], nx = n[0] * qx + n[3] * qy + n[6] * qz, ny = n[1] * qx + n[4] * qy + n[7] * qz, nz = n[2] * qx + n[5] * qy + n[8] * qz, l = 1 / (Math.sqrt(nx * nx + ny * ny + nz * nz) || 1);
+        o.pos[t] = w[0] * px + w[4] * py + w[8] * pz + w[12]; o.pos[t + 1] = w[1] * px + w[5] * py + w[9] * pz + w[13]; o.pos[t + 2] = w[2] * px + w[6] * py + w[10] * pz + w[14]; o.nor[t] = nx * l; o.nor[t + 1] = ny * l; o.nor[t + 2] = nz * l; o.uv[i * 2] = U[j * 2]; o.uv[i * 2 + 1] = U[j * 2 + 1];
+        o.kit[t] = m[0] * px + m[4] * py + m[8] * pz + m[12]; o.kit[t + 1] = m[1] * px + m[5] * py + m[9] * pz + m[13]; o.kit[t + 2] = m[2] * px + m[6] * py + m[10] * pz + m[14]; o.tail(i, this.lit, this.cs, this.sn);
+      }
+    }
+  }
   geo(s: Surf, g: THREE.BufferGeometry, m: THREE.Matrix4, col = 0xffffff) {
-    const o = this.buf(s), q = g.index ? g.toNonIndexed() : g, p = q.attributes.position, n = q.attributes.normal, u = q.attributes.uv, a = new THREE.Vector3(), b = new THREE.Vector3();
-    for (let i = 0; i < p.count; i++) { a.fromBufferAttribute(p, i).applyMatrix4(m); b.fromBufferAttribute(n, i).transformDirection(m); this.vert(o, [a.x, a.y, a.z], [b.x, b.y, b.z], u.getX(i), u.getY(i), col); }
+    const o = this.buf(s), q = g.index ? g.toNonIndexed() : g, p = q.attributes.position, n = q.attributes.normal, u = q.attributes.uv, a = new THREE.Vector3(), b = new THREE.Vector3(), nm = new THREE.Matrix3().getNormalMatrix(m);
+    for (let i = 0; i < p.count; i++) { a.fromBufferAttribute(p, i).applyMatrix4(m); b.fromBufferAttribute(n, i).applyNormalMatrix(nm); this.vert(o, [a.x, a.y, a.z], [b.x, b.y, b.z], u.getX(i), u.getY(i), col); }
   }
 
   /** a point on a wall: s along it, y up, out = away from the room */
@@ -108,7 +131,7 @@ export class Shell {
   private dress() {
     const c = this.c, st = c.kind === 'stair', F = 'F' + Math.min(6, c.f + 1);
     if (st) { this.print(F, 'A', -c.D + 0.75, 1.75, 0.34, 0.34); if (c.L > 2.4) this.print('slow', 'A', -c.D + 1.9 + 0.75, 1.75, 1.3, 0.152); if (c.rise > 0 && c.gaps.W.every(g => g.y1 < c.rise / 2 + 0.9 || g.y0 > c.rise / 2 + 2.2 || g.a > 1.3)) this.print('q' + (c.f + 1) % 4, 'W', 0.7, c.rise / 2 + 1.6, 0.5, 0.69, 0, 0.022); this.bar('plain', 'A', -c.D + 1.35, -c.D + 1.65, 2.34, 2.42, 0, -0.07, 0xe8eae6); for (const e of [-1, 1]) this.bar('lamp', 'A', -c.D + 1.5 + e * 0.1 - 0.035, -c.D + 1.5 + e * 0.1 + 0.035, 2.42, 2.49, -0.02, -0.07); return; }
-    if (c.kind === 'hall') this.hall();
+    if (c.kind === 'hall') this.hall(); if (c.hull.id === 'mainS' && c.kind === 'hall') { this.grand(); this.passage(); }
     if (c.L < 3 || c.D < 1.6 || c.L < c.D) return;
     // free stretches of wall at eye height
     const free = (w: 'W' | 'C') => { const g = c.gaps[w].filter(q => q.y1 > 0.7 && q.y0 < 2.2).sort((a, b) => a.a - b.a), r: [number, number][] = []; let p = 0.12; for (const q of [...g, { a: c.L - 0.12, b: c.L }]) { if (q.a - p > 0.6) r.push([p, q.a]); p = Math.max(p, q.b); } return r; };
@@ -135,6 +158,29 @@ export class Shell {
     const walls = (c.L > c.D ? ['W', 'C'] as SideId[] : ['W', 'A', 'B', 'C'] as SideId[]); if (c.L > c.D) return; // along a long hall dress() hangs them
     for (const w of walls) for (const [a, b] of this.free(w)) { const len = b - a - 0.3, n = left.find(k => size[k][0] < len); if (n) { left = left.filter(k => k !== n); this.print(n, w, (a + b) / 2, 1.55, ...size[n], 0, 0.045); } else if (len > 0.8 && len < 3.2) this.print('q' + (q++ % 4), w, (a + b) / 2, 1.7, 0.55, 0.756, 0, 0.022); }
   }
+  /** the entrance hall of the 教学楼: a dark border and a square of light stone in the floor, boards on stands, beams with shallow fields between them */
+  private grand() {
+    const { L, D, H } = this.c, y = 0.004, slab = (x0: number, z0: number, x1: number, z1: number, col: number, h = y) => this.quad('plain', [x0, h, z0], [x1, h, z0], [x1, h, z1], [x0, h, z1], [0, 1, 0], col), t = 0.3, a = 0.45;
+    for (const [x0, z0, x1, z1] of [[a, -a - t, L - a, -a], [a, -D + a, L - a, -D + a + t], [a, -D + a + t, a + t, -a - t], [L - a - t, -D + a + t, L - a, -a - t]]) slab(x0, z0, x1, z1, 0x4b4744);
+    const cx = L / 2, cz = -D * 0.47; for (const [r, k, col] of [[1.15, 0, 0x4b4744], [1.03, 1, 0xa9a196], [0.6, 2, 0x7c3d33], [0.52, 3, 0xb9b1a4]]) { const h = y + 0.001 * k, q = r * (k > 1 ? 1 : 1.0); if (k < 2) slab(cx - q, cz - q, cx + q, cz + q, col, h); else this.quad('plain', [cx - q * 1.6, h, cz], [cx, h, cz + q * 1.6], [cx + q * 1.6, h, cz], [cx, h, cz - q * 1.6], [0, 1, 0], col); }
+    for (const x of [L / 3, L * 2 / 3]) this.box('ceiling', x - 0.15, H - 0.26, -D, x + 0.15, H, 0, 0xffffff, 'YzZ'); for (const z of [-D / 3, -D * 2 / 3]) this.box('ceiling', 0, H - 0.2, z - 0.12, L, H, z + 0.12, 0xffffff, 'YxX');
+    for (const [q, n] of [[-D * 0.34, 'honour'], [-D * 0.6, 'notice']] as [number, string][]) for (const e of [-1, 1]) this.card(e > 0 ? n : 'study', L / 2, 1.3, q + e * 0.024, e > 0 ? 0 : Math.PI, 1.8, e > 0 ? 0.9 : 0.45);
+  }
+  /** The passage under the 教学楼, lined with the things rooms are made of: outside materials show no more light than paint by day. Its own frame: x east, z south, 12 by 3.8 m. */
+  private passage() {
+    const keep = [this.c, this.cs, this.sn, this.lit, this.fit] as const, L = 11.86, D = 3.8, H = 2.61, U = 0.665; this.c = { ...this.c, L, D, H, m: new THREE.Matrix4().makeTranslation(328.07 - 215, U, 299.2 - 330) }; this.cs = 1; this.sn = 0; this.lit = [3, 1.4, 5, 2]; this.fit = null;
+    const q = (s: Surf, x0: number, x1: number, y: number, up: boolean, z0 = -D + 0.03, z1 = -0.03) => this.quad(s, [x0, y, z0], [x1, y, z0], [x1, y, z1], [x0, y, z1], [0, up ? 1 : -1, 0]); q('corridorFloor', 0, L, 0, true); q('ceiling', 0, L, H, false);
+    let sd = 5; const rnd = () => ((sd = (sd * 16807) % 2147483647) / 2147483647), mid = L / 2, rows = 4, rh = H / rows;
+    for (const [z, n, doors] of [[-0.03, -1, [[mid - 1.2, mid + 1.2, 2.45]]], [-D + 0.03, 1, [[mid - 3.45, mid - 2.35, 2.2], [mid + 2.35, mid + 3.45, 2.2]]]] as [number, number, number[][]][]) {
+      const put = (x0: number, y0: number, x1: number, y1: number, col: number, o = 0) => { if (x1 - x0 > 0.004 && y1 - y0 > 0.004) this.quad('plain', [x0, y0, z + n * o], [x1, y0, z + n * o], [x1, y1, z + n * o], [x0, y1, z + n * o], [0, 0, n], col); };
+      for (let r = 0; r < rows; r++) for (let x = -(r % 2) * 0.6; x < L; x += 1.2) { const v = 0.93 + rnd() * 0.12, col = new THREE.Color(0xb3aa9b).multiplyScalar(v * v).getHex(), a = Math.max(0, x), b = Math.min(L, x + 1.2), y0 = r * rh, y1 = y0 + rh; // one stone, cut where a door stands
+        const parts = (a: number, b: number, l: number[][]): void => { const d = l.find(d => d[0] < b && d[1] > a && d[2] > y0); if (!d) { put(a, y0, b, y1, 0x6d665c); put(a + (a === x ? 0.01 : 0), y0 + 0.01, b - (b === x + 1.2 ? 0.01 : 0), y1 - 0.01, col, 0.002); return; } if (a < d[0]) parts(a, d[0], l); if (b > d[1]) parts(d[1], b, l); if (y1 > d[2]) { put(Math.max(a, d[0]), d[2], Math.min(b, d[1]), y1, col, 0.002); } }; parts(a, b, doors); }
+      for (const d of doors) for (const [a, b, y, t] of [[d[0] - 0.09, d[0], 0, d[2] + 0.09], [d[1], d[1] + 0.09, 0, d[2] + 0.09], [d[0], d[1], d[2], d[2] + 0.09]]) this.box('plain', a, y, Math.min(z, z + n * 0.03), b, t, Math.max(z, z + n * 0.03), 0x5d564e);
+    }
+    this.print('motto', 'C', mid, 1.75, 2.1, 0.525, 0, 0.05); this.print('slow', 'W', mid - 3.4, 1.75, 1.9, 0.223, 0, 0.04); this.print('evac', 'W', mid + 3.2, 1.55, 0.75, 0.53, 0, 0.04);
+    for (let i = 0; i < 4; i++) { const x = (i + 0.5) * L / 4; this.box('frame', x - 0.6, H - 0.05, -D / 2 - 0.15, x + 0.6, H, -D / 2 + 0.15, 0xffffff, 'Y'); this.box('lamp', x - 0.57, H - 0.056, -D / 2 - 0.12, x + 0.57, H - 0.05, -D / 2 + 0.12, 0xffffff, 'Y'); }
+    [this.c, this.cs, this.sn, this.lit, this.fit] = keep as any;
+  }
   /** a printed card anywhere in the room, facing +z turned by ry */
   private card(name: string, x: number, y: number, z: number, ry: number, w: number, h: number) { this.prints.push({ name, at: this.c.m.clone().multiply(new THREE.Matrix4().makeRotationY(ry).setPosition(x, y, z)), w, h }); }
   /** what hangs in the rooms without a Blender kit */
@@ -158,13 +204,14 @@ export class Shell {
     if (!KIT[c.kind]) { // lamps
       const n = Math.max(1, Math.round(c.L / (way && c.D < 5 ? 4.5 : 3.2))), zs = c.D > 4.2 && !st ? [-c.D * 0.28, -c.D * 0.72] : [st ? -c.D + 1.2 : -c.D / 2], along = way && c.L > c.D;
       for (let i = 0; i < n; i++) for (const z of zs) { const x = (i + 0.5) * c.L / n, a = along || !way ? 0.6 : 0.6; this.box('frame', x - a, c.H - 0.05, z - 0.07, x + a, c.H, z + 0.07, 0xffffff, 'Y'); this.box('lamp', x - a + 0.03, c.H - 0.075, z - 0.025, x + a - 0.03, c.H - 0.05, z + 0.025, 0xffffff, 'Y'); }
-      for (const b of furnish(c)) this.box('plain', ...b);
+      const F = furnish(c); for (const b of F.boxes) this.box('plain', ...b); this.parts(F.parts);
+      for (const [x, y0, z0, y1, z1] of F.mirror) this.quad('mirror', [x, y0, z0], [x, y0, z1], [x, y1, z1], [x, y1, z0], [-1, 0, 0]);
     }
   }
 
   build(): Map<Surf, THREE.BufferGeometry> {
     const out = new Map<Surf, THREE.BufferGeometry>();
-    for (const [k, b] of this.map) { const g = new THREE.BufferGeometry(), at = (n: string, a: number[], i: number) => g.setAttribute(n, new THREE.Float32BufferAttribute(a, i)); at('position', b.pos, 3); at('normal', b.nor, 3); at('uv', b.uv, 2); at('aKit', b.kit, 3); at('aLit', b.lit, 4); at('aTurn', b.turn, 2); if (k === 'plain') at('color', b.col, 3); g.computeBoundingSphere(); out.set(k, g); }
+    for (const [k, b] of this.map) { const g = new THREE.BufferGeometry(), at = (n: string, a: Float32Array<ArrayBuffer>, i: number) => g.setAttribute(n, new THREE.BufferAttribute(a.slice(0, b.n * i), i)); at('position', b.pos, 3); at('normal', b.nor, 3); at('uv', b.uv, 2); at('aKit', b.kit, 3); at('aLit', b.lit, 4); at('aTurn', b.turn, 2); if (k === 'plain') at('color', b.col, 3); g.computeBoundingSphere(); out.set(k, g); }
     this.map.clear(); return out;
   }
 }
