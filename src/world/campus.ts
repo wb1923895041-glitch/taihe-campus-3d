@@ -288,7 +288,7 @@ function southStrip(b: Batch) {
   const fh = STYLES.white.floor;
   // middle: 3 storeys, blue roof, semicircular glass rotunda on the south face
   {
-    const s = R(149, 381, 177, 394, { name: '南排楼（中）', floors: 4, style: 'strip', roof: 'blue', pitch: 'south', id: 'southM', rooms: 's', doors: [{ side: 'n', i: 4 }], ways: [{ side: 's', i: 1 }], halls: [{ side: 's', k: -8.56 }], grade: '高一' });
+    const s = R(149, 381, 177, 394, { name: '南排楼（中）', floors: 4, style: 'strip', roof: 'blue', pitch: 'south', id: 'southM', rooms: 's', doors: [{ side: 'n', i: 4 }], ways: [{ side: 's', i: 1, w: 1.918 }], halls: [{ side: 's', k: -8.56 }], grade: '高一' });
     const r = building(b, s);
     const H = 4 * fh, cx = s.x - s.w * 0.36, fz = s.z + s.d / 2, rad = 4.6;
     rotundaWalls(b);
@@ -306,7 +306,7 @@ function southStrip(b: Batch) {
   // east: 4 storeys, red vertical slogans, external spiral stair tower, rooftop tanks
   {
     const sx0 = 179, sy0 = 384, sx1 = 207, sy1 = 397;
-    const s = R(sx0, sy0, sx1, sy1, { name: '南排楼（东）', floors: 5, style: 'strip', id: 'southE', rooms: 's', doors: [{ side: 'n', i: 4 }], ways: [{ side: 's', i: 4 }], halls: [{ side: 's', k: 1.71 }], grade: '高一' });
+    const s = R(sx0, sy0, sx1, sy1, { name: '南排楼（东）', floors: 5, style: 'strip', id: 'southE', rooms: 's', doors: [{ side: 'n', i: 4 }], ways: [{ side: 's', i: 4, w: 1.918 }], halls: [{ side: 's', k: 1.71 }], grade: '高一' });
     const r = building(b, s);
     const H = 5 * fh, fz = s.z + s.d / 2;
     const slogans = ['誓圆人生梦想 载奋斗创太中辉煌', '力向名校进军 百炼成钢 唱出青春无悔', '珍惜时间只争朝夕 成功迎而来', '坚定信念不畏险阻 为梦想全力以赴'];
