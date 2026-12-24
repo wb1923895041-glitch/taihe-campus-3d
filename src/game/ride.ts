@@ -45,8 +45,11 @@ export class Ride {
     b.roll += this.v * dt; b.brake += ((p.stop || p.go * this.v < 0 || this.yielding ? 1 : 0) - b.brake) * Math.min(1, dt * 10); b.v = this.v; b.yaw = Math.atan2(Math.sin(b.yaw), Math.cos(b.yaw));
     const y = Math.max(0.012, this.people.ground(b.pos.x, b.pos.z, 0.4), this.car ? 0 : bridgeDeck(b.pos.x, b.pos.z) ?? 0); b.pos.y += (y - b.pos.y) * Math.min(1, dt * 12);
   }
-  /** a metre free that way */
-  private room(yaw: number, dir: number) { const b = this.body; for (const d of [0.25, 0.6, 1]) if (!this.fits(b.pos.x + Math.sin(yaw) * d * dir, b.pos.z + Math.cos(yaw) * d * dir, yaw)) return false; return true; }
+  /** a metre free that way, of walls and of vehicles standing there */
+  private room(yaw: number, dir: number) { const b = this.body; for (const d of [0.25, 0.6, 1]) { const x = b.pos.x + Math.sin(yaw) * d * dir, z = b.pos.z + Math.cos(yaw) * d * dir; if (!this.fits(x, z, yaw) || this.parked(x, z, yaw)) return false; } return true; }
+  private parked(x: number, z: number, yaw: number) {
+    const mine = discs(this.car, x, z, yaw); for (const v of this.traffic.all) { if (v === this.body || Math.abs(v.v) > 0.3 || Math.abs(v.pos.x - x) > 6 || Math.abs(v.pos.z - z) > 6) continue; for (const [X, Z, q] of discs(v.kind < 3, v.pos.x, v.pos.z, v.yaw)) for (const [a, c, r] of mine) if (Math.hypot(a - X, c - Z) < r + q - 0.04) return true; } return false;
+  }
   /** wedged in or up against something: it turns on the spot to the nearest heading with room ahead, on the side one steers to if any */
   private free(dt: number, p: Pedals) {
     const b = this.body, dir = Math.sign(p.go), side = Math.sign(p.steer * p.go) || this.aside, turn = dt * 1.8;
@@ -59,10 +62,11 @@ export class Ride {
   }
   /** pushed away from other vehicles, each taken as a row of discs */
   private others() {
-    const b = this.body, discs = (v: Vehicle): [number, number, number][] => { const car = v.kind < 3, r = car ? 0.98 : 0.3, o = car ? [-1.4, 0, 1.4] : [-0.45, 0.45]; return o.map(k => [v.pos.x + Math.sin(v.yaw) * k, v.pos.z + Math.cos(v.yaw) * k, r]); };
-    const mine = discs(b); for (const v of this.traffic.all) { if (v === b || Math.abs(v.pos.x - b.pos.x) > 6 || Math.abs(v.pos.z - b.pos.z) > 6) continue;
-      let px = 0, pz = 0, deep = 0; for (const [x, z, r] of mine) for (const [X, Z, q] of discs(v)) { const dx = x - X, dz = z - Z, d = Math.hypot(dx, dz) || 1e-3, k = r + q - d; if (k > deep) { deep = k; px = dx / d * k; pz = dz / d * k; } }
+    const b = this.body, row = (v: Vehicle) => discs(v.kind < 3, v.pos.x, v.pos.z, v.yaw), mine = row(b); for (const v of this.traffic.all) { if (v === b || Math.abs(v.pos.x - b.pos.x) > 6 || Math.abs(v.pos.z - b.pos.z) > 6) continue;
+      let px = 0, pz = 0, deep = 0; for (const [x, z, r] of mine) for (const [X, Z, q] of row(v)) { const dx = x - X, dz = z - Z, d = Math.hypot(dx, dz) || 1e-3, k = r + q - d; if (k > deep) { deep = k; px = dx / d * k; pz = dz / d * k; } }
       if (!deep) continue; if (this.fits(b.pos.x + px, b.pos.z + pz, b.yaw)) { b.pos.x += px; b.pos.z += pz; } const into = (Math.sin(b.yaw) * px + Math.cos(b.yaw) * pz) / deep * Math.sign(this.v); if (into > -0.25) continue; // slides past or moves off
       if (Math.abs(this.v) > 1) this.bump = Math.max(this.bump, Math.abs(this.v) * -into); this.v *= into < -0.75 ? -0.12 : 1 + into; }
   }
 }
+/** a vehicle as a row of discs: x, z, radius */
+function discs(car: boolean, x: number, z: number, yaw: number): [number, number, number][] { const r = car ? 0.98 : 0.3; return (car ? [-1.4, 0, 1.4] : [-0.45, 0.45]).map(k => [x + Math.sin(yaw) * k, z + Math.cos(yaw) * k, r]); }

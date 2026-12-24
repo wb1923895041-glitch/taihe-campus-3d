@@ -197,7 +197,7 @@ export function bridgeDeck(x: number, z: number): number | null {
 }
 /** raised floors by the water that can be walked on: [ax, ay, bx, by, half width, height, how far it reaches past its ends], survey metres */
 const FLOORS: number[][] = [
-  ...CORRIDOR.slice(1).map((p, i) => [...CORRIDOR[i], ...p, 1.02, 0.35, 0.65]),
+  ...CORRIDOR.slice(1).map((p, i) => [...CORRIDOR[i], ...p, 0.8, 0.35, 0.65]),
   ...ZIG.slice(1).map((p, i) => [...ZIG[i], ...p, 0.6, 0.3, i ? 0.6 : 1.1]),
   [130.5, 296.3, 129.2, 296.6, 0.5, 0.45, 0.3], [129.2, 296.6, 130.5, 299, 0.55, 0.45, 0.2], [130.4, 299, 130.6, 299, 1.4, 0.45, 0], // round the corner post, in on the open side
 ];
