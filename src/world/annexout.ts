@@ -3,6 +3,7 @@ import { mat4 } from '../core/batch';
 import { bmats, wallMat, STYLES } from './buildings';
 import { roomMat } from './rooms';
 import { pictured } from './fittings';
+import { wx, wz } from './layout';
 import { BAY, ROTUNDA, TOWER, bayGlass, bent, pieces, rotundaDoor, rotundaGlass } from './annex';
 
 /* Outsides of the round and bridging parts that can be entered (annex.ts): walls with true openings where there were closed drums. */
@@ -43,6 +44,7 @@ export function rotundaWalls(b: To) {
 /** 科技楼: the stair bay */
 export function bayWalls(b: To) {
   { const { x, z, R } = BAY; pictured.push({ x, z: z + R / 2, w: 2 * R + 0.2, h: 5 * STYLES.domeGrey.floor + 0.9, d: R + 0.2 }); }
+  pictured.push({ x: wx(240), z: wz(325) + 4.6, w: 16, h: 0.9, d: 4 }); // one picture shows the porch steps in grey stone, another in red: neither is painted on them
   const { x, z, R } = BAY, H = 5 * STYLES.domeGrey.floor + 0.8, bands = [1, 2, 3, 4].map(bayGlass);
   skin(b, x, z, R, 0, H, bands, wallMat('domeGrey'), 6); b.add(new THREE.CylinderGeometry(R, R, 0.02, 36, 1, false, -Q, Math.PI), wallMat('domeGrey'), mat4(x, H - 0.01, z), { uv: 'box', uvScale: 6 });
   bands.forEach((g, i) => glazing(b, x, z, R + 0.05, g, 8, i + 1, [0.14, 0.86], Math.round(R * 27.4) / 10));
