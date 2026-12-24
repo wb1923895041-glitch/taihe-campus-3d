@@ -22,7 +22,7 @@ function glazing(b: To, x: number, z: number, R: number, [a0, a1, y0, y1]: Rect,
   for (const [s, e] of door ? [[a0, door[0]], [door[1], a1]] : [[a0, a1]]) {
     for (const k of [-0.5, 0.16, 0.5]) b.add(bent(R - 0.04, R + 0.04, s, e, y + k * h - 0.035, y + k * h + 0.035), M.tileWhite, mat4(x, 0, z), { cast: false });
     const g = new THREE.CylinderGeometry(R, R, h, 36, 1, true, s, e - s), u = g.attributes.uv; for (let i = 0; i < u.count; i++) u.setXY(i, (s - a0 + u.getX(i) * (e - s)) / (a1 - a0), f + v[0] + (v[1] - v[0]) * u.getY(i));
-    b.add(g, roomMat({ kind: 'office', from: 'uv', width, storey: 3.7, bays: 4, share: 0.94, curtains: false, tint: 0x9fd4f4, round: true }), mat4(x, y, z), { cast: false });
+    b.add(g, roomMat({ kind: 'office', from: 'uv', width, storey: 3.7, bays: 4, share: 0.94, curtains: false, round: true }), mat4(x, y, z), { cast: false });
     b.add(new THREE.CylinderGeometry(R + 0.012, R + 0.012, h, 36, 1, true, s, e - s), film(), mat4(x, y, z), { cast: false });
   }
 }
