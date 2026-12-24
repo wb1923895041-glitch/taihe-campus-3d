@@ -240,6 +240,9 @@ export type BuildingSpec = {
   pilasters?: boolean;
   plain?: boolean;      // no penthouse / plant on the roof
   balustrade?: 'white';
+  /** stretches of a side (from, to along the building's x or z) that another block stands against: no balconies or pilasters there */
+  joined?: [Side, number, number][];
+  capped?: boolean;     // another storey stands on the roof: no lightning rail, vents or trays
   id?: string; use?: Use; rooms?: Side; doors?: { side: Side; i: number }[]; steps?: boolean; closed?: boolean; grade?: string;
 };
 
@@ -265,7 +268,7 @@ export function building(b0: Batch, s: BuildingSpec, F: Frame = { x: 0, z: 0, ry
   const H = s.floors * fh;
   const tw = fm.userData.tileW, th = fm.userData.tileH;
   const plinth = s.plinth ?? 0.6;
-  const par = s.parapet ?? (PAINTED[s.style] ? plaster(PAINTED[s.style]) : M.tileWhite);
+  const par = s.parapet ?? (PAINTED[s.style] ? plaster(PAINTED[s.style]) : s.pilasters ? M.neoStone : M.tileWhite);
   if (STYLES[s.style].curtain) b.add(new THREE.BoxGeometry(s.w, H, s.d), fm, mat4(s.x, H / 2, s.z), { uv: 'box', uvScale: [tw, th] });
   else realFacade(b, s, H, undefined, F, plinth);
   b.add(new THREE.BoxGeometry(s.w + 0.3, plinth, s.d + 0.3), M.granite, mat4(s.x, plinth / 2, s.z), { uv: 'box', uvScale: 2.4 });
@@ -284,19 +287,20 @@ export function building(b0: Batch, s: BuildingSpec, F: Frame = { x: 0, z: 0, ry
     const cy = ptop + ph + 0.04;
     for (const [dx, dz, w, d] of [[0, s.d / 2 + 0.1, s.w + 0.6, pt + 0.12], [0, -s.d / 2 - 0.1, s.w + 0.6, pt + 0.12], [s.w / 2 + 0.1, 0, pt + 0.12, s.d + 0.6], [-s.w / 2 - 0.1, 0, pt + 0.12, s.d + 0.6]] as number[][]) {
       b.add(new THREE.BoxGeometry(w, 0.08, d), M.granite, mat4(s.x + dx, cy, s.z + dz), { uv: 'box', uvScale: 2.4, cast: false });
+      if (s.capped) continue;
       const along = d < w, L = along ? w : d;
       b.add(new THREE.BoxGeometry(along ? L : 0.03, 0.03, along ? 0.03 : L), M.steel, mat4(s.x + dx, cy + 0.2, s.z + dz), { cast: false });
       for (let k = -L / 2 + 0.3; k <= L / 2; k += 1.2) b.add(new THREE.BoxGeometry(0.025, 0.2, 0.025), M.steel, mat4(s.x + dx + (along ? k : 0), cy + 0.1, s.z + dz + (along ? 0 : k)), { cast: false });
     }
     // roof drains, vent stacks and a cable tray across the membrane
-    for (let i = 0; i < Math.max(2, Math.floor(s.w / 9)); i++) {
+    if (!s.capped) for (let i = 0; i < Math.max(2, Math.floor(s.w / 9)); i++) {
       const vx = s.x - s.w / 2 + 3 + i * ((s.w - 6) / Math.max(1, Math.floor(s.w / 9) - 1 || 1));
       b.add(new THREE.CylinderGeometry(0.09, 0.09, 0.7, 8), M.pipe, mat4(vx, ptop + 0.45, s.z + s.d * 0.32), { cast: false });
     }
-    b.add(new THREE.BoxGeometry(s.w * 0.7, 0.12, 0.35), M.darkRail, mat4(s.x + s.w * 0.05, ptop + 0.35, s.z - s.d * 0.3), { cast: false });
+    if (!s.capped) b.add(new THREE.BoxGeometry(s.w * 0.7, 0.12, 0.35), M.darkRail, mat4(s.x + s.w * 0.05, ptop + 0.35, s.z - s.d * 0.3), { cast: false });
   } else {
     const rm = s.roof === 'blue' ? M.blueRoof : s.roof === 'rust' ? M.rustRoof : s.roof === 'green' ? M.greenRoof : M.greyRoof;
-    hipRoof(b, rm, s.x, ptop, s.z, s.w + 1.4, s.d + 1.4, Math.min(s.w, s.d) * 0.3);
+    sheetRoof(b, rm, s.x, ptop, s.z, s.w + 1.4, s.d + 1.4, Math.min(s.w, s.d) * 0.3, s.roof !== 'hip');
   }
 
   seed(Math.round(s.x * 13 + s.z * 7) >>> 0);
@@ -306,6 +310,7 @@ export function building(b0: Batch, s: BuildingSpec, F: Frame = { x: 0, z: 0, ry
       const px = s.x + (nPent === 1 ? -s.w * 0.25 : (i ? 1 : -1) * s.w * 0.3), pz = s.z + rr(-s.d * 0.12, s.d * 0.12);
       b.add(new THREE.BoxGeometry(6.4, 3.2, 5.0), par, mat4(px, ptop + 1.6, pz), { uv: 'box', uvScale: 1 });
       b.add(new THREE.BoxGeometry(6.8, 0.25, 5.4), M.tileWhite, mat4(px, ptop + 3.3, pz));
+      stairHead(b, px, ptop, pz);
     }
     if (s.roof === 'solar') {
       for (let i = -2; i <= 2; i++) for (let j = -1; j <= 1; j++) {
@@ -377,6 +382,7 @@ export function building(b0: Batch, s: BuildingSpec, F: Frame = { x: 0, z: 0, ry
   }
 
   if (s.pilasters) {
+    const against = (side: Side, k: number, half: number) => (s.joined ?? []).some(([q, a, c]) => { const p = k + (side === 'n' || side === 's' ? s.x : s.z); return q === side && p + half > a && p - half < c; });
     const bay = STYLES[s.style].bay;
     for (const side of ['n', 's', 'e', 'w'] as Side[]) {
       const [vx, vz] = sideVec[side];
@@ -385,7 +391,10 @@ export function building(b0: Batch, s: BuildingSpec, F: Frame = { x: 0, z: 0, ry
       const n = Math.max(2, Math.round(len / bay));
       for (let i = 0; i <= n; i += 2) {
         const k = -len / 2 + i * (len / n);
+        if (against(side, k, 0.45)) continue;
         b.add(new THREE.BoxGeometry(along ? 0.9 : 0.45, H - 0.6, along ? 0.45 : 0.9), M.neoStone, mat4(faceX + vx * 0.22 + (along ? k : 0), plinth + (H - 0.6) / 2, faceZ + vz * 0.22 + (along ? 0 : k)), { uv: 'box', uvScale: 1.2 });
+        // foot and head of the pilaster
+        for (const [y, h, o] of [[plinth + 0.25, 0.5, 0.08], [plinth + 0.56, 0.12, 0.04], [H - 0.98, 0.1, 0.04], [H - 0.79, 0.28, 0.08]]) b.add(new THREE.BoxGeometry(along ? 0.9 + 2 * o : 0.45 + o, h, along ? 0.45 + o : 0.9 + 2 * o), M.neoStone, mat4(faceX + vx * (0.22 + o / 2) + (along ? k : 0), y, faceZ + vz * (0.22 + o / 2) + (along ? 0 : k)), { uv: 'box', uvScale: 1.2 });
       }
       for (let f = 1; f < s.floors; f++) {
         b.add(new THREE.BoxGeometry(along ? len + 0.3 : 0.3, 0.32, along ? 0.3 : len + 0.3), M.neoStoneDark, mat4(faceX + vx * 0.15, f * fh, faceZ + vz * 0.15), { uv: 'box', uvScale: 1.2 });
@@ -394,6 +403,7 @@ export function building(b0: Batch, s: BuildingSpec, F: Frame = { x: 0, z: 0, ry
         for (let i = 0; i < n; i++) {
           if ((i + f) % 3 === 0) continue;
           const k = -len / 2 + (i + 0.5) * (len / n);
+          if (against(side, k, (len / n) * 0.4)) continue;
           const y = f * fh + 0.18;
           const px = faceX + vx * 0.5 + (along ? k : 0), pz = faceZ + vz * 0.5 + (along ? 0 : k);
           const span = (len / n) * 0.8;
@@ -405,6 +415,7 @@ export function building(b0: Batch, s: BuildingSpec, F: Frame = { x: 0, z: 0, ry
         }
       }
     }
+    for (const [o, y0, y1] of [[0.52, 0.65, 0.4], [0.92, 0.4, 0.17]]) b.add(new THREE.BoxGeometry(s.w + 2 * o, y0 - y1, s.d + 2 * o), M.neoStone, mat4(s.x, H - (y0 + y1) / 2, s.z), { uv: 'box', uvScale: 1.2 }); // stepped moulding under the cornice
     b.add(new THREE.BoxGeometry(s.w + 2.8, 0.55, s.d + 2.8), M.neoStoneDark, mat4(s.x, H + 0.1, s.z), { uv: 'box', uvScale: 1.2 });
   }
 
@@ -476,6 +487,36 @@ export function hipRoof(b: { add: (g: THREE.BufferGeometry, m: THREE.Material, m
   // ensure upward normals
   if (ng.attributes.normal.getY(3) < 0) { const p = ng.attributes.position.array as Float32Array; for (let i = 0; i < p.length; i += 9) for (let k = 0; k < 3; k++) { const t = p[i + 3 + k]; p[i + 3 + k] = p[i + 6 + k]; p[i + 6 + k] = t; } ng.computeVertexNormals(); }
   b.add(ng, mat, mat4(x, y, z), { uv: 'box', uvScale: 1 });
+}
+
+/** Hip roof of a campus building: the ridge follows the longer side, the eaves are closed below and end in a fascia, sheet metal gets its ribs. */
+function sheetRoof(b: ReturnType<typeof framed>, mat: THREE.Material, x: number, y: number, z: number, w: number, d: number, rise: number, ribs: boolean) {
+  const turn = d > w, L = turn ? d : w, D = turn ? w : d, F = mat4(x, y, z, turn ? Math.PI / 2 : 0), r = D / 2, half = L / 2, up = Math.atan2(rise, r), slope = Math.hypot(rise, r);
+  const put = (g: THREE.BufferGeometry, m: THREE.Material, q: THREE.Matrix4, o: any = {}) => b.add(g, m, F.clone().multiply(q), o);
+  hipRoof({ add: put }, mat, 0, 0, 0, L, D, rise);
+  put(new THREE.BoxGeometry(L - 0.04, 0.05, D - 0.04), bmats().tileWhite, mat4(0, -0.03, 0), { uv: 'box', uvScale: 1, cast: false });
+  for (const e of [-1, 1]) { put(new THREE.BoxGeometry(L + 0.06, 0.2, 0.05), mat, mat4(0, -0.05, e * r)); put(new THREE.BoxGeometry(0.05, 0.2, D), mat, mat4(e * half, -0.05, 0)); }
+  if (!ribs) return;
+  for (const e of [-1, 1]) {
+    for (let k = -half + 0.45; k < half - 0.2; k += 0.76) { const t = Math.min(1, (half - Math.abs(k)) / r); put(new THREE.BoxGeometry(0.06, 0.05, slope * t), mat, mat4(k, rise * t / 2 + 0.02, e * (r - r * t / 2), 0, 1, 1, 1, e * up), { cast: false }); }
+    for (let k = -r + 0.45; k < r - 0.2; k += 0.76) { const t = (r - Math.abs(k)) / r; put(new THREE.BoxGeometry(slope * t, 0.05, 0.06), mat, mat4(e * (half - r * t / 2), rise * t / 2 + 0.02, k, 0, 1, 1, 1, 0, -e * up), { cast: false }); }
+  }
+  // caps over ridge and hips
+  if (half > r) put(new THREE.BoxGeometry(2 * (half - r) + 0.2, 0.08, 0.34), mat, mat4(0, rise + 0.03, 0), { cast: false });
+  for (const ex of [-1, 1]) for (const ez of [-1, 1]) {
+    const from = new THREE.Vector3(ex * half, 0.03, ez * r), to = new THREE.Vector3(ex * (half - r), rise + 0.03, 0), dir = to.clone().sub(from), m = new THREE.Matrix4().lookAt(to, from, new THREE.Vector3(0, 1, 0)).setPosition(from.clone().add(to).multiplyScalar(0.5));
+    put(new THREE.BoxGeometry(0.28, 0.07, dir.length()), mat, m, { cast: false });
+  }
+}
+
+/** The stair head on a flat roof: a steel door with its step and hood on one side, a louvred vent on the others. */
+function stairHead(b: ReturnType<typeof framed>, x: number, y: number, z: number) {
+  const M = bmats(), o = { cast: false }, add = (m: THREE.Material, w: number, h: number, d: number, dx: number, dy: number, dz: number) => b.add(new THREE.BoxGeometry(w, h, d), m, mat4(x + dx, y + dy, z + dz), o);
+  add(M.pipe, 1.12, 2.16, 0.06, 1.2, 1.18, 2.52); add(M.darkRail, 0.96, 2.04, 0.06, 1.2, 1.15, 2.54); add(M.steel, 0.04, 0.16, 0.06, 1.56, 1.15, 2.58); add(M.concrete, 1.5, 0.14, 0.8, 1.2, 0.12, 2.9); add(M.tileWhite, 1.6, 0.1, 0.8, 1.2, 2.5, 2.88);
+  for (const [dx, dz, along] of [[-1.5, 2.52, 1], [0, -2.52, 1], [3.22, 0, 0], [-3.22, 0, 0]]) {
+    add(M.pipe, along ? 1.3 : 0.06, 0.9, along ? 0.06 : 1.3, dx, 2.2, dz); const s = Math.sign(along ? dz : dx) * 0.03;
+    for (let i = 0; i < 6; i++) add(M.acGrille, along ? 1.16 : 0.06, 0.06, along ? 0.06 : 1.16, dx + (along ? 0 : s), 1.86 + i * 0.135, dz + (along ? s : 0));
+  }
 }
 
 /** Simple residential tower for the surrounding city (low draw cost). */
