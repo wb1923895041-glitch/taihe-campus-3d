@@ -494,7 +494,7 @@ function frame(now = 0) {
   if (drawing && probes && probeDue && performance.now() > probeDue) { probeDue = 0; probes.update(); }
   if (drawing && wideDue && photoLook && performance.now() > wideDue) bakeWide();
   if (timeAnim) R.settle.still = 0;
-  if (!drawing) return; const was = R.photo.room.inside; kit?.cull(camera); R.photo.look(indoors(), dt); if (Math.abs(was - R.photo.room.inside) > 0.002) R.settle.still = 0;
+  if (!drawing) return; const was = R.photo.room.inside; kit?.cull(camera); R.photo.look(indoors() || !!enter?.under(camera.position), dt); if (Math.abs(was - R.photo.room.inside) > 0.002) R.settle.still = 0;
   if (enter) R.pace(performance.now() - drawnAt); drawnAt = performance.now();
   R.render(dt);
 }
