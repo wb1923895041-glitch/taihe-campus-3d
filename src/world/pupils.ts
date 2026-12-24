@@ -23,11 +23,11 @@ function seats(c: Cell): Seat[] {
 }
 
 export function fill(people: People, rooms: Cell[], kit: Kit, most = 118) {
-  const list: Someone[] = []; let left = most; const usable = rooms.filter(c => c.kind === 'class' || c.kind === 'lab' || c.kind === 'office' || c.kind === 'read' || c.kind === 'art');
+  const list: Someone[] = []; let left = most; const usable = rooms.filter(c => c.kind === 'class' || c.kind === 'lab' || c.kind === 'office' || c.kind === 'read' || c.kind === 'art' || c.kind === 'mess' || c.kind === 'bureau');
   usable.slice(0, 5).forEach((c, i) => {
-    if (c.kind === 'read' || c.kind === 'art') { // readers here and there, a writing class nearly full; no more than a dozen, all plain furniture in the cell's own metres
-      const h = hash(c), turn = Math.atan2(-c.m.elements[2], c.m.elements[0]), all = places(c).filter((_, k) => r01(h + k * 5.3) < (c.kind === 'art' ? 0.75 : 0.45)).slice(0, i < 2 ? 14 : 6);
-      for (const [k, [x, z, to]] of all.entries()) { if (left-- <= 0) return; const n = h + k * 3.7, l = kit.hall(new THREE.Vector3(x, 1.05, z), c.light), pos = new THREE.Vector3(x, 0, z).applyMatrix4(c.m); list.push(people.make(Math.floor(r01(n + 1) * 5), { pose: 'sit', pos, yaw: to + turn + (r01(n + 5) - 0.5) * 0.16, phase: r01(n + 2), rate: 0.85 + r01(n + 4) * 0.3, glow: l.col, way: l.dir.clone().transformDirection(c.m) }, Math.round(n * 10))); }
+    if (c.kind === 'read' || c.kind === 'art' || c.kind === 'mess' || c.kind === 'bureau') { const staff = c.kind === 'bureau' || (c.hull.id === 'westN' && c.f === 2); // readers here and there, a writing class nearly full; no more than a dozen, all plain furniture in the cell's own metres
+      const h = hash(c), turn = Math.atan2(-c.m.elements[2], c.m.elements[0]), all = places(c).filter((_, k) => r01(h + k * 5.3) < (c.kind === 'art' ? 0.75 : c.kind === 'mess' ? 1 : 0.45)).slice(0, c.kind === 'mess' ? 60 : i < 2 ? 14 : 6);
+      for (const [k, [x, z, to]] of all.entries()) { if (left-- <= 0) return; const n = h + k * 3.7, l = kit.hall(new THREE.Vector3(x, 1.05, z), c.light), pos = new THREE.Vector3(x, 0, z).applyMatrix4(c.m); list.push(people.make(staff ? (r01(n + 1) < 0.5 ? MR : MS) : Math.floor(r01(n + 1) * 5), { pose: 'sit', pos, yaw: to + turn + (r01(n + 5) - 0.5) * 0.16, phase: r01(n + 2), rate: 0.85 + r01(n + 4) * 0.3, glow: l.col, way: l.dir.clone().transformDirection(c.m) }, Math.round(n * 10))); }
       return; }
     const all = seats(c), take = i < 2 ? all : all.filter((_, k) => k % 2 === 0), kind = c.kind as RoomSort, fit = roomOf(kind, c).fit, turn = Math.atan2(-c.m.elements[2], c.m.elements[0]), h = hash(c);
     if (take.length > left && i > 0) return;

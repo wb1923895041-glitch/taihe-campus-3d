@@ -4,13 +4,14 @@ import { annexes } from './annex';
 import { makePlan, type Cell, type Gap, type Plan } from './plan';
 import { Shell, isWay, type Surf } from './shell';
 import { boardSheet, boardUV } from './boards';
+import { cardSheet, cardUV } from './suitelook';
 import { roomOf, type Kit, type RoomSort } from './kit';
 
 /* The buildings can be entered: the few nearest ones get their real rooms (shell.ts) and furniture (kit.ts), storey by storey so
    nothing stops while walking up to them. Inside, rooms are cells and doors and windows the portals between them: only what an opening
    lets the visitor see is furnished (the cell-and-portal scheme of Teller and Funkhouser's architectural walkthroughs). */
 type Active = { plan: Plan; group: THREE.Group; next: number; plate?: { tex: THREE.CanvasTexture; mat: THREE.Material }; at: number };
-const PEOPLED = new Set(['class', 'lab', 'office', 'read', 'art']);
+const PEOPLED = new Set(['class', 'lab', 'office', 'read', 'art', 'mess', 'bureau']);
 const NEAR = 46, FAR = 62, MOST = 4, KEPT = 8; // KEPT: houses left behind whose walls are kept for the way back
 const _p = new THREE.Vector3(), _q = new THREE.Vector3(), _s = new THREE.Sphere(), _f = new THREE.Frustum(), _m = new THREE.Matrix4();
 
@@ -43,6 +44,7 @@ export class Enter {
   cellAt(p: THREE.Vector3): { plan: Plan; cell: Cell | null } | null {
     for (const a of this.active) for (const x of a.plan.annexes ?? []) { _q.copy(p).applyMatrix4(x.inv); if (Math.abs(_q.x) > x.hx || Math.abs(_q.z) > x.hz || p.y < x.levels[0] || !x.within(_q.x, _q.z, p.y)) continue; let f = x.floors.length - 1; while (f && p.y < x.levels[f] - 0.4) f--; return { plan: x, cell: x.floors[f][0] }; }
     for (const a of this.active) { if (Enter.far(a.plan, p) > 0) continue; const f = a.plan.floors.findIndex((_, i) => p.y >= a.plan.levels[i] - 0.4 && p.y < (a.plan.levels[i + 1] ?? 1e9) - 0.4 + (i === a.plan.floors.length - 1 ? 1 : 0)); if (f < 0) return null; _q.copy(p).applyMatrix4(a.plan.inv);
+      const under = f ? a.plan.floors[f - 1].find(c => c.H > a.plan.hull.fh && _q.x > c.x0 && _q.x < c.x1 && _q.z > c.z0 && _q.z < c.z1) : null; if (under) return { plan: a.plan, cell: under }; // a hall two storeys high
       return { plan: a.plan, cell: a.plan.floors[f].find(c => _q.x > c.x0 - 0.11 && _q.x < c.x1 + 0.11 && _q.z > c.z0 - 0.11 && _q.z < c.z1 + 0.11) ?? null }; }
     return null;
   }
@@ -66,6 +68,7 @@ export class Enter {
     for (const [name, g] of sh.build()) { const m = new THREE.Mesh(g, this.kit.surface(name as Exclude<Surf, 'plate'>)); m.name = name; m.castShadow = name !== 'glass' && name !== 'lamp'; m.receiveShadow = true; m.matrixAutoUpdate = false; if (name === 'glass') m.renderOrder = 2; m.userData.floor = f; a.group.add(m); }
     if (sh.plates.length) { a.plate ??= this.signs(a.plan); this.hang(a, sh.plates.flatMap(p => { const i = this.slots.get(a.plan.hull.id + p.name); return i === undefined ? [] : [{ ...p, uv: [(i % 8) / 8, 1 - (Math.floor(i / 8) + 1) / 16, (i % 8 + 1) / 8, 1 - Math.floor(i / 8) / 16] }]; }), f, a.plate.mat); }
     if (sh.prints.length) this.hang(a, sh.prints.map(p => ({ ...p, uv: boardUV(p.name) })), f, (this.sheet ??= this.kit.textured(boardSheet())));
+    if (sh.cards.length) this.hang(a, sh.cards.map(p => ({ ...p, uv: cardUV(p.name) })), f, (this.cards ??= this.kit.textured(cardSheet())));
     if (a.next === a.plan.floors.length) { a.group.add(blind(a.plan)); a.group.visible = true; this.swap(); this.changed = true; }
   }
   private close(a: Active) { this.active.splice(this.active.indexOf(a), 1); this.group.remove(a.group); const stood = a.group.visible; a.group.visible = false; this.kept.push(a); if (this.kept.length > KEPT) this.drop(this.kept.shift()!); if (stood) { this.swap(); this.changed = true; } }
@@ -82,7 +85,7 @@ export class Enter {
     names.forEach((n, i) => { const x = (i % 8) * 256, y = Math.floor(i / 8) * 64; this.slots.set(plan.hull.id + n, i); g.fillStyle = '#e9ecec'; g.fillRect(x, y, 256, 64); g.fillStyle = '#1f4e8c'; g.fillRect(x + 3, y + 3, 250, 58); g.fillStyle = '#fff'; g.font = `600 ${n.length > 8 ? 25 : 30}px "Microsoft YaHei", "PingFang SC", sans-serif`; g.fillText(n, x + 128, y + 34, 236); });
     const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8; return { tex, mat: this.kit.textured(tex) };
   }
-  private sheet: THREE.Material | null = null;
+  private sheet: THREE.Material | null = null; private cards: THREE.Material | null = null;
   private hang(a: Active, list: { at: THREE.Matrix4; w: number; h: number; uv: number[] }[], f: number, mat: THREE.Material) {
     const pos: number[] = [], nor: number[] = [], uv: number[] = [], kit: number[] = [], lit: number[] = [], turn: number[] = [], v = new THREE.Vector3();
     for (const p of list) { const n = new THREE.Vector3(0, 0, 1).transformDirection(p.at), e = p.at.elements;
@@ -105,7 +108,7 @@ export class Enter {
     }
     for (const a of this.active) { if (!a.group.visible) continue; const same = this.here?.plan === a.plan; // through the windows, from outside or across a court
       for (const c of a.plan.floors.flat()) { if (same && inside && inside.kind !== 'gallery') continue; if (!PEOPLED.has(c.kind)) continue; const d = c.mid.distanceTo(p); if (d > 48) continue; const face = _q.copy(p).sub(c.mid).dot(c.out) * (c.flip ? -1 : 1); if (face < 0 && d > 9 && !c.gaps.A.length && !c.gaps.B.length) continue; put(c); } }
-    let list = [...seen].filter(([c]) => { _s.center.copy(c.mid); _s.radius = 6.6; return c === inside || _f.intersectsSphere(_s); }).sort((a, b) => a[1] - b[1]).map(e => e[0]); const cap: Record<string, number> = { class: 12, lab: 4, office: 5, read: 3, art: 2 }; list = list.filter(c => cap[c.kind]-- > 0);
+    let list = [...seen].filter(([c]) => { _s.center.copy(c.mid); _s.radius = 6.6; return c === inside || _f.intersectsSphere(_s); }).sort((a, b) => a[1] - b[1]).map(e => e[0]); const cap: Record<string, number> = { class: 12, lab: 4, office: 5, read: 3, art: 2, mess: 1, bureau: 4 }; list = list.filter(c => cap[c.kind]-- > 0);
     const key = list.map(c => c.hull.id + c.f + '.' + c.x0.toFixed(1) + (c.turn ? 'b' : 'a')).join(' '); if (key === this.key) return; this.key = key; this.rooms = list;
     for (const kind of ['class', 'lab', 'office'] as const) { const l = list.filter(c => c.kind === kind); this.kit.place(kind, l.map(c => roomOf(kind as RoomSort, c)), l.filter(c => c.mid.distanceTo(p) < 16).length > 1 ? 2 : Math.min(1, l.length)); }
     this.refit = true; this.onRooms?.(list);

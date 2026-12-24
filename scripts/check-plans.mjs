@@ -122,7 +122,7 @@ for (const p of plans) for (const a of p.annexes ?? []) {
   for (const l of lost) console.log('jobs FAIL', l); rows.push({ id: 'jobs', bad: lost.length }); }
 
 /* ---- drawings ---- */
-const COL = { class: '#cfe3f7', lab: '#d8f0d3', office: '#fbe3c0', strip: '#fbe3c0', meeting: '#f3d3e6', store: '#ddd', wc: '#c9ecec', dorm: '#e6dcf5', shed: '#eee', corr: '#fff8d6', hall: '#ffeaa0', stair: '#f5b8a8', gallery: '#fff8d6' };
+const COL = { class: '#cfe3f7', lab: '#d8f0d3', office: '#fbe3c0', strip: '#fbe3c0', meeting: '#f3d3e6', store: '#ddd', wc: '#c9ecec', dorm: '#e6dcf5', shed: '#eee', corr: '#fff8d6', hall: '#ffeaa0', stair: '#f5b8a8', gallery: '#fff8d6', mess: '#fde0b8', galley: '#e3e8ea', wash: '#c9ecec', audi: '#f0c9c9', forum: '#f3d3e6', bureau: '#fbe3c0', chief: '#f7d9a8', lounge: '#e6efd0', print: '#e4e4ee', archive: '#ddd' };
 for (const f of [0, 1]) for (let page = 0; page < 3; page++) {
   const list = plans.slice(page * 9, page * 9 + 9), K = 11; let y = 30, body = '';
   for (const p of list) { const cs = p.floors[f]; const w = 2 * p.hx, d = 2 * p.hz; body += `<text x="10" y="${y}" font-size="15" font-weight="bold">${p.hull.id} ${p.hull.name}  ${q(w)}x${q(d)}  floor ${f + 1}/${p.hull.floors}  window side ${p.sides[0]} at the bottom</text>`; if (!cs) { y += 26; continue; }

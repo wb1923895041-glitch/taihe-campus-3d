@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import type { Cell } from './plan';
+import { isSuite, outfit, seatsOf, SUITES } from './suites';
 
 /* Plain furniture for the rooms without a Blender kit. What stands in them is assumed, not surveyed: the usual things for the use of the room.
    Boxes are [x0, y0, z0, x1, y1, z1, colour] in the cell's own frame; rectangles that block the way go to cell.solid. */
@@ -18,7 +19,7 @@ let made: Record<Shape, THREE.BufferGeometry> | null = null;
 export const shapes = () => made ??= { cyl: flat(new THREE.CylinderGeometry(1, 1, 1, 12)), pot: flat(new THREE.CylinderGeometry(1, 0.74, 1, 14)), ball: flat(new THREE.SphereGeometry(1, 12, 8)), bead: flat(new THREE.SphereGeometry(1, 7, 5)), bar: flat(new THREE.BoxGeometry(2, 2, 2)), soft: flat(new RoundedBoxGeometry(2, 2, 2, 1, 0.42)), leaf: leaf() };
 /** seats at the tables of the reading and the calligraphy rooms: x, z and the way they face (0 = +z) */
 export function places(c: Cell): [number, number, number][] {
-  const r: [number, number, number][] = [];
+  const r: [number, number, number][] = []; if (c.kind === 'mess' || c.kind === 'bureau') return seatsOf(c);
   if (c.kind === 'read') for (let x = 0.9; x < c.L - 4.3; x += 2.5) for (let z = -1.1; z > -c.D + 2.3; z -= 2.3) for (const q of [0.45, 1.35]) r.push([x + q, z + 0.33, Math.PI], [x + q, z - 1.13, 0]);
   if (c.kind === 'art') for (let x = 1.1; x < c.L - 1.9; x += 2.15) for (let z = -1.0; z > -c.D + 2.2; z -= 1.75) for (const q of [0.38, 1.05]) r.push([x + q, z - 1.05, 0]);
   return r;
@@ -34,6 +35,7 @@ export function shelves(c: Cell): [number, number, number, number][] {
 }
 
 export function furnish(c: Cell): { boxes: Bx[]; parts: Part[]; mirror: number[][] } {
+  if (isSuite(c)) { outfit(c); return { boxes: [], parts: [], mirror: [] }; } // drawn by suitelook.ts; here only what blocks the way
   const B: Bx[] = [], G: Part[] = [], mirror: number[][] = [], S: number[][] = [], { L, D, H } = c, rnd = (i: number) => { const v = Math.sin(i * 91.7 + c.x0 * 3.1 + c.z0 * 7.7 + c.f * 13.3) * 43758.5; return v - Math.floor(v); };
   const box = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, k: number) => { B.push([Math.min(x0, x1), y0, Math.min(z0, z1), Math.max(x0, x1), y1, Math.max(z0, z1), k]); };
   const solid = (x0: number, z0: number, x1: number, z1: number) => S.push([Math.min(x0, x1), Math.min(z0, z1), Math.max(x0, x1), Math.max(z0, z1)]);
@@ -103,7 +105,8 @@ export function furnish(c: Cell): { boxes: Bx[]; parts: Part[]; mirror: number[]
     if (L > 3 && D > 3) { const open = c.gaps, by = (g: { a: number; b: number }[], v: number) => g.every(q => q.b < v - 0.55 || q.a > v + 0.55), ways = (w: 'W' | 'C' | 'A' | 'B') => open[w].filter(q => q.y0 < 0.3);
       for (const [x, z, a, b] of [[0.4, -0.4, 'A', 'W'], [L - 0.4, -0.4, 'B', 'W'], [0.4, -D + 0.4, 'A', 'C'], [L - 0.4, -D + 0.4, 'B', 'C']] as [number, number, 'A' | 'B', 'W' | 'C'][]) if (by(ways(a), z) && by(ways(b), x)) plant(x, z);
       if (L * D > 60) { for (const [w, x] of [['A', 0.3], ['B', L - 0.3]] as ['A' | 'B', number][]) for (const q of open[w].filter(q => q.k === 'win')) { const m = (q.a + q.b) / 2; box(x - 0.19, 0.4, m - 0.9, x + 0.19, 0.45, m + 0.9, WOOD); for (const e of [-0.8, 0.76]) box(x - 0.16, 0, m + e, x + 0.16, 0.4, m + e + 0.04, STEEL); solid(x - 0.2, m - 0.9, x + 0.2, m + 0.9); }
-        for (const q of [-D * 0.34, -D * 0.6]) { const x = L / 2; if (L < 7) break; for (const e of [-0.95, 0.95]) { part('cyl', x + e, 0.95, q, 0.025, 1.9, 0.025, STEEL); part('cyl', x + e, 0.015, q, 0.2, 0.03, 0.2, 0x7f888b); } box(x - 0.93, 0.72, q - 0.02, x + 0.93, 1.88, q + 0.02, 0xb9bfc2); solid(x - 1.1, q - 0.2, x + 1.1, q + 0.2); }
+        for (const q of [-D * 0.34, -D * 0.6]) { const x = L / 2; if (L < 7 || SUITES[c.hull.id]) break; /* there the street door faces the way in */ for (const e of [-0.95, 0.95]) { part('cyl', x + e, 0.95, q, 0.025, 1.9, 0.025, STEEL); part('cyl', x + e, 0.015, q, 0.2, 0.03, 0.2, 0x7f888b); } box(x - 0.93, 0.72, q - 0.02, x + 0.93, 1.88, q + 0.02, 0xb9bfc2); solid(x - 1.1, q - 0.2, x + 1.1, q + 0.2); }
+        if (SUITES[c.hull.id]) for (const [w, x] of [['A', 0.3], ['B', L - 0.3]] as ['A' | 'B', number][]) for (const m of [-D * 0.36, -D * 0.64]) if (open[w].every(q => q.b < m - 0.95 || q.a > m + 0.95)) { for (const e of [-0.14, 0, 0.14]) box(x + e - 0.06, 0.41, m - 0.85, x + e + 0.06, 0.45, m + 0.85, WOOD); for (const e of [-0.7, 0.66]) box(x - 0.18, 0, m + e, x + 0.18, 0.41, m + e + 0.04, STEEL); solid(x - 0.2, m - 0.87, x + 0.2, m + 0.87); }
         const d = ways('W')[0]; if (d) { box(d.a, 0.0, -1.5, d.b, 0.012, -0.15, 0x57312b); } } }
   }
   void H; c.solid = S.map(r => [...r, Math.max(0, ...B.filter(b => Math.min(b[3], r[2]) - Math.max(b[0], r[0]) > 0.02 && Math.min(b[5], r[3]) - Math.max(b[2], r[1]) > 0.02).map(b => b[4]), ...G.filter(g => g[1] > r[0] && g[1] < r[2] && g[3] > r[1] && g[3] < r[3]).map(g => g[2] + (g[0] === 'cyl' || g[0] === 'pot' || g[0] === 'bar' ? g[5] / 2 : g[5])))]); return { boxes: B, parts: G, mirror }; // the last number is how high it stands, for the camera
