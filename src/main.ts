@@ -54,6 +54,7 @@ env.onChange.push(() => {
   const k = THREE.MathUtils.clamp(env.night * 1.4 + Math.max(0, 1 - Math.abs(env.hour - 18) / 1.6) * 0.5, 0, 1);
   R.bloom.threshold = THREE.MathUtils.lerp(40, 1.4, k);
   R.bloom.strength = THREE.MathUtils.lerp(0.04, 0.32, k);
+  R.bloom.enabled = k > 0.02; // even at 0.04 the sun disc veiled whole streets: the painted pass takes the bloomed picture for the colour of the walls
 });
 
 // the painted campus is lit by the same sun; the town-wide shadow map follows a moment after the slider rests
