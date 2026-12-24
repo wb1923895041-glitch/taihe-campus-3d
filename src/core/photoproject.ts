@@ -105,7 +105,8 @@ export class PhotoPass extends Pass {
     this.wideMat.set(.5, 0, 0, .5, 0, .5, 0, .5, 0, 0, .5, .5, 0, 0, 0, 1).multiply(cam.projectionMatrix).multiply(cam.matrixWorldInverse);
   }
 
-  async load(renderer: THREE.WebGLRenderer, scene: THREE.Scene, views: PhotoView[], uris: Record<string, string>) {
+  /** rebuilt: places modelled anew after the pictures were made; a picture says nothing about them, nor (behind) about what is seen past them */
+  async load(renderer: THREE.WebGLRenderer, scene: THREE.Scene, views: PhotoView[], uris: Record<string, string>, rebuilt: { box: THREE.Box3; behind: boolean }[] = []) {
     const list = views.filter(v => uris[v.id]), n = list.length; if (!n) return;
     const t0 = performance.now(), took = (k: string) => ((window as any).__load ??= []).push(['  ' + k, Math.round(performance.now() - t0)]);
     const pics = await Promise.all(list.map(async v => { const im = new Image(), there = new Promise<void>((ok, no) => { im.onload = () => ok(); im.onerror = no; }); im.src = uris[v.id]; await there; await Promise.race([im.decode(), new Promise(r => setTimeout(r, 2500))]); return im; /* decode() never ends while the tab is in the background */ })); took('decode');
@@ -124,7 +125,7 @@ export class PhotoPass extends Pass {
     // what each picture's camera sees: distance per pixel; negative right behind an outline, where colours of the thing in front spill over
     const cam = new THREE.PerspectiveCamera(42, 16 / 9, 0.5, 6000);
     const shot = new THREE.WebGLRenderTarget(DW, DH, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthTexture: new THREE.DepthTexture(DW, DH, THREE.UnsignedIntType) });
-    const bake = raw(/* glsl */ `uniform sampler2D d, col; uniform vec4 m[8]; varying vec2 vUv;
+    const bake = raw(/* glsl */ `uniform sampler2D d, col; uniform vec4 m[8]; uniform mat4 ivp; uniform vec3 from, fwd, lo[8], hi[8]; uniform float past[8]; varying vec2 vUv;
       float z(vec2 u){ float k = texture2D(d, u).r; return k >= 0.9999999 ? 20000.0 : 0.5 * 6000.0 / (6000.0 - k * 5999.5); }
       void main(){
         float c = z(vUv), near = c; vec2 px = 1.0 / vec2(2048.0, 1152.0);
@@ -132,16 +133,18 @@ export class PhotoPass extends Pass {
         bool spill = near < c * 0.97 - 0.35;
         // the trees in the picture are not the trees that stand here: nothing they touch may be taken from it
         for (int i = 0; i < 40; i++) { float a = float(i) * 2.39996, r = sqrt((float(i) + 0.5) / 40.0) * 13.0; vec2 q = vUv + vec2(cos(a), sin(a)) * px * r; float k = texture2D(col, q).a; if (k > 0.35 && k < 0.75 && z(q) < c + 0.5) c = 30000.0; }
-        float solid = 1.0;
+        float solid = 1.0, gone = 1.0; vec4 q = ivp * vec4(vUv * 2.0 - 1.0, 1.0, 1.0); vec3 ray = normalize(q.xyz / q.w - from); float far = z(vUv) / dot(ray, fwd);
+        for (int i = 0; i < 8; i++) { vec3 a = (lo[i] - from) / ray, b = (hi[i] - from) / ray, n = min(a, b), f = max(a, b); float t0 = max(max(n.x, n.y), max(n.z, 0.0)), t1 = min(f.x, min(f.y, f.z)); if (t1 > t0 && t0 < far + 0.1 && far < t1 + 0.1 + past[i]) gone = 0.0; }
         for (int i = 0; i < 8; i++) if (m[i].z > 0.0) solid *= smoothstep(0.85, 1.15, length((vec2(vUv.x, 1.0 - vUv.y) - m[i].xy) / m[i].zw));
-        gl_FragColor = vec4(spill ? -c : c, solid, 0.0, 1.0);
-      }`, { d: { value: shot.depthTexture }, col: { value: shot.texture }, m: { value: [] } });
+        gl_FragColor = vec4(spill ? -c : c, gone > 0.5 ? solid : -1.0, 0.0, 1.0);
+      }`, { d: { value: shot.depthTexture }, col: { value: shot.texture }, m: { value: [] }, ivp: { value: new THREE.Matrix4() }, from: { value: new THREE.Vector3() }, fwd: { value: new THREE.Vector3() }, ...Object.fromEntries((['lo', 'hi'] as const).map(k => [k, { value: Array.from({ length: 8 }, (_, i) => rebuilt[i]?.box[k === 'lo' ? 'min' : 'max'] ?? new THREE.Vector3(0, -1e4, 0)) }])), past: { value: Array.from({ length: 8 }, (_, i) => rebuilt[i]?.behind ? 1e6 : 0) } });
     const vp: THREE.Matrix4[] = [], pos: THREE.Vector3[] = [], fw: THREE.Vector3[] = [], fl: number[] = [];
     for (let i = 0; i < n; i++) {
       const v = list[i];
       cam.fov = v.fov; cam.position.copy(v.pos); cam.lookAt(v.target); cam.updateProjectionMatrix(); cam.updateMatrixWorld();
       renderer.setRenderTarget(shot); renderer.clear(); renderer.render(scene, cam);
       bake.uniforms.m.value = Array.from({ length: 8 }, (_, k) => new THREE.Vector4(...(v.mask?.[k] ?? [0, 0, 0, 0])));
+      bake.uniforms.ivp.value.multiplyMatrices(cam.matrixWorld, cam.projectionMatrixInverse); bake.uniforms.from.value.copy(cam.position); cam.getWorldDirection(bake.uniforms.fwd.value);
       this.quad.material = bake; renderer.setRenderTarget(this.depths, i); this.quad.render(renderer); if (!i) { renderer.getContext().finish(); took('first depth'); }
       vp.push(new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)); pos.push(v.pos.clone());
       fw.push(cam.getWorldDirection(new THREE.Vector3())); fl.push(PH / 2 / Math.tan(THREE.MathUtils.degToRad(v.fov / 2)));
@@ -171,7 +174,7 @@ export class PhotoPass extends Pass {
           vec3 to = w - pos[i]; float r = length(to); to /= r;
           float seen = 0.0, tol = 0.12 + q.w * 0.006;
           for (int k = 0; k < 4; k++) {
-            vec2 o = (vec2(float(k % 2), float(k / 2)) - 0.5) / vec2(${DW}.0, ${DH}.0); vec2 zs = textureLod(depths, vec3(u + o, float(i)), 0.0).rg; float z = zs.r, solid = max(zs.g, home * (1.0 - winter));
+            vec2 o = (vec2(float(k % 2), float(k / 2)) - 0.5) / vec2(${DW}.0, ${DH}.0); vec2 zs = textureLod(depths, vec3(u + o, float(i)), 0.0).rg; float z = zs.r, solid = zs.g < 0.0 ? 0.0 : max(zs.g, home * (1.0 - winter));
             if (sky) seen += z > 9000.0 ? 1.0 : z < -9000.0 ? home : 0.0; else seen += abs(abs(z) - q.w) < tol ? (z > 0.0 ? 1.0 : home) * solid : 0.0;
           }
           seen = smoothstep(0.2, 1.0, seen * 0.25); if (seen <= 0.0) continue;

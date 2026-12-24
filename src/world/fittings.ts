@@ -8,6 +8,9 @@ export type Add = (g: THREE.BufferGeometry, m: THREE.Material, mm: THREE.Matrix4
 /** Things the generated pictures show but the school's photographs do not (black lanterns, stone lions, a silver gate): blocks stand in for
     them while the depth of the pictures is taken, so that they are not painted onto what is really there. */
 export const pictured: { x: number; z: number; w: number; h: number; d: number; y?: number; ry?: number }[] = [];
+/** places rebuilt from photographs after the pictures were made (at most 8): the pictures are not painted on them. behind: nor on what is seen past them, where the outline has changed a lot */
+export const rebuilt: { box: THREE.Box3; behind: boolean }[] = [];
+export const rebuiltAt = (x: number, z: number, w: number, d: number, h: number, behind = true) => { rebuilt.push({ behind, box: new THREE.Box3(new THREE.Vector3(x - w / 2, -0.2, z - d / 2), new THREE.Vector3(x + w / 2, h, z + d / 2)) }); };
 export const pictureBlocks = () => { const g = new THREE.Group(), m = new THREE.MeshBasicMaterial(); for (const p of pictured) { const b = new THREE.Mesh(new THREE.BoxGeometry(p.w, p.h, p.d), m); b.position.set(p.x, (p.y ?? 0) + p.h / 2, p.z); b.rotation.y = p.ry ?? 0; g.add(b); } g.updateMatrixWorld(true); return g; };
 const lathe = (p: [number, number][], n = 16) => new THREE.LatheGeometry(p.map(([r, y]) => new THREE.Vector2(r, y)), n);
 const small = { cast: false };

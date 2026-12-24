@@ -31,7 +31,9 @@ export const NEW_BLOCK = { sx: 292, sy: 391, ry: -0.112 };
 export type POI = {
   id: string; name: string; sub?: string; desc: string;
   target: [number, number, number];   // look-at (world)
-  cam: [number, number, number];      // camera position (world)
+  cam: [number, number, number];      // camera position (world); the picture of the place was made from here, so it must stay
+  /** where the visitor is put instead, when something has since been built in the way */
+  view?: { cam: [number, number, number]; target: [number, number, number]; fov: number };
   label?: [number, number, number];   // floating label anchor (world)
   fov?: number;
 };
@@ -87,7 +89,7 @@ export const POIS: POI[] = [
   {
     id: 'eastgate', name: '东大门', sub: '观音堂街',
     desc: '校园北路东端的传统牌楼式大门，面向观音堂街：朱红柱，重檐橙色琉璃瓦，两层屋檐之间嵌着LED字幕屏，中间是蓝底金字“太和中学”匾额；两侧八字墙上写着“以人为本”“自主发展”。',
-    target: p(389, 6, 256), cam: p(420, 11, 262), label: p(389, 17, 256),
+    target: p(389, 6, 256), cam: p(420, 11, 262), view: { cam: p(409.3, 7.5, 262), target: p(389, 7.6, 256.4), fov: 56 }, label: p(389, 17, 256),
   },
   {
     id: 'track', name: '新运动场', sub: '2025年暑期建设',
