@@ -3,6 +3,7 @@ import type { ColliderDesc, RigidBody } from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import { pieces, type Piece } from '../core/batch';
 import { lampOut } from '../core/lamplight';
+import type { Stretch } from '../core/ranges';
 import { LIVE_LIGHT, type LivePass } from '../core/live';
 import type { Levels } from '../core/levels';
 import type { Grid } from '../core/walk';
@@ -161,12 +162,14 @@ export class Wreck {
     this.world.traverseVisible(q => {
       const m = q as THREE.Mesh; if (!m.isMesh || (m as unknown as THREE.InstancedMesh).isInstancedMesh || /^(grass|core|lake|water|flag)$/.test(m.name)) return; const g = m.geometry, P = g.attributes.position as THREE.BufferAttribute; if (!P?.array?.length || !(P.array instanceof Float32Array) || (P as any).isInterleavedBufferAttribute) return; const s = g.boundingSphere; if (s && m.matrixWorld.elements[12] === 0 && Math.hypot(s.center.x - x, s.center.z - z) > s.radius + far) return;
       const A = P.array, I = g.index?.array, n = I ? I.length : A.length / 3, E = m.matrixWorld.elements, plain = E[12] === 0 && E[13] === 0 && E[14] === 0 && E[0] === 1 && E[10] === 1; if (I && !I.length) return;
-      for (let t = 0; t < n; t += 3) {
+      // merged meshes know which stretch of them lies where (core/ranges.ts): only those along the line are gone through, or every knock would stop the picture for a tenth of a second
+      const parts = plain && !I ? m.userData.parts as Stretch[] | undefined : undefined; for (const part of parts ?? [null]) { if (part) { const B = part.box; if (B.max.x < x0 || B.min.x > x1 || B.max.z < z0 || B.min.z > z1 || B.max.y < y || B.min.y > y) continue; }
+      for (let t = part ? part.start : 0, e = part ? part.start + part.count : n; t < e; t += 3) {
         const i = (I ? I[t] : t) * 3, j = (I ? I[t + 1] : t + 1) * 3, k = (I ? I[t + 2] : t + 2) * 3;
         if (plain) { const ax = A[i], bx = A[j], cx = A[k]; if ((ax < x0 && bx < x0 && cx < x0) || (ax > x1 && bx > x1 && cx > x1)) continue; const az = A[i + 2], bz = A[j + 2], cz = A[k + 2]; if ((az < z0 && bz < z0 && cz < z0) || (az > z1 && bz > z1 && cz > z1)) continue; const ay = A[i + 1], by = A[j + 1], cy = A[k + 1]; if ((ay < y && by < y && cy < y) || (ay > y && by > y && cy > y)) continue; }
         a.fromArray(A, i); b.fromArray(A, j); c.fromArray(A, k); if (!plain) { a.applyMatrix4(m.matrixWorld); b.applyMatrix4(m.matrixWorld); c.applyMatrix4(m.matrixWorld); }
         if (!ray.intersectTriangle(a, b, c, false, hit)) continue; const d = hit.distanceTo(o); if (d >= best) continue; const nn = b.clone().sub(a).cross(c.clone().sub(a)).normalize(); if (Math.abs(nn.y) > 0.5) continue; if (nn.dot(dir) > 0) nn.negate(); nn.y = 0; nn.normalize(); best = d; const mt = m.material as THREE.MeshStandardMaterial; out = { p: hit.clone(), n: nn, glass: /^room_|glass/.test(mt.name ?? '') || /room|glass|balcony/i.test(mt.customProgramCacheKey?.() ?? '') || (!!mt.transparent && mt.opacity < 0.9) };
-      }
+      } }
     });
     return out;
   }

@@ -28,7 +28,7 @@ export function allowRanges(r: THREE.WebGLRenderer) {
 
 /** From now on `mesh` (without an index) is drawn by the stretches a camera sees. The mesh must not move afterwards. */
 export function byRange(mesh: THREE.Mesh, parts: Stretch[]) {
-  if (parts.length < 2) return; let world: THREE.Box3[] | null = null; if (parts.length > first.length) { first = new Int32Array(parts.length * 2); many = new Int32Array(parts.length * 2); }
+  if (parts.length < 2) return; mesh.userData.parts = parts; let world: THREE.Box3[] | null = null; if (parts.length > first.length) { first = new Int32Array(parts.length * 2); many = new Int32Array(parts.length * 2); }
   const pick = (cam: THREE.Camera) => {
     world ??= parts.map(p => p.box.clone().expandByScalar(PAD).applyMatrix4(mesh.matrixWorld)); const f = view(cam); let n = 0, end = -1, all = true;
     for (let i = 0; i < parts.length; i++) { if (!f.intersectsBox(world[i])) { all = false; continue; } const p = parts[i]; if (end === p.start) many[n - 1] += p.count; else { first[n] = p.start; many[n++] = p.count; } end = p.start + p.count; }
@@ -51,8 +51,9 @@ export function byPlace(geos: THREE.BufferGeometry[], cell: number): Stretch[] {
 }
 
 /** Several shapes with the same material (the storeys of a house) as one mesh, drawn by the ones in view. */
-export function joined(list: THREE.BufferGeometry[]): { geo: THREE.BufferGeometry; parts: Stretch[] } {
-  const geo = new THREE.BufferGeometry(), parts: Stretch[] = []; let n = 0; for (const g of list) { g.computeBoundingBox(); const count = g.attributes.position.count; parts.push({ start: n, count, box: g.boundingBox! }); n += count; }
-  for (const k of Object.keys(list[0].attributes)) { const size = list[0].attributes[k].itemSize, all = new Float32Array(n * size); list.forEach((g, i) => all.set(g.attributes[k].array as Float32Array, parts[i].start * size)); geo.setAttribute(k, new THREE.BufferAttribute(all, size)); }
-  geo.computeBoundingSphere(); return { geo, parts };
+export function* joined(list: THREE.BufferGeometry[]): Generator<void, { geo: THREE.BufferGeometry; parts: Stretch[] }> {
+  const geo = new THREE.BufferGeometry(), parts: Stretch[] = [], all = new THREE.Box3(); let n = 0;
+  for (const g of list) { g.computeBoundingBox(); const count = g.attributes.position.count; parts.push({ start: n, count, box: g.boundingBox! }); all.union(g.boundingBox!); n += count; yield; }
+  for (const k of Object.keys(list[0].attributes)) { const size = list[0].attributes[k].itemSize, to = new Float32Array(n * size); list.forEach((g, i) => to.set(g.attributes[k].array as Float32Array, parts[i].start * size)); geo.setAttribute(k, new THREE.BufferAttribute(to, size)); yield; }
+  geo.boundingBox = all; geo.boundingSphere = all.getBoundingSphere(new THREE.Sphere()); return { geo, parts };
 }

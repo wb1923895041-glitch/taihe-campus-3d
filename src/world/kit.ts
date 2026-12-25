@@ -198,11 +198,22 @@ export class Kit {
     m.customProgramCacheKey = () => 'lesson'; return this.finish(m, false);
   }
 
+  private dock = new THREE.Scene(); private berth = new THREE.WebGLRenderTarget(1, 1); private plain = new THREE.MeshBasicMaterial();
+  /** Sends a finished shape to the graphics card without drawing anything, two megabytes or one list of numbers at a time (yields true after each). The page's own copy is let go: nothing asks for it again. */
+  *send(m: THREE.Mesh): Generator<true> {
+    if (!m.isMesh || (m as unknown as THREE.InstancedMesh).isInstancedMesh) return; const r = this.renderer; let sum = 0;
+    const flush = (g: THREE.BufferGeometry) => { const x = new THREE.Mesh(g, this.plain), was = r.getRenderTarget(); x.frustumCulled = false; g.setDrawRange(0, 0); this.dock.add(x); r.setRenderTarget(this.berth); r.render(this.dock, this.eye); r.setRenderTarget(was); this.dock.clear(); for (const k of Object.keys(g.attributes)) g.deleteAttribute(k); /* the lists stay on the card for the real shape */ g.dispose(); };
+    let g = new THREE.BufferGeometry(); for (const [k, a] of Object.entries(m.geometry.attributes) as [string, THREE.BufferAttribute][]) { sum += a.array.byteLength; a.onUpload(() => { a.array = new Float32Array(0); }); g.setAttribute(k, a); if (sum > 2e6) { flush(g); g = new THREE.BufferGeometry(); sum = 0; yield true; } }
+    if (sum) { flush(g); yield true; } const map = (m.material as THREE.MeshStandardMaterial).map; if (map && !this.sent.has(map)) { this.sent.add(map); r.initTexture(map); yield true; }
+  }
+  private sent = new WeakSet<THREE.Texture>();
+  private eye = new THREE.PerspectiveCamera();
+
   /* ---------------- rooms ---------------- */
   /** Furnishes these rooms (replaces the ones placed before). The first `near` of them also get books, bottles and paper; sort them by distance.
       `more`: rooms round about that are out of view or one too many. They only go into the shadow map, so that it still holds when the visitor turns round. */
   place(kind: RoomSort, rooms: Placement[], near: number, more: Placement[] = []) {
-    for (const [k, s] of this.sets) if (k.startsWith(kind + '|')) { for (const m of s.meshes) { this.group.remove(m); m.geometry.dispose(); m.dispose(); } s.meshes = []; }
+    for (const [k, s] of this.sets) if (k.startsWith(kind + '|')) { for (const m of s.meshes) { this.group.remove(m); const g = m.geometry; for (const k of Object.keys(g.attributes)) if (k !== 'aFit' && k !== 'aLit') g.deleteAttribute(k); g.setIndex(null); /* the shapes are shared and stay on the graphics card: disposing of them here sent five megabytes there again at every change of rooms */ g.dispose(); m.dispose(); } s.meshes = []; }
     this.rooms.delete(kind); this.shown.delete(kind); if (!rooms.length && !more.length) return;
     const ball = (r: Placement): Ball => { const L = lengthOf(kind, r.fit), D = r.fit[2] * ROOM_D; return { c: new THREE.Vector3(L / 2, r.fit[1] / 2, -D / 2).applyMatrix4(r.m), r: Math.hypot(L, r.fit[1], D) / 2 + 0.3, id: [kind, r.flip, ...[12, 13, 14].map(i => r.m.elements[i].toFixed(1))].join(' ') }; };
     this.rooms.set(kind, { list: rooms, near: Math.min(near, rooms.length), at: rooms.map(ball), moreAt: more.map(ball), tail: new Map() }); const tail = this.rooms.get(kind)!.tail;
