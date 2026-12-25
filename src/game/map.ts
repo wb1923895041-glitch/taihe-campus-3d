@@ -6,8 +6,8 @@ import { SIGHT } from './patrol';
 
 /* The round-the-corner map and the big one (M). Drawn once from the real outlines of the model, then only turned and moved. */
 const HALF = 470, K = 1.7, S = Math.round(HALF * 2 * K), px = (v: number) => (v + HALF) * K;
-export type Blip = { x: number; z: number; kind: 'goal' | 'start' | 'bike' | 'car' | 'sport' | 'bus' | 'ramp' | 'wreck' | 'item' | 'pin' | 'watch'; yaw?: number };
-const INK: Record<Blip['kind'], string> = { goal: '#ffcf3f', start: '#ffcf3f', bike: '#8fd3ff', car: '#8fd3ff', sport: '#ff4d4f', bus: '#f5b726', ramp: '#ff8a2a', wreck: '#d97706', item: '#8be08b', pin: '#ff6b5e', watch: '#ff5a4d' };
+export type Blip = { x: number; z: number; kind: 'goal' | 'start' | 'bike' | 'car' | 'sport' | 'bus' | 'ramp' | 'wreck' | 'item' | 'pin' | 'watch' | 'jump' | 'speed' | 'drift' | 'bowl'; yaw?: number };
+const INK: Record<Blip['kind'], string> = { goal: '#ffcf3f', start: '#ffcf3f', bike: '#8fd3ff', car: '#8fd3ff', sport: '#ff4d4f', bus: '#f5b726', ramp: '#ff8a2a', wreck: '#d97706', item: '#8be08b', pin: '#ff6b5e', watch: '#ff5a4d', jump: '#ff8a2a', speed: '#4aa8ff', drift: '#ff5fa8', bowl: '#ffffff' };
 
 export class CityMap {
   private base = document.createElement('canvas');
@@ -72,6 +72,8 @@ export class CityMap {
     for (const b of blips) this.sight(g, b, at);
     for (const b of blips) this.pin(g, ...at(b.x, b.z), b, 7); this.arrow(g, ...at(x, z), -heading, 11);
   }
+  /** where a place lies on the big map */
+  at([x, z]: XZ): XZ { const v = this.view; return [v.w / 2 + (x - v.x) * v.k, v.h / 2 + (z - v.z) * v.k]; }
   /** the spot under a point of the big map */
   spot(mx: number, my: number): XZ { const v = this.view; return [v.x + (mx - v.w / 2) / v.k, v.z + (my - v.h / 2) / v.k]; }
 }

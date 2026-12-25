@@ -10,6 +10,7 @@ import { wx, wz } from '../world/layout';
 import type { People } from '../world/people';
 import type { Traffic } from '../world/traffic';
 import { carSpec, isCar } from '../world/vehicles';
+import { hueNow } from './feats';
 import type { Drive } from './drive';
 import type { Noises } from './fx';
 import { Marks } from './marks';
@@ -59,6 +60,7 @@ export function tuck(p: { x: number; y: number; z: number }, size: number, was: 
 }
 
 export class Wreck {
+  /** hue of the nitro flame, see feats.ts */ flame = -1;
   private group = new THREE.Group(); private clear = new THREE.Group(); readonly marks: Marks; private stands = new Map<Piece, RigidBody>(); private down: Down[] = []; private chunks: Chunk[] = []; private due = 0; private solid: THREE.ShaderMaterial; private glass: THREE.ShaderMaterial; private panes: THREE.BufferGeometry[] = []; private lumps: THREE.BufferGeometry[] = [];
   private hut!: { mesh: THREE.InstancedMesh; at: THREE.Matrix4[]; bodies: RigidBody[]; cells: [number, number][]; fallen: boolean; roof: number }; private rolled = new Map<RigidBody, THREE.Vector3>(); private lastCrash = 0; private t = 0;
   /** notified when public property breaks (for wanted level / stats) */ onBreak: ((kind: string, weight: number) => void) | null = null;
@@ -224,7 +226,7 @@ export class Wreck {
       const pipes = b.kind === 5 ? [-0.42, 0.42] : [0];
       for (const off of pipes) {
         const px = b.pos.x - s * (r.half + 0.1) + c * off, pz = b.pos.z - c * (r.half + 0.1) - s * off;
-        this.marks.puff(5, px, b.pos.y + (r.car ? 0.34 : 0.42), pz, 2, 1.3, r.car ? 0.22 : 0.14, 0.2, -s * 5.5, -c * 5.5);
+        this.marks.puff(5, px, b.pos.y + (r.car ? 0.34 : 0.42), pz, 2, 1.3, r.car ? 0.22 : 0.14, 0.2, -s * 5.5, -c * 5.5, this.flame < 0 ? 0 : Math.max(0.001, hueNow(this.flame, performance.now() / 1000)));
       }
     }
     if (r.car && b.hurt) {
