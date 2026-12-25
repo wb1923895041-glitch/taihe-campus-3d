@@ -84,6 +84,8 @@ type Module = { parts: Part[]; meshes: THREE.InstancedMesh[] };
 type Spot = { m: THREE.Matrix4; fit: Fit; lit: number[] };
 const BOOK_COLS = 5, BOOK_ROWS = 2, GLOW = { lamp: 1.8, screen: 0.42 }; // as bright as they look to an eye settled indoors
 
+/** bytes for the graphics card in one picture while a house is being raised */
+export const ENOUGH = 6e6;
 export class Kit {
   readonly group = new THREE.Group(); readonly lights: RoomLight;
   private photos: RoomPhotos; private looks = new Map<Look, THREE.Material>(); private surfaces = new Map<Surface, THREE.Material>(); private lit: THREE.MeshStandardMaterial[] = [];
@@ -199,12 +201,12 @@ export class Kit {
   }
 
   private dock = new THREE.Scene(); private berth = new THREE.WebGLRenderTarget(1, 1); private plain = new THREE.MeshBasicMaterial();
-  /** Sends a finished shape to the graphics card without drawing anything, two megabytes or one list of numbers at a time (yields true after each). The page's own copy is let go: nothing asks for it again. */
-  *send(m: THREE.Mesh): Generator<true> {
+  /** Sends a finished shape to the graphics card without drawing anything, two megabytes or one list of numbers at a time (yields how many bytes went). The page's own copy is let go: nothing asks for it again. */
+  *send(m: THREE.Mesh): Generator<number> {
     if (!m.isMesh || (m as unknown as THREE.InstancedMesh).isInstancedMesh) return; const r = this.renderer; let sum = 0; if (!m.geometry.boundingSphere) m.geometry.computeBoundingSphere(); // cannot be worked out afterwards
     const flush = (g: THREE.BufferGeometry) => { const x = new THREE.Mesh(g, this.plain), was = r.getRenderTarget(); x.frustumCulled = false; g.boundingSphere = new THREE.Sphere(); g.setDrawRange(0, 0); this.dock.add(x); r.setRenderTarget(this.berth); r.render(this.dock, this.eye); r.setRenderTarget(was); this.dock.clear(); for (const k of Object.keys(g.attributes)) g.deleteAttribute(k); /* the lists stay on the card for the real shape */ g.dispose(); };
-    let g = new THREE.BufferGeometry(); for (const [k, a] of Object.entries(m.geometry.attributes) as [string, THREE.BufferAttribute][]) { sum += a.array.byteLength; a.onUpload(() => { a.array = new Float32Array(0); }); g.setAttribute(k, a); if (sum > 2e6) { flush(g); g = new THREE.BufferGeometry(); sum = 0; yield true; } }
-    if (sum) { flush(g); yield true; } const map = (m.material as THREE.MeshStandardMaterial).map; if (map && !this.sent.has(map)) { this.sent.add(map); r.initTexture(map); yield true; }
+    let g = new THREE.BufferGeometry(); for (const [k, a] of Object.entries(m.geometry.attributes) as [string, THREE.BufferAttribute][]) { sum += a.array.byteLength; a.onUpload(() => { a.array = new Float32Array(0); }); g.setAttribute(k, a); if (sum > 2e6) { flush(g); yield sum; g = new THREE.BufferGeometry(); sum = 0; } }
+    if (sum) { flush(g); yield sum; } const map = (m.material as THREE.MeshStandardMaterial).map; if (map && !this.sent.has(map)) { this.sent.add(map); r.initTexture(map); yield ENOUGH; }
   }
   private sent = new WeakSet<THREE.Texture>();
   private eye = new THREE.PerspectiveCamera();
