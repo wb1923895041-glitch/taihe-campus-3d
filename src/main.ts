@@ -26,7 +26,8 @@ import { LAKE, buildLake, reflection, shorePoints } from './world/lake';
 import type { PhotoView } from './core/photoproject';
 import { exportGLB } from './core/exportglb';
 import { Sound } from './core/sound';
-import { warm } from './core/warm';
+import { warm, begin, beginPasses } from './core/warm';
+import { paintBeside, painted } from './core/pixels';
 import { Roofs } from './core/roofs';
 import { pieces } from './core/batch';
 import { Grid, Walker } from './core/walk';
@@ -223,13 +224,15 @@ const opening = () => { const id = location.hash.slice(1); return exists('photo_
 async function build() {
   ahead('trees', 'trees_2', 'light', 'light_2', 'photo_' + opening(), 'people', 'people_2', 'physics', 'photo_westgate', ...ROOM_FILES, ...[...POIS.map(p => p.id), ...Object.keys(AERIALS)].map(id => 'photo_' + id).filter(exists)); // fetched while the campus is being put together, in the order it is needed
   const fill = $('#ld-fill'), label = $('#ld-step'); await loadBrush();
+  // the browser translates shaders beside the page: those of the passes from the start, those of the campus as soon as a part of it stands
+  env.setTime(+($('#time') as HTMLInputElement).value); R.photo.prepare(pictureViews(), rebuilt); beginPasses(R); paintBeside();
   for (let i = 0; i < steps.length; i++) {
     label.textContent = steps[i][0];
     fill.style.width = `${(i / steps.length) * 100}%`;
-    await new Promise(r => setTimeout(r, 30));
-    steps[i][1]();
+    await new Promise(r => setTimeout(r, 12));
+    steps[i][1](); begin(R);
   }
-  slim(scene, 1024, true); label.textContent = '正在把实景图铺到校园上…'; await new Promise(r => setTimeout(r, 30));
+  await painted(); slim(scene, 1024, true); label.textContent = '正在把实景图铺到校园上…'; await new Promise(r => setTimeout(r, 30));
   const t0 = performance.now(), took = (n: string) => ((window as any).__load ??= []).push([n, Math.round(performance.now() - t0), (R.renderer.info.programs ?? []).length]);
   const web = location.protocol !== 'file:', tell = (say: (k: number) => void, ...names: string[]) => { if (!web) return () => {}; const f = () => say(arrived(...names)), t = setInterval(f, 200); f(); return () => clearInterval(t); }; // from the web things take a while: say how far they are
   const told = tell(k => { label.textContent = `正在下载花草树木… ${Math.floor(k * 100)}%`; fill.style.width = `${k * 100}%`; }, 'trees', 'trees_2'); await trees.ready; told(); took('trees'); R.photo.fallen = trees.fallen();
@@ -276,11 +279,14 @@ async function loadLight() {
 }
 let photoLook = false;
 const PHOTO_EXTRAS: Record<string, PhotoView['mask']> = { westgate: [[0.51, 0.89, 0.1, 0.085]], teaching: [[0.605, 0.69, 0.045, 0.06]], park: [[0.51, 0.47, 0.2, 0.14]] };
-async function loadPhotos() {
+const pictureViews = () => {
   const views: PhotoView[] = POIS.filter(p => exists('photo_' + p.id)).map(p => ({ id: p.id, pos: orbitClamp(p.cam, p.target), target: new THREE.Vector3(...p.target), fov: p.fov ?? 42, mask: PHOTO_EXTRAS[p.id] }));
   for (const [id, cam] of Object.entries(AERIALS)) views.push({ id, pos: orbitClamp(cam, [10, 0, -10]), target: new THREE.Vector3(10, 0, -10), fov: 42 });
+  return views;
+};
+async function loadPhotos() {
   trees.group.visible = false; ghosts!.group.visible = true; const blocks = pictureBlocks(); scene.add(blocks);
-  await R.photo.load(R.renderer, scene, views, rebuilt);
+  await R.photo.load(R.renderer, scene);
   scene.remove(blocks); trees.group.visible = true; world.remove(ghosts!.group); ghosts!.group.traverse(o => (o as THREE.Mesh).geometry?.dispose()); ghosts = null;
   setPhotoLook(true);
   // the pictures arrive one after the other, those around the visitor first, and fade in

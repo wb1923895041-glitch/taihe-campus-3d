@@ -68,7 +68,7 @@ export class Renderer {
     r.toneMapping = THREE.AgXToneMapping;
     r.toneMappingExposure = 1.0;
     r.shadowMap.enabled = true;
-    r.shadowMap.type = THREE.PCFSoftShadowMap;
+    r.shadowMap.type = THREE.PCFShadowMap; // what three turns PCFSoft into at the first shadow; set here, or every shader made before that would be made twice
     container.appendChild(r.domElement);
     this.renderer = r; allowRanges(r);
     const gpuTier = PHONE ? 'medium' : (r.capabilities.maxTextureSize >= 16384) ? 'high' : 'medium';

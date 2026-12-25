@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { Batch, mat4 } from '../core/batch';
+import { Batch, crate, mat4 } from '../core/batch';
 import { patch } from './teachmats';
 import { oldFelt, fadedSheet, agedGlaze } from './aging';
 import { std, globalUniforms } from '../core/materials';
@@ -153,8 +153,8 @@ export function buildCity(root: THREE.Group) {
     const body = new THREE.BoxGeometry(w, H, d), uv = body.attributes.uv, nor = body.attributes.normal; for (let i = 0; i < uv.count; i++) { const len = Math.abs(nor.getX(i)) > 0.5 ? d : w; uv.setXY(i, uv.getX(i) * len, len); }
     target.add(body, style === 'dorm' ? PAL[8] : pick(TOWN), mat4(x, H / 2, z));
     if (target === near) houses.push([bx, floors, H]);
-    target.add(new THREE.BoxGeometry(w + 0.4, 0.8, d + 0.4), target === near ? ledge : silTop, mat4(x, H + 0.4, z), { cast: false });
-    if (floors > 10) target.add(new THREE.BoxGeometry(w * 0.4, 3.6, d * 0.45), silTop, mat4(x, H + 1.8, z), { cast: false });
+    target.add(crate(w + 0.4, 0.8, d + 0.4), target === near ? ledge : silTop, mat4(x, H + 0.4, z), { cast: false });
+    if (floors > 10) target.add(crate(w * 0.4, 3.6, d * 0.45), silTop, mat4(x, H + 1.8, z), { cast: false });
     if (target !== near) return;
     // pitched blue steel / red tile roofs on the old low-rise town, as in the aerial footage
     if (_roofKind && _roofKind !== 'flat' && floors <= 5) hipRoof(near, roofs[_roofKind], x, H + 0.8, z, w + 0.6, d + 0.6, Math.min(w, d) * 0.22);
@@ -218,7 +218,7 @@ export function buildCity(root: THREE.Group) {
   for (let i = 0; i < 180; i++) {
     const a = rand() * Math.PI * 2, r = rr(1100, 1900);
     const w = rr(20, 50), h = rr(20, 90);
-    far.add(new THREE.BoxGeometry(w, h, rr(15, 30)), hazeMat, mat4(Math.cos(a) * r, h / 2, Math.sin(a) * r, rand() * 3), { cast: false });
+    far.add(crate(w, h, rr(15, 30)), hazeMat, mat4(Math.cos(a) * r, h / 2, Math.sin(a) * r, rand() * 3), { cast: false });
   }
   // every face that looks on a street within reach, with nothing standing in between, gets its shops
   for (const [bx, floors] of houses) {
