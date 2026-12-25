@@ -49,8 +49,8 @@ export const POIS: POI[] = [
   },
   {
     id: 'westgate', name: '西大门', sub: '2025年10月启用',
-    desc: '面向国泰路的新校门：两座白色方塔，嵌黑色竖向格栅，顶上是金属框架；白色横梁上是红色校名“安徽省太和中学”。门前铺黄色网格线。',
-    target: p(50, 8, 337), cam: p(-3, 8, 324), label: p(48, 18, 337),
+    desc: '面向国泰路的新校门：两座白色方塔，嵌黑色竖向格栅，顶上是带白色顶板的金属框架；白色横梁上立着红色校名“安徽省太和中学”。门前铺黄色网格线。',
+    target: p(50, 8, 337), cam: p(-3, 8, 324), view: { cam: p(-5, 9, 331), target: p(49, 8, 342), fov: 46 }, label: p(48, 21, 342),
   },
   {
     id: 'zonghe', name: '综合楼', sub: '公园北侧',
@@ -105,8 +105,23 @@ export const POIS: POI[] = [
 ];
 
 /** shrubs in the bed before the middle part of the block south of the west gate: survey x, y, size */
-export const GATE_BED: [number, number, number][] = [[62.2, 366.2, 0.62], [63.9, 365.4, 0.5], [65.8, 366, 0.7], [67.7, 365.2, 0.55], [69.4, 366.4, 0.66], [71.2, 367, 0.5], [70.8, 369.6, 0.62], [63, 377.2, 0.45], [69.5, 377, 0.5], [71, 372.4, 0.5]];
+export const GATE_BED: [number, number, number][] = [[62.2, 366.2, 0.62], [63.9, 365.4, 0.5], [65.8, 366, 0.7], [67.7, 365.2, 0.55], [69.4, 366.4, 0.66], [71.2, 367, 0.5], [70.8, 369.6, 0.62], [63, 377.2, 0.45], [69.5, 377, 0.5], [71, 372.4, 0.5], [80.3, 372.5, 0.6], [79.9, 370.9, 0.5], [84.9, 372.7, 0.6], [86, 372, 0.8], [87.9, 372.6, 0.6], [89.5, 371.8, 0.55], [80.3, 369.4, 0.45], [85, 369.3, 0.5], [89, 369.2, 0.45]];
 /** Trees in the neighbours' yards north and west of the sports ground: dark crowns stand there on the satellite tile, the exact places are a guess. */
 export const NEIGHBOUR_TREES: [number, number][] = [[341, -3.5], [349, -2.6], [357.5, -1.4], [366, -0.5], [374, 0.7], [382.5, 1.6], [390, 2.6], [378, -18.5], [386, -18], [393.5, -18.6], [283, 6], [282.6, 14], [282.2, 22.5], [281.8, 30], [262, 1], [270.5, 0.2], [258, 12]];
 /** round-headed trees along the south yard's wall (satellite tile) */
 export const YARD_TREES: [number, number][] = [123, 128.5, 133.5, 139, 144.5, 150, 155.5, 160.5].map((x, i) => [x, 402.4 + (x - 39) * 0.123 - (i % 3) * 0.35]);
+
+/* The garden inside the west gate, from the drone film of October 2025: a slanting way of pale concrete runs from the forecourt to the south
+   drive, the big garden lies on its north-east side and a three-cornered bed with palms on the other. Measured by laying the film stills over the satellite tile (about 1.5 m). */
+/** the garden's edge along the slanting way, from the round bed to the drive */
+export const WEST_LAWN: [number, number][] = [[81.2, 333.4], [87, 342.1], [96, 353.6], [105.6, 363.4]];
+export const WEST_TRIANGLE: [number, number][] = [[81.9, 347.4], [80.8, 359.4], [93.2, 360.7]];
+/** clipped balls in both: survey x, y, size */
+export const WEST_BALLS: [number, number, number][] = [[87.6, 336.4, 1.15], [87.9, 339.9, 1.25], [91.4, 344.2, 1.45], [94.6, 347.6, 0.95], [100.4, 355.4, 1.05], [98.2, 350.4, 0.8], [92.2, 338.4, 0.75], [103.6, 360.2, 0.7], [83.6, 353.2, 0.55], [84.6, 355.9, 0.6], [87.2, 357.6, 0.5], [82.9, 357.2, 0.5]];
+/** what stands there: kind, survey x, y, size */
+export const WEST_TREES: ['cedar' | 'camphor' | 'ginkgo' | 'osmanthus' | 'palm', number, number, number][] = [['cedar', 97.2, 331.4, 0.72], ['cedar', 98.4, 326.8, 0.62], ['cedar', 97.8, 314.2, 0.8], ['camphor', 102.6, 346.4, 0.62], ['ginkgo', 104.2, 353, 0.6], ['camphor', 108.6, 358.4, 0.66], ['osmanthus', 100.4, 339.6, 0.75], ['osmanthus', 84.9, 335.2, 0.5], ['palm', 83.6, 349.6, 0.7], ['palm', 91.2, 359.6, 0.7], ['palm', 82.7, 358, 0.62]];
+
+/** the closed row of trees before 综合楼, both sides of the way (satellite tile; photograph from the south): they hide its two lower storeys. Survey x, y, size */
+export const PARK_ROW: ['cedar' | 'camphor' | 'osmanthus', number, number, number][] = [['camphor', 198.4, 275.6, 0.84], ['camphor', 194.6, 274.6, 0.9], ['camphor', 187, 274.8, 0.86], ['camphor', 178.5, 274.4, 0.9], ['camphor', 200.2, 283.4, 0.72], ['camphor', 212.6, 275.4, 0.88], ['cedar', 215.6, 281.6, 0.9], ['camphor', 213.4, 286, 0.62], ['osmanthus', 214.6, 278.6, 0.8]];
+/** round crowns that fill the gaps of the row beside the north lane (drone picture) */
+export const LANE_TREES: [number, number, number][] = [[325.2, 252.6, 0.62], [330.4, 252.4, 0.7], [338, 252.6, 0.66], [345.6, 252.4, 0.7], [353.8, 252.6, 0.66], [362, 252.4, 0.7]];

@@ -138,7 +138,7 @@ export class Trees {
   private mat(sp: Species, season: Season) {
     const key = sp + '|' + season; let m = this.mats.get(key); if (m) return m;
     const kind = LEAF[sp], src = maps[kind], pal = PALETTES[sp][season] ?? PALETTES[sp].summer!, tint = new THREE.Color(0, 0, 0);
-    for (const c of pal) tint.add(new THREE.Color(c)); tint.multiplyScalar(({ camphor: 0.56, plane: 0.62, osmanthus: 0.85, cedar: 0.62, metasequoia: 0.75, ginkgo: 0.8, willow: 0.62, pine: 0.8 } as Partial<Record<Species, number>>)[sp]! / pal.length || 1 / pal.length);
+    for (const c of pal) tint.add(new THREE.Color(c)); tint.multiplyScalar(({ camphor: 0.56, plane: 0.62, osmanthus: 0.85, cedar: 0.62, metasequoia: 0.75, ginkgo: 0.8, willow: 0.86, pine: 0.8 } as Partial<Record<Species, number>>)[sp]! / pal.length || 1 / pal.length);
     { const l = tint.r * 0.2126 + tint.g * 0.7152 + tint.b * 0.0722; tint.lerp(new THREE.Color(l * 1.04, l, l * 0.92), 0.32); }
     m = std({ map: src.map.value, alphaTest: 0.4, side: THREE.DoubleSide, roughness: 0.85, envMapIntensity: 0.7, snow: 0.75, vertexColors: true });
     const prev = (m as any).onBeforeCompile;

@@ -11,7 +11,8 @@ import { buildTeaching, SHRUBS } from './world/teaching';
 import { Probes } from './world/teachmats';
 import { buildCity } from './world/city';
 import { loadBrush } from './core/textures';
-import { buildProps, buildWestGate, buildGlowPools } from './world/props';
+import { buildProps, buildGlowPools } from './world/props';
+import { buildWestGate } from './world/westgate';
 import { Trees, growBeside, leafSun, leafSnow } from './world/trees';
 import { pictureBlocks, rebuilt } from './world/fittings';
 import { GhostTrees, campusTreePlacements, cityTreePlacements, windUniform, Season, type Placement } from './world/vegetation';
@@ -222,7 +223,7 @@ const steps: [string, () => void][] = [
   ['正在勾勒县城天际线…', () => { townGreen = buildCity(world); }],
   ['正在种植垂柳、香樟与银杏…', () => {
     const O = { ox: OX, oy: OY };
-    const plan = [...campusTreePlacements(footprints(), shorePoints(6.5, 2.6), O), ...cityTreePlacements(O), { sp: 'osmanthus' as const, x: 87 - OX, z: 325 - OY, s: 1.3 }, ...SHRUBS.map(([x, y, s]) => ({ sp: 'osmanthus' as const, x: x - OX, z: y - OY, s }))];
+    const plan = [...campusTreePlacements(footprints(), shorePoints(6.5, 2.6), O), ...cityTreePlacements(O), ...SHRUBS.map(([x, y, s]) => ({ sp: 'osmanthus' as const, x: x - OX, z: y - OY, s }))];
     site.pits(plan); trees = new Trees([...plan, ...townGreen]); ghosts = new GhostTrees(plan); ghosts.group.visible = false; trees.update(camera, true, null, true); trees.mirror = (lake.mirror as any).getReflectionCamera(camera);
     world.add(still(trees.group), ghosts.group);
   }],
