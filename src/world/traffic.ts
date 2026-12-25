@@ -11,12 +11,16 @@ const MAX = 90, near2 = 46 * 46, close2 = 13 * 13;
 
 /** pieces only some vehicles have */
 const HAS = /* glsl */ `uniform float winter; bool has(float e, float seed, float on){ return e < 0.5 ? true : e < ${G(EXTRA.fiveSpokes + 0.5)} ? seed < 0.5 : e < ${G(EXTRA.tenSpokes + 0.5)} ? seed >= 0.5 : e < ${G(EXTRA.box + 0.5)} ? fract(seed * 11.3) < 0.28 : e < ${G(EXTRA.basket + 0.5)} ? fract(seed * 17.7) < 0.32 : e < ${G(EXTRA.parked + 0.5)} ? on < 0.5 : winter > 0.5 && fract(seed * 23.1) < 0.6; }`;
-const vertexShader = /* glsl */ `${HAS} attribute vec3 zone; attribute vec2 hub; attribute vec4 place, paint, state, lie, sway; varying vec3 vL, vN, vW, vZ; varying vec2 vHub; varying vec4 vPaint, vState; varying vec2 vSC;
+const vertexShader = /* glsl */ `${HAS} attribute vec3 zone; attribute vec2 hub; attribute vec4 place, paint, state, lie, sway; varying vec3 vL, vN, vW, vZ; varying vec2 vHub; varying vec4 vPaint, vState; varying vec2 vSC; varying vec2 vHurt;
+  float lump(vec3 q){ return sin(q.x * 7.3 + q.y * 5.1 + 1.3) * sin(q.y * 9.7 - q.z * 6.1) * 0.5 + sin(q.x * 15.0 - q.z * 11.0 + q.y * 3.0) * 0.25 + 0.5; }
+  /** sheet metal pushed in where it was hit */
+  void dented(inout vec3 p, inout vec3 n){ vHurt = vec2(0.0); if (lie.w + sway.w < 0.5) return; vec4 h = vec4(mod(lie.w, 32.0), floor(lie.w / 32.0), mod(sway.w, 32.0), floor(sway.w / 32.0)) / 31.0; float k = lump(p), a = smoothstep(HL - 1.15, HL, p.z) * h.x, b = smoothstep(HL - 1.0, HL, -p.z) * h.y, l = smoothstep(0.45, 0.85, p.x) * h.z, r = smoothstep(0.45, 0.85, -p.x) * h.w, low = smoothstep(1.35, 0.9, p.y);
+    p.z += (b - a) * (0.16 + 0.42 * k) * low; p.y += (a * smoothstep(0.55, 0.95, p.y) - b * 0.4) * (k - 0.25) * 0.26 * low; p.x += (r - l) * (0.03 + 0.20 * k) * (0.45 + 0.55 * low); vHurt = vec2(max(a, b), max(l, r)); n = normalize(n + (vec3(lump(p * 1.7 + 3.0), lump(p * 1.9 + 7.0), lump(p * 1.6 + 11.0)) - 0.5) * 1.5 * max(vHurt.x, vHurt.y)); }
   vec3 pitched(vec3 q, float a){ float c = cos(a), s = sin(a); return vec3(q.x, q.y * c - q.z * s, q.y * s + q.z * c); } vec3 rolled(vec3 q, float a){ float c = cos(a), s = sin(a); return vec3(q.x * c - q.y * s, q.x * s + q.y * c, q.z); }
   void main(){ vec3 p = position, n = normal; vL = p; vZ = zone; vHub = hub; vPaint = paint; vState = state;
     if (zone.x > 4.5 && zone.x < 6.5) { float a = state.x / hub.x, c = cos(a), s = sin(a); vec2 q = p.yz - hub; p.yz = hub + vec2(q.x * c - q.y * s, q.x * s + q.y * c); n.yz = vec2(n.y * c - n.z * s, n.y * s + n.z * c); }
     if (zone.x > 4.5 && zone.x < 6.5 || abs(zone.x - 11.0) < 0.1) { if (lie.z != 0.0 && hub.y > 0.0) { float c = cos(lie.z), s = sin(lie.z); vec2 o = vec2(sign(p.x) * 0.70, hub.y), q = p.xz - o; p.xz = o + vec2(q.x * c + q.y * s, q.y * c - q.x * s); n.xz = vec2(n.x * c + n.z * s, n.z * c - n.x * s); } } // front wheels turn with the steering
-    else if (sway != vec4(0.0)) { p = pitched(rolled(p - vec3(0.0, 0.45, 0.0), sway.y), sway.x) + vec3(0.0, 0.45 + sway.z, 0.0); n = pitched(rolled(n, sway.y), sway.x); }
+    else { if (HL > 0.0) dented(p, n); if (sway.xyz != vec3(0.0)) { p = pitched(rolled(p - vec3(0.0, 0.45, 0.0), sway.y), sway.x) + vec3(0.0, 0.45 + sway.z, 0.0); n = pitched(rolled(n, sway.y), sway.x); } }
     if (lie.x != 0.0 || lie.y != 0.0) { p = pitched(rolled(p, lie.y), lie.x); n = pitched(rolled(n, lie.y), lie.x); }
     float c = cos(place.w), s = sin(place.w); mat3 R = mat3(c, 0.0, -s, 0.0, 1.0, 0.0, s, 0.0, c); vSC = vec2(s, c); vN = R * n; vW = R * p + place.xyz; gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.0);
     if (zone.x > 5.5 && abs(zone.x - 12.0) > 0.5 && abs(zone.x - 33.0) > 0.5 && !has(zone.z, state.z, mod(state.w, 2.0))) gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }`;
@@ -51,7 +55,7 @@ const PLATE = /* glsl */ `uniform sampler2D tPlates; vec3 plate(vec2 uv, float r
 
 function carShader(c: CarSpec) {
   const wz1 = c.mid - c.base / 2, wz2 = c.mid + c.base / 2, nose = c.top[c.top.length - 1][1], tail = c.top[0][1], van = c.name === 'van', suv = c.name === 'suv', sedan = c.name === 'sedan';
-  return /* glsl */ `${LIVE_LIGHT} ${SHINE} ${PLATE} varying vec3 vL, vN, vW, vZ; varying vec2 vHub, vSC; varying vec4 vPaint, vState;
+  return /* glsl */ `${LIVE_LIGHT} ${SHINE} ${PLATE} varying vec3 vL, vN, vW, vZ; varying vec2 vHub, vSC, vHurt; varying vec4 vPaint, vState;
   const float HW = ${G(c.W / 2)}, HL = ${G(c.L / 2)}, WR = ${G(c.wheel)}, RA = ${G(c.wheel + 0.055)}, SILL = ${G(c.sill)}, B0 = ${G(c.side[0])}, B1 = ${G(c.side[1])}, B2 = ${G(c.side[2])};
   float beltAt(float z){ return mix(${G(c.belt[0])}, ${G(c.belt[1])}, clamp((z + HL) / (1.3 + HL), 0.0, 1.0)); }
   float sideWindow(float z, float a, float b, float grow){ // a: above the belt line, b: below the roof rail
@@ -145,6 +149,7 @@ function carShader(c: CarSpec) {
     else if (kind == 11) { float r = length(vL.yz - vHub) / vZ.y; alb = vec3(0.20) * (0.85 + 0.15 * sin(r * 160.0)) * (r < 0.52 ? 0.35 : 1.0); metal = 0.7; shine = 0.25; gloss = 30.0; }
     else if (kind == 12) { alb = plate(vZ.yz, ev > 0.5 ? 2.0 : 0.0, ev > 0.5 ? 4.0 : 8.0, seed) * 0.62; metal = 0.0; shine = 0.25; gloss = 60.0; }
     else { if (dot(n, vec3(vSC.x, 0.0, vSC.y)) < -0.75) { alb = vec3(0.02); shine = 6.0; metal = 0.0; } else if (ay < beltAt(z) + 0.05) { alb = vec3(0.013); metal = 0.0; shine = 0.3; } else if (abs(ay - beltAt(z) - 0.078) < 0.005 && ax > HW + 0.06) { alb = vec3(0.20, 0.075, 0.014); metal = 0.0; } }
+    { float hurt = max(vHurt.x, vHurt.y); if (hurt > 0.03) { float q = n1(vL.x * 9.0 + vL.y * 23.0) * 0.6 + n1(vL.z * 14.0 - vL.y * 31.0) * 0.4, bare = smoothstep(0.62 - 0.42 * hurt, 0.74 - 0.42 * hurt, q) * (1.0 - glass); alb = mix(alb, vec3(0.10, 0.10, 0.105), 0.75 * bare); shine *= 1.0 - 0.75 * bare; metal *= 1.0 - 0.4 * bare; glow *= 1.0 - smoothstep(0.25, 0.45, vHurt.x); } } // paint scraped off, lamps out
     float sh; vec3 light = daylight(vW, n, ay, sh); if (hollow > 0.0) { light *= mix(1.0, 0.45, hollow); sh *= mix(1.0, 0.25, hollow); } float nl = max(dot(n, dir), 0.0), cs = max(dot(-ray, n), 0.0); vec3 r = reflect(ray, n), env = street(r, ay);
     if (lamps > 0.0) env += lamps * lampGlint(vW, r, 260.0);
     vec3 body = alb * (light + sunC * nl * sh) * (1.0 - 0.45 * metal) + alb * metal * (env * 0.55 + sunC * sh * pow(max(dot(normalize(dir - ray), n), 0.0), 18.0) * 0.8);
@@ -176,7 +181,7 @@ const bikeShader = /* glsl */ `${LIVE_LIGHT} ${SHINE} ${PLATE} varying vec3 vL, 
 
 export type Kind = 0 | 1 | 2 | 3 | 4; // sedan, suv, van, ridden e-bike, parked e-bike
 type Lane = { pts: THREE.Vector3[]; len: number[]; total: number; list: Vehicle[] };
-export type Vehicle = { kind: Kind; half: number; at: number; off: number; v: number; want: number; brake: number; roll: number; paint: THREE.Vector4; seed: number; flags: number; pos: THREE.Vector3; yaw: number; lane: Lane | null; /** how it lies on the ground: pitch, roll, angle of the front wheels */ lie?: THREE.Vector4; /** and its body on the springs: pitch, roll, rise */ sway?: THREE.Vector4; /** knocked out of its place: others drive round it */ astray?: boolean };
+export type Vehicle = { kind: Kind; half: number; at: number; off: number; v: number; want: number; brake: number; roll: number; paint: THREE.Vector4; seed: number; flags: number; pos: THREE.Vector3; yaw: number; lane: Lane | null; /** how it lies on the ground: pitch, roll, angle of the front wheels */ lie?: THREE.Vector4; /** dents, 0 to 1: nose, tail, left (+x) and right side */ hurt?: THREE.Vector4; /** and its body on the springs: pitch, roll, rise */ sway?: THREE.Vector4; /** knocked out of its place: others drive round it */ astray?: boolean };
 type Fleet = { meshes: THREE.Mesh[]; attrs: THREE.InstancedBufferAttribute[][]; count: number[] };
 
 /** what people here drive: mostly white, black, grey and silver; share, colour, how metallic */
@@ -192,8 +197,8 @@ export class Traffic {
 
   constructor(live: LivePass, light: PhotoPass['light']) {
     const uniforms = { ...live.uniforms, horizon: { value: light.horizon }, zenith: { value: light.zenith }, tPlates: { value: plates() } };
-    const fleet = (geos: THREE.BufferGeometry[], fragmentShader: string) => {
-      const mat = new THREE.ShaderMaterial({ uniforms, vertexShader, fragmentShader, toneMapped: false, side: THREE.DoubleSide }), f: Fleet = { meshes: [], attrs: [], count: [] };
+    const fleet = (geos: THREE.BufferGeometry[], fragmentShader: string, half = 0) => {
+      const mat = new THREE.ShaderMaterial({ uniforms, vertexShader: `const float HL = ${G(half)};\n` + vertexShader, fragmentShader, toneMapped: false, side: THREE.DoubleSide }), f: Fleet = { meshes: [], attrs: [], count: [] };
       for (const src of geos) {
         const g = new THREE.InstancedBufferGeometry(); for (const [k, a] of Object.entries(src.attributes)) g.setAttribute(k, a as THREE.BufferAttribute);
         const attrs = ['place', 'paint', 'state', 'lie', 'sway'].map(k => { const a = new THREE.InstancedBufferAttribute(new Float32Array(MAX * 4), 4); a.setUsage(THREE.DynamicDrawUsage); g.setAttribute(k, a); return a; }); g.instanceCount = 0;
@@ -201,7 +206,7 @@ export class Traffic {
       }
       this.fleets.push(f);
     };
-    for (const c of CARS) fleet([carGeometry(c, 0), carGeometry(c, 1), carGeometry(c, 2)], carShader(c));
+    for (const c of CARS) fleet([carGeometry(c, 0), carGeometry(c, 1), carGeometry(c, 2)], carShader(c), c.L / 2);
     for (const rider of [true, false]) fleet([bikeGeometry(rider, 0), bikeGeometry(rider, 1), bikeGeometry(rider, 2)], bikeShader);
     const flat = (fragment: string) => {
       const g = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2); g.setAttribute('tone', new THREE.InstancedBufferAttribute(new Float32Array(MAX * 3), 1));
@@ -273,7 +278,7 @@ export class Traffic {
     const put = (mesh: THREE.InstancedMesh, i: number, c: Vehicle, w: number, len: number, fwd: number, y: number, k: number) => { mesh.setMatrixAt(i, this.m.makeRotationY(c.yaw + Math.PI).scale(this.sc.set(w, 1, len)).setPosition(c.pos.x + Math.sin(c.yaw) * fwd, c.pos.y + y, c.pos.z + Math.cos(c.yaw) * fwd)); mesh.geometry.attributes.tone.setX(i, k); };
     for (const c of this.all) {
       const d2 = c.pos.distanceToSquared(cam.position); if (d2 > this.reach * this.reach || (c.kind > 2 && d2 > 190 * 190)) continue; this.ball.center.copy(c.pos).y += 0.8; this.ball.radius = d2 < 4900 ? 7 : 3; if (!this.seen.intersectsSphere(this.ball)) continue;
-      const f = this.fleets[c.kind], lod = d2 < close2 ? 0 : d2 < near2 ? 1 : 2, i = f.count[lod]; if (i >= MAX) continue; f.count[lod]++; const [a, b, s, l, w] = f.attrs[lod]; if (c.lie) l.setXYZW(i, c.lie.x, c.lie.y, c.lie.z, 0); else l.setXYZW(i, 0, 0, 0, 0); if (c.sway) w.setXYZW(i, c.sway.x, c.sway.y, c.sway.z, 0); else w.setXYZW(i, 0, 0, 0, 0); a.setXYZW(i, c.pos.x, c.pos.y, c.pos.z, c.yaw); b.setXYZW(i, c.paint.x, c.paint.y, c.paint.z, c.paint.w); s.setXYZW(i, c.roll, c.brake, c.seed, c.flags); const car = c.kind < 3;
+      const f = this.fleets[c.kind], lod = d2 < close2 ? 0 : d2 < near2 ? 1 : 2, i = f.count[lod]; if (i >= MAX) continue; f.count[lod]++; const [a, b, s, l, w] = f.attrs[lod]; const h = c.hurt, two = (p: number, q: number) => Math.round(p * 31) + 32 * Math.round(q * 31), h1 = h ? two(h.x, h.y) : 0, h2 = h ? two(h.z, h.w) : 0; if (c.lie) l.setXYZW(i, c.lie.x, c.lie.y, c.lie.z, h1); else l.setXYZW(i, 0, 0, 0, h1); if (c.sway) w.setXYZW(i, c.sway.x, c.sway.y, c.sway.z, h2); else w.setXYZW(i, 0, 0, 0, h2); a.setXYZW(i, c.pos.x, c.pos.y, c.pos.z, c.yaw); b.setXYZW(i, c.paint.x, c.paint.y, c.paint.z, c.paint.w); s.setXYZW(i, c.roll, c.brake, c.seed, c.flags); const car = c.kind < 3;
       if (d2 < 150 * 150 && shade < MAX * 3) put(this.blob, shade++, c, car ? CARS[c.kind].W + 0.45 : 0.7, car ? c.half * 2 + 0.5 : 2, 0, 0.022, car ? 1 : 0.55);
       if (night > 0.02 && c.flags & 1 && beam < MAX * 3) put(this.beams, beam++, c, car ? 5.6 : 2.2, car ? 17 : 7, car ? c.half + 8.4 : 4.4, 0.045, car ? 1 : 0.45);
     }
