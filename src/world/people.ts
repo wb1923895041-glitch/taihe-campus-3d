@@ -15,7 +15,7 @@ type Lod = { data: THREE.InstancedBufferAttribute[]; meshes: THREE.Mesh[]; count
 const CLOSE = 7;
 export type Pose = 'walk' | 'idle' | 'talk' | 'listen' | 'sit' | 'chair' | 'teach' | 'lean';
 const VARIANTS: Record<Pose, string[]> = { walk: ['walk', 'walk2'], idle: ['idle', 'idle2'], talk: ['talk', 'talk2'], listen: ['listen', 'listen2'], sit: ['sit', 'sit2', 'think', 'sit3', 'look'], chair: ['chair'], teach: ['teach', 'talk'], lean: ['idle'] };
-export type Someone = { body: number; pose: Pose; clip: string; pos: THREE.Vector3; yaw: number; size: number; tint: number; phase: number; rate: number; route?: Route; at: number; dirn: number; side: number; seed: number; glasses: boolean; seat: number; /** somebody indoors: the light where they are and the way it comes from (world), see Kit.sample */ glow?: THREE.Color; way?: THREE.Vector3; /** fades from the frame shown last into a new motion */ fade?: number; row?: number; was?: string; /** how far they have stepped aside for somebody driving */ stray?: number; /** pitch and roll of what they ride */ tip?: { x: number; y: number } };
+export type Someone = { body: number; pose: Pose; clip: string; pos: THREE.Vector3; yaw: number; size: number; tint: number; phase: number; rate: number; route?: Route; at: number; dirn: number; side: number; seed: number; glasses: boolean; seat: number; /** somebody indoors: the light where they are and the way it comes from (world), see Kit.sample */ glow?: THREE.Color; way?: THREE.Vector3; /** fades from the frame shown last into a new motion */ fade?: number; row?: number; was?: string; /** how far they have stepped aside for somebody driving */ stray?: number; /** jumping out of the way of a vehicle: seconds since, side and heading */ leap?: { t: number; sgn: number; yaw: number; far: number }; /** pitch and roll of what they ride */ tip?: { x: number; y: number } };
 export type Route = { pts: THREE.Vector3[]; len: number[]; total: number; closed: boolean };
 const MAX = 420, bytes = (s: string) => Uint8Array.from(atob(s), c => c.charCodeAt(0)).buffer;
 
@@ -89,6 +89,16 @@ export class People {
     if (s.pose === 'sit' || Math.abs(s.stray ?? 0) > 1.3) return; const d = dt * 0.9 * sgn, e = -Math.cos(s.yaw - yaw) * d;
     s.pos.x += Math.cos(yaw) * d; s.pos.z -= Math.sin(yaw) * d; s.side += e; s.stray = (s.stray ?? 0) + (Math.abs(e) > Math.abs(d) * 0.3 ? e : d);
   }
+  /** jumps clear of something fast: sgn says to which side of its heading. `free`: is there room at a place */
+  startle(s: Someone, sgn: number, yaw: number, free: (x: number, z: number) => boolean, far = 1.7) {
+    if (s.leap || s.pose === 'sit' || s.pose === 'chair') return false; const c = Math.cos(yaw), n = Math.sin(yaw), ok = (k: number) => [0.5, 1].every(q => free(s.pos.x + c * far * q * k, s.pos.z - n * far * q * k)); if (!ok(sgn)) { if (!ok(-sgn)) return false; sgn = -sgn; } s.leap = { t: 0, sgn, yaw, far }; return true;
+  }
+  /** one moment of such a jump: off the ground, sideways, then two unsteady steps */
+  private leaping(s: Someone, dt: number) {
+    const l = s.leap!, T = 0.42, was = Math.min(1, l.t / T); l.t += dt; const now = Math.min(1, l.t / T), d = (now * (2 - now) - was * (2 - was)) * l.far * l.sgn, dx = Math.cos(l.yaw) * d, dz = -Math.sin(l.yaw) * d;
+    if (s.route) { const e = -(dx * Math.cos(s.yaw) - dz * Math.sin(s.yaw)); s.side += e; s.stray = (s.stray ?? 0) + e; } else { s.pos.x += dx; s.pos.z += dz; }
+    if (l.t > 1.5) { s.leap = undefined; s.tip = undefined; return; } const k = l.t < T ? Math.sin(now * Math.PI * 0.75) : Math.exp(-(l.t - T) * 4) * Math.cos((l.t - T) * 7) * 0.7, a = l.yaw - s.yaw; s.tip = { x: -Math.sin(a) * l.sgn * 0.42 * k, y: -Math.cos(a) * l.sgn * 0.42 * k };
+  }
   private waits(s: Someone) { const k = this.keep; if (!k.r) return false; const dx = k.x - s.pos.x, dz = k.z - s.pos.z, d = Math.hypot(dx, dz); return d < k.r + 0.9 && dx * Math.sin(s.yaw) + dz * Math.cos(s.yaw) > 0.25 * d; }
   add(body: number, o: Partial<Someone> & { pose: Pose }) { if (this.list.length < MAX) this.list.push(this.make(body, o, this.list.length)); }
   make(body: number, o: Partial<Someone> & { pose: Pose }, i: number): Someone {
@@ -110,13 +120,14 @@ export class People {
       if (s.route && this.waits(s)) c = b.clips.idle; else if (s.route) {
         const L = s.route, v = c.speed * s.size * s.rate; s.at += v * dt * s.dirn; if (L.closed) s.at = (s.at + L.total) % L.total; else if (s.at > L.total - 0.3) s.dirn = -1; else if (s.at < 0.3) s.dirn = 1;
         const p = along(L, s.at), q = along(L, s.at + s.dirn * 0.7), dx = q.x - p.x, dz = q.z - p.z, want = Math.atan2(dx, dz); let turn = want - s.yaw; turn = Math.atan2(Math.sin(turn), Math.cos(turn)); if (dx * dx + dz * dz > 0.01) s.yaw += turn * Math.min(1, dt * 4);
-        if (s.stray) { const k = s.stray * Math.min(1, dt * 0.5); s.side -= k; s.stray -= k; }
+        if (s.stray && !s.leap) { const k = s.stray * Math.min(1, dt * 0.5); s.side -= k; s.stray -= k; }
         s.pos.set(p.x - Math.cos(want) * s.side, p.y, p.z + Math.sin(want) * s.side);
       }
+      if (s.leap) this.leaping(s, dt); const hop = s.leap && s.leap.t < 0.42 ? Math.sin(s.leap.t / 0.42 * Math.PI) * 0.26 : 0;
       const d = s.pos.distanceTo(cam.position); const b2 = b.lods[d < CLOSE ? 0 : 1]; if (d > this.reach || b2.count >= MAX) continue; this.ball.center.copy(s.pos).y += 0.9; this.ball.radius = d < 60 ? 8 : 1.6; if (!this.seen.intersectsSphere(this.ball)) continue; // near ones may still throw a shadow into view
       const f = ((time * s.rate / c.len + s.phase) % 1) * c.n, f0 = Math.floor(f) % c.n, i = b2.count++, now = c === b.clips.idle ? 'idle' : s.clip;
       let r0 = c.at + f0, r1 = c.at + (f0 + 1) % c.n, mix = f - Math.floor(f); if (s.was && s.was !== now) { s.fade = 1; } s.was = now; if (s.fade) { s.fade = Math.max(0, s.fade - dt * 5.5); r1 = r0; r0 = s.row!; mix = 1 - s.fade; } else s.row = r0;
-      const [place, anim, look, glow, way] = b2.data; if (s.glow) { glow.setXYZW(i, s.glow.r, s.glow.g, s.glow.b, 1); way.setXYZW(i, s.way!.x, s.way!.y, s.way!.z, 0); } else glow.setW(i, 0); place.setXYZW(i, s.pos.x, s.pos.y, s.pos.z, s.yaw); anim.setXYZW(i, r0, r1, mix, s.size); look.setXYZW(i, s.tint, s.glasses ? 1 : 0, s.tip?.x ?? 0, s.tip?.y ?? 0);
+      const [place, anim, look, glow, way] = b2.data; if (s.glow) { glow.setXYZW(i, s.glow.r, s.glow.g, s.glow.b, 1); way.setXYZW(i, s.way!.x, s.way!.y, s.way!.z, 0); } else glow.setW(i, 0); place.setXYZW(i, s.pos.x, s.pos.y + hop, s.pos.z, s.yaw); anim.setXYZW(i, r0, r1, mix, s.size); look.setXYZW(i, s.tint, s.glasses ? 1 : 0, s.tip?.x ?? 0, s.tip?.y ?? 0);
       if (d < 70 && s.pose !== 'sit' && s.pose !== 'chair') this.feet.setMatrixAt(blobs++, this.m.makeRotationY(s.yaw).scale(new THREE.Vector3(0.27, 1, s.route ? 0.34 : 0.22)).setPosition(s.pos.x, s.pos.y + 0.014, s.pos.z));
     }
     for (const b of this.bodies) for (const l of b.lods) { for (const m of l.meshes) { (m.geometry as THREE.InstancedBufferGeometry).instanceCount = l.count; m.visible = l.count > 0; } for (const a of l.data) { a.clearUpdateRanges(); a.addUpdateRange(0, l.count * 4); a.needsUpdate = true; } }

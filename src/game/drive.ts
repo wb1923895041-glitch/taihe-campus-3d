@@ -5,7 +5,7 @@ import type { Grid } from '../core/walk';
 import type { People } from '../world/people';
 import type { Traffic, Vehicle } from '../world/traffic';
 import { CARS } from '../world/vehicles';
-import { G, GROUP, MASS, type Physics } from './physics';
+import { G, GROUP, MASS, dent, type Physics } from './physics';
 import { Ride, type Pedals } from './ride';
 
 /* Driving with weight: a rigid body on four sprung wheels. The tyres carry every force, so it takes room to stop, leans in a bend,
@@ -15,7 +15,7 @@ const _q = new THREE.Quaternion(), _e = new THREE.Euler(), _v = new THREE.Vector
 type Hub = { x: number; z: number; r: number };
 
 export class Drive extends Ride {
-  private rigid: RigidBody; private ctl: DynamicRayCastVehicleController; private hubs: Hub[]; private m: number; private top0: number; private angle = 0; private lean = 0; private over = 0; private pedals: Pedals = { go: 0, steer: 0, stop: false }; private calm = true; private hit = 0; private grip = 1; private safe = new THREE.Vector3(); private going = 0; private near = false;
+  private rigid: RigidBody; private ctl: DynamicRayCastVehicleController; private hubs: Hub[]; private m: number; private top0: number; private angle = 0; private lean = 0; private over = 0; private pedals: Pedals = { go: 0, steer: 0, stop: false }; private calm = true; private hit = 0; private grip = 1; private safe = new THREE.Vector3(); private going = 0; private near = false; private last = { x: 0, z: 0 }; /** speed lost in a blow since the last picture, world directions */ readonly blow = { x: 0, z: 0, hard: 0 }; /** how fast the tyres slide over the ground, m/s: front, back */ readonly slide = [0, 0];
   constructor(body: Vehicle, grid: Grid, levels: Levels, people: People, traffic: Traffic, private ph: Physics) {
     super(body, grid, levels, people, traffic); ph.take(body); const E = ph.E, w = ph.world, car = this.car, c = CARS[Math.min(body.kind, 2)], m = this.m = MASS[car ? body.kind : 3], yaw = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), body.yaw);
     const y = Math.max(body.pos.y, ph.floor(body.pos.x, body.pos.z)); body.lie = new THREE.Vector4(); body.sway = new THREE.Vector4(); this.safe.copy(body.pos); this.top0 = this.top; for (const q of this.rim) for (const i of [0, 1]) q[i] -= Math.sign(q[i]) * 0.15; // the walls here run a little inside the steps of the walking grid
@@ -33,14 +33,16 @@ export class Drive extends Ride {
   override halt() { this.v = 0; this.rigid.setLinvel({ x: 0, y: 0, z: 0 }, true); this.rigid.setAngvel({ x: 0, y: 0, z: 0 }, true); }
 
   override update(dt: number, p: Pedals) {
-    const b = this.body; this.pedals = p; this.bump = 0; this.hit = 0; this.grip = this.ph.slippery ? 0.55 : 1;
+    const b = this.body; this.pedals = p; this.bump = 0; this.hit = 0; this.blow.hard = 0; this.slide[0] = this.slide[1] = 0; this.grip = this.ph.slippery ? 0.55 : 1;
     this.stuck(dt, p); this.yielding = false; if (this.out.length && this.people.list.some(q => Math.hypot(q.pos.x - b.pos.x, q.pos.z - b.pos.z) < this.half + 1.2)) this.out = []; if (this.out.length) { this.wriggle(dt); const s = Math.sin(b.yaw) * this.v, c = Math.cos(b.yaw) * this.v; this.rigid.setTranslation({ x: b.pos.x, y: this.ph.floor(b.pos.x, b.pos.z) + TIP, z: b.pos.z }, true); this.rigid.setRotation(_q.setFromEuler(_e.set(0, b.yaw, 0)), true); this.rigid.setLinvel({ x: s, y: 0, z: c }, true); this.rigid.setAngvel({ x: 0, y: 0, z: 0 }, true); this.ph.before = null; this.ph.step(dt, b.pos.x, b.pos.z, null); this.dress(dt); if (!this.out.length) this.halt(); return; }
-    this.ph.before = h => this.push(h); this.ph.step(dt, b.pos.x, b.pos.z, null); this.read(dt); this.bump = this.hit;
+    this.ph.before = h => this.push(h); this.ph.step(dt, b.pos.x, b.pos.z, null); this.read(dt); this.bump = this.hit; if (this.blow.hard > 2) this.jolt = Math.max(this.jolt, Math.min(1, this.blow.hard / 10));
   }
   /** forces for one small step */
   private push(h: number) {
     const p = this.pedals, R = this.rigid, u = R.linvel(), r = R.rotation(); _q.set(r.x, r.y, r.z, r.w); const f = _v.set(0, 0, 1).applyQuaternion(_q), fx = f.x, fz = f.z, l = Math.hypot(fx, fz) || 1; let v = (u.x * fx + u.z * fz) / l;
+    if (this.littered) { const w = R.angvel(), up = _q.x * _q.x + _q.z * _q.z, k = Math.min(1, (up > 0.012 ? 0.4 : 0.9) / (Math.hypot(w.x, w.z) || 1)); R.setAngvel({ x: w.x * k, y: w.y, z: w.z * k }, true); if (u.y > 0.7) R.setLinvel({ x: u.x, y: 0.7, z: u.z }, true); }
     const lost = this.going - v; if (this.going && Math.abs(lost) > 1.2) this.hit = Math.max(this.hit, Math.abs(lost));
+    if (this.going) { const dx = this.last.x - u.x, dz = this.last.z - u.z, d = Math.hypot(dx, dz); if (d > 1.2 && d > this.blow.hard) { this.blow.x = dx; this.blow.z = dz; this.blow.hard = d; if (this.car) dent(this.body, dx, dz); } }
     const top = Math.min(this.top0, p.most ?? 99), pull = this.car ? 5.2 : 3.6, mu = (this.car ? 1.05 : 0.95) * this.grip; let drive = 0, brake = 0; this.near = false;
     const hard = this.car ? 9 : 6.5; if (p.stop) brake = hard; else if (p.go > 0) { if (v < -0.15) brake = hard * p.go; else { const a = pull * (1 - (v / top) ** 2) * p.go; if (a >= 0) drive = a; else brake = Math.min(4, -a); } } else if (p.go < 0) { if (v > 0.25) brake = hard * 0.85 * -p.go; else if (v > -(this.car ? 5 : 1.6)) drive = 3 * p.go; } else brake = 0.9 + Math.abs(v) * 0.12;
     this.calm = !drive && Math.abs(v) < 0.25; if (this.calm) brake = 6;
@@ -49,19 +51,30 @@ export class Drive extends Ride {
     // the bars turn less the faster it goes, never beyond what the tyres can hold
     const base = this.car ? CARS[this.body.kind].base : 1.25, s = Math.max(0.5, Math.abs(v)), hold = Math.atan(base * (this.car ? 7.6 : 6.2) * this.grip / (s * s)), want = p.steer * (this.car ? Math.min(hold, 0.62 / (1 + (Math.abs(v) / 8.5) ** 1.6)) : Math.min(0.6, hold, Math.atan(base * 1.3 / s)));
     this.angle += (want - this.angle) * Math.min(1, h * (this.car ? 7 : Math.abs(want) < Math.abs(this.angle) || want * this.angle < 0 ? 11 : 5.5));
-    const c = this.ctl; for (let i = 0; i < 4; i++) { c.setWheelEngineForce(i, drive * this.m / 4); c.setWheelBrake(i, brake * this.m * h / 4); c.setWheelSteering(i, i < 2 ? this.angle : 0); c.setWheelFrictionSlip(i, mu); }
+    // the hand brake holds the back wheels only: thrown into a bend like that, the tail swings out
+    const swing = this.car && p.stop && v > 5 && Math.abs(p.steer) > 0.25 && !this.near && !this.yielding, c = this.ctl;
+    for (let i = 0; i < 4; i++) { const back = i > 1; c.setWheelEngineForce(i, drive * this.m / 4); c.setWheelBrake(i, (swing ? (back ? brake * 0.75 : 0) : brake) * this.m * h / 4); c.setWheelSteering(i, back ? 0 : swing ? p.steer * 0.5 : this.angle); c.setWheelFrictionSlip(i, swing && back ? mu * 0.42 : mu); }
+    { const turn = R.angvel().y, side = (u.x * fz - u.z * fx) / l, axle = Math.abs(side - turn * base / 2), skid = Math.max(0, axle - 0.9), lock = brake > hard * 0.8 && v > 4 && !swing ? v * 0.5 : 0; if (this.car || lock) { this.slide[0] = Math.max(this.slide[0], lock); this.slide[1] = Math.max(this.slide[1], skid, lock, swing ? v * 0.6 : 0); } }
     c.updateVehicle(h, undefined, GROUP.wheel);
     if (this.car) { const t = this.m * v * R.angvel().y * 0.5 * h; R.applyTorqueImpulse({ x: fx * t, y: 0, z: fz * t }, true); } // the weight rides above the axles: it rolls outwards in a bend
     // drag of the air
     const w = R.linvel(), k = 1 - Math.min(0.5, (this.car ? 0.0004 : 0.003) * sp * h); R.setLinvel({ x: w.x * k, y: w.y, z: w.z * k }, true); this.going = 0;
-    { const w = R.linvel(); this.going = (w.x * fx + w.z * fz) / l; }
+    { const w = R.linvel(); this.going = (w.x * fx + w.z * fz) / l || 1e-6; this.last.x = w.x; this.last.z = w.z; }
   }
+  /** broken things lie against the car: they must not throw it up */ littered = false;
+  /** a shake for the camera */ jolt = 0;
+  /** it gave way, but took some of the speed with it */
+  slow(k: number) { const u = this.rigid.linvel(); this.rigid.setLinvel({ x: u.x * k, y: u.y, z: u.z * k }, true); this.going *= k; this.last.x *= k; this.last.z *= k; }
+  /** people who jumped aside, counted for the sound */ scared = 0;
+  private room4 = (x: number, z: number) => this.levels.free(x, this.levels.ground(x, z, 0), z, 0.25);
+  /** the places where the four tyres touch */
+  tread(i: number, out: THREE.Vector3) { const h = this.hubs[i], b = this.body, s = Math.sin(b.yaw), c = Math.cos(b.yaw); return out.set(b.pos.x + c * h.x + s * h.z, b.pos.y, b.pos.z - s * h.x + c * h.z); }
   private guard(ux: number, uz: number, sp: number, dec: number) {
     const b = this.body, s = Math.sin(b.yaw), c = Math.cos(b.yaw), way = Math.sign(this.pedals.go); if (sp < 0.3 && !way) return; const dx0 = sp < 0.3 ? s * way : ux / sp, dz0 = sp < 0.3 ? c * way : uz / sp, // from a standstill: the way one is about to go
       along = Math.abs(dx0 * s + dz0 * c), across = Math.abs(dx0 * c - dz0 * s), long = this.half * along + this.wide * across, broad = this.half * across + this.wide * along; let most = Math.max(sp, 0.05);
     for (const q of this.people.list) {
       const dx = q.pos.x - b.pos.x, dz = q.pos.z - b.pos.z; if (Math.abs(dx) > 40 || Math.abs(dz) > 40) continue; const ahead = dx * dx0 + dz * dz0 - long - 0.6, off = dx * dz0 - dz * dx0; if (ahead < -0.6 - long || ahead > 36 || Math.abs(off) > broad + 0.3) continue;
-      const m = Math.sqrt(2 * dec * Math.max(0, ahead)); if (m < sp * 1.15) this.near = true; if (m < most * 1.03) { most = Math.min(most, m); this.yielding = true; } if (ahead < 3 && sp < 2.5) this.people.aside(q, Math.sign(off) || 1, Math.atan2(dx0, dz0), 1 / 60);
+      const m = Math.sqrt(2 * dec * Math.max(0, ahead)); if (m < sp * 1.15) this.near = true; if (sp > 3.2 && ahead < sp * 0.95 && this.people.startle?.(q, Math.sign(off) || 1, Math.atan2(dx0, dz0), this.room4)) this.scared++; if (m < most * 1.03) { most = Math.min(most, m); this.yielding = true; } if (ahead < 3 && sp < 2.5) this.people.aside(q, Math.sign(off) || 1, Math.atan2(dx0, dz0), 1 / 60);
     }
     if (most < Math.max(sp, 0.05)) { const y = this.rigid.linvel().y; this.rigid.setLinvel({ x: dx0 * most, y, z: dz0 * most }, true); if (most < 0.05) { const w = this.rigid.angvel(); this.rigid.setAngvel({ x: w.x, y: 0, z: w.z }, true); } }
   }

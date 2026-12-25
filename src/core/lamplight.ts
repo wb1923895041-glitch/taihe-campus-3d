@@ -6,7 +6,15 @@ export type Lamp = { x: number; y: number; z: number; kind: 0 | 1 | 2 }; // gard
 const X0 = -244, Z0 = -380, S = 6, NX = 78, NZ = 112, K = 6, REACH = [17, 30, 38];
 const table = new THREE.DataTexture(new Float32Array(NX * K * NZ * 4), NX * K, NZ, THREE.RGBAFormat, THREE.FloatType);
 export const lampUniforms: Record<string, THREE.IUniform> = { tLamps: { value: table } };
+let all: Lamp[] = [];
+/** the lamp on a post that was knocked over goes out; without a place: all burn again */
+export function lampOut(x?: number, z?: number) {
+  if (x === undefined || z === undefined) { setLamps(all); return; } const d = table.image.data as Float32Array;
+  for (let c = 0; c < NX * NZ; c++) for (let k = 0; k < K; k++) { const o = (c * K + k) * 4; if (d[o + 3] < 0.5) break; if (d[o + 3] > 2.5 || Math.hypot(d[o] - x, d[o + 2] - z) > 1.6) continue; d.copyWithin(o, o + 4, (c * K + K) * 4); d.fill(0, (c * K + K - 1) * 4, (c * K + K) * 4); k--; }
+  table.needsUpdate = true;
+}
 export function setLamps(list: Lamp[]) {
+  all = list;
   const d = table.image.data as Float32Array; d.fill(0);
   for (let j = 0; j < NZ; j++) for (let i = 0; i < NX; i++) {
     const x = X0 + (i + 0.5) * S, z = Z0 + (j + 0.5) * S, near = list.map(l => ({ l, d: Math.hypot(l.x - x, l.z - z) - REACH[l.kind] })).filter(o => o.d < S * 0.71).sort((a, b) => a.d - b.d).slice(0, K);
