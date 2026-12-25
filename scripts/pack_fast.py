@@ -83,14 +83,14 @@ def trees():
     for n, d in (('trees', a), ('trees_2', b)): write(n, 'Object.assign(window.__TREES??={},' + json.dumps(d, separators=(',', ':')) + ');')
 
 def people():
-    t = (pub / 'people.js').read_text()
-    if t.startswith('window.__PEOPLE2') or (pub / 'people_2.js').exists() and '"dq"' in t: print('people packed already'); return
-    d = js(t); nb = len(d['bones'])
+    t = (pub / 'people.js').read_text(); d = js(t); nb = len(d['bones'])
+    if '"dq"' in t: d['bodies'] += js((pub / 'people_2.js').read_text()) # packed before; a motion added since (people/addclip.mjs) is still plain
     def runs(b, kind, items): # differences from picture to picture, bytes of one weight together
         v = np.frombuffer(base64.b64decode(b), kind).reshape(-1, items); u = v.view({2: np.uint16, 4: np.uint32}[v.itemsize]); e = u.copy(); e[1:] = u[1:] - u[:-1]; s = e.astype({2: np.int16, 4: np.int32}[v.itemsize]); w = 8 * v.itemsize; z = ((s << 1) ^ (s >> (w - 1))).astype(u.dtype)
         return b64(gzip.compress(np.moveaxis(z.T[..., None].copy().view(np.uint8).reshape(items, -1, v.itemsize), 2, 0).tobytes(), 9, mtime=0))
     for clips in d['clips'].values():
-        for c in clips.values(): c['dq'] = runs(c.pop('q'), np.int16, nb * 4); c['dp'] = runs(c.pop('p'), np.float32, 3)
+        for c in clips.values():
+            if 'q' in c: c['dq'] = runs(c.pop('q'), np.int16, nb * 4); c['dp'] = runs(c.pop('p'), np.float32, 3)
     for b in d['bodies']:
         for k in ('img', 'nm'): b[k] = jpeg('data:image/jpeg;base64,' + b[k])[23:]
     B = d['bodies']; h = len(B) // 2; d['bodies'] = B[:h]
