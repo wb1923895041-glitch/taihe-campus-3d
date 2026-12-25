@@ -1,0 +1,27 @@
+/* the mark in the middle when a gadget is held: a thin ring that fills while the cannon is charged and while the next shot is made ready */
+#g-dot::after { content: ''; position: absolute; left: 50%; top: 50%; width: 38px; height: 38px; margin: -19px; border-radius: 50%; opacity: var(--show, 0); background: conic-gradient(var(--ink, #fff) calc(var(--k, 0) * 1turn), rgba(255, 255, 255, .16) 0); -webkit-mask: radial-gradient(circle, transparent 15px, #000 16px); mask: radial-gradient(circle, transparent 15px, #000 16px); }
+#g-hint { position: absolute; left: 50%; top: calc(50% + 34px); transform: translateX(-50%); font-size: 12.5px; color: rgba(255, 255, 255, .9); text-shadow: 0 1px 4px rgba(0, 0, 0, .8); white-space: nowrap; transition: opacity .5s; opacity: 0; } #g-hint.on { opacity: 1; }
+#g-fair { position: absolute; left: 50%; top: 104px; transform: translateX(-50%); display: flex; align-items: baseline; gap: 16px; padding: 8px 18px; border-radius: 12px; background: rgba(12, 18, 30, .78); color: #fff; font-size: 15px; } #g-fair[hidden] { display: none; }
+#g-fair span { font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; } #g-fair i { font-style: normal; color: #7fe3ff; letter-spacing: 2px; }
+
+/* photo mode */
+#g-photo { position: absolute; inset: 0; pointer-events: none; color: #f2f4f7; font-size: 13px; z-index: 14; } #g-photo[hidden] { display: none; }
+#g-photo button, #g-photo input { pointer-events: auto; }
+#g-photo .pm-side { position: absolute; right: 16px; top: 16px; bottom: 78px; width: 268px; overflow-y: auto; padding: 4px 16px 12px; border-radius: 14px; background: rgba(14, 19, 28, .80); backdrop-filter: blur(12px); pointer-events: auto; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, .3) transparent; }
+#g-photo h3 { margin: 12px 0 2px; font-size: 17px; } #g-photo h3 small { margin-left: 8px; font-weight: 400; font-size: 12px; opacity: .65; }
+#g-photo section { padding: 8px 0 10px; border-top: 1px solid rgba(255, 255, 255, .12); } #g-photo section:first-of-type { border: 0; } #g-photo section[hidden] { display: none; }
+#g-photo h4 { display: flex; justify-content: space-between; margin: 7px 0 5px; font-size: 13px; font-weight: 600; opacity: .92; } #g-photo output { font-weight: 400; font-variant-numeric: tabular-nums; color: #ffd76a; }
+#g-photo input[type=range] { width: 100%; height: 18px; margin: 0; accent-color: #ffcf3f; cursor: pointer; }
+#g-photo .pm-pick { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 5px; }
+#g-photo button { font: inherit; padding: 5px 10px; border: 0; border-radius: 7px; background: rgba(255, 255, 255, .11); color: inherit; cursor: pointer; } #g-photo button:hover { background: rgba(255, 255, 255, .22); } #g-photo button:focus-visible { outline: 2px solid #ffcf3f; outline-offset: 1px; }
+#g-photo button.on, #g-photo button.main { background: #ffcf3f; color: #182033; font-weight: 600; } #g-photo button.main:hover { background: #ffdd76; }
+#g-photo .pm-list { display: flex; flex-wrap: wrap; gap: 4px 10px; margin: 4px 0 0; line-height: 1.6; } #g-photo .pm-list span { opacity: .55; } #g-photo .pm-list span.on { opacity: 1; color: #ffd76a; } #g-photo .pm-list span.on::before { content: '✓ '; }
+#g-photo .pm-foot { position: absolute; left: 16px; right: 16px; bottom: 16px; display: flex; align-items: center; gap: 10px; padding: 9px 14px; border-radius: 14px; background: rgba(14, 19, 28, .80); pointer-events: auto; } #g-photo .pm-foot span { flex: 1; opacity: .85; } #g-photo .pm-foot button { padding: 7px 14px; } #g-photo kbd { font: inherit; font-weight: 600; }
+#g-photo .pm-grid, #g-photo .pm-dark, #g-photo .pm-flash { position: absolute; inset: 0; } #g-photo .pm-grid, #g-photo .pm-dark, #g-photo .pm-aim { display: none; }
+#g-photo.grid .pm-grid { display: block; background: linear-gradient(to right, transparent calc(33.33% - .5px), rgba(255, 255, 255, .5) 0 calc(33.33% + .5px), transparent 0 calc(66.67% - .5px), rgba(255, 255, 255, .5) 0 calc(66.67% + .5px), transparent 0), linear-gradient(transparent calc(33.33% - .5px), rgba(255, 255, 255, .5) 0 calc(33.33% + .5px), transparent 0 calc(66.67% - .5px), rgba(255, 255, 255, .5) 0 calc(66.67% + .5px), transparent 0); }
+#g-photo.dark .pm-dark { display: block; background: radial-gradient(farthest-corner, transparent 45%, rgba(0, 0, 0, .62)); }
+#g-photo.aim .pm-aim { display: block; position: absolute; left: 50%; top: 50%; width: 46px; height: 34px; margin: -17px -23px; border: 1.5px solid #ffd76a; border-radius: 4px; }
+#g-photo .pm-bars i { position: absolute; background: rgba(0, 0, 0, .86); left: 0; right: 0; height: var(--d); } #g-photo .pm-bars i:first-child { top: 0; } #g-photo .pm-bars i:last-child { bottom: 0; }
+#g-photo .pm-bars.side i { top: 0; bottom: 0; height: auto; width: var(--d); right: auto; } #g-photo .pm-bars.side i:last-child { left: auto; right: 0; }
+#g-photo .pm-flash { background: #fff; opacity: 0; } #g-photo .pm-last { position: absolute; left: 20px; bottom: 82px; width: 210px; border: 5px solid #fff; border-radius: 3px; box-shadow: 0 6px 24px rgba(0, 0, 0, .5); }
+body.photo-mode #game > :not(#g-photo) { display: none !important; } body.photo-clean #g-photo .pm-side, body.photo-clean #g-photo .pm-foot, body.photo-clean #g-photo .pm-grid, body.photo-clean #g-photo .pm-aim { opacity: 0; pointer-events: none; } body.photo-clean #g-photo .pm-side *, body.photo-clean #g-photo .pm-foot * { pointer-events: none; }

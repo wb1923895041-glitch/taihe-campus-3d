@@ -103,18 +103,6 @@ body.playing :is(#brand, #controls, #card, #spots, #rooms, #walk-hud, #crosshair
 
 #g-dot { position: absolute; left: 50%; top: 50%; width: 10px; height: 10px; margin: -5px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, .92); box-shadow: 0 0 6px rgba(0, 0, 0, .85); pointer-events: none; }
 
-/* Photo Mode HUD & canvas filters */
-#g-photo { position: absolute; left: 50%; bottom: 26px; transform: translateX(-50%); display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px; padding: 10px 16px; border-radius: 14px; background: rgba(12, 18, 30, .82); backdrop-filter: blur(10px); border: 1.5px solid rgba(255, 255, 255, .28); pointer-events: auto; z-index: 14; }
-#g-photo .p-tip { font-size: 13px; opacity: .88; }
-#g-photo button { font: inherit; font-size: 13px; font-weight: 600; padding: 6px 12px; border-radius: 8px; border: 1px solid rgba(255, 255, 255, .3); background: rgba(255, 255, 255, .1); color: #fff; cursor: pointer; }
-#g-photo button.main { background: var(--go); border-color: var(--go); color: #142038; }
-#g-photo button:hover { background: rgba(255, 255, 255, .22); } #g-photo button.main:hover { background: #ffe078; }
-body.photo-mode #game > :not(#g-photo) { display: none !important; }
-body.photo-clean #g-photo { opacity: 0; pointer-events: none; }
-body.pf-1 #app canvas { filter: contrast(1.08) saturate(1.22) sepia(.18) brightness(1.03); }
-body.pf-2 #app canvas { filter: contrast(1.18) saturate(1.45) hue-rotate(-14deg) brightness(.98); }
-body.pf-3 #app canvas { filter: grayscale(1) contrast(1.22) brightness(1.02); }
-
 /* Mobile touch buttons for gadgets & nitro */
 #g-fire { display: none; }
 .fingers #g-bar { top: auto; bottom: calc(var(--b) + 124px); left: var(--l); transform: none; flex-wrap: wrap; max-width: 170px; padding: 4px; gap: 4px; }

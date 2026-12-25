@@ -2,6 +2,7 @@ import type { RigidBody } from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import { LIVE_LIGHT, type LivePass } from '../core/live';
 import { wx, wz } from '../world/layout';
+import { BUILDS } from './builds';
 import type { Noises } from './fx';
 import type { Drive } from './drive';
 import type { Marks } from './marks';
@@ -13,12 +14,12 @@ import { cars4, tuck } from './wreck';
    so real school buildings stay intact while players can trigger real gravity-driven collapses and chain reactions. */
 
 type MatKind = 'brick' | 'wood' | 'metal' | 'domino';
-type PieceSpec = {
+export type PieceSpec = {
   x: number; y: number; z: number; ry: number;
   w: number; h: number; d: number;
   mass: number; kind: MatKind; color: [number, number, number]; metal: number;
 };
-type Cluster = {
+export type Cluster = {
   id: string; name: string; cx: number; cz: number;
   start: number; count: number;
   specs: PieceSpec[];
@@ -267,6 +268,8 @@ export class Sandbox {
       }
     });
 
+    for (const b of BUILDS) addCluster(b.id, b.name, b.sx, b.sy, b.build);
+
     const g = new THREE.BoxGeometry(1, 1, 1);
     const tint = new THREE.InstancedBufferAttribute(new Float32Array(all.length * 4), 4);
     all.forEach((p, i) => tint.setXYZW(i, p.color[0], p.color[1], p.color[2], p.metal));
@@ -326,7 +329,7 @@ export class Sandbox {
 
   /** reset all sandbox structures upright */
   tidy() {
-    for (const cl of this.clusters) this.activate(cl, false);
+    for (const cl of this.clusters) { this.clean(cl); this.activate(cl, false); }
     this.sweep();
     this.broken = 0;
   }
@@ -431,4 +434,15 @@ export class Sandbox {
     let bits = false; this.bits.forEach((c, i) => { if (!c) return; const b = c.body; if (!c.fresh && b.isSleeping()) return; c.fresh = false; bits = true; c.under = beneath(b, c, c.under); this.heed(b, c, x, z, walker); const p = b.translation(), r = b.rotation(); this.bitMesh.setMatrixAt(i, _m.compose(_p.set(p.x, p.y, p.z), _q.set(r.x, r.y, r.z, r.w), _s.set(c.w, c.h, c.d))); });
     if (bits) this.bitMesh.instanceMatrix.needsUpdate = true;
   }
+
+  /** a piece takes on a colour; false when the body is none of these */
+  paint(b: RigidBody, c: THREE.Color) {
+    for (const cl of this.clusters) { const i = cl.bodies.findIndex(q => q.handle === b.handle); if (i < 0) continue; const t = this.tint; t.setXYZW(cl.start + i, c.r * c.r * 0.9, c.g * c.g * 0.9, c.b * c.b * 0.9, cl.specs[i].metal); t.needsUpdate = true; this.stained.add(cl); return true; } return false;
+  }
+  private get tint() { return this.mesh.geometry.attributes.tint as THREE.InstancedBufferAttribute; } private stained = new Set<Cluster>();
+  private clean(cl: Cluster) { if (!this.stained.delete(cl)) return; cl.specs.forEach((p, i) => this.tint.setXYZW(cl.start + i, p.color[0], p.color[1], p.color[2], p.metal)); this.tint.needsUpdate = true; }
+  /** one structure stands again, ready to be knocked down */
+  rebuild(id: string) { const cl = this.clusters.find(c => c.id === id); if (!cl) return; const on = cl.bodies.length > 0; this.clean(cl); this.activate(cl, false); if (on) this.activate(cl, true); }
+  /** how many pieces of it have fallen, out of how many */
+  fallen(id: string): [number, number] { const cl = this.clusters.find(c => c.id === id); return cl ? [cl.displaced.reduce((a, b) => a + b, 0), cl.count] : [0, 0]; }
 }
