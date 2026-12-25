@@ -208,3 +208,4 @@ body.slowmo #app canvas { filter: saturate(.76) contrast(1.08) brightness(.98); 
 #g-held h2 { margin: 0; font-size: 24px; color: var(--go); } #g-held p { font-size: 18px; line-height: 1.6; margin: 0 0 4px; } #g-held small { font-size: 14px; }
 #g-held button { font: inherit; font-size: 17px; text-align: left; color: #fff; padding: 11px 16px; border-radius: 8px; border: 1px solid rgba(255, 255, 255, .45); background: rgba(255, 255, 255, .1); cursor: pointer; } #g-held button:hover { background: rgba(255, 255, 255, .22); }
 #g-held button kbd { font: inherit; font-weight: 700; color: var(--go); margin-right: 8px; } #g-held button.right { background: #1f7a45; border-color: #8be08b; } #g-held button.wrong { background: #8f2a22; border-color: #ff9d8f; }
+#g-under { margin-top: 44px; } .fingers #g-under { margin-top: 0; } /* clear of the button of the terminal */
