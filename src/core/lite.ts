@@ -14,7 +14,7 @@ const let_go = (t: THREE.Texture, c: HTMLCanvasElement, left: Set<THREE.Texture>
 export function lighten(root: THREE.Object3D) {
   if (!PHONE) return; const none: Record<string, unknown> = {};
   root.traverse(o => {
-    const m = o as THREE.Mesh, g = m.geometry as THREE.BufferGeometry | undefined; if (!m.isMesh || !g || g.userData.light || o.name === 'flag') return; g.userData.light = true; g.boundingBox ?? g.computeBoundingBox(); g.boundingSphere ?? g.computeBoundingSphere();
+    const m = o as THREE.Mesh, g = m.geometry as THREE.BufferGeometry | undefined; if (!m.isMesh || !g || g.userData.light || o.name === 'flag' || o.userData.loose) return; g.userData.light = true; g.boundingBox ?? g.computeBoundingBox(); g.boundingSphere ?? g.computeBoundingSphere();
     for (const a of [...Object.values(g.attributes), ...(g.index ? [g.index] : [])] as any[]) { if (!a.isBufferAttribute || a.isInstancedBufferAttribute || a.usage !== THREE.StaticDrawUsage) continue;
       const drop = () => { a.array = none[a.array.constructor.name] ??= new a.array.constructor(0); }; if (a.up) drop(); else a.onUpload(drop); }
   });

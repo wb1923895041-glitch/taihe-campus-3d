@@ -10,6 +10,9 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
  *  - 'box'   : world-space box projection in metres / uvScale (tiles align across parts)
  */
 export type UVMode = 'keep' | 'box';
+/** Something that can be knocked over in the game (game/wreck.ts): which stretches of the merged meshes it is made of, what it blocks in the walking grid, its small parts from world/closeup.ts. */
+export type Piece = { kind: 'bench' | 'bins' | 'lamp' | 'mast'; x: number; y: number; z: number; ry: number; parts: { mesh: THREE.Mesh; at: number; n: number }[]; cells: [number, number][]; near: ((on: boolean) => void)[] };
+export const pieces: Piece[] = [];
 type Entry = { geos: THREE.BufferGeometry[]; cast: boolean; receive: boolean };
 
 const _m = new THREE.Matrix4();
@@ -27,7 +30,9 @@ export function mat4(x = 0, y = 0, z = 0, ry = 0, sx = 1, sy = 1, sz = 1, rx = 0
 }
 
 export class Batch {
-  private map = new Map<THREE.Material, Entry>();
+  private map = new Map<THREE.Material, Entry>(); private now: Piece | null = null; private owned: { p: Piece; mat: THREE.Material; k: number }[] = [];
+  /** everything added while `draw` runs belongs to one thing that can come loose */
+  piece(kind: Piece['kind'], x: number, y: number, z: number, ry: number, draw: (p: Piece) => void) { const p: Piece = { kind, x, y, z, ry, parts: [], cells: [], near: [] }; this.now = p; draw(p); this.now = null; pieces.push(p); }
 
   add(geo: THREE.BufferGeometry, mat: THREE.Material, matrix?: THREE.Matrix4, opt: { uv?: UVMode; uvScale?: number | [number, number]; cast?: boolean; receive?: boolean; uvRot?: number } = {}) {
     let g = geo.index ? geo.toNonIndexed() : geo.clone();
@@ -61,6 +66,7 @@ export class Batch {
     let e = this.map.get(mat);
     if (!e) { e = { geos: [], cast: opt.cast ?? true, receive: opt.receive ?? true }; this.map.set(mat, e); }
     if (opt.cast === false) e.cast = false;
+    if (this.now) this.owned.push({ p: this.now, mat, k: e.geos.length });
     e.geos.push(g);
     return this;
   }
@@ -83,9 +89,11 @@ export class Batch {
       mesh.castShadow = e.cast; mesh.receiveShadow = e.receive;
       mesh.matrixAutoUpdate = false;
       group.add(mesh);
+      const own = this.owned.filter(o => o.mat === mat);
+      if (own.length) { const at = [0]; for (const g of e.geos) at.push(at[at.length - 1] + g.attributes.position.count); for (const { p, k } of own) p.parts.push({ mesh, at: at[k], n: at[k + 1] - at[k] }); mesh.userData.loose = own.map(({ k }) => [at[k], at[k + 1]]); }
       e.geos.forEach(g => g.dispose());
     }
-    this.map.clear();
+    this.map.clear(); this.owned = [];
     return group;
   }
 }
