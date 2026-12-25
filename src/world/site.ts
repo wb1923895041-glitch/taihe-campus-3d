@@ -246,8 +246,8 @@ function grassTufts(shapes: THREE.Shape[], y: number, density: number) {
     }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); return g;
   };
-  // scatter points over the triangulated lawns, kept by cells of 6 m
-  const cells = new Map<string, { x: number; z: number; pts: number[] }>(), C = 6;
+  // scatter points over the triangulated lawns, kept by squares of 15 m
+  const cells = new Map<string, { x: number; z: number; pts: number[] }>(), C = 15;
   for (const sh of shapes) {
     const g = new THREE.ShapeGeometry(sh, 16), p = g.attributes.position as THREE.BufferAttribute, idx = g.index!;
     for (let t = 0; t < idx.count; t += 3) {
@@ -260,7 +260,7 @@ function grassTufts(shapes: THREE.Shape[], y: number, density: number) {
     }
     g.dispose();
   }
-  const make = (geo: THREE.BufferGeometry, cap: number, from: number, to: number) => {
+  const make = (from: number, to: number) => {
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide, envMapIntensity: 0.4 });
     mat.onBeforeCompile = sh => {
       sh.uniforms.uTime = globalUniforms.uTime; sh.uniforms.uLeafSun = leafSun;
@@ -271,17 +271,23 @@ function grassTufts(shapes: THREE.Shape[], y: number, density: number) {
         transformed.x += sway * transformed.y * 0.22; transformed.z += sway * transformed.y * 0.10;`);
       sh.fragmentShader = 'uniform vec3 uLeafSun;\n' + sh.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize(vNormal);').replace('#include <dithering_fragment>', '#include <dithering_fragment>\ngl_FragColor.a = 0.55 + 0.15 * uLeafSun.y;');
     };
-    const mesh = new THREE.InstancedMesh(geo, mat, cap); mesh.count = 0; mesh.frustumCulled = false; mesh.castShadow = false; mesh.receiveShadow = true; mesh.name = 'grass'; return mesh;
+    return mat;
   };
-  const near = make(tuft(22, 0.27, 1), 15000, -5, 19), far = make(tuft(9, 0.27, 2.6), 30000, 19, 52); near.add(far);
-  const last = new THREE.Vector3(1e9, 0, 0), m = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), v = new THREE.Vector3();
-  const update = (cam: THREE.Vector3) => {
-    if (cam.distanceToSquared(last) < 2.2) return; last.copy(cam); let a = 0, b = 0;
-    if (cam.y < 50) for (const c of cells.values()) {
-      const d = Math.hypot(c.x - cam.x, c.z - cam.z, cam.y - y); if (d > 57) continue;
-      for (let i = 0; i < c.pts.length; i += 4) { const e = Math.hypot(c.pts[i] - cam.x, c.pts[i + 1] - cam.z, cam.y - y), k = c.pts[i + 3]; const put = (mesh: THREE.InstancedMesh, at: number) => mesh.setMatrixAt(at, m.compose(v.set(c.pts[i], y, c.pts[i + 1]), q.setFromAxisAngle(up, c.pts[i + 2]), sc.set(1, k, 1))); if (e < 21 && a < 15000) put(near, a++); if (e > 14 && e < 54 && b < 30000) put(far, b++); }
+  /* Every square keeps its tufts on the graphics card for good, once: the fine and the coarse ones stand in the same places, and the shader above lets
+     each kind grow only at its own distance. Walking changes nothing but which squares are drawn; those out of the picture are left out. */
+  const fine = { geo: tuft(22, 0.27, 1), mat: make(-5, 19), from: 0, to: 19 }, coarse = { geo: tuft(9, 0.27, 2.6), mat: make(19, 52), from: 16, to: 52 };
+  const group = new THREE.Group(), m = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), v = new THREE.Vector3(), list: { mesh: THREE.InstancedMesh; x: number; z: number; from: number; to: number }[] = []; group.name = 'grass';
+  for (const c of cells.values()) {
+    const n = c.pts.length / 4; let places: THREE.InstancedBufferAttribute | null = null;
+    for (const k of [fine, coarse]) {
+      const mesh = new THREE.InstancedMesh(k.geo, k.mat, places ? 0 : n); if (places) { mesh.instanceMatrix = places; mesh.count = n; }
+      else { for (let i = 0; i < n; i++) mesh.setMatrixAt(i, m.compose(v.set(c.pts[i * 4], y, c.pts[i * 4 + 1]), q.setFromAxisAngle(up, c.pts[i * 4 + 2]), sc.set(1, c.pts[i * 4 + 3], 1))); places = mesh.instanceMatrix; }
+      mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(c.x, y, c.z), C / 2 * Math.SQRT2 + 0.6); mesh.castShadow = false; mesh.receiveShadow = true; mesh.visible = false; mesh.name = 'grass'; mesh.matrixAutoUpdate = false; group.add(mesh); list.push({ mesh, x: c.x, z: c.z, from: k.from, to: k.to });
     }
-    near.count = a; far.count = b; near.instanceMatrix.needsUpdate = far.instanceMatrix.needsUpdate = true;
-  };
-  return Object.assign(near, { update });
+    c.pts = [];
+  }
+  const update = (cam: THREE.Vector3) => { for (const c of list) {
+    const dx = Math.abs(c.x - cam.x), dz = Math.abs(c.z - cam.z), h = cam.y - y, r = C / 2 + 0.4; // nearest and furthest corner of the square
+    c.mesh.visible = Math.hypot(Math.max(0, dx - r), Math.max(0, dz - r), h) < c.to && Math.hypot(dx + r, dz + r, h) > c.from; } };
+  return Object.assign(group, { update, /** the blades close by, for the colour of the season */ blades: fine.mat });
 }
