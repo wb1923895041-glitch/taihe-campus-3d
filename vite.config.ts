@@ -45,6 +45,20 @@ const shotSaver = (): Plugin => ({
   },
 });
 
+// The leaf and bark pictures inside EZ-Tree (2.6 MB) come as files of their own (public/trees.js, trees_2.js, written by
+// scripts/pack_fast.py), so that the program itself is here sooner; src/world/trees.ts puts them back.
+const treePictures = (): Plugin => ({
+  name: 'tree-pictures',
+  apply: 'build',
+  transform(code, id) {
+    if (!id.includes('ez-tree.es.js')) return;
+    let n = 0; const out = code.replace(/"(data:image\/[^"]+)"/g, (_, uri) => { n++; return `"tree:${createHash('sha256').update(uri).digest('hex').slice(0, 10)}"`; })
+      .replace(/const (\w+) = \w+\.load\((\w+)\);/, (_, t, src) => `const ${t} = new ${/extends (\w+)\.Group/.exec(code)![1]}.Texture(); (globalThis.__treeWaits ??= []).push([${t}, ${src}]);`);
+    if (!n || !out.includes('__treeWaits')) throw new Error('ez-tree has changed: its pictures were not found');
+    return { code: out, map: null };
+  },
+});
+
 const data = readdirSync('public').filter(f => f.endsWith('.js'));
 
 export default defineConfig({
@@ -53,7 +67,7 @@ export default defineConfig({
     __FILE_SIZES__: JSON.stringify(Object.fromEntries(data.map(f => [f.slice(0, -3), statSync(`public/${f}`).size]))), // for the download display
     __FILE_MARKS__: JSON.stringify(Object.fromEntries(data.map(f => [f.slice(0, -3), createHash('sha256').update(readFileSync(`public/${f}`)).digest('hex').slice(0, 12)]))), // for the copy kept in the browser
   },
-  plugins: [classicScript(), shotSaver()],
+  plugins: [treePictures(), classicScript(), shotSaver()],
   build: {
     target: 'es2020',
     modulePreload: false,
