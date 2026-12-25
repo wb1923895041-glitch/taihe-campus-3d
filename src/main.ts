@@ -72,7 +72,8 @@ env.onChange.push(() => {
 R.photo.sun = env.sun;
 let wideDue = 0;
 const fogLook = () => (waterUniforms.fogC.value as THREE.Color).copy(R.photo.light.horizon).lerp(R.photo.light.sky, 0.45);
-env.onChange.push(() => { const l = R.photo.light, p = env.painted; l.dir.copy(p.dir); leafSun.value.copy(p.dir); l.sun.copy(p.sun); l.sky.copy(p.sky); l.horizon.copy(p.horizon); l.zenith.copy(p.zenith); l.lamps = p.lamps; fogLook(); l.dim = p.dim; l.lift = R.renderer.toneMappingExposure; R.flakes.bright = THREE.MathUtils.lerp(1, 0.4, env.night); R.photo.bounce.setHour(env.hour); wideDue = performance.now() + 150; });
+const paintLight = () => { const l = R.photo.light, p = env.painted; l.dir.copy(p.dir); leafSun.value.copy(p.dir); l.sun.copy(p.sun); l.sky.copy(p.sky); l.horizon.copy(p.horizon); l.zenith.copy(p.zenith); l.lamps = p.lamps; fogLook(); l.dim = p.dim; };
+env.onChange.push(() => { paintLight(); R.photo.light.lift = R.renderer.toneMappingExposure; R.flakes.bright = THREE.MathUtils.lerp(1, 0.4, env.night); R.photo.bounce.setHour(env.hour); wideDue = performance.now() + 150; });
 const bakeWide = () => { wideDue = 0; R.photo.bakeShadows(R.renderer, scene, enter ? [env.sky, enter.group] : [env.sky]); R.settle.still = 0; };
 
 // architectural floodlights that come on after sunset (survey x, y, height, reach, strength, colour)
@@ -168,8 +169,9 @@ function warmRooms() {
 /** The physics engine, or null when it does not come in time: a line that drops must not keep anybody from playing, driving works in the simple way without it. */
 const engineWithin = (ms: number) => Promise.race([loadEngine().catch(e => { console.warn('physics not available', e); return null; }), new Promise<null>(r => setTimeout(r, ms, null))]);
 /** the clouds of the game's weather, a stroke of lightning, how thick the snow falls */
+let roomsDue = 0;
 function skyDoes({ gloom, flash, tint, snow }: Air) {
-  if (gloom !== undefined) { env.rain = gloom > 0; env.gloom = gloom; env.setTime(env.hour); }
+  if (gloom !== undefined) { env.clouds(gloom); paintLight(); clearTimeout(roomsDue); roomsDue = window.setTimeout(() => kit?.light(), 400); /* the rooms follow once the sky has settled */ }
   if (flash !== undefined) { const l = R.photo.light, p = env.painted; for (const [c, was, k] of [[l.sky, p.sky, 1], [l.horizon, p.horizon, 0.7], [l.zenith, p.zenith, 0.7]] as const) c.setRGB(was.r + flash * k * (tint?.r ?? 0.85), was.g + flash * k * (tint?.g ?? 0.9), was.b + flash * k * (tint?.b ?? 1)); fogLook(); }
   if (snow !== undefined) { R.flakes.much = snow; R.flakes.enabled = season === 'winter' && snow > 0; }
   R.settle.still = 0;

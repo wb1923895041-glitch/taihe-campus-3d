@@ -144,6 +144,8 @@ export class Environment {
   /** dynamic rain weather (overcast clouds, wet roads) */
   rain = false; /** how dark the clouds are, 0…1 */ gloom = 1;
   painted = { dir: new THREE.Vector3(0, 1, 0), sun: new THREE.Color(), sky: new THREE.Color(), horizon: new THREE.Color(), zenith: new THREE.Color(), lamps: 0, dim: 1 };
+  /** the clouds draw over or open: only the colours of the light change, nothing is baked anew, so it may run in every frame */
+  clouds(gloom: number) { this.gloom = gloom; this.rain = gloom > 0; this.light(); }
   private light() {
     const p = this.painted, n = this.night, y = this.sunDir.y, low = THREE.MathUtils.clamp(1 - (y - 0.03) / 0.42, 0, 1), up = THREE.MathUtils.smoothstep(y, -0.05, 0.12);
     p.dir.copy(this.sun.position).sub(this.sun.target.position).normalize();
@@ -154,7 +156,7 @@ export class Environment {
     if (this.season === 'autumn') { p.sun.multiply(C(1.08, 0.98, 0.84)); p.horizon.lerp(C(0.80, 0.80, 0.78), 0.3); p.zenith.multiply(C(0.85, 0.95, 1.08)); } // clear, golden
     if (this.season === 'winter') { p.sun.multiplyScalar(0.42).lerp(C(0.62, 0.62, 0.62).multiplyScalar(up), 0.35); p.sky.copy(C(0.60, 0.645, 0.72)).lerp(C(0.46, 0.45, 0.54), low); p.horizon.lerp(C(0.70, 0.74, 0.79), 0.75 * up); p.zenith.lerp(C(0.42, 0.49, 0.58), 0.7 * up); } // snow clouds, thin sun
     if (this.rain && this.season !== 'winter') {
-      const g = this.gloom; p.sun.multiplyScalar(THREE.MathUtils.lerp(0.45, 0.28, g));
+      const g = this.gloom; p.sun.multiplyScalar(THREE.MathUtils.lerp(1, 0.28, g));
       p.sky.lerp(C(0.44, 0.49, 0.56), 0.68 * g);
       p.horizon.lerp(C(0.50, 0.55, 0.62), 0.78 * up * g);
       p.zenith.lerp(C(0.24, 0.30, 0.38), 0.72 * up * g);
