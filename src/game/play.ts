@@ -459,6 +459,7 @@ export class Play {
     this.checkAchievements();
     if (this.job?.id === 'wreck') return; // demolition mission is officially authorized!
     const gain = (campusProp ? 14 : 5) * weight;
+    if (!campusProp && !this.onCampus() && this.pos.z < wz(150)) return; // crates and dominoes between the ramps on the north field are there to be hit: no guard breaks off a challenge for them
     if (!campusProp && this.simTime - this.wreckedAt < 12) return; // what the demolition job left still comes down
     this.addWanted(gain, campusProp ? '破坏校园设施引起保安注意！' : `${label} 坍塌！`);
   }
