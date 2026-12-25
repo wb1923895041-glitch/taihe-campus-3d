@@ -156,10 +156,10 @@ export class Environment {
     if (this.season === 'autumn') { p.sun.multiply(C(1.08, 0.98, 0.84)); p.horizon.lerp(C(0.80, 0.80, 0.78), 0.3); p.zenith.multiply(C(0.85, 0.95, 1.08)); } // clear, golden
     if (this.season === 'winter') { p.sun.multiplyScalar(0.42).lerp(C(0.62, 0.62, 0.62).multiplyScalar(up), 0.35); p.sky.copy(C(0.60, 0.645, 0.72)).lerp(C(0.46, 0.45, 0.54), low); p.horizon.lerp(C(0.70, 0.74, 0.79), 0.75 * up); p.zenith.lerp(C(0.42, 0.49, 0.58), 0.7 * up); } // snow clouds, thin sun
     if (this.rain && this.season !== 'winter') {
-      const g = this.gloom; p.sun.multiplyScalar(THREE.MathUtils.lerp(1, 0.28, g));
-      p.sky.lerp(C(0.44, 0.49, 0.56), 0.68 * g);
-      p.horizon.lerp(C(0.50, 0.55, 0.62), 0.78 * up * g);
-      p.zenith.lerp(C(0.24, 0.30, 0.38), 0.72 * up * g);
+      const g = this.gloom, deep = 1 - 1.1 * Math.max(0, g - 1), k = (v: number) => Math.min(1, v * g); /* above 1: a thunderstorm */ p.sun.multiplyScalar(Math.max(0.05, THREE.MathUtils.lerp(1, 0.28, g)));
+      p.sky.lerp(C(0.44, 0.49, 0.56).multiplyScalar(deep), k(0.68));
+      p.horizon.lerp(C(0.50, 0.55, 0.62).multiplyScalar(deep), k(0.78) * up);
+      p.zenith.lerp(C(0.24, 0.30, 0.38).multiplyScalar(deep), k(0.72) * up);
     }
     if (n > 0) {
       const k = THREE.MathUtils.smoothstep(n, 0.05, 0.9);

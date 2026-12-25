@@ -53,7 +53,7 @@ export class Fireworks {
               a = left * (f > 0.45 ? 0.55 + 0.45 * sin(t * 34.0 + seed * 60.0) : 1.0); col = mix(mix(c1, c2, way.w), vec3(1.0, 0.97, 0.88), exp(-t * 6.0)); wide = 0.30;
             }
             float dist = length(p1 - cameraPosition); wide = max(wide, dist * 0.0016); vec4 e0 = viewMatrix * vec4(p0, 1.0), e1 = viewMatrix * vec4(p1, 1.0); vec2 d = e1.xy - e0.xy; float l = length(d); d = l > 1e-4 ? d / l : vec2(0.0, 1.0);
-            vec4 e = mix(e0, e1, position.y + 0.5); e.xy += vec2(-d.y, d.x) * position.x * wide * 2.0 + d * position.y * wide * 2.0; gl_Position = projectionMatrix * e;
+            vec4 e = mix(e0, e1, position.y + 0.5); e.xy += vec2(d.y, -d.x) * position.x * wide * 2.0 + d * position.y * wide * 2.0; gl_Position = projectionMatrix * e;
           }`,
         fragmentShader: `${LIVE_LIGHT} varying vec2 q; varying vec3 col; varying float a; void main(){ float r = length(vec2(q.x, max(0.0, abs(q.y) * 1.0 - 0.0) * (q.y > 0.0 ? 1.0 : 0.75))), core = smoothstep(0.55, 0.05, r), halo = smoothstep(1.0, 0.2, r), k = (core + halo * 0.35) * a * hidden(0.6); if (k < 0.01) discard; vec3 c = mix(col, vec3(1.0), core * 0.55); gl_FragColor = vec4(c * min(k * 1.25, 1.0), min(k, 1.0) * 0.55); }` }));
       mesh.frustumCulled = false; mesh.renderOrder = 4; mesh.visible = false; this.group.add(mesh); this.shells.push({ mesh, u, t: 99, life: 0, loud: false, dist: 0 });
@@ -63,8 +63,8 @@ export class Fireworks {
   show(on: boolean) { this.group.visible = on; }
 
   /** shoots one from (x, y, z), away along `yaw`: so high that it clears the roofs in between and is seen from there */
-  launch(x: number, y: number, z: number, yaw: number, shape: Shape = ORDER[this.count++ % ORDER.length], far = 82) {
-    const s = this.shells.reduce((a, b) => (b.t - b.life > a.t - a.life ? b : a)), dx = Math.sin(yaw), dz = Math.cos(yaw), L = LOOK[shape]; let up = 0.30;
+  launch(x: number, y: number, z: number, yaw: number, shape: Shape = ORDER[this.count++ % ORDER.length], far = 118) {
+    const s = this.shells.reduce((a, b) => (b.t - b.life > a.t - a.life ? b : a)), dx = Math.sin(yaw), dz = Math.cos(yaw), L = LOOK[shape]; let up = 0.19;
     for (let d = 6; d < far; d += 3) up = Math.max(up, Math.min(0.95, (this.roofs.at(x + dx * d, z + dz * d) - y - 1.6) / d + 0.10)); const reach = far * (up > 0.75 ? 0.72 : 1), hue = Math.random(), h = Math.min(105, up * reach + L.wide * 0.75);
     s.t = -RISE; s.life = L.life; s.loud = false; s.dist = Math.hypot(reach, h); s.mesh.geometry = this.geos.get(shape)!; s.mesh.visible = true;
     s.u.t.value = s.t; s.u.from.value.set(x, y, z); s.u.at.value.set(x + dx * reach, y + h, z + dz * reach); s.u.turn.value = yaw + Math.PI + (shape === 'ring' ? Math.random() - 0.5 : 0); s.u.look.value.set(L.wide, L.life, L.fall, L.tail);

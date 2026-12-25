@@ -4,8 +4,10 @@ import { LIVE_LIGHT, type LivePass } from '../core/live';
 import { wx, wz } from '../world/layout';
 import { BUILDS } from './builds';
 import type { Noises } from './fx';
+import type { Drive } from './drive';
 import type { Marks } from './marks';
 import { GROUP, type Physics } from './physics';
+import { cars4, tuck } from './wreck';
 
 /* Fictional sandbox structures & stunt ramps for open-world physics play.
    All large destructible structures sit on fictional/open lots (across Guotai Rd from the west gate and on the sports track)
@@ -25,7 +27,14 @@ export type Cluster = {
   bodies: RigidBody[];
   displaced: Uint8Array;
   collapsed: boolean;
+  /** what each piece did a moment ago, which cells it blocks for walkers, whether it lies under a car, and whether it is in pieces */
+  was: Float32Array; cells: (number[] | null)[]; under: Uint8Array; gone: Uint8Array;
 };
+/** a board of a splintered crate, a lump of a broken column */
+type Bit = { body: RigidBody; w: number; h: number; d: number; under: boolean; fresh: boolean };
+const BITS = 160;
+/** the change of speed (m/s) in one blow that breaks a piece; steel bends no further than its place and painted slabs only fall */
+const SNAP: Record<MatKind, number> = { wood: 5.2, brick: 4.6, metal: 1e9, domino: 1e9 };
 
 export type RampSpec = { sx: number; sy: number; yaw: number; w: number; h: number; l: number; name: string };
 export const RAMPS: RampSpec[] = [
@@ -35,7 +44,7 @@ export const RAMPS: RampSpec[] = [
   { sx: 304, sy: 337, yaw: -Math.PI / 2, w: 4.6, h: 1.55, l: 6.8, name: '集会广场飞坡' },
 ];
 
-const _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _m = new THREE.Matrix4(), _y = new THREE.Vector3(0, 1, 0);
+const _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _m = new THREE.Matrix4(), _y = new THREE.Vector3(0, 1, 0), _i = new THREE.Quaternion(), NOTHING = new THREE.Matrix4().makeScale(0, 0, 0);
 
 const RAMP_VERT = /* glsl */ `varying vec3 vN, vW, vL; varying vec2 vUv; void main(){ vL = position; vUv = uv; mat4 M = modelMatrix; vN = mat3(M) * normal; vec4 w = M * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`;
 const RAMP_FRAG = /* glsl */ `${LIVE_LIGHT} varying vec3 vN, vW, vL; varying vec2 vUv;
@@ -131,6 +140,7 @@ export class Sandbox {
   private group = new THREE.Group();
   private mesh!: THREE.InstancedMesh;
   private clusters: Cluster[] = [];
+  private bitMesh!: THREE.InstancedMesh; private bitTint!: THREE.InstancedBufferAttribute; private bits: (Bit | undefined)[] = []; private next = 0; private near: Physics['people']['list'] = [];
   private due = 0;
   private lastSound = 0;
   private t = 0;
@@ -168,7 +178,7 @@ export class Sandbox {
         new THREE.Quaternion().setFromAxisAngle(_y, p.ry),
         new THREE.Vector3(p.w, p.h, p.d),
       ));
-      this.clusters.push({ id, name, cx, cz, start, count: specs.length, specs, mats, bodies: [], displaced: new Uint8Array(specs.length), collapsed: false });
+      this.clusters.push({ id, name, cx, cz, start, count: specs.length, specs, mats, bodies: [], displaced: new Uint8Array(specs.length), collapsed: false, was: new Float32Array(specs.length * 3), cells: specs.map(() => null), under: new Uint8Array(specs.length), gone: new Uint8Array(specs.length) });
     };
 
     // 1. Two-story fictional construction tower / scaffolding with load-bearing pillars & plank decks (west lot)
@@ -177,29 +187,30 @@ export class Sandbox {
       const W = 4.6, D = 3.2, pH = 1.95;
       // Ground floor: 4 brick/steel columns (stacked in 2 segments so impact shears them cleanly)
       for (const sx of [-W / 2 + 0.3, W / 2 - 0.3]) for (const sz of [-D / 2 + 0.3, D / 2 - 0.3]) {
-        push({ x: cx + sx, y: cy + pH * 0.25, z: cz + sz, ry: 0, w: 0.48, h: pH * 0.5, d: 0.48, mass: 55, kind: 'brick', color: col, metal: 0.05 });
-        push({ x: cx + sx, y: cy + pH * 0.75 + 0.004, z: cz + sz, ry: 0, w: 0.48, h: pH * 0.5, d: 0.48, mass: 55, kind: 'brick', color: col, metal: 0.05 });
+        push({ x: cx + sx, y: cy + pH * 0.25, z: cz + sz, ry: 0, w: 0.48, h: pH * 0.5, d: 0.48, mass: 300, kind: 'brick', color: col, metal: 0.05 });
+        push({ x: cx + sx, y: cy + pH * 0.75 + 0.004, z: cz + sz, ry: 0, w: 0.48, h: pH * 0.5, d: 0.48, mass: 300, kind: 'brick', color: col, metal: 0.05 });
       }
       // Mid crossbeams & wooden deck planks (rest directly on the 4 columns)
       const y1 = cy + pH + 0.01;
-      for (const sz of [-D / 2 + 0.3, D / 2 - 0.3]) push({ x: cx, y: y1 + 0.12, z: cz + sz, ry: 0, w: W + 0.2, h: 0.24, d: 0.34, mass: 48, kind: 'metal', color: steel, metal: 0.65 });
+      for (const sz of [-D / 2 + 0.3, D / 2 - 0.3]) push({ x: cx, y: y1 + 0.12, z: cz + sz, ry: 0, w: W + 0.2, h: 0.24, d: 0.34, mass: 110, kind: 'metal', color: steel, metal: 0.65 });
       for (let i = 0; i < 4; i++) {
         const px = cx - W / 2 + 0.65 + i * ((W - 1.3) / 3);
-        push({ x: px, y: y1 + 0.31, z: cz, ry: 0, w: 1.05, h: 0.14, d: D + 0.15, mass: 30, kind: 'wood', color: wood, metal: 0.25 });
+        push({ x: px, y: y1 + 0.31, z: cz, ry: 0, w: 1.05, h: 0.14, d: D + 0.15, mass: 95, kind: 'wood', color: wood, metal: 0.25 });
       }
       // Second floor: 4 lighter timber posts + crates on deck + roof sheets
       const y2 = y1 + 0.39;
       for (const sx of [-W / 2 + 0.4, W / 2 - 0.4]) for (const sz of [-D / 2 + 0.4, D / 2 - 0.4]) {
-        push({ x: cx + sx, y: y2 + 0.85, z: cz + sz, ry: 0, w: 0.32, h: 1.7, d: 0.32, mass: 36, kind: 'metal', color: [0.76, 0.56, 0.12], metal: 0.6 });
+        push({ x: cx + sx, y: y2 + 0.85, z: cz + sz, ry: 0, w: 0.32, h: 1.7, d: 0.32, mass: 48, kind: 'metal', color: [0.76, 0.56, 0.12], metal: 0.6 });
       }
       // Decorative cargo crates resting on the second-floor deck
       for (const [ox, oz] of [[-0.6, 0], [0.6, 0], [0, 0.75]]) {
-        push({ x: cx + ox, y: y2 + 0.38, z: cz + oz, ry: 0.1, w: 0.72, h: 0.72, d: 0.72, mass: 20, kind: 'wood', color: [0.72, 0.52, 0.28], metal: 0.25 });
+        push({ x: cx + ox, y: y2 + 0.355, z: cz + oz, ry: 0.1, w: 0.72, h: 0.72, d: 0.72, mass: 26, kind: 'wood', color: [0.72, 0.52, 0.28], metal: 0.25 });
       }
       // Corrugated metal roof panels
-      const y3 = y2 + 1.78;
+      for (const sz of [-D / 2 + 0.4, D / 2 - 0.4]) push({ x: cx, y: y2 + 1.78, z: cz + sz, ry: 0, w: W, h: 0.14, d: 0.2, mass: 52, kind: 'metal', color: steel, metal: 0.65 });
+      const y3 = y2 + 1.92;
       for (let i = 0; i < 3; i++) {
-        push({ x: cx - W / 2 + W * (i + 0.5) / 3, y: y3, z: cz, ry: 0, w: W / 3 + 0.05, h: 0.12, d: D + 0.4, mass: 24, kind: 'metal', color: [0.16, 0.28, 0.42], metal: 0.75 });
+        push({ x: cx - W / 2 + W * (i + 0.5) / 3, y: y3, z: cz, ry: 0, w: W / 3 + 0.05, h: 0.12, d: D + 0.4, mass: 42, kind: 'metal', color: [0.16, 0.28, 0.42], metal: 0.75 });
       }
     });
 
@@ -208,15 +219,16 @@ export class Sandbox {
       const post: [number, number, number] = [0.22, 0.25, 0.30], tin: [number, number, number] = [0.18, 0.36, 0.52], wall: [number, number, number] = [0.78, 0.76, 0.72];
       const W = 5.4, D = 3.2, H = 2.35;
       for (const sx of [-W / 2 + 0.25, 0, W / 2 - 0.25]) for (const sz of [-D / 2 + 0.25, D / 2 - 0.25]) {
-        push({ x: cx + sx, y: cy + H / 2, z: cz + sz, ry: 0, w: 0.22, h: H, d: 0.22, mass: 28, kind: 'metal', color: post, metal: 0.7 });
+        push({ x: cx + sx, y: cy + H / 2, z: cz + sz, ry: 0, w: 0.22, h: H, d: 0.22, mass: 40, kind: 'metal', color: post, metal: 0.7 });
       }
       // Back wall panels
       for (let i = 0; i < 4; i++) {
-        push({ x: cx - W / 2 + W * (i + 0.5) / 4, y: cy + 0.95, z: cz - D / 2 + 0.12, ry: 0, w: W / 4 - 0.06, h: 1.85, d: 0.12, mass: 22, kind: 'brick', color: wall, metal: 0.08 });
+        push({ x: cx - W / 2 + W * (i + 0.5) / 4, y: cy + 0.95, z: cz - D / 2 + 0.12, ry: 0, w: W / 4 - 0.06, h: 1.85, d: 0.12, mass: 130, kind: 'brick', color: wall, metal: 0.08 });
       }
-      // Roof sheets
+      // Rails along the posts, and the roof sheets on them
+      for (const sz of [-D / 2 + 0.25, D / 2 - 0.25]) push({ x: cx, y: cy + H + 0.07, z: cz + sz, ry: 0, w: W, h: 0.13, d: 0.16, mass: 48, kind: 'metal', color: post, metal: 0.7 });
       for (let i = 0; i < 3; i++) {
-        push({ x: cx - W / 2 + W * (i + 0.5) / 3, y: cy + H + 0.09, z: cz, ry: 0, w: W / 3 + 0.06, h: 0.14, d: D + 0.45, mass: 26, kind: 'metal', color: tin, metal: 0.78 });
+        push({ x: cx - W / 2 + W * (i + 0.5) / 3, y: cy + H + 0.215, z: cz, ry: 0, w: W / 3 + 0.06, h: 0.14, d: D + 0.45, mass: 44, kind: 'metal', color: tin, metal: 0.78 });
       }
     });
 
@@ -229,7 +241,7 @@ export class Sandbox {
         for (let i = 0; i < n; i++) {
           for (let j = 0; j < 2; j++) {
             const ox = (j - 0.5) * (S + gap), oz = (i - (n - 1) / 2) * (S + gap);
-            push({ x: cx + ox, y: cy + S * (row + 0.5) + row * 0.005, z: cz + oz, ry: 0, w: S, h: S, d: S, mass: 18, kind: 'wood', color: palette[(row + i + j) % palette.length], metal: 0.25 });
+            push({ x: cx + ox, y: cy + S * (row + 0.5) + row * 0.005, z: cz + oz, ry: 0, w: S, h: S, d: S, mass: 36, kind: 'wood', color: palette[(row + i + j) % palette.length], metal: 0.25 });
           }
         }
       }
@@ -241,7 +253,7 @@ export class Sandbox {
       const colors: [number, number, number][] = [[0.86, 0.22, 0.20], [0.92, 0.62, 0.12], [0.18, 0.58, 0.86], [0.22, 0.72, 0.42]];
       for (let i = 0; i < n; i++) {
         const oz = (i - (n - 1) / 2) * spacing;
-        push({ x: cx, y: cy + 1.05, z: cz + oz, ry: 0, w: 1.15, h: 2.1, d: 0.22, mass: 26, kind: 'domino', color: colors[i % colors.length], metal: 0.06 });
+        push({ x: cx, y: cy + 1.05, z: cz + oz, ry: 0, w: 1.15, h: 2.1, d: 0.22, mass: 120, kind: 'domino', color: colors[i % colors.length], metal: 0.06 });
       }
     });
 
@@ -257,6 +269,8 @@ export class Sandbox {
     for (const cl of this.clusters) cl.mats.forEach((m, i) => this.mesh.setMatrixAt(cl.start + i, m));
     this.mesh.instanceMatrix.needsUpdate = true;
     this.group.add(this.mesh);
+    const small = new THREE.BoxGeometry(1, 1, 1); small.setAttribute('tint', this.bitTint = new THREE.InstancedBufferAttribute(new Float32Array(BITS * 4), 4));
+    this.bitMesh = new THREE.InstancedMesh(small, mat, BITS); this.bitMesh.frustumCulled = false; for (let i = 0; i < BITS; i++) this.bitMesh.setMatrixAt(i, NOTHING); this.bitMesh.visible = false; this.group.add(this.bitMesh);
   }
 
   private activate(cl: Cluster, on: boolean) {
@@ -264,6 +278,7 @@ export class Sandbox {
     const E = this.ph.E;
     if (!on) {
       for (const b of cl.bodies) this.ph.world.removeRigidBody(b);
+      cl.cells.forEach((c, i) => { if (c) this.ph.grid.free4(c); cl.cells[i] = null; }); cl.was.fill(0); cl.under.fill(0); cl.gone.fill(0);
       cl.bodies = [];
       cl.displaced.fill(0);
       cl.collapsed = false;
@@ -296,17 +311,58 @@ export class Sandbox {
   /** all currently simulated sandbox bodies (for blast / gadgets) */
   getBodies(): RigidBody[] {
     const out: RigidBody[] = [];
-    for (const cl of this.clusters) out.push(...cl.bodies);
+    for (const cl of this.clusters) for (const b of cl.bodies) if (b.isEnabled()) out.push(b);
+    for (const b of this.bits) if (b) out.push(b.body);
     return out;
   }
 
   /** reset all sandbox structures upright */
   tidy() {
     for (const cl of this.clusters) { this.clean(cl); this.activate(cl, false); }
+    this.sweep();
     this.broken = 0;
   }
 
-  update(dt: number, x: number, z: number) {
+  /** the splinters go */
+  private sweep(far?: (b: Bit) => boolean) { this.bits.forEach((b, i) => { if (!b || (far && !far(b))) return; this.ph.world.removeRigidBody(b.body); this.bits[i] = undefined; this.bitMesh.setMatrixAt(i, NOTHING); this.bitMesh.instanceMatrix.needsUpdate = true; }); this.bitMesh.visible = this.bits.some(b => b); }
+
+  /** a hard blow: a crate flies apart into its boards, a column or a deck board breaks across */
+  private splinter(cl: Cluster, i: number) {
+    const s = cl.specs[i], b = cl.bodies[i], p = b.translation(), r = b.rotation(), u = b.linvel(), a = b.angvel(), q = new THREE.Quaternion(r.x, r.y, r.z, r.w), list: [number, number, number, number, number, number][] = [];
+    if (s.kind === 'wood' && Math.max(s.w, s.h, s.d) < 1) { const t = 0.045, e = s.w / 2 - t / 2, k = s.w / 4, l = s.w - 0.02, n = s.w / 2 - 0.012; for (const o of [-1, 1]) { for (const c of [-k, k]) { list.push([c, 0, o * e, n, l, t], [o * e, 0, c, t, l, n]); } } }
+    else { const n = s.kind === 'brick' && s.h > 0.6 && s.d > 0.3 ? 3 : 2, w = s.w >= s.h && s.w >= s.d, h = !w && s.h >= s.d, size = [w ? s.w / n : s.w, h ? s.h / n : s.h, !w && !h ? s.d / n : s.d]; for (let k = 0; k < n; k++) { const o = (k + 0.5) / n - 0.5; list.push([w ? o * s.w : 0, h ? o * s.h : 0, !w && !h ? o * s.d : 0, size[0] - 0.01, size[1] - 0.01, size[2] - 0.01]); } }
+    b.setEnabled(false); cl.gone[i] = 1; if (cl.cells[i]) { this.ph.grid.free4(cl.cells[i]!); cl.cells[i] = null; } this.mesh.setMatrixAt(cl.start + i, NOTHING); const E = this.ph.E, out = s.kind === 'wood' ? 1.7 : 0.5, wild = s.kind === 'wood' ? 5 : 1.6;
+    for (const [ox, oy, oz, w, h, d] of list) {
+      const n = this.next++ % BITS, old = this.bits[n]; if (old) this.ph.world.removeRigidBody(old.body); const o = _p.set(ox, oy, oz).applyQuaternion(q), l = o.length() || 1, k = () => (Math.random() - 0.5) * wild;
+      const body = this.ph.world.createRigidBody(E.RigidBodyDesc.dynamic().setTranslation(p.x + o.x, p.y + o.y, p.z + o.z).setRotation(r).setLinvel(u.x + o.x / l * out, u.y + o.y / l * out + Math.random() * 0.6, u.z + o.z / l * out).setAngvel({ x: a.x + k(), y: a.y + k(), z: a.z + k() }).setLinearDamping(0.1).setAngularDamping(0.6));
+      this.ph.world.createCollider(E.ColliderDesc.cuboid(w / 2, h / 2, d / 2).setMass(s.mass / list.length).setFriction(0.7).setRestitution(s.kind === 'wood' ? 0.2 : 0.04).setCollisionGroups(GROUP.junk), body);
+      this.bits[n] = { body, w, h, d, under: false, fresh: true }; const v = 0.86 + Math.random() * 0.24; this.bitTint.setXYZW(n, s.color[0] * v, s.color[1] * v, s.color[2] * v, s.metal); this.bitTint.needsUpdate = true;
+    }
+    this.bitMesh.visible = true;
+  }
+
+  /** a piece at rest: whoever walks goes round it, unless one steps over it */
+  private settle(b: RigidBody, s: { w: number; h: number; d: number }, x: number, z: number) {
+    const cells: number[] = [], p = b.translation(), r = b.rotation(), G = this.ph.grid, y0 = this.ph.floor(p.x, p.z), n = [s.w, s.h, s.d].map(l => Math.max(1, Math.ceil(l / 0.2))); if (p.y - y0 > 4) return cells; _q.set(r.x, r.y, r.z, r.w);
+    for (let a = 0; a <= n[0]; a++) for (let c = 0; c <= n[1]; c++) for (let e = 0; e <= n[2]; e++) {
+      _p.set((a / n[0] - 0.5) * s.w, (c / n[1] - 0.5) * s.h, (e / n[2] - 0.5) * s.d).applyQuaternion(_q); const X = p.x + _p.x, Y = p.y + _p.y - y0, Z = p.z + _p.z; if (Y < 0.4 || Y > 1.9 || Math.hypot(X - x, Z - z) < 0.6 || this.near.some(q => Math.hypot(q.pos.x - X, q.pos.z - Z) < 0.5)) continue; const k = G.hold(X, Z); if (k >= 0) cells.push(k);
+    }
+    return cells;
+  }
+
+  private room = (x: number, z: number) => this.ph.levels.free(x, this.ph.levels.ground(x, z, 0), z, 0.25);
+  /** whatever moves near somebody slides past instead of touching, and people jump out of its way */
+  private spare(b: RigidBody, s: { w: number; h: number; d: number }, x: number, z: number, y: number) {
+    const p = b.translation(), R = Math.hypot(s.w, s.h, s.d) / 2; if (Math.hypot(p.x - x, p.z - z) > R + 0.4) return; const r = b.rotation(); _q.set(r.x, r.y, r.z, r.w); let best = 0.38, nx = 0, nz = 0;
+    for (const h of [0.2, 0.8, 1.4, 1.75]) { _p.set(x - p.x, y + h - p.y, z - p.z).applyQuaternion(_i.copy(_q).invert()); _s.set(THREE.MathUtils.clamp(_p.x, -s.w / 2, s.w / 2), THREE.MathUtils.clamp(_p.y, -s.h / 2, s.h / 2), THREE.MathUtils.clamp(_p.z, -s.d / 2, s.d / 2)).applyQuaternion(_q); const dx = p.x + _s.x - x, dy = p.y + _s.y - y - h, dz = p.z + _s.z - z, d = Math.hypot(dx, dz); if (Math.abs(dy) > 0.3 || d >= best) continue; best = d; const l = d > 0.02 ? d : Math.hypot(p.x - x, p.z - z) || 1; nx = (d > 0.02 ? dx : p.x - x) / l; nz = (d > 0.02 ? dz : p.z - z) / l; }
+    if (best >= 0.38) return; const k = Math.min(0.38 - best, 0.16), u = b.linvel(), into = Math.min(0, u.x * nx + u.z * nz); b.setTranslation({ x: p.x + nx * k, y: p.y, z: p.z + nz * k }, true); b.setLinvel({ x: u.x - nx * into, y: u.y, z: u.z - nz * into }, true);
+  }
+  private heed(b: RigidBody, s: { w: number; h: number; d: number }, x: number, z: number, walker: boolean) {
+    if (walker) this.spare(b, s, x, z, this.ph.floor(x, z)); if (!this.near.length) return; const p = b.translation(), u = b.linvel(), v = Math.hypot(u.x, u.z), R = Math.max(s.w, s.h, s.d) / 2;
+    for (const q of this.near) { this.spare(b, s, q.pos.x, q.pos.z, q.pos.y); if (v < 0.6) continue; const dx = q.pos.x - p.x, dz = q.pos.z - p.z, d = Math.hypot(dx, dz); if (d < R + 0.8 + v * 0.6 && dx * u.x + dz * u.z > 0) this.ph.people.startle(q, Math.sign(dx * u.z - dz * u.x) || 1, Math.atan2(u.x, u.z), this.room); }
+  }
+
+  update(dt: number, x: number, z: number, ride: Drive | null = null, walker = false) {
     this.t += dt;
     this.due -= dt;
     if (this.due <= 0) {
@@ -316,16 +372,22 @@ export class Sandbox {
         if (d < 46 && this.ph.laid(cl.cx, cl.cz)) this.activate(cl, true);
         else if (d > 95) this.activate(cl, false);
       }
+      this.sweep(b => { const p = b.body.translation(); return p.y < -4 || Math.hypot(p.x - x, p.z - z) > 95; });
     }
-    let dirty = false;
+    let dirty = false; const live = this.clusters.some(c => c.bodies.length), cars = live ? cars4(this.ph, ride) : []; this.near = live ? this.ph.people.list.filter(q => !q.unseen && this.clusters.some(c => c.bodies.length && Math.abs(q.pos.x - c.cx) < 16 && Math.abs(q.pos.z - c.cz) < 16)) : [];
+    const beneath = (b: RigidBody, s: { w: number; h: number; d: number }, was: boolean) => { const k = tuck(b.translation(), Math.hypot(s.w, s.h, s.d) / 2, was, cars); if (k.close && ride?.car) ride.littered = true; if (k.under !== was) b.collider(0).setCollisionGroups(k.under ? GROUP.under : GROUP.junk); return k.under; };
     for (const cl of this.clusters) {
       if (!cl.bodies.length) continue;
       let newlyMoved = 0, lastX = cl.cx, lastY = 1, lastZ = cl.cz, lastKind: MatKind = 'wood';
       for (let i = 0; i < cl.bodies.length; i++) {
-        const b = cl.bodies[i];
-        if (b.isSleeping()) continue;
+        const b = cl.bodies[i], sp = cl.specs[i], W = cl.was;
+        if (cl.gone[i]) continue;
+        if (b.isSleeping()) { if (!cl.cells[i]) cl.cells[i] = this.settle(b, sp, x, z); W[i * 3] = W[i * 3 + 1] = W[i * 3 + 2] = 0; continue; }
         dirty = true;
-        const p = b.translation(), r = b.rotation(), sp = cl.specs[i];
+        const p = b.translation(), r = b.rotation(), u = b.linvel(), blow = Math.hypot(u.x - W[i * 3], u.y - W[i * 3 + 1], u.z - W[i * 3 + 2]); W[i * 3] = u.x; W[i * 3 + 1] = u.y; W[i * 3 + 2] = u.z;
+        if (cl.cells[i] && Math.hypot(u.x, u.z) > 0.3) { this.ph.grid.free4(cl.cells[i]!); cl.cells[i] = null; }
+        if (blow > SNAP[sp.kind]) { this.splinter(cl, i); if (!cl.displaced[i]) { cl.displaced[i] = 1; this.broken++; } newlyMoved++; lastX = p.x; lastY = p.y; lastZ = p.z; lastKind = sp.kind; continue; }
+        cl.under[i] = beneath(b, sp, !!cl.under[i]) ? 1 : 0; this.heed(b, sp, x, z, walker);
         _m.compose(_p.set(p.x, p.y, p.z), _q.set(r.x, r.y, r.z, r.w), _s.set(sp.w, sp.h, sp.d));
         this.mesh.setMatrixAt(cl.start + i, _m);
         if (!cl.displaced[i]) {
@@ -358,6 +420,8 @@ export class Sandbox {
       }
     }
     if (dirty) this.mesh.instanceMatrix.needsUpdate = true;
+    let bits = false; this.bits.forEach((c, i) => { if (!c) return; const b = c.body; if (!c.fresh && b.isSleeping()) return; c.fresh = false; bits = true; c.under = beneath(b, c, c.under); this.heed(b, c, x, z, walker); const p = b.translation(), r = b.rotation(); this.bitMesh.setMatrixAt(i, _m.compose(_p.set(p.x, p.y, p.z), _q.set(r.x, r.y, r.z, r.w), _s.set(c.w, c.h, c.d))); });
+    if (bits) this.bitMesh.instanceMatrix.needsUpdate = true;
   }
 
   /** a piece takes on a colour; false when the body is none of these */

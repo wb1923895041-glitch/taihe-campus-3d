@@ -12,7 +12,7 @@ import type { Sandbox } from './sandbox';
 type Game = { id: string; name: string; rule: string; at: [number, number]; to: [number, number]; tool: GadgetId; /** shots, 0: any number */ shots: number; /** seconds */ time: number; stars: [number, number, number]; unit: string; build?: string };
 const HEAD = snake()[0], SPOT: [number, number] = [381 + HEAD.x, 86 + HEAD.z];
 const GAMES: Game[] = [
-  { id: 'pins', name: '巨人保龄球', rule: '两颗弹力球，打倒十个瓶子', at: [322, 62], to: [322, 44], tool: 'bouncy', shots: 2, time: 40, stars: [5, 8, 10], unit: '个' },
+  { id: 'pins', name: '十根木桩', rule: '两颗弹力球，打倒十根木桩', at: [322, 62], to: [322, 44], tool: 'bouncy', shots: 2, time: 40, stars: [5, 8, 10], unit: '根' },
   { id: 'snake', name: '一推到底', rule: '只有一颗球，让整条长龙倒下去', at: [SPOT[0] - 1, SPOT[1] + 7], to: SPOT, tool: 'bouncy', shots: 1, time: 45, stars: [20, 45, 60], unit: '块' },
   { id: 'tower', name: '三球拆塔', rule: '三颗球，把纸箱塔拆光', at: [364, 60], to: [364, 44], tool: 'bouncy', shots: 3, time: 45, stars: [12, 18, 22], unit: '个' },
   { id: 'range', name: '气球靶场', rule: '30 秒里用彩绘球打爆气球，金色的算三个', at: [312, 100], to: [312, 80], tool: 'paint', shots: 0, time: 30, stars: [8, 15, 22], unit: '分' },
@@ -35,7 +35,9 @@ export class Fair {
   }
   /** rings and results on the map */
   spots() { return GAMES.map(g => ({ x: wx(g.at[0]), z: wz(g.at[1]), name: g.name, stars: this.best[g.id] ?? 0 })); }
-  show(on: boolean) { GAMES.forEach((g, i) => { if (on && !this.now) { const x = wx(g.at[0]), z = wz(g.at[1]); this.rings[i].at(x, this.floor(x, z), z, 1.3, 1.5, '#7fe3ff'); } else this.rings[i].off(); }); if (!on) this.drop(); }
+  show(on: boolean) { GAMES.forEach((g, i) => { if (on && !this.now && !this.hush) { const x = wx(g.at[0]), z = wz(g.at[1]); this.rings[i].at(x, this.floor(x, z), z, 1.3, 0.9, '#7fe3ff'); } else this.rings[i].off(); }); if (!on) this.drop(); }
+  /** on a job the rings would be taken for its goals */
+  quiet(busy: boolean) { if (busy === this.hush) return; this.hush = busy; if (busy) for (const r of this.rings) r.off(); else this.show(true); } private hush = false;
   near(p: THREE.Vector3): Game | null { return this.now ? null : GAMES.find(g => Math.hypot(wx(g.at[0]) - p.x, wz(g.at[1]) - p.z) < 1.7) ?? null; }
   label(g: Game) { const s = this.best[g.id] ?? 0; return `挑战：${g.name}　${'★'.repeat(s)}${'☆'.repeat(3 - s)}`; }
 

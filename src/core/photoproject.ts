@@ -266,7 +266,7 @@ export class PhotoPass extends Pass {
         return vec3(0.0); }
       void main(){
         float mark = texture2D(tFine, vUv).b; // indoors the light is finished already and only needs developing
-        if (mark > 0.8 && mark < 0.93) { gl_FragColor = vec4(roomFilm(texture2D(tPaint, vUv).rgb * mix(1.0, texture2D(tAO, vUv).r, 0.85), room.x, vUv - 0.5), 1.0); return; }
+        if (mark > 0.8 && mark < 0.93) { vec3 o = roomFilm(texture2D(tPaint, vUv).rgb * mix(1.0, texture2D(tAO, vUv).r, 0.85), room.x, vUv - 0.5); if (mist > 0.0) { vec3 v = world(vUv) - eye; float l = length(v); o = mix(o, pow(clamp(fogC, 0.0, 1.0), vec3(1.0 / 2.2)), misty(eye.y, v.y / l, max(l - 12.0, 0.0))); } /* fog in front of the windows, none in the room one stands in */ gl_FragColor = vec4(o, 1.0); return; }
         vec4 p = texture2D(tPaint, vUv); vec3 base = texture2D(tDiffuse, vUv).rgb, c = recovered(base), day = c, lit; float d = texture2D(tDepth, vUv).r;
         if (strength <= 0.0) { gl_FragColor = vec4(base, 1.0); return; } // photo look off: the outdoor picture stays as rendered
         vec3 w = world(vUv), ray = normalize(w - eye);

@@ -12,14 +12,14 @@ type Kind = { id: WeatherId; name: string; /** what it is called in winter */ co
 const KINDS: Kind[] = [
   { id: 'clear', name: '晴朗', cold: '晴冷', icon: '☀️', desc: '云散了，太阳出来了', frost: '雪停了', rain: 0, gloom: 0, mist: 0, snow: 0 },
   { id: 'drizzle', name: '小雨', cold: '小雪', icon: '🌦️', desc: '细雨，路面慢慢变湿，开车会滑一点', frost: '零星的小雪', rain: 0.42, gloom: 0.6, mist: 0.0012, snow: 0.72 },
-  { id: 'storm', name: '雷阵雨', cold: '大雪', icon: '⛈️', desc: '雨点砸出水花，会打闪打雷；路滑，好漂移', frost: '大雪，十几米外就看不清了', rain: 1, gloom: 1, mist: 0.0032, snow: 1.02 },
+  { id: 'storm', name: '雷阵雨', cold: '大雪', icon: '⛈️', desc: '雨点砸出水花，会打闪打雷；路滑，好漂移', frost: '大雪，十几米外就看不清了', rain: 1, gloom: 1.36, mist: 0.0032, snow: 1.02 },
   { id: 'fog', name: '起雾', cold: '雪雾', icon: '🌫️', desc: '大雾，远处的楼都藏起来了', frost: '雪停了，雾起来了', rain: 0, gloom: 0.75, mist: 0.021, snow: 0 },
 ];
 export const WEATHERS = (winter: boolean) => KINDS.map(k => ({ id: k.id, name: winter ? k.cold : k.name, icon: winter && k.id === 'drizzle' ? '🌨️' : winter && k.id === 'storm' ? '❄️' : k.icon, desc: winter ? k.frost : k.desc }));
 /** what the weather does to the sky; main.ts passes it on */
 export type Air = { gloom?: number; flash?: number; /** its colour, white if none is given */ tint?: THREE.Color; snow?: number };
 
-const DROPS = 1500, SPAN = 38, HEIGHT = 22, SPLASHES = 130, ROOF = 32;
+const DROPS = 3400, SPAN = 38, HEIGHT = 22, SPLASHES = 130, ROOF = 32;
 const VEIL = { transparent: true, depthWrite: false, toneMapped: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor } as const;
 const f1 = (v: number) => v.toFixed(1), near = (dt: number, s: number) => 1 - Math.exp(-dt / s);
 
@@ -46,13 +46,13 @@ export class Weather {
           vec3 fall = vec3(clock * (0.6 + 0.5 * seed.w), -clock * (8.5 + 3.0 * seed.w), clock * 0.35); // metres since the beginning
           vec3 q = fract(seed.xyz + (fall - center) / box); vec3 p = center + (q - 0.5) * box; // the drop belongs to the ground, not to the camera
           vec3 right = normalize(vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0])), slant = normalize(vec3(-0.08, 1.0, -0.035));
-          float len = mix(0.34, 0.80, rainOn) * (0.7 + 0.6 * seed.w), dist = length(p - center), wide = max(0.007, dist * 0.0011) * (0.8 + 0.4 * rainOn);
+          float len = mix(0.34, 0.80, rainOn) * (0.7 + 0.6 * seed.w), dist = length(p - center), wide = max(0.008, dist * 0.0013) * (0.8 + 0.4 * rainOn);
           float top = texture2D(tRoof, (p.xz - roofAt) / ${f1(SPAN)} + 0.5).r;
           vA = step(seed.w * 0.98, 0.15 + 0.85 * rainOn) * smoothstep(${f1(SPAN / 2)}, 11.0, dist) * smoothstep(0.8, 2.4, dist) * smoothstep(0.0, 0.1, min(q.y, 1.0 - q.y)) * step(top, p.y) * min(1.0, rainOn * 6.0);
           vec3 w = p + right * position.x * wide * 2.0 + slant * position.y * len; gl_Position = vA > 0.0 ? projectionMatrix * viewMatrix * vec4(w, 1.0) : vec4(2.0, 2.0, 2.0, 1.0);
         }`,
       fragmentShader: `${LIVE_LIGHT} varying float vA; varying vec2 vUv;
-        void main(){ float a = smoothstep(0.5, 0.0, abs(vUv.x - 0.5)) * smoothstep(0.0, 0.3, vUv.y) * smoothstep(1.0, 0.6, vUv.y) * vA * hidden(0.08) * 0.34; if (a < 0.004) discard;
+        void main(){ float a = smoothstep(0.5, 0.0, abs(vUv.x - 0.5)) * smoothstep(0.0, 0.3, vUv.y) * smoothstep(1.0, 0.6, vUv.y) * vA * hidden(0.08) * 0.42; if (a < 0.004) discard;
           gl_FragColor = vec4(film(skyC * 1.25 + lamps * vec3(0.10, 0.09, 0.07)) * a, a); }`,
     }, 5);
 
