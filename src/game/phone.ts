@@ -98,7 +98,7 @@ export type PhoneHost = {
   credit(): number; score(): number; doneCount(): number; upgrades(): Upgrades; stats(): CareerStats; paint(): string; stars(): number;
   clock(): string; where(): string;
   jobs(): JobLine[]; /** what the line at the foot of the screen says */ now(): { name: string; text: string } | null; track(id: string): void; drop(): void;
-  /** draws the plan of the campus and tells where things lie on it */ map(c: HTMLCanvasElement): { at: (p: XZ) => XZ; spot: (x: number, y: number) => XZ }; place(s: Spot): XZ; away(p: XZ): number; guide(p: XZ, name: string): void; teleport(s: Spot, name: string): void;
+  /** draws the plan of the campus and tells where things lie on it */ map(c: HTMLCanvasElement): { at: (p: XZ) => XZ; spot: (x: number, y: number) => XZ }; place(s: Spot): XZ; me(): XZ; away(p: XZ): number; guide(p: XZ, name: string): void; teleport(s: Spot, name: string): void;
   riding(): number | null; summon(kind: CarKind, cost: number): void; setPaint(hex: string): void; preview(c: HTMLCanvasElement, kind: CarKind, paint: string, yaw: number): void;
   buyUpgrade(key: keyof Upgrades, cost: number): void;
   hour(): number; setHour(h: number): void; season(): Season; setSeason(s: Season): void; /** the kinds of weather on offer in this season, and the one there is */ weathers(): { id: string; name: string; off?: boolean }[]; weather(id?: string): string; radio(n?: number): number; sound(on?: boolean): boolean;
@@ -107,7 +107,7 @@ export type PhoneHost = {
   album: Album;
 };
 
-const TABS = [['home', '总览', 'home'], ['map', '地图', 'map'], ['jobs', '任务', 'flag'], ['cars', '车库', 'car'], ['tune', '改装', 'wrench'], ['campus', '校园', 'sun'], ['album', '相册', 'camera'], ['career', '生涯', 'medal']] as const satisfies readonly (readonly [string, string, IconName])[];
+const TABS = [['home', '总览', 'home'], ['map', '地图', 'map'], ['jobs', '任务', 'flag'], ['cars', '车库', 'car'], ['tune', '改装', 'wrench'], ['campus', '环境', 'sun'], ['album', '相册', 'camera'], ['career', '生涯', 'medal']] as const satisfies readonly (readonly [string, string, IconName])[];
 export type Tab = typeof TABS[number][0];
 const HOURS: [string, number][] = [['清晨', 6.4], ['下午', 14], ['黄昏', 17.2], ['夜晚', 20.2]], SEASONS: [Season, string][] = [['summer', '盛夏'], ['autumn', '金秋'], ['winter', '瑞雪']];
 const safe = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
@@ -246,11 +246,11 @@ export class CampusPhone {
   }
   /** the plan with its pins. Drawn twice: the names on it keep clear of the pins, and those are only placed once the scale is known */
   private chart() {
-    const c = this.body.querySelector<HTMLCanvasElement>('#ph-map')!, box = c.parentElement!, h = this.host, put = (p: XZ, html: string) => { const [x, y] = this.plan!.at(p), e = document.createElement('div'); e.className = 'ph-pin'; e.style.cssText = `left:${x}px;top:${y}px`; e.innerHTML = html; box.append(e); };
+    const c = this.body.querySelector<HTMLCanvasElement>('#ph-map')!, box = c.parentElement!, h = this.host, taken: XZ[] = [], put = (p: XZ, html: string, aside = false) => { let [x, y] = this.plan!.at(p); if (aside) while (taken.some(q => Math.hypot(q[0] - x, q[1] - y) < 24)) { x += 15; y -= 15; } taken.push([x, y]); const e = document.createElement('div'); e.className = 'ph-pin'; e.style.cssText = `left:${x}px;top:${y}px`; e.innerHTML = html; box.append(e); };
     this.plan = h.map(c); TELEPORTS.forEach((t, i) => put(h.place(t.spot), btn('pick:' + i, ICON.pin, { on: this.pick?.spot === t.spot, label: t.name })));
-    if (!h.now()) for (const j of h.jobs()) if (j.state === 'open') put(j.at, btn('pickjob:' + j.id, '!', { cls: 'job', on: this.pick?.job === j.id, label: `任务：${j.name}` })); if (this.pick && !this.pick.spot) put(this.pick.p, '<i></i>'); this.plan = h.map(c);
+    if (!h.now()) for (const j of h.jobs()) if (j.state === 'open') put(j.at, btn('pickjob:' + j.id, '!', { cls: 'job', on: this.pick?.job === j.id, label: `任务：${j.name}` }), true); if (this.pick && !this.pick.spot) put(this.pick.p, '<i></i>'); put(h.me(), '<b>你在这里</b>'); this.plan = h.map(c);
   }
-  private spot(e: MouseEvent) { const b = (e.target as HTMLElement).getBoundingClientRect(); this.pick = { name: '图上选的位置', p: this.plan!.spot(e.clientX - b.left, e.clientY - b.top) }; this.render(); }
+  private spot(e: MouseEvent) { const b = (e.target as HTMLElement).getBoundingClientRect(), k = (e.target as HTMLElement).clientWidth / b.width; this.pick = { name: '图上选的位置', p: this.plan!.spot((e.clientX - b.left) * k, (e.clientY - b.top) * k) }; this.render(); }
 
   private jobs() {
     const all = this.host.jobs(), order = { on: 0, open: 1, done: 2, shut: 3 }, list = [...all].sort((a, b) => order[a.state] - order[b.state]), j = list.find(j => j.id === this.job) ?? list[0]; this.job = j.id; const busy = all.some(q => q.state === 'on');
