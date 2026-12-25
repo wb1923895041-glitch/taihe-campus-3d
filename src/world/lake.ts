@@ -145,20 +145,29 @@ export function buildLake(root: THREE.Group) {
   const paintMirror = mirror.onBeforeRender, clear = new THREE.Color(), inv = new THREE.Matrix4(), whole = mirror.getRenderTarget(), hidden = hiddenBehind();
   mirror.renderOrder = 2; // after everything solid that may stand in front of it, so that the card can tell whether any of it shows
   let last = -1, n = 0;
-  let seen = [1e9, 0, 0, 0, 0, 0];
-  mirror.onBeforeRender = function (this: any, r: THREE.WebGLRenderer, sc: THREE.Scene, ...rest: any[]) {
+  let seen = [1e9, 0, 0, 0, 0, 0], put = false, asked = -1; const inSight = new THREE.Frustum(), pv = new THREE.Matrix4();
+  /** `ahead`: before the picture of the campus is begun, not in the middle of it. three.js keeps separate books for a picture within a picture, and turning from one to the other made it check
+      every lit material anew, there and back: 5 to 15 ms each time, every third frame. */
+  const reflect = (r: THREE.WebGLRenderer, sc: THREE.Scene, rest: any[], ahead: boolean) => {
     // once per picture at most, in the game every third: the matrix kept with it puts the older reflection in the right place
-    const now = globalUniforms.uTime.value; if (now === last) return; last = now; const cam = rest[0] as THREE.Camera, e = cam.matrixWorld.elements, jumped = Math.hypot(e[12] - seen[0], e[13] - seen[1], e[14] - seen[2]) > 3 || e[8] * seen[3] + e[9] * seen[4] + e[10] * seen[5] < 0.9;
-    const gone = hidden.ask(r); if (n++ % (gone ? 15 : reflection.every) && waterUniforms.tMirror.value && !(jumped && !gone)) return hidden.begin(); seen = [e[12], e[13], e[14], e[8], e[9], e[10]]; // after a jump or a quick turn an old picture would smear the red pavilion over the water
+    const now = globalUniforms.uTime.value; if (now === last) return; const cam = rest[0] as THREE.Camera, e = cam.matrixWorld.elements, jumped = Math.hypot(e[12] - seen[0], e[13] - seen[1], e[14] - seen[2]) > 3 || e[8] * seen[3] + e[9] * seen[4] + e[10] * seen[5] < 0.9;
+    // a shadow map that is due comes first and is heavy enough for one frame: the reflection waits for the next, or if it cannot, for its place within the picture
+    if (ahead && r.shadowMap.needsUpdate) { if (!put && reflection.every > 1 && waterUniforms.tMirror.value && !jumped) { put = true; last = now; } return; }
+    put = false; last = now; const gone = hidden.ask(r); if (n++ % (gone ? 15 : reflection.every) && waterUniforms.tMirror.value && !(jumped && !gone)) return; seen = [e[12], e[13], e[14], e[8], e[9], e[10]]; // after a jump or a quick turn an old picture would smear the red pavilion over the water
     // the sky is left out: where nothing stands behind the lake the water shows the painted sky
     const hide: THREE.Object3D[] = sc.children.filter(o => o.visible && (o as any).isObject3D && (o.type === 'Points' || (o as THREE.Mesh).isMesh)); for (const k of reflection.every > 1 ? ['rooms', 'closeup', 'grass', 'hedge', 'props', 'city-near'] : ['closeup', 'grass'] /* blades and small things behind the kerb: the water cannot show them */) { const o = sc.getObjectByName(k); if (o?.visible) hide.push(o); } hide.forEach(o => (o.visible = false)); r.getClearColor(clear); const a = r.getClearAlpha(); r.setClearColor(0x8fa4b8, 0);
     // only the part of the picture that the water can show is drawn, and of the campus only what stands in it: the same picture points come out
     const before = sc.onBeforeRender; whole.viewport.set(0, 0, whole.width, whole.height);
     sc.onBeforeRender = (_r, _s, c) => { const f = part(c as THREE.PerspectiveCamera, whole.width, whole.height), P = c.projectionMatrix.elements; if (!f) return; const [x, y, w, h] = f, sx = whole.width / w, sy = whole.height / h, tx = (whole.width - 2 * x - w) / w, ty = (whole.height - 2 * y - h) / h;
       for (let i = 0; i < 16; i += 4) { P[i] = P[i] * sx + P[i + 3] * tx; P[i + 1] = P[i + 1] * sy + P[i + 3] * ty; } whole.viewport.set(x, y, w, h); r.setRenderTarget(whole); };
-    try { (paintMirror as any).call(this, r, sc, ...rest); } finally { sc.onBeforeRender = before; r.setClearColor(clear, a); hide.forEach(o => (o.visible = true)); whole.viewport.set(0, 0, whole.width, whole.height); }
-    waterUniforms.mirrorM.value.copy((mirror.material as THREE.ShaderMaterial).uniforms.textureMatrix.value).multiply(inv.copy(mirror.matrixWorld).invert()); waterUniforms.tMirror.value = whole.texture; hidden.begin();
-  } as any;
+    try { (paintMirror as any).call(mirror, r, sc, ...rest); } finally { sc.onBeforeRender = before; r.setClearColor(clear, a); hide.forEach(o => (o.visible = true)); whole.viewport.set(0, 0, whole.width, whole.height); }
+    waterUniforms.mirrorM.value.copy((mirror.material as THREE.ShaderMaterial).uniforms.textureMatrix.value).multiply(inv.copy(mirror.matrixWorld).invert()); waterUniforms.tMirror.value = whole.texture;
+  };
+  let led = false;
+  mirror.onBeforeRender = ((r: THREE.WebGLRenderer, sc: THREE.Scene, ...rest: any[]) => {
+    reflect(r, sc, rest, false); const now = globalUniforms.uTime.value; if (now !== asked) { asked = now; hidden.begin(); }
+    if (!led) { led = true; const before = sc.onBeforeRender; sc.onBeforeRender = (...a) => { before.apply(sc, a); const cam = a[2] as THREE.Camera; if (inSight.setFromProjectionMatrix(pv.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)).intersectsObject(mirror)) reflect(r, sc, a.slice(2), true); }; }
+  }) as any;
   mirror.onAfterRender = () => hidden.end();
   (mirror.material as THREE.ShaderMaterial).uniforms.tNormal.value = T.water();
   (mirror.material as THREE.ShaderMaterial).uniforms.uTime = globalUniforms.uTime;

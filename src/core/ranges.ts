@@ -28,7 +28,7 @@ export function allowRanges(r: THREE.WebGLRenderer) {
 
 /** From now on `mesh` (without an index) is drawn by the stretches a camera sees. The mesh must not move afterwards. */
 export function byRange(mesh: THREE.Mesh, parts: Stretch[]) {
-  if (parts.length < 2) return; mesh.userData.parts = parts; let world: THREE.Box3[] | null = null; if (parts.length > first.length) { first = new Int32Array(parts.length * 2); many = new Int32Array(parts.length * 2); }
+  if (parts.length < 2) return; let world: THREE.Box3[] | null = null; if (parts.length > first.length) { first = new Int32Array(parts.length * 2); many = new Int32Array(parts.length * 2); }
   const pick = (cam: THREE.Camera) => {
     world ??= parts.map(p => p.box.clone().expandByScalar(PAD).applyMatrix4(mesh.matrixWorld)); const f = view(cam); let n = 0, end = -1, all = true;
     for (let i = 0; i < parts.length; i++) { if (!f.intersectsBox(world[i])) { all = false; continue; } const p = parts[i]; if (end === p.start) many[n - 1] += p.count; else { first[n] = p.start; many[n++] = p.count; } end = p.start + p.count; }

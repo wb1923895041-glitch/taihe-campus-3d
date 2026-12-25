@@ -87,6 +87,8 @@ export class Enter {
   }
   private close(a: Active) { this.active.splice(this.active.indexOf(a), 1); this.group.remove(a.group); const stood = a.group.visible; a.group.visible = false; this.kept.push(a); if (this.kept.length > KEPT) this.drop(this.kept.shift()!); if (stood) this.swap(); /* its rooms may stay in the shadow map until that is drawn again: they lie within the walls */ }
   private drop(a: Active) { a.group.traverse(o => (o as THREE.Mesh).geometry?.dispose()); a.plate?.tex.dispose(); a.plate?.mat.dispose(); }
+  /** the graphics card was lost and is back: the page keeps no copy of finished houses, so they are raised anew */
+  afresh() { for (const a of [...this.active, ...this.kept]) { this.group.remove(a.group); a.group.visible = false; this.drop(a); } this.active = []; this.kept = []; this.swap(); this.changed = true; }
   private swap() {
     const up = this.active.filter(a => a.group.visible); for (const c of cores) c.mesh.visible = !up.some(a => a.plan.hull.id === c.hull);
     for (let i = 0; i < 4; i++) { const h = up[i]?.plan.hull, [x, z, w, d] = up[i] ? ground(up[i].plan) : [0, 0, -1, -1]; openHulls.uOpen.value[i].set(x, z, w, d); openHulls.uOpenR.value[i].set(h ? Math.cos(h.ry) : 1, h ? Math.sin(h.ry) : 0); }

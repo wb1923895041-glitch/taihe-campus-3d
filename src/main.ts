@@ -334,6 +334,7 @@ function flyTo(poi: POI, dur = 3.2) {
 }
 const ease = (t: number) => t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 
+const aimed = new THREE.Vector3(); let spanned = 0, cover = 0;
 function updateFlight(dt: number) {
   if (!flight) return;
   flight.t += dt / flight.dur;
@@ -387,7 +388,7 @@ $('#play').onclick = () => void startPlay();
 $('#walk').onclick = () => (mode === 'walk' ? stopWalk() : startWalk());
 $('#enter').onclick = () => { const c = findCell('wing', 'class', 1); if (c) startWalk(c); };
 $('#walk-exit').onclick = () => stopWalk();
-if (PHONE) R.renderer.domElement.addEventListener('webglcontextrestored', () => location.reload()); // shapes and pictures are no longer kept twice there (lite.ts)
+R.renderer.domElement.addEventListener('webglcontextrestored', () => { if (PHONE) location.reload(); else enter?.afresh(); }); // shapes and pictures are no longer kept twice there (lite.ts)
 if (PHONE) $('#walk-lock').textContent = '左半边按住走路，右半边滑动转头';
 const sound = new Sound(); let walked = 0; const lastStep = new THREE.Vector3(), spring = new THREE.Vector3(206 - OX, 1, 303 - OY);
 $('#sound').onclick = () => $('#sound').classList.toggle('on', sound.toggle());
@@ -495,7 +496,9 @@ function frame(now = 0) {
     camera.position.copy(want).add(dodge); if (dodge.lengthSq()) camera.lookAt(controls.target);
     // shadows follow the view for crisp detail close up
     const span = Math.ceil((camera.position.distanceTo(controls.target) * 0.9 + 40) / 12) * 12;
-    env.followTarget(controls.target, span);
+    // (while the view is under way the map stays as long as it covers what is seen: drawing the whole campus into it again for every step was the heaviest part of a flight; at rest it is exact)
+    const under = !!flight || controls.target.distanceToSquared(aimed) > 1e-6 || span !== spanned; aimed.copy(controls.target); spanned = span;
+    if (!under) env.followTarget(controls.target, cover = span); else { if (span > cover || span < cover * 0.6) cover = Math.ceil(span * 1.2 / 12) * 12; env.followTarget(controls.target, cover, Math.min(cover, 320) * 0.12); }
   } else env.followTarget(play?.on ? play.ahead(enter?.here?.cell ? 4 : 8) : walker.lookPoint(enter?.here?.cell ? 6 : 8), 90, enter?.here?.cell ? 6 : 18);
 
   if (enter && !flight) { enter.update(camera); if (enter.changed || enter.refit) { if (PHONE) slim(enter.group); if (enter.changed) env.redrawShadows(); /* other furniture: kit.cull() sees to it */ enter.changed = enter.refit = false; R.settle.still = 0; } }
