@@ -10,13 +10,13 @@ import { wx, wz } from './layout';
    nothing else depends on it. Where they stand is made up. */
 export const SHOW = true;
 const HOMES: [number, number][] = [[197, 314], [222, 296], [184, 296], [168, 322], [236, 343.5], [296, 333], [100, 300], [75, 325]]; // survey metres
-const SIZE = 0.94, SEEN = 170, LIVELY = 75, FINE = 14; // metres: drawn, moving, drawn with every triangle
-const GREET = ['laugh', 'stifle', 'palm_fist', 'laugh', 'stumble'];
+const SIZE = 0.94, SEEN = 170, LIVELY = 75, FINE = [5, 16]; // metres: drawn, moving; drawn with every triangle, with less than half of them, with few
+const GREET = ['laugh', 'stifle', 'palm_fist'];
 
 type Morph = { size: number; big: number; i: string; p: string; n: string };
 type Track = { bone?: number; path?: 't' | 'r' | 's'; size: number; v: string };
-type Raw = { top: number; nv: number; p: string; n: string; c: string; j: string; w: string; i: string; near: number; morphs: Morph[]; bones: { name: string; up: number; t: number[]; r: number[]; s: number[] }[]; inv: string; clips: { name: string; len: number; times: string; tracks: Track[] }[] };
-type Frog = { root: THREE.Group; mesh: THREE.SkinnedMesh; dark: THREE.Mesh; mixer: THREE.AnimationMixer; acts: Record<string, THREE.AnimationAction>; now: string; me: Someone; home: THREE.Vector3; to: THREE.Vector3 | null; wait: number; busy: number; rest: number; fine: boolean; met: boolean; greeted: number };
+type Raw = { top: number; nv: number; p: string; n: string; c: string; j: string; w: string; i: string; levels: number[]; morphs: Morph[]; bones: { name: string; up: number; t: number[]; r: number[]; s: number[] }[]; inv: string; clips: { name: string; len: number; times: string; tracks: Track[] }[] };
+type Frog = { root: THREE.Group; mesh: THREE.SkinnedMesh; dark: THREE.Mesh; mixer: THREE.AnimationMixer; acts: Record<string, THREE.AnimationAction>; now: string; me: Someone; home: THREE.Vector3; to: THREE.Vector3 | null; wait: number; busy: number; rest: number; level: number; met: boolean; greeted: number };
 const bytes = (s: string) => Uint8Array.from(atob(s), c => c.charCodeAt(0)).buffer, bend = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
 
 export class Naiwa {
@@ -48,7 +48,7 @@ export class Naiwa {
         vec4 w = modelMatrix * vec4(transformed, 1.0); vW = w.xyz; vH = transformed.y; vN = mat3(modelMatrix) * objectNormal; vC = paint.rgb; gl_Position = projectionMatrix * viewMatrix * w; }`,
       fragmentShader: /* glsl */ `${LIVE_LIGHT} varying vec3 vN, vW, vC; varying float vH;
       void main(){ float gone = hidden(0.03); if (gone <= 0.01) discard; vec3 n = normalize(vN), ray = normalize(vW - eye), gs, gb; if (dot(n, ray) > 0.0) n = gl_FrontFacing ? normalize(n - ray * dot(n, ray) * 1.02) : -n;
-        vec3 alb = pow(vC, vec3(2.2)); alb = mix(vec3(dot(alb, vec3(0.2126, 0.7152, 0.0722))), alb, 0.86) * vec3(0.80, 0.74, 0.80); float ndl = dot(n, dir), nl = max((ndl + 0.2) / 1.2, 0.0), sh = nl > 0.0 ? sunny3(vW, n) : 0.0;
+        vec3 alb = pow(vC, vec3(2.2)); alb = mix(vec3(dot(alb, vec3(0.2126, 0.7152, 0.0722))), alb, 0.86) * vec3(0.72, 0.64, 0.70); float ndl = dot(n, dir), nl = max((ndl + 0.2) / 1.2, 0.0), sh = nl > 0.0 ? sunny3(vW, n) : 0.0;
         vec3 amb = skyC * mix(0.55, 1.0, n.y * 0.5 + 0.5) + sunC * 0.09 * (0.5 - 0.5 * n.y); float gk = bounce(vW + vec3(0.0, 0.3, 0.0), n, 0.0, gs, gb); if (gk > 0.0) amb = mix(amb, skyC * skyShare(gs) + sunC * gb * BACK, gk); if (lamps > 0.0) amb += lamps * (lampLight(vW, n, 0.15) + vec3(0.9, 0.76, 0.58) * 0.045); amb *= mix(0.62, 1.0, smoothstep(-0.05, 0.8, vH));
         vec3 lit = alb * (amb + sunC * nl * sh); lit += alb * vec3(0.30, 0.12, 0.02) * sunC * sh * smoothstep(0.4, 0.0, abs(ndl - 0.08)) * 0.5; // light creeps round the soft skin
         float fr = pow(1.0 - max(dot(-ray, n), 0.0), 4.0); lit += sunC * sh * pow(max(dot(n, normalize(dir - ray)), 0.0), 30.0) * 0.05 * max(ndl, 0.0) + amb * fr * 0.05; gl_FragColor = vec4(film(lit) * gone, gone); }` });
@@ -57,12 +57,12 @@ export class Naiwa {
     for (const [sx, sy] of HOMES) {
       const at = this.spot(wx(sx), wz(sy)); if (!at) continue; const i = this.list.length, root = new THREE.Group(), bones = D.bones.map((b, k) => { const o = new THREE.Bone(); o.name = 'b' + k; o.position.fromArray(b.t); o.quaternion.fromArray(b.r as any); o.scale.fromArray(b.s); return o; }); D.bones.forEach((b, k) => (b.up < 0 ? root : bones[b.up]).add(bones[k]));
       const mesh = new THREE.SkinnedMesh(geo, mat), f = {} as Frog; mesh.name = 'body'; mesh.bind(new THREE.Skeleton(bones, bones.map((_, k) => new THREE.Matrix4().fromArray(inv, k * 16))), new THREE.Matrix4()); mesh.frustumCulled = false; mesh.renderOrder = 1; root.add(mesh);
-      mesh.onBeforeRender = () => { if (f.fine) geo.setDrawRange(0, D.near); else geo.setDrawRange(D.near, index.length - D.near); };
+      mesh.onBeforeRender = () => geo.setDrawRange(D.levels.slice(0, f.level).reduce((a, b) => a + b, 0), D.levels[f.level]);
       const mixer = new THREE.AnimationMixer(root), acts = Object.fromEntries(clips.map(c => { const a = mixer.clipAction(c); if (!['idle', 'walk'].includes(c.name)) { a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; } return [c.name, a]; })); acts.idle.play(); mixer.update(i * 0.37);
       const dark = new THREE.Mesh(disc, blob); dark.scale.setScalar(0.42); under.add(dark); all.add(root); root.scale.setScalar(SIZE * (0.93 + (i * 0.618 % 1) * 0.12));
       // vehicles stop for it and people walk round it as for anybody else; people.ts does not draw it
       const me = people.make(0, { pose: 'idle', clip: 'idle', pos: at.clone(), yaw: i * 2.4 }, 900 + i); me.unseen = true; people.list.push(me);
-      this.list.push(Object.assign(f, { root, mesh, dark, mixer, acts, now: 'idle', me, home: at, to: null, wait: 2 + i * 1.7, busy: 0, rest: 0, fine: false, met: false, greeted: 0 }));
+      this.list.push(Object.assign(f, { root, mesh, dark, mixer, acts, now: 'idle', me, home: at, to: null, wait: 2 + i * 1.7, busy: 0, rest: 0, level: 2, met: false, greeted: 0 }));
     }
     live.scene.add(under, all); live.casters.push(all);
     const walk = clips.find(c => c.name === 'walk'); if (walk && this.list[0]) { const own = this.list[0].mesh.skeleton.bones; this.pace = this.stride(this.list[0], walk.duration, D.bones.flatMap((b, k) => (/^foot/.test(b.name) ? [own[k]] : []))); }
@@ -83,7 +83,7 @@ export class Naiwa {
   update(dt: number, cam: THREE.Camera, who: THREE.Vector3 | null) {
     dt = Math.min(dt, 0.1); this.t += dt;
     for (const f of this.list) {
-      const p = f.me.pos, far = p.distanceTo(cam.position), near = who && Math.abs(who.y - p.y) < 3 ? Math.hypot(who.x - p.x, who.z - p.z) : 1e9; f.root.visible = f.dark.visible = far < SEEN; f.fine = far < FINE; if (far > LIVELY) continue;
+      const p = f.me.pos, far = p.distanceTo(cam.position), near = who && Math.abs(who.y - p.y) < 3 ? Math.hypot(who.x - p.x, who.z - p.z) : 1e9; f.root.visible = f.dark.visible = far < SEEN; f.level = far < FINE[0] ? 0 : far < FINE[1] ? 1 : 2; if (far > LIVELY) continue;
       f.busy -= dt; f.rest -= dt; f.wait -= dt; let turn: number | null = null;
       if (f.busy <= 0 && near < 5 && f.rest <= 0) { const g = GREET[(f.greeted++ + this.list.indexOf(f)) % GREET.length]; f.to = null; this.act(f, g); f.busy = f.acts[g].getClip().duration; f.rest = f.busy + 12; if (g === 'laugh') this.laughs?.(); if (!f.met) { f.met = true; this.met?.(this.list.filter(q => q.met).length, this.list.length); } }
       if (f.busy > 0) { if (near < 9) turn = Math.atan2(who!.x - p.x, who!.z - p.z); }
