@@ -17,7 +17,8 @@ export class Sound {
   private water!: { g: GainNode; p: StereoPannerNode; f: BiquadFilterNode }; private wind!: GainNode; private windF!: BiquadFilterNode; private night!: GainNode; private bird = 2; private step = 0; private noise!: AudioBuffer; private r = new THREE.Vector3();
 
   /** browsers only allow sound after a click */
-  toggle() { if (!this.c) this.make(); this.on = !this.on; this.c!.resume(); this.out.gain.setTargetAtTime(this.on ? 2.2 : 0, this.c!.currentTime, 0.25); return this.on; }
+  toggle() { return this.set(!this.on); }
+  set(on: boolean) { if (on && !this.c) this.make(); this.on = on; if (this.c) { if (on) void this.c.resume().catch(() => {}); this.out.gain.setTargetAtTime(on ? 2.2 : 0, this.c.currentTime, 0.25); } return this.on; }
   private make() {
     const c = this.c = new AudioContext(); revive(c, () => this.on); // telephones only let sound start, or start again, from a touch
     this.out = c.createGain(); this.out.gain.value = 0; const lim = c.createDynamicsCompressor(); this.out.connect(lim).connect(c.destination);
