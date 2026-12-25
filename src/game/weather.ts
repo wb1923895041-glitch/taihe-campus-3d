@@ -75,7 +75,7 @@ export class Weather {
     // the bow stands opposite the sun; by day it is lifted a little, or it would lie below the ground
     const D = 420, r = (deg: number) => Math.tan(deg * Math.PI / 180) * D; this.bow = add(new THREE.RingGeometry(r(39.2), r(43.4), 128, 1).translate(0, 0, -D), { side: THREE.DoubleSide, uniforms: { ...u, k: this.bowK },
       vertexShader: `varying float deg; void main(){ deg = degrees(atan(length(position.xy), ${f1(D)})); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-      fragmentShader: `${LIVE_LIGHT} uniform float k; varying float deg; void main(){ float h = (43.1 - deg) / 3.4; vec3 c = clamp(abs(mod(h * 4.6 + vec3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0); float a = smoothstep(0.0, 0.16, h) * smoothstep(1.0, 0.78, h) * k * hidden(4.0); if (a < 0.004) discard; gl_FragColor = vec4(mix(c, vec3(1.0), 0.18) * a, a * 0.55); }` }, 1);
+      fragmentShader: `${LIVE_LIGHT} uniform float k; varying float deg; void main(){ float h = (43.1 - deg) / 3.4; vec3 c = clamp(abs(mod(clamp((h - 0.16) / 0.78, 0.0, 1.0) * 4.6 + vec3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0); float a = smoothstep(0.0, 0.16, h) * smoothstep(1.0, 0.78, h) * k * hidden(4.0); if (a < 0.004) discard; gl_FragColor = vec4(mix(c, vec3(1.0), 0.18) * a, a * 0.55); }` }, 1);
     live.scene.add(this.group);
   }
 
@@ -102,7 +102,7 @@ export class Weather {
     this.rain.visible = this.splash.visible = this.falls > 0.01;
     if (this.rain.visible) { this.center.value.copy(cam.position); this.shelter(cam.position.x, cam.position.z); if (!still) this.splashes(dt, cam.position); }
     if (!still) this.storm(dt, cam, k.id === 'storm' && !winter, calm);
-    this.bowT = Math.max(0, this.bowT - dt); const bow = Math.min(1, this.bowT / 25) * 0.46 * (1 - Math.min(1, night * 3)) * (sun.y > 0.05 ? 1 : 0); this.bowK.value += (bow - this.bowK.value) * near(dt, 4);
+    this.bowT = Math.max(0, this.bowT - dt); const bow = Math.min(1, this.bowT / 25) * 0.36 * (1 - Math.min(1, night * 3)) * (sun.y > 0.05 ? 1 : 0); this.bowK.value += (bow - this.bowK.value) * near(dt, 4);
     this.bow.visible = this.bowK.value > 0.01; if (this.bow.visible) { const l = Math.hypot(sun.x, sun.z) || 1, y = Math.max(-sun.y, -0.24), h = Math.sqrt(1 - y * y); this.bow.position.copy(cam.position); this.bow.lookAt(cam.position.x + sun.x / l * h, cam.position.y - y, cam.position.z + sun.z / l * h); }
   }
 

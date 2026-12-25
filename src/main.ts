@@ -37,6 +37,7 @@ import { makePlan, type Plan } from './world/plan';
 import { annexes } from './world/annex';
 import { Kit } from './world/kit';
 import { near } from './world/closeup';
+import { still } from './core/ranges';
 import { fill } from './world/pupils';
 import { cores, HULLS } from './world/hulls';
 import { PHONE, lighten, slim } from './core/lite';
@@ -223,9 +224,9 @@ const steps: [string, () => void][] = [
     const O = { ox: OX, oy: OY };
     const plan = [...campusTreePlacements(footprints(), shorePoints(6.5, 2.6), O), ...cityTreePlacements(O), { sp: 'osmanthus' as const, x: 87 - OX, z: 325 - OY, s: 1.3 }, ...SHRUBS.map(([x, y, s]) => ({ sp: 'osmanthus' as const, x: x - OX, z: y - OY, s }))];
     site.pits(plan); trees = new Trees([...plan, ...townGreen]); ghosts = new GhostTrees(plan); ghosts.group.visible = false; trees.update(camera, true, null, true); trees.mirror = (lake.mirror as any).getReflectionCamera(camera);
-    world.add(trees.group, ghosts.group);
+    world.add(still(trees.group), ghosts.group);
   }],
-  ['正在刻画近处的细节…', () => { world.add(near.build()); }],
+  ['正在刻画近处的细节…', () => { world.add(still(near.build())); }],
   ['正在点亮灯火…', () => { setGlow = buildGlowPools(world); }],
   ['正在计算天光与阴影…', () => { applySeason(season); env.setTime(+($('#time') as HTMLInputElement).value); env.resetShadows(); }],
   ['正在映照玻璃与不锈钢…', () => { probes = new Probes(R.renderer, scene, { court: [292 - OX, 5, 303.5 - OY], plaza: [270 - OX, 6, 342 - OY] }); env.followTarget(new THREE.Vector3(300 - OX, 0, 305 - OY), 120); env.onChange.push(() => { probeDue = performance.now() + 350; }); }],

@@ -15,7 +15,7 @@ export function snake(): { x: number; z: number; ry: number }[] {
 
 export const BUILDS: Build[] = [
   { id: 'snake', name: '长龙骨牌', sx: 381, sy: 86, build: (cx, cy, cz, push) => snake().forEach((p, i) => push({ x: cx + p.x, y: cy + 0.72, z: cz + p.z, ry: p.ry, w: 0.74, h: 1.44, d: 0.16, mass: 38, kind: 'domino', color: RAINBOW[Math.floor(i / 3) % 7], metal: 0.06 })) },
-  { id: 'pins', name: '十根木桩', sx: 322, sy: 44, build: (cx, cy, cz, push) => { for (let row = 0; row < 4; row++) for (let i = 0; i <= row; i++) push({ x: cx + (i - row / 2) * 0.95, y: cy + 0.75, z: cz - row * 0.85, ry: 0, w: 0.32, h: 1.5, d: 0.32, mass: 7, kind: 'domino', color: row % 2 ? [0.80, 0.12, 0.10] : [0.82, 0.80, 0.74], metal: 0.06 }); } },
+  { id: 'pins', name: '十根木桩', sx: 322, sy: 44, build: (cx, cy, cz, push) => { for (let row = 0; row < 4; row++) for (let i = 0; i <= row; i++) push({ x: cx + (i - row / 2) * 0.95, y: cy + 0.75, z: cz - row * 0.85, ry: 0, w: 0.32, h: 1.5, d: 0.32, mass: 2.2, kind: 'domino', color: row % 2 ? [0.80, 0.12, 0.10] : [0.82, 0.80, 0.74], metal: 0.06 }); } },
   { id: 'tower', name: '纸箱高塔', sx: 364, sy: 44, build: (cx, cy, cz, push) => { const S = 0.8; for (let f = 0; f < 8; f++) { const n = f < 5 ? 2 : 1; for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) push({ x: cx + (i - (n - 1) / 2) * (S + 0.03), y: cy + S * (f + 0.5) + f * 0.004, z: cz + (j - (n - 1) / 2) * (S + 0.03), ry: n === 1 ? (f % 2) * 0.12 : 0, w: S, h: S, d: S, mass: 8, kind: 'wood', color: f % 2 ? [0.62, 0.45, 0.25] : [0.72, 0.55, 0.33], metal: 0.25 }); } } },
   { id: 'castle', name: '积木城堡', sx: 306, sy: 122, build: (cx, cy, cz, push) => {
     const wall: C3 = [0.66, 0.60, 0.50], top: C3 = [0.70, 0.16, 0.12], B = 0.9, H = 0.55;

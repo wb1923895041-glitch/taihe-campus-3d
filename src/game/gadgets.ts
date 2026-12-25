@@ -171,7 +171,7 @@ export class Gadgets {
       const px = x + vx * t, py = y + vy0 * t - 0.5 * grav * t * t, pz = z + vz * t;
       if (lvl !== null && this.levels.open(px, lvl, pz) === null) break; const fy = this.under(px, py, pz, lvl);
       if (py <= fy + 0.08) { landX = px; landY = fy + 0.06; landZ = pz; landed = true; break; }
-      const sc = 1.15 - i * 0.04;
+      const sc = Math.min(1.1, 0.16 + 0.05 * Math.hypot(px - origin.x, pz - origin.z)); // small near by, or they would hide what is aimed at
       _m.compose(_v.set(px, py, pz), _q, _s.set(sc, sc, sc));
       this.aimDots.setMatrixAt(count++, _m);
     }
