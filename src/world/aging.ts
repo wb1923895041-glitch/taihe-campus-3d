@@ -69,10 +69,13 @@ export const rustySheet: Patch = (sh) => after(sh, `
 /** Flat roofs: strips of black felt that have greyed, seams, ponds that dried out, newer patches. */
 export const oldFelt: Patch = (sh) => after(sh, `
     if (vSnowN.y > 0.5) { vec2 q = vSnowP.xz; float s = q.y, w = fwidth(s), n = agF(q * 0.23), m = agF(q * 0.9 + 4.0), h = snowHash(vec2(floor(s), floor(q.x / 9.0 + 0.37 * floor(s))));
-      diffuseColor.rgb *= (0.62 + 0.62 * n) * (0.96 + 0.08 * h);
-      float po = agF(q * 0.17 + 40.0) + 0.08 * (m - 0.5), pond = smoothstep(0.60, 0.72, po); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.30, 0.285, 0.25) * (0.6 + 0.6 * m), 0.42 * pond);
+      diffuseColor.rgb *= (0.66 + 0.50 * n) * (0.94 + 0.08 * h);
+      float po = agF(q * 0.17 + 40.0) + 0.08 * (m - 0.5), pond = smoothstep(0.60, 0.72, po); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.30, 0.285, 0.25) * (0.6 + 0.6 * m), 0.24 * pond);
       diffuseColor.rgb *= 1.0 + 0.16 * smoothstep(0.03, 0.0, abs(po - 0.61)); /* the rim a puddle leaves */
       diffuseColor.rgb *= 1.0 - 0.16 * (1.0 - smoothstep(0.012, 0.03 + w, abs(fract(s) - 0.5)));
+      /* chalk where water stood along the laps, and scuffs worn through to the pale backing */
+      float lapn = agF(vec2(q.x * 0.55, floor(s + 0.5) * 5.3)), far = clamp(w * 1.6, 0.0, 1.0), chalk = smoothstep(0.50, 0.66, lapn) * (1.0 - smoothstep(0.03, 0.10 + w, abs(fract(s) - 0.5) - 0.05 * agF(q * 3.0))) * (0.5 + 0.5 * snowNoise(q * vec2(6.0, 11.0)));
+      float scuff = smoothstep(0.66, 0.82, agF(q * vec2(0.62, 1.15) + 71.0) + 0.16 * (agF(q * 5.0) - 0.5)) * smoothstep(0.35, 0.7, snowNoise(q * 7.0)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.42, 0.41, 0.385), max(chalk * 0.17 * (1.0 - 0.5 * far), scuff * 0.24));
       vec2 pc = floor(q / vec2(3.1, 2.3)); if (snowHash(pc + 5.0) > 0.93) { vec2 f = abs(fract(q / vec2(3.1, 2.3)) - 0.5); if (max(f.x, f.y) < 0.34) diffuseColor.rgb = mix(diffuseColor.rgb, snowHash(pc) > 0.5 ? vec3(0.055) : vec3(0.36, 0.37, 0.38), 0.75); }
     }`);
 /** Hand-made tiles that have lost their glaze: washed-out red, soot down the slope, grey lichen. */
@@ -99,7 +102,7 @@ export const agedGlaze: Patch = (sh) => after(sh, `
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(l), 0.10 + 0.22 * n); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.060, 0.062, 0.050), 0.55 * smoothstep(0.50, 0.80, n * 0.6 + fine * 0.4));
       diffuseColor.rgb *= 0.84 + 0.26 * agF(vec2(ac * 2.0, down * 0.35)); }`);
 /** The school's old yards and lanes: concrete cast in place, big bays with tarred joints, cracks, mended bays, damp stains, dust. */
-export const castYard: Patch = (sh) => {
+const yard = (more: string): Patch => (sh) => {
   after(sh, `
     if (vSnowN.y > 0.5) { vec2 q = vSnowP.xz, b = q / vec2(6.2, 4.9); b.x += 0.31 * floor(b.y); vec2 e = 0.5 - abs(fract(b) - 0.5); e *= vec2(6.2, 4.9); float h = snowHash(floor(b)), h2 = snowHash(floor(b) + 19.0), px = max(fwidth(q.x), fwidth(q.y));
       float big = agF(q * 0.09), mid = agF(q * 0.42 + 6.0), fine = agF(q * 3.1);
@@ -109,7 +112,13 @@ export const castYard: Patch = (sh) => {
       float cr = abs(agF(q * 0.21 + (vec2(snowNoise(q * 1.7), snowNoise(q * 1.7 + 8.0)) - 0.5) * 0.10 + h * 40.0) - 0.5), crack = (1.0 - smoothstep(0.0008, 0.0022 + px * 0.10, cr)) * smoothstep(0.45, 0.62, snowNoise(q * 0.12 + 27.0)) * min(1.0, 0.04 / max(px, 0.02)); diffuseColor.rgb *= 1.0 - 0.6 * crack;
       float st = agF(q * vec2(0.20, 0.34) + 61.0) + 0.10 * (fine - 0.5), stain = smoothstep(0.69, 0.71, st); diffuseColor.rgb *= 1.0 - 0.34 * stain * (0.7 + 0.3 * mid);
       diffuseColor.rgb *= 1.0 - 0.14 * smoothstep(0.55, 0.75, agF(q * 0.7 + 90.0));
+      ${more}
     }`);
 };
+export const castYard = yard('');
+/** The lane by 花戏楼: the strip over the drain was cast later, paler and straighter than the rest; wet runs come out from the wall side. */
+export const castLane = yard(/* glsl */ `
+      { float off = abs(q.y + 66.9 + 0.10 * (snowNoise(vec2(q.x * 1.9, 1.0)) - 0.5)), band = 1.0 - smoothstep(0.62, 0.66 + px, off); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.60, 0.585, 0.54) * (0.86 + 0.22 * agF(q * vec2(0.5, 2.0))), 0.42 * band);
+        float wet = smoothstep(0.60, 0.63, agF(vec2(q.x * 0.24, q.y * 0.5) + 13.0) + 0.12 * smoothstep(-68.0, -64.0, q.y)); diffuseColor.rgb *= 1.0 - 0.30 * wet; }`);
 /** Cement, stone trims: blotches and dark runs, no storeys known. */
 export const plainWear = wallWear(3.6);

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { Batch, mat4 } from '../core/batch';
 import { pavers, patch, laidSlabs, weatherFloor } from './teachmats';
-import { castYard } from './aging';
+import { castYard, castLane } from './aging';
 import { std, globalUniforms } from '../core/materials';
 import { T } from '../core/textures';
 import { CAMPUS_POLY, OX, OY, wx, wz } from './layout';
@@ -147,7 +147,7 @@ export function buildSite(root: THREE.Group, season: () => string) {
   flat(b, toShape([[202, 326], [272, 326], [330, 326], [372, 327.5], [340, 332], [308, 347], [359, 354], [355, 366], [292, 360], [214, 352], [202, 352]]), cast, 0.045, 4); // 集会广场
   flat(b, toShape([[202, 340], [226, 340], [222, 424], [202, 421]]), cast, 0.04, 4);             // N–S road west of the new block
   flat(b, toShape([[152, 260], [222, 260], [222, 271], [152, 271.5]]), cast, 0.05, 4);           // 综合楼 forecourt
-  flat(b, toShape([[221, 256.5], [372, 256.5], [372, 267], [221, 270]]), cast, 0.05, 4);         // north lane
+  flat(b, toShape([[221, 256.5], [372, 256.5], [372, 267], [221, 270]]), patch(std({ map: T.concrete().map, normalMap: T.concrete().normal, color: 0xc6bfb1, roughness: 0.9 }), 'lane', castLane), 0.05, 4);         // north lane
   flat(b, toShape([[219, 270], [223.5, 270], [223.5, 327], [219, 327]]), paveGrey, 0.05, 2.4);         // walk west of 科技楼
   flat(b, toShape([[226, 353], [358, 362], [349, 434], [222.5, 423]]), cast, 0.05, 4);            // around the new block
   flat(b, toShape([[330, 268], [395, 268], [394, 325], [364, 346], [330, 350]]), cast, 0, 4);              // open ground between the teaching block and the east street
