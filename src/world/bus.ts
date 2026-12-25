@@ -48,7 +48,7 @@ export function busGeometry(c: CarSpec, level: 0 | 1 | 2) {
   const n = hero ? 14 : 8, thin = hero ? 8 : 5;
   // mirrors hanging in front of the corners
   for (const sd of [1, -1]) {
-    out.push(tag(rod([[sd * 0.90, 2.44, HL - 0.36], [sd * 1.10, 2.42, HL - 0.10], [sd * 1.24, 2.30, HL + 0.02], [sd * 1.26, 2.08, HL + 0.03]], 0.017, thin, hero ? 16 : 8), PART.black));
+    out.push(tag(rod([[sd * 1.045, 2.44, HL - 0.52], [sd * 1.10, 2.42, HL - 0.10], [sd * 1.24, 2.30, HL + 0.02], [sd * 1.26, 2.08, HL + 0.03]], 0.017, thin, hero ? 16 : 8), PART.black));
     out.push(tag(loft([{ x: sd * 1.26, y: mirrorY + 0.02, z: HL - 0.015, w: 0.098, h: 0.225, e: 4 }, { x: sd * 1.26, y: mirrorY + 0.02, z: HL + 0.035, w: 0.094, h: 0.215, e: 3.6 }, { x: sd * 1.26, y: mirrorY + 0.03, z: HL + 0.075, w: 0.066, h: 0.165, e: 3 }], n, 1, 0.012), PART.mirror));
   }
   // cooling unit and hatches on the roof
