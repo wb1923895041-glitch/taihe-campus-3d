@@ -3,20 +3,13 @@ import ASPHALT_JPG from '../assets/asphalt.jpg?inline';
 import ROOMS_JPG from '../assets/window_rooms.jpg?inline';
 import * as THREE from 'three';
 import { paintInto } from './pixels';
+import { seed, rand, rr } from './random';
 
 /* ------------------------------------------------------------------ */
 /* Procedural texture kit: everything is painted on canvases at load. */
 /* ------------------------------------------------------------------ */
 
-let rngState = 1234567;
-export function seed(s: number) { rngState = s >>> 0 || 1; }
-export function rand() {
-  rngState ^= rngState << 13; rngState >>>= 0;
-  rngState ^= rngState >> 17;
-  rngState ^= rngState << 5; rngState >>>= 0;
-  return rngState / 4294967296;
-}
-export const rr = (a: number, b: number) => a + (b - a) * rand();
+export { seed, rand, rr };
 export const pick = <T,>(arr: T[]) => arr[Math.floor(rand() * arr.length)];
 
 export function canvas(w: number, h = w) {
@@ -92,6 +85,9 @@ export function heightToNormal(src: HTMLCanvasElement, strength = 2) {
   const w = src.width, h = src.height, { c } = canvas(w, h);
   paintInto([c], 'normal', src.getContext('2d')!.getImageData(0, 0, w, h).data, w, h, strength); return c;
 }
+
+/** A colour as a `brightness()` filter would leave it. The filter itself gives every leaf a picture of its own: a second and a half for the trees. */
+const lit = (hex: string, k: number) => { const b = +k.toFixed(2), n = parseInt(hex.slice(1), 16); return `rgb(${[n >> 16, n >> 8 & 255, n & 255].map(v => Math.min(255, Math.round(v * b))).join()})`; };
 
 const cache = new Map<string, any>();
 function memo<T>(key: string, fn: () => T): T {
@@ -342,16 +338,13 @@ export const T = {
       const x = S / 2 + Math.cos(a) * r, y = S / 2 + Math.sin(a) * r;
       const shade = 0.55 + 0.45 * (1 - r / (S * 0.5)) * rr(0.6, 1.1);
       g.save(); g.translate(x, y); g.rotate(rand() * Math.PI * 2);
-      const col = pick(palette);
-      g.fillStyle = col; g.globalAlpha = 1;
-      g.filter = `brightness(${shade.toFixed(2)})`;
+      g.fillStyle = lit(pick(palette), shade); g.globalAlpha = 1;
       if (shape === 'needle') { g.fillRect(-0.7, -7, 1.4, 14); }
       else if (shape === 'fan') { g.beginPath(); g.moveTo(0, 0); g.arc(0, 0, 9, -0.9, 0.9); g.closePath(); g.fill(); }
       else if (shape === 'small') { g.beginPath(); g.ellipse(0, 0, 3.2, 1.8, 0, 0, Math.PI * 2); g.fill(); }
       else { g.beginPath(); g.ellipse(0, 0, 8, 3.6, 0, 0, Math.PI * 2); g.fill(); g.strokeStyle = 'rgba(0,0,0,0.25)'; g.lineWidth = 0.6; g.beginPath(); g.moveTo(-7, 0); g.lineTo(7, 0); g.stroke(); }
       g.restore();
     }
-    g.filter = 'none';
     return { map: toTex(c, { wrap: false }) };
   }),
 
@@ -406,13 +399,11 @@ export const T = {
         if (rand() > dens) continue;
         const side = rand() < 0.5 ? -1 : 1;
         g.save(); g.translate(x, y); g.rotate(side * rr(0.15, 0.5));
-        g.fillStyle = pick(cols);
-        g.filter = `brightness(${rr(0.75, 1.15).toFixed(2)})`;
+        g.fillStyle = lit(pick(cols), rr(0.75, 1.15));
         g.beginPath(); g.ellipse(side * 3.2, 0, 4.2, 1.3, 0, 0, Math.PI * 2); g.fill();
         g.restore();
       }
     }
-    g.filter = 'none';
     return { map: toTex(c, { wrap: false }) };
   }),
 

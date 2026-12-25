@@ -126,6 +126,7 @@ export class CampusPhone {
   private shots: Shot[] = []; private shot = 0; private urls: string[] = []; private sure = false; private noteT = 0;
 
   constructor(private host: PhoneHost) {
+    host.album.added = () => { this.shot = 0; if (this.open && this.tab === 'album') void this.load(); };
     const t = document.createElement('template');
     t.innerHTML = `<div id="g-phone" role="dialog" aria-label="校园终端" hidden><div class="ph-plate">
       <nav class="ph-rail"><h2>校园终端</h2>${TABS.map(([id, name, icon], i) => `<button type="button" data-tab="${id}">${ICON[icon]}<span>${name}</span><kbd>${i + 1}</kbd></button>`).join('')}<p class="ph-now"></p></nav>
