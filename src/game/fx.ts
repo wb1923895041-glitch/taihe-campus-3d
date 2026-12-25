@@ -56,11 +56,12 @@ export class Noises {
   }
   private wake() { void this.c?.resume().catch(() => {}); }
   /** kind: null on foot; push 0–1 */
+  slow = 1;
   drive(kind: 'car' | 'bike' | null, speed: number, push: number, sport = false, bus = false) {
     const c = this.c; if (!c) return; const t = c.currentTime, set = (p: AudioParam, v: number) => p.setTargetAtTime(this.on ? v : 0, t, 0.08), s = Math.abs(speed);
     const pitch = sport ? 1.32 : bus ? 0.68 : 1;
-    const f = kind === 'car' ? (46 + (s % 7.5) * 9 + s * 2.2 + push * 10) * pitch : 150 + s * 62;
-    this.hum.frequency.setTargetAtTime(f, t, 0.07); this.hum2.frequency.setTargetAtTime(f * (kind === 'car' ? (sport ? 1.5 : 0.5) : 2.01), t, 0.07);
+    let f = kind === 'car' ? (46 + (s % 7.5) * 9 + s * 2.2 + push * 10) * pitch : 150 + s * 62;
+    f *= 0.5 + 0.5 * this.slow; /* slow motion lowers the pitch */ this.hum.frequency.setTargetAtTime(f, t, 0.07); this.hum2.frequency.setTargetAtTime(f * (kind === 'car' ? (sport ? 1.5 : 0.5) : 2.01), t, 0.07);
     this.humF.frequency.setTargetAtTime(kind === 'car' ? (210 + push * 420 + s * 14) * (sport ? 1.3 : 1) : 900, t, 0.1);
     set(this.humG.gain, kind === 'car' ? 0.16 + push * 0.12 : kind === 'bike' ? Math.min(0.035, s * 0.006) + push * 0.012 : 0); set(this.road.gain, kind ? Math.min(0.9, s * 0.05) : 0);
   }
@@ -142,6 +143,10 @@ export class Noises {
     this.note(440, 0, 0.08, 0.12, 'square'); this.note(587, 0.07, 0.08, 0.12, 'square');
     this.note(880, 0.16, 0.24, 0.13, 'triangle'); this.note(1175, 0.24, 0.32, 0.14, 'triangle');
   }
+  /** somebody is close behind: a soft double thump, higher the closer he is */
+  heart(k: number) { this.note(58 + 14 * k, 0, 0.12, 0.2 + 0.2 * k, 'sine'); this.note(50 + 12 * k, 0.17, 0.14, 0.14 + 0.16 * k, 'sine'); }
+  /** crumpled paper thrown a few metres */
+  paper() { for (let i = 0; i < 5; i++) this.note(1700 + Math.random() * 2600, i * 0.03, 0.035, 0.03, 'square'); }
   /** patrol alert whistle (gentle two-tone) */
   whistle() { this.note(2150, 0, 0.14, 0.08, 'sine'); this.note(2480, 0.16, 0.18, 0.08, 'sine'); }
   /** escalating combo chime (mult 1..5) */
