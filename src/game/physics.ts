@@ -23,6 +23,7 @@ const meets = (is: number, what: number) => ((is << 16) | what) >>> 0;
 export const GROUP = {
   floor: meets(IS.floor, 0xffff), wall: meets(IS.wall, 0xffff), shore: meets(IS.shore, 0xffff), span: meets(IS.span, 0xffff),
   car: meets(IS.car, IS.floor | IS.wall | IS.shore | IS.span | IS.car | IS.bike | IS.toy | IS.junk), bike: meets(IS.bike, IS.floor | IS.wall | IS.shore | IS.car | IS.bike | IS.toy | IS.junk),
+  /** a car somebody drives: its plain box, and the outline that only loose pieces meet */ shell: meets(IS.car, IS.floor | IS.wall | IS.shore | IS.span | IS.car | IS.bike | IS.toy), skin: meets(IS.car, IS.junk),
   toy: meets(IS.toy, 0xffff & ~(IS.shore | IS.span)), person: meets(IS.person, IS.toy), hero: meets(IS.hero, IS.toy), wheel: meets(IS.car, IS.floor),
   /** pieces of what was knocked down (wreck.ts): never touch anybody */ junk: meets(IS.junk, IS.floor | IS.wall | IS.car | IS.bike | IS.toy | IS.junk), /** the same, run over: rolls under the car without lifting it */ under: meets(IS.junk, IS.floor | IS.wall | IS.junk), /** and what still stands */ post: meets(IS.wall, IS.car | IS.bike | IS.toy | IS.junk),
 };
@@ -212,7 +213,7 @@ export class Physics {
         const v = o.v; if (!v.lane) continue; const dx = v.pos.x - p.x, dz = v.pos.z - p.z, c = carSpec(v.kind), H = c.L / 2, W = c.W / 2; if (dx * dx + dz * dz > (half + H + 2) ** 2 || p.y > v.pos.y + 2.4) continue; const bx = Math.sin(v.yaw), bz = Math.cos(v.yaw), rx = u.x - bx * v.v, rz = u.z - bz * v.v, d = Math.hypot(dx, dz) || 1, on = (rx * dx + rz * dz) / d; if (on < 1.8) continue;
         const reach = 0.06 + Math.hypot(rx, rz) * h * 1.5, co = Math.abs(ax * bx + az * bz), si = Math.abs(ax * bz - az * bx); // two boxes on the plane: apart along any of their four axes?
         if (Math.abs(dx * ax + dz * az) > half + H * co + W * si + reach || Math.abs(dx * az - dz * ax) > wide + H * si + W * co + reach || Math.abs(dx * bx + dz * bz) > H + half * co + wide * si + reach || Math.abs(dx * bz - dz * bx) > W + half * si + wide * co + reach) continue;
-        this.world.removeRigidBody(o.body); this.flow.delete(v); this.traffic.knock(v); const s = this.stand(v); s.body.setLinvel({ x: bx * v.v, y: 0, z: bz * v.v }, true); this.speeds.set(v, { x: bx * v.v, z: bz * v.v }); this.knocked = Math.max(this.knocked, on);
+        this.world.removeRigidBody(o.body); this.flow.delete(v); this.traffic.knock(v); const s = this.stand(v); s.body.setLinvel({ x: bx * v.v, y: 0, z: bz * v.v }, true); this.speeds.set(v, { x: bx * v.v, z: bz * v.v }); v.v = 0; this.knocked = Math.max(this.knocked, on);
       }
     };
     if (this.driven && this.own) { const car = isCar(this.own.kind), c = carSpec(this.own.kind); if (car) hit(this.driven, c.L / 2, c.W / 2); } for (const l of [...this.loose.values()]) if (isCar(l.v.kind) && !l.body.isSleeping()) hit(l.body, l.v.half, carSpec(l.v.kind).W / 2);
