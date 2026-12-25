@@ -149,7 +149,7 @@ export class Walker {
     addEventListener('keydown', e => { if (this.active) { this.keys.add(e.code); if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault(); } });
     addEventListener('keyup', e => this.keys.delete(e.code));
     addEventListener('blur', () => this.keys.clear());
-    dom.addEventListener('click', e => { if (this.active && (e as PointerEvent).pointerType !== 'touch' && document.pointerLockElement !== dom) dom.requestPointerLock?.(); });
+    dom.addEventListener('click', e => { if (this.active && (e as PointerEvent).pointerType !== 'touch' && document.pointerLockElement !== dom) void (dom.requestPointerLock?.() as unknown as Promise<void> | undefined)?.catch?.(() => {}); });
     document.addEventListener('pointerlockchange', () => this.onLockChange(document.pointerLockElement === dom));
     dom.addEventListener('pointerdown', e => {
       if (!this.active) return; if (e.pointerType !== 'touch') { this.dragging = true; return; }

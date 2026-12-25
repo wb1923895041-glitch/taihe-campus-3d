@@ -91,7 +91,7 @@ scene.add(world);
 const walker = new Walker(camera, R.renderer.domElement);
 type Mode = 'orbit' | 'walk';
 let mode: Mode = 'orbit';
-let campusGrid: Grid | null = null, levels: Levels | null = null, furnished = false, enter: Enter | null = null, kit: Kit | null = null, plans: Plan[] | null = null;
+let campusGrid: Grid | null = null, levels: Levels | null = null, furnished = false, enter: Enter | null = null, kit: Kit | null = null, plans: Plan[] | null = null, roomsFailed = false;
 /** the inside of every building on paper: known long before the rooms themselves arrive */
 const housePlans = () => { if (!plans) { plans = HULLS.map(h => makePlan(h)); annexes(plans); } return plans; }, findCell: Enter['find'] = (id, kind, f = 0) => housePlans().find(p => p.hull.id === id)?.floors[f]?.find(c => c.kind === kind);
 let busy = false, shutAt = -9;
@@ -124,7 +124,8 @@ function walkLevels() {
 async function startWalk(at?: Cell) {
   if (busy || mode !== 'orbit' && !at) return;
   busy = true; setTour(false); flight = null; dodge.set(0, 0, 0);
-  await fade(true, levels ? '' : '正在打开各栋楼的门…'); while (at && !enter) { $('#fade-msg').textContent = `正在布置教室… ${Math.floor(arrived(...ROOM_FILES) * 100)}%`; await nextFrame(); }
+  await fade(true, levels ? '' : '正在打开各栋楼的门…'); while (at && !enter && !roomsFailed) { $('#fade-msg').textContent = `正在布置教室… ${Math.floor(arrived(...ROOM_FILES) * 100)}%`; await nextFrame(); }
+  if (at && !enter) { busy = false; await fade(false); return; }
   await nextFrame();
   walkLevels();
   const t = controls.target.clone(), d = t.clone().sub(camera.position);
@@ -165,9 +166,9 @@ async function startPlay() {
   busy = true; setTour(false); flight = null; dodge.set(0, 0, 0); await fade(true, '正在进入校园…'); await nextFrame();
   const engine = play ? null : await engineWithin(2000);
   walkLevels(); if (mode === 'walk') walker.stop(); setMode('walk');
-  play ??= new Play({ camera, dom: R.renderer.domElement, live: R.live, people, traffic: traffic!, levels: levels!, grid: ground(), roofs, enter: { find: findCell, coming: () => enter ? null : arrived(...ROOM_FILES) }, hour: () => env.hour, setTime: h => { timeAnim = null; setTime(h); }, season: s => { applySeason(s); env.setTime(env.hour); }, leave: stopPlay, engine, scene: world, changed: () => { env.redrawShadows(); R.settle.still = 0; }, look: p => { if (p) R.setPlay(p); return R.play; } });
+  play ??= new Play({ camera, dom: R.renderer.domElement, live: R.live, people, traffic: traffic!, levels: levels!, grid: ground(), roofs, enter: { find: findCell, coming: () => enter ? null : arrived(...ROOM_FILES) }, hour: () => env.hour, setTime: h => { timeAnim = null; setTime(h); }, getSeason: () => season, season: s => { applySeason(s); env.setTime(env.hour); }, sound: on => { if (on !== undefined) $('#sound').classList.toggle('on', sound.set(on)); return sound.on; }, leave: stopPlay, engine, scene: world, changed: () => { env.redrawShadows(); R.settle.still = 0; }, look: p => { if (p) R.setPlay(p); return R.play; } });
   if (PHONE) setTimeout(() => lighten(world), 2500); R.setBrisk(true); reflection.every = 3; if (enter) enter.rest = 5;
-  naiwa.met = (n, all) => play!.meet(n, all); naiwa.laughs = () => { if (play!.on) play!.noise.giggle(); }; play.start(); warmRooms(); camera.updateMatrixWorld(); enter?.update(camera, true); if (!sound.on) $('#sound').classList.toggle('on', sound.toggle()); busy = false; await fade(false);
+  naiwa.met = (n, all) => play!.meet(n, all); naiwa.laughs = () => { if (play!.on) play!.noise.giggle(); }; play.start(); warmRooms(); camera.updateMatrixWorld(); enter?.update(camera, true); if (play.noise.on && !sound.on) $('#sound').classList.toggle('on', sound.set(true)); busy = false; await fade(false);
 }
 function stopPlay() {
   if (!play?.on) return; const p = play.pos.clone(); play.stop(); R.setBrisk(false); reflection.every = 1; if (enter) enter.rest = 1; setMode('orbit'); camera.fov = 42; camera.near = 0.5; camera.updateProjectionMatrix(); controls.target.set(p.x, 0, p.z); camera.position.set(p.x + 40, 70, p.z + 80); controls.update();
@@ -248,7 +249,9 @@ async function build() {
   await people.load(R.live).then(() => { slim(people.group); open = populate(people, world); return warm(R, people.group, false); }).catch(e => console.warn('people not available', e)); took('people'); await light; took('light'); await engineWithin(10_000); took('physics'); seen();
   if (people.ready) { b.disabled = false; b.textContent = '开始游戏'; if (location.hash === '#play') void startPlay(); } else b.remove();
   // the game can begin; the insides of the buildings and the rest of the pictures follow
-  await pause(200); await loadRooms().catch(e => console.warn('rooms not available', e)); took('rooms'); if (FROGS && open) await naiwa.load(R.live, people, open).catch(e => console.warn('naiwa not available', e));
+  await pause(200); await loadRooms().catch(e => { roomsFailed = true; console.warn('rooms not available', e); }); took('rooms');
+  const eb = $('#enter') as HTMLButtonElement; if (enter) eb.disabled = false; else eb.remove();
+  if (FROGS && open) await naiwa.load(R.live, people, open).catch(e => console.warn('naiwa not available', e));
 }
 async function loadRooms() {
   await file(...ROOM_FILES); // all of them or none: a room without its light would stay like that
@@ -365,7 +368,7 @@ for (const p of POIS) {
   spots.appendChild(b);
 }
 const timeInput = $('#time') as HTMLInputElement;
-const fmt = (h: number) => `${Math.floor(h).toString().padStart(2, '0')}:${Math.round((h % 1) * 60).toString().padStart(2, '0')}`;
+const fmt = (h: number) => { const m = Math.round(h * 60); return `${Math.floor(m / 60).toString().padStart(2, '0')}:${(m % 60).toString().padStart(2, '0')}`; };
 let timeAnim: { from: number; to: number; t: number } | null = null;
 timeInput.oninput = () => { timeAnim = null; setTime(+timeInput.value); };
 function setTime(h: number) {
@@ -392,7 +395,12 @@ const qBtn = $('#quality');
 const qLabel = () => { qBtn.textContent = R.quality === 'high' ? '画质：极致' : '画质：流畅'; };
 qLabel();
 qBtn.onclick = () => { R.quality = R.quality === 'high' ? 'medium' : 'high'; R.applyQuality(); qLabel(); };
-if (!document.documentElement.requestFullscreen) $('#fs').remove(); else $('#fs').onclick = () => { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen(); };
+const fsBtn = $('#fs');
+if (!document.documentElement.requestFullscreen) fsBtn.remove();
+else {
+  fsBtn.onclick = () => { void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {}); };
+  document.addEventListener('fullscreenchange', () => fsBtn.classList.toggle('on', !!document.fullscreenElement));
+}
 $('#shot').onclick = () => {
   R.render(0);
   const a = document.createElement('a');
@@ -433,6 +441,8 @@ for (const t of tags) { t.el.style.left = '0'; t.el.style.top = '0'; }
 addEventListener('resize', () => R.resize(app.clientWidth, app.clientHeight));
 addEventListener('keydown', e => {
   if (mode !== 'orbit') return;
+  const tag = (e.target as HTMLElement | null)?.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (tag === 'BUTTON' && e.key === ' ')) return;
   if (e.key === ' ') { setTour(!touring); e.preventDefault(); }
   const n = parseInt(e.key); if (n >= 1 && n <= POIS.length) { setTour(false); flyTo(POIS[n - 1]); }
 });

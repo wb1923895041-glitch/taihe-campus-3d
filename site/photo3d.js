@@ -25,11 +25,11 @@
   window.photo3d = (host, id, after) => {
     const cv = document.createElement('canvas'); cv.className = 'photo3d'; cv.setAttribute('aria-hidden', 'true');
     after ? after.after(cv) : host.append(cv);
-    let dead = false, seen = false, raf = 0; const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let dead = false, seen = false, raf = 0, gl = null, io = null; const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
     const want = { x: 0, y: 0, z: still ? 0 : 0.3 }, now = { x: 0, y: 0, z: 0 }; let touched = -1e9;
     (async () => {
       const src = await script(id), [photo, depth] = await Promise.all([image(src.photo), image(src.depth)]); if (dead) return;
-      const gl = cv.getContext('webgl', { antialias: false, alpha: false }); if (!gl) return cv.remove();
+      gl = cv.getContext('webgl', { antialias: false, alpha: false }); if (!gl) return cv.remove();
       const pr = gl.createProgram();
       for (const [t, c] of [[gl.VERTEX_SHADER, 'attribute vec2 q; varying vec2 v; void main(){ v = q; gl_Position = vec4(q, 0.0, 1.0); }'], [gl.FRAGMENT_SHADER, FS]]) { const s = gl.createShader(t); gl.shaderSource(s, c); gl.compileShader(s); gl.attachShader(pr, s); }
       gl.linkProgram(pr); if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) { console.error(gl.getProgramInfoLog(pr)); return cv.remove(); }
@@ -47,10 +47,11 @@
         const q = w / h / (16 / 9); gl.uniform2f(cover, Math.min(1, q), Math.min(1, 1 / q)); gl.uniform3f(cam, now.x, now.y, now.z); gl.drawArrays(gl.TRIANGLES, 0, 3);
         cv.classList.add('ready'); raf = requestAnimationFrame(frame);
       };
-      new IntersectionObserver(e => { seen = e[e.length - 1].isIntersecting; if (seen && !raf) { last = performance.now(); raf = requestAnimationFrame(frame); } }).observe(cv);
+      io = new IntersectionObserver(e => { seen = e[e.length - 1].isIntersecting; if (seen && !raf && !dead) { last = performance.now(); raf = requestAnimationFrame(frame); } });
+      io.observe(cv);
     })().catch(() => cv.remove());
     const move = e => { if (still) return; const r = host.getBoundingClientRect(); touched = performance.now(); want.x = ((e.clientX - r.left) / r.width - 0.5) * 0.7; want.y = (0.5 - (e.clientY - r.top) / r.height) * 0.26; };
     host.addEventListener('pointermove', move);
-    return { stop() { dead = true; host.removeEventListener('pointermove', move); cv.remove(); }, set(x, y, z) { touched = 1e12; Object.assign(want, { x, y, z }); Object.assign(now, { x, y, z }); } };
+    return { stop() { dead = true; if (raf) cancelAnimationFrame(raf); io?.disconnect(); host.removeEventListener('pointermove', move); gl?.getExtension('WEBGL_lose_context')?.loseContext(); gl = null; cv.remove(); }, set(x, y, z) { touched = 1e12; Object.assign(want, { x, y, z }); Object.assign(now, { x, y, z }); } };
   };
 })();
