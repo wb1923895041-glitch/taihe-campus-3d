@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { std } from '../core/materials';
 import { T, seed, rand, rr, canvas, toTex } from '../core/textures';
-import { NEIGHBOUR_TREES, YARD_TREES } from './layout';
+import { NEIGHBOUR_TREES, YARD_TREES, WEST_TREES } from './layout';
 
 /* Procedural trees (branching skeleton + leaf-cluster cards with crown normals). */
 
@@ -330,7 +330,8 @@ export function campusTreePlacements(avoid: Rect[], shore: { x: number; y: numbe
     for (let i = 0; i < n; i++) add(sps[i % sps.length], rr(x0, x1), rr(y0, y1));
   };
   // willows ring the lake
-  shore.forEach((p, i) => { if (i % 5 !== 2) addW('willow', p.x, p.y, rr(0.9, 1.2)); });
+  // (drone film 2025: along the west and south banks they are young and hang only some 7 m high, those by the park stand closer and reach 10 m)
+  shore.forEach((p, i) => { const x = p.x + O.ox, y = p.y + O.oy, north = x >= 112 && y < 305; if (i % 5 !== 2) { const s = rr(0.9, 1.2); addW('willow', p.x, p.y, s * (north ? 0.76 : x > 146 ? 0.65 : 0.52)); } else if (north || x < 112) addW('willow', p.x, p.y, north ? 0.74 : 0.5); });
   // park between 综合楼 and the fountain: dense camphor canopy with cedars, palms and osmanthus
   scatter(['camphor', 'camphor', 'cedar', 'osmanthus'], 150, 274, 199, 290, 34);
   scatter(['camphor', 'cedar', 'osmanthus', 'palm'], 160, 288, 194, 308, 18);
@@ -338,7 +339,8 @@ export function campusTreePlacements(avoid: Rect[], shore: { x: number; y: numbe
   // garden between the west drive and the lake: cedars, cloud pines, osmanthus; palms round the flower bed
   for (let k = 0; k < 5; k++) add('palm', 97 + k * 3.4, 318 - Math.abs(k - 2) * 1.5, rr(0.85, 1.05));
   scatter(['pine', 'osmanthus', 'cedar', 'camphor', 'pine'], 96, 288, 112, 316, 14);
-  scatter(['cedar', 'osmanthus', 'pine', 'camphor'], 96, 328, 112, 362, 16);
+  { const n = P.length; scatter(['cedar', 'osmanthus', 'pine', 'camphor'], 96, 328, 112, 362, 16); P.length = n; } // drawn and thrown away, so that everything planted after it stays where it was
+  for (const [sp, x, y, s] of WEST_TREES) P.push({ sp, x: x - O.ox, z: y - O.oy, s });
   // knoll between the bridge, the fountain and the plaza
   scatter(['camphor', 'cedar', 'osmanthus', 'ginkgo'], 168, 318, 202, 337, 18);
   // field east of the lake, strip beside 科技楼

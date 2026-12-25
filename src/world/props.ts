@@ -1,21 +1,22 @@
 import * as THREE from 'three';
 import { Batch, mat4 } from '../core/batch';
 import { std, phys, withNightEmissive } from '../core/materials';
-import { letters } from './lettering';
 import { T, textTexture, seed, rand, rr, pick } from '../core/textures';
 import { bmats } from './buildings';
 import { Hedges } from './hedge';
-import { GATE_BED, wx, wz } from './layout';
+import { GATE_BED, WEST_BALLS, WEST_LAWN, WEST_TRIANGLE, wx, wz } from './layout';
 import { shorePoints } from './lake';
 import { buildFountain } from './fountain';
-import { GARDEN_LAMP_Y, bench, bins, foldGate, gardenPost, pictured, raised, rebuiltAt, streetMast } from './fittings';
+import { GARDEN_LAMP_Y, bench, bins, gardenPost, pictured, raised, rebuiltAt, streetMast } from './fittings';
 import { doorLights, gully, manhole, near, nm, wallCamera } from './closeup';
 import { waterUniforms } from '../core/water';
 import { setLamps } from '../core/lamplight';
 import { limb } from './timber';
 
-/* Fountain, garden furniture, sculptures, topiary, lamps, traffic and the new west gate. */
+/* Fountain, garden furniture, sculptures, topiary, lamps. The west gate is in westgate.ts. */
 
+/** hedges just inside a line of points (inside lies to the left of the way), `d` metres off it */
+const along = (pts: [number, number][], d: number): [number, number, number, number][] => pts.slice(1).map((c, i) => { const a = pts[i], l = Math.hypot(c[0] - a[0], c[1] - a[1]), ux = (c[0] - a[0]) / l, uy = (c[1] - a[1]) / l; return [a[0] + uy * d + ux * d * 0.6, a[1] - ux * d + uy * d * 0.6, c[0] + uy * d - ux * d * 0.6, c[1] - ux * d - uy * d * 0.6]; });
 const glowSpots: { x: number; y: number; z: number; r: number; kind: 0 | 1 }[] = [];
 
 type MS = ReturnType<typeof bmats>;
@@ -55,6 +56,9 @@ export function buildProps(root: THREE.Group) {
   for (const [sx, sy, r, sc] of [[164, 292, 0.6, 1], [170, 294, -0.4, 0.62], [156.3, 290.8, -0.94, 0.8]]) { deer(b, wx(sx), wz(sy), r, sc, deerMat, sc === 1 ? 'tall' : sc < 0.7 ? 'young' : 'grazing'); rebuiltAt(wx(sx), wz(sy), 2.6, 2.6, 2.5); }
   const balls: [number, number, number][] = [];
   { const n = 34, r = 5.35; for (let i = 0; i < n; i++) { const a = i / n * Math.PI * 2; hedge.box(wx(87) + Math.cos(a) * r, wz(325) + Math.sin(a) * r, 0.85, 0.62, 2 * r * Math.tan(Math.PI / n) + 0.1, -a, 0.16); } } // clipped ring round the bed inside the west gate (drone film 2025)
+  // in it one big shrub clipped into tiers, low and broad like a bun
+  for (const [y, r, n, s] of [[0.95, 1.5, 8, 0.78], [1.75, 1.42, 8, 0.74], [2.5, 1.12, 7, 0.68], [3.2, 0.72, 5, 0.62], [3.8, 0, 1, 0.72]] as const) for (let i = 0; i < n; i++) { const a = i / n * 6.2832 + y; hedge.ball(wx(87) + Math.cos(a) * r, y, wz(325) + Math.sin(a) * r, s); }
+  b.add(new THREE.CylinderGeometry(0.16, 0.22, 3, 10), std({ color: 0x4d4034, roughness: 1 }), mat4(wx(87), 1.5, wz(325)));
   for (let i = 0; i < 30; i++) balls.push([rr(97, 111), rr(292, 356), rr(0.4, 0.8)]);
   for (let i = 0; i < 26; i++) balls.push([rr(152, 196), rr(278, 294), rr(0.4, 0.8)]);
   for (let i = 0; i < 10; i++) balls.push([rr(176, 200), rr(320, 336), rr(0.4, 0.75)]);
@@ -62,11 +66,12 @@ export function buildProps(root: THREE.Group) {
     const dx = c[0] - a[0], dy = c[1] - a[1], t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy)));
     return Math.hypot(x - a[0] - dx * t, y - a[1] - dy * t) < w;
   });
-  for (const [sx, sy, s] of balls) if (!onPath(sx, sy)) { rand(); hedge.ball(wx(sx), 0.1 + s * 0.8, wz(sy), s); }
-  for (const [sx, sy, s] of GATE_BED) hedge.ball(wx(sx), 0.2 + s * 0.75, wz(sy), s);
+  for (const [sx, sy, s] of balls) if (!onPath(sx, sy)) { rand(); if (sy < 331 || sx > 112) hedge.ball(wx(sx), 0.1 + s * 0.8, wz(sy), s); }
+  for (const [sx, sy, s] of [...GATE_BED, ...WEST_BALLS]) hedge.ball(wx(sx), 0.2 + s * 0.75, wz(sy), s);
   // low clipped hedges along the west drive (as in the 2025 drone footage)
   for (const [x0, y0, x1, y1] of [
-    [85.2, 292, 94.6, 277.2], [96, 298, 101, 288.5], [95.2, 330, 95.2, 316], [96.5, 356, 94.8, 334],          // west drive
+    [85.2, 292, 94.6, 277.2], [96, 298, 101, 288.5], [95.2, 319.6, 95.2, 316], [95.2, 328.6, 95.2, 326.4],          // west drive
+    ...along(WEST_LAWN.slice(0, 4), 0.75), ...along([...WEST_TRIANGLE, WEST_TRIANGLE[0]], 0.75), // round the west garden and the three-cornered bed (drone film 2025)
     [200.4, 289, 199.6, 277], [208.6, 289, 207.6, 277], [204.6, 317, 204.8, 327], [211, 318, 211.4, 326],      // fountain axis
     [170, 342.8, 200, 342.8], [167, 364.6, 200, 364.6], [218, 279, 218, 298], [218, 304, 218, 325], [114, 277.4, 150, 275.8],
   ]) {
@@ -77,7 +82,7 @@ export function buildProps(root: THREE.Group) {
   /* ---------- lamps ---------- */
   const clear = (p: { x: number; y: number }) => { const sx = p.x + 215, sy = p.y + 330; return !(sx > 142 && sy > 318) && sy < 355 && sy > 285 && Math.abs(sy - 321) > 5; };
   for (const p of shorePoints(16, 7).filter(clear)) gardenLamp(b, p.x, p.y, M, head);
-  for (const [sx, sy] of [[58, 316], [58, 360], [88, 312], [96, 286.5], [118, 276.6], [140, 275.6], [160, 273.6], [190, 272.6], [199, 282], [209.4, 282], [212, 322], [216, 342], [250, 349], [300, 353], [269, 310], [269, 286], [120, 366.4], [150, 366.6], [190, 367]]) gardenLamp(b, wx(sx), wz(sy), M, head);
+  for (const [sx, sy] of [[58, 316], [60, 356.6], [88, 312], [96, 286.5], [118, 276.6], [140, 275.6], [160, 273.6], [190, 272.6], [199, 282], [209.4, 282], [212, 322], [216, 342], [250, 349], [300, 353], [269, 310], [269, 286], [120, 366.4], [150, 366.6], [190, 367]]) gardenLamp(b, wx(sx), wz(sy), M, head);
   const roadLamp = (x0: number, y0: number, x1: number, y1: number, step: number, side: number) => {
     const ax = wx(x0), az = wz(y0), cx = wx(x1), cz = wz(y1), len = Math.hypot(cx - ax, cz - az), n = Math.floor(len / step);
     const alongX = Math.abs(cx - ax) > Math.abs(cz - az);
@@ -135,66 +140,6 @@ function deer(b: Batch, x: number, z: number, ry: number, s: number, mat: THREE.
     put(limb([[-0.44, 1.0, e * 0.1, 0.085, 0.16], [-0.5, 0.72, e * 0.13, 0.06, 0.09], [-0.6, 0.44, e * 0.13, 0.045, 0.055], [-0.62 - e * 0.04, 0.08, e * 0.14, 0.045, 0.05], [-0.6 - e * 0.04, 0, e * 0.14, 0.05, 0.06]], 10, 4));
   }
   put(limb([[-0.6, 1.08, 0, 0.045], [-0.69, 1.02, 0, 0.035, 0.045], [-0.72, 0.92, 0, 0.012]], 6, 3)); // tail
-}
-
-/**
- * 西大门 (opened Oct 2025): two white square towers with black vertical slats and an open
- * metal lantern frame on top, a white beam carrying "安徽省太和中学" in red, a retractable gate.
- */
-export function buildWestGate(root: THREE.Group) {
-  const b = new Batch();
-  const M = bmats();
-  const x = wx(48);
-  const white = std({ map: T.facadeTile([240, 240, 236]).map, normalMap: T.facadeTile([240, 240, 236]).normal, roughness: 0.5, color: 0xffffff });
-  const slat = std({ color: 0x1b1d20, roughness: 0.35, metalness: 0.5 });
-  const frame = std({ color: 0x2a2c30, roughness: 0.4, metalness: 0.7 });
-  const towers = [wz(323.5), wz(350.5)];
-  const tw = 7, th = 12.5;
-  for (const z of towers) {
-    b.add(new THREE.BoxGeometry(tw, th, tw), white, mat4(x, th / 2, z), { uv: 'box', uvScale: 1 });
-    b.add(new THREE.BoxGeometry(tw + 0.5, 0.4, tw + 0.5), white, mat4(x, th + 0.2, z));
-    // black vertical slat windows on every face
-    for (const [vx, vz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-      for (const k of [-1.9, -0.6, 0.6, 1.9]) {
-        const F = mat4(x + vx * tw / 2 + (vx ? 0 : k), 1.3 + (th - 3.4) / 2, z + vz * tw / 2 + (vz ? 0 : k), Math.atan2(vx, vz)), hh = th - 3.4, part = (px: number, py: number, pz: number, pw: number, ph: number, pd: number, m: THREE.Material) => b.add(new THREE.BoxGeometry(pw, ph, pd), m, F.clone().multiply(mat4(px, py, pz)), { cast: false });
-        part(0, 0, 0.01, 0.75, hh, 0.04, slat); for (const e of [-1, 1]) { part(e * 0.4, 0, 0.05, 0.05, hh + 0.1, 0.14, frame); part(0, e * (hh / 2 + 0.025), 0.05, 0.85, 0.05, 0.14, frame); }
-        for (let q = -3; q <= 3; q++) part(q * 0.1, 0, 0.06, 0.026, hh, 0.07, slat); for (let q = 1; q < 6; q++) part(0, -hh / 2 + q * hh / 6, 0.035, 0.75, 0.04, 0.05, frame); // fins in a frame
-      }
-    }
-    b.add(new THREE.BoxGeometry(tw + 0.16, 0.5, tw + 0.16), M.graniteDark, mat4(x, 0.25, z)); b.add(new THREE.BoxGeometry(tw + 0.1, 0.06, tw + 0.1), M.steel, mat4(x, 0.53, z), { cast: false }); b.add(new THREE.BoxGeometry(tw + 0.12, 0.08, tw + 0.12), M.steel, mat4(x, th - 0.6, z), { cast: false });
-    for (const e of [-1, 1]) wallCamera(mat4(x + e * tw / 2, 4.6, z + (z < wz(337) ? 1 : -1) * (tw / 2 - 0.5), e * Math.PI / 2)); void near; void nm;
-    // open lantern frame on top
-    const fy = th + 0.4, fh = 3.0, fs = tw - 0.6;
-    for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.add(new THREE.BoxGeometry(0.25, fh, 0.25), frame, mat4(x + sx * fs / 2, fy + fh / 2, z + sz * fs / 2));
-    for (const sz of [-1, 1]) { b.add(new THREE.BoxGeometry(fs, 0.25, 0.25), frame, mat4(x, fy + fh, z + sz * fs / 2)); b.add(new THREE.BoxGeometry(0.25, 0.25, fs), frame, mat4(x + sz * fs / 2, fy + fh, z)); }
-    for (let k = -fs / 2 + 0.5; k < fs / 2; k += 0.5) for (const sz of [-1, 1]) b.add(new THREE.BoxGeometry(0.06, fh, 0.06), frame, mat4(x + k, fy + fh / 2, z + sz * fs / 2), { cast: false });
-  }
-  // spanning beam with the school name on both faces
-  const span = towers[1] - towers[0] - tw, zc = (towers[0] + towers[1]) / 2;
-  const beamY = 6.8, beamH = 2.6, beamD = 5.2;
-  b.add(new THREE.BoxGeometry(beamD, beamH, span + 0.4), white, mat4(x, beamY + beamH / 2, zc), { uv: 'box', uvScale: 1 });
-  b.add(new THREE.BoxGeometry(beamD + 0.4, 0.3, span + 0.4), M.tileWhite, mat4(x, beamY + beamH + 0.15, zc));
-  // 顾明远 wrote the name for the new gate; his hand is not published as a typeface, so an open brush script stands in for it.
-  // Solid letters: enamelled red faces, standing on short pins clear of the wall so that they throw a shadow
-  const nameMat = std({ color: 0x8c1712, roughness: 0.5, metalness: 0.1, emissive: 0xff2a1a, emissiveIntensity: 0, snow: 0 }); withNightEmissive(nameMat, 0.9);
-  const step = (span - 3.4) / 7, name = letters('安徽省太和中学', 1.95, step, 0.09);
-  for (const sd of [-1, 1]) for (const g of name) b.add(g, nameMat, mat4(x + sd * (beamD / 2 + 0.05), beamY + beamH / 2, zc, sd * Math.PI / 2));
-  const dl = std({ color: 0xffffff, emissive: 0xfff0d8, emissiveIntensity: 0, snow: 0 });
-  withNightEmissive(dl, 4);
-  for (let k = -span / 2 + 1.5; k <= span / 2 - 1.5; k += 2.5) b.add(new THREE.CylinderGeometry(0.15, 0.15, 0.05, 12), dl, mat4(x, beamY - 0.03, zc + k), { cast: false });
-  // retractable gate, guard booth, barrier posts
-  pictured.push({ x: x + 0.6, z: zc - span / 2 + 4.4, w: 1.5, h: 2.1, d: 9.6 }, { x: wx(87), z: wz(325), w: 13, h: 3, d: 13 });
-  foldGate(b.add.bind(b), mat4(x + 0.6, 0.03, zc - span / 2 + 0.9, -Math.PI / 2), 7.6, std({ color: 0x25282b, roughness: 0.45, metalness: 0.6 }), slat, true); // black with pointed posts (drone film 2025)
-  // open white frames stepping outward from each tower, over the pedestrian openings
-  for (const [z, sd] of [[towers[0], -1], [towers[1], 1]]) {
-    const e = z + sd * tw / 2;
-    b.add(new THREE.BoxGeometry(3.4, 7.4, 1.3), white, mat4(x, 3.7, e + sd * 4.35), { uv: 'box', uvScale: 1 });
-    b.add(new THREE.BoxGeometry(3.4, 1.3, 5.0), white, mat4(x, 6.75, e + sd * 2.5), { uv: 'box', uvScale: 1 });
-    b.add(new THREE.BoxGeometry(3.8, 0.25, 5.4), white, mat4(x, 7.5, e + sd * 2.5));
-    for (let k = 0.5; k < 3.7; k += 0.32) b.add(new THREE.BoxGeometry(0.06, 1.7, 0.06), frame, mat4(x, 0.85, e + sd * k), { cast: false });
-    for (const y of [0.25, 1.65]) b.add(new THREE.BoxGeometry(0.07, 0.07, 3.6), frame, mat4(x, y, e + sd * 1.9), { cast: false });
-  }
-  root.add(b.build('westgate'));
 }
 
 /** Additive ground glow pools under every lamp (visible at dusk/night). */

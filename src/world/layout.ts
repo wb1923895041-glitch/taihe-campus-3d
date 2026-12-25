@@ -49,8 +49,8 @@ export const POIS: POI[] = [
   },
   {
     id: 'westgate', name: '西大门', sub: '2025年10月启用',
-    desc: '面向国泰路的新校门：两座白色方塔，嵌黑色竖向格栅，顶上是金属框架；白色横梁上是红色校名“安徽省太和中学”。门前铺黄色网格线。',
-    target: p(50, 8, 337), cam: p(-3, 8, 324), label: p(48, 18, 337),
+    desc: '面向国泰路的新校门：两座白色方塔，嵌黑色竖向格栅，顶上是带白色顶板的金属框架；白色横梁上立着红色校名“安徽省太和中学”。门前铺黄色网格线。',
+    target: p(50, 8, 337), cam: p(-3, 8, 324), view: { cam: p(-5, 9, 331), target: p(49, 8, 342), fov: 46 }, label: p(48, 21, 342),
   },
   {
     id: 'zonghe', name: '综合楼', sub: '公园北侧',
@@ -110,3 +110,13 @@ export const GATE_BED: [number, number, number][] = [[62.2, 366.2, 0.62], [63.9,
 export const NEIGHBOUR_TREES: [number, number][] = [[341, -3.5], [349, -2.6], [357.5, -1.4], [366, -0.5], [374, 0.7], [382.5, 1.6], [390, 2.6], [378, -18.5], [386, -18], [393.5, -18.6], [283, 6], [282.6, 14], [282.2, 22.5], [281.8, 30], [262, 1], [270.5, 0.2], [258, 12]];
 /** round-headed trees along the south yard's wall (satellite tile) */
 export const YARD_TREES: [number, number][] = [123, 128.5, 133.5, 139, 144.5, 150, 155.5, 160.5].map((x, i) => [x, 402.4 + (x - 39) * 0.123 - (i % 3) * 0.35]);
+
+/* The garden inside the west gate, from the drone film of October 2025: a slanting way of pale concrete runs from the forecourt to the south
+   drive, the big garden lies on its north-east side and a three-cornered bed with palms on the other. Measured by laying the film stills over the satellite tile (about 1.5 m). */
+/** the garden's edge along the slanting way, from the round bed to the drive */
+export const WEST_LAWN: [number, number][] = [[81.2, 333.4], [87, 342.1], [96, 353.6], [105.6, 363.4]];
+export const WEST_TRIANGLE: [number, number][] = [[81.9, 347.4], [80.8, 359.4], [93.2, 360.7]];
+/** clipped balls in both: survey x, y, size */
+export const WEST_BALLS: [number, number, number][] = [[87.6, 336.4, 1.15], [87.9, 339.9, 1.25], [91.4, 344.2, 1.45], [94.6, 347.6, 0.95], [100.4, 355.4, 1.05], [98.2, 350.4, 0.8], [92.2, 338.4, 0.75], [103.6, 360.2, 0.7], [83.6, 353.2, 0.55], [84.6, 355.9, 0.6], [87.2, 357.6, 0.5], [82.9, 357.2, 0.5]];
+/** what stands there: kind, survey x, y, size */
+export const WEST_TREES: ['cedar' | 'camphor' | 'ginkgo' | 'osmanthus' | 'palm', number, number, number][] = [['cedar', 97.2, 331.4, 0.72], ['cedar', 98.4, 326.8, 0.62], ['cedar', 97.8, 314.2, 0.8], ['camphor', 102.6, 346.4, 0.62], ['ginkgo', 104.2, 353, 0.6], ['camphor', 108.6, 358.4, 0.66], ['osmanthus', 100.4, 339.6, 0.75], ['osmanthus', 84.9, 335.2, 0.5], ['palm', 83.6, 349.6, 0.7], ['palm', 91.2, 359.6, 0.7], ['palm', 82.7, 358, 0.62]];

@@ -5,7 +5,7 @@ import { pavers, patch, laidSlabs, weatherFloor } from './teachmats';
 import { castYard, townYard, castLane } from './aging';
 import { std, globalUniforms } from '../core/materials';
 import { T } from '../core/textures';
-import { CAMPUS_POLY, OX, OY, wx, wz } from './layout';
+import { CAMPUS_POLY, OX, OY, wx, wz, WEST_LAWN, WEST_TRIANGLE } from './layout';
 import { bmats } from './buildings';
 import { lakeHole, shorePoints } from './lake';
 import { leafSun } from './trees';
@@ -122,7 +122,7 @@ export function buildSite(root: THREE.Group, season: () => string) {
   flat(b, base, paveGrey, 0.03);
 
   // west gate forecourt with the yellow diamond grid
-  flat(b, toShape([[25, 312], [46, 312], [46, 363], [25, 363]]), paveDark, 0.035);
+  flat(b, toShape([[25, 312], [46, 312], [46, 366], [25, 366]]), paveDark, 0.035);
   const diag = (x0: number, y0: number, x1: number, y1: number, step: number) => {
     const w = x1 - x0, h = y1 - y0;
     for (const s of [1, -1]) for (let k = -h; k < w + h; k += step) {
@@ -140,7 +140,7 @@ export function buildSite(root: THREE.Group, season: () => string) {
       b.add(new THREE.BoxGeometry(ax === cx ? 0.25 : len, 0.02, ax === cx ? len : 0.25), yellow, mat4(wx((ax + cx) / 2), 0.05, wz((ay + cy) / 2)), { cast: false });
     }
   };
-  diag(27, 314, 45, 361, 2.6);
+  diag(27, 314, 45, 365, 2.6);
   // east gate forecourt (yellow grid as photographed)
   flat(b, toShape([[372, 255], [380, 255], [380, 247.6], [391.5, 247], [398.6, 242.4], [399.2, 242.4], [399.2, 268], [396, 268], [396, 267], [372, 267]]), paveDark, 0.05, 2.4);
   diag(392.5, 247, 398.5, 266, 2.4);
@@ -154,13 +154,17 @@ export function buildSite(root: THREE.Group, season: () => string) {
   flat(b, toShape([[226, 353], [358, 362], [349, 434], [222.5, 423]]), cast, 0.05, 4);            // around the new block
   flat(b, toShape([[330, 268], [395, 268], [394, 325], [364, 346], [330, 350]]), cast, 0, 4);              // open ground between the teaching block and the east street
   flat(b, toShape([[131, 392], [212, 397], [212, 414], [128, 409]]), cast, 0.045, 4);            // south yard
-  flat(b, toShape([[54, 312], [84, 312], [81, 326], [81, 336], [88, 362], [54, 363]]), paveWarm, 0.045, 2.4); // terrace inside the west gate
+  // inside the west gate (satellite tile and drone film 2025): a pale strip under the gate, a field of reddish concrete, and old beige concrete round it that runs on as a slanting way to the south drive
+  const red: Pt[] = [[52.6, 323], [74.3, 323], [74.3, 353.5], [52.6, 353.5]], fore = toShape([[52.6, 315.2], [84, 312], [81, 326], [80.2, 332.6], WEST_LAWN[1], WEST_LAWN[2], WEST_LAWN[3], [104.6, 366], [94, 363], WEST_TRIANGLE[2], WEST_TRIANGLE[0], WEST_TRIANGLE[1], [80, 361.4], [52.6, 360]]);
+  fore.holes.push(new THREE.Path(toShape(red).getPoints())); const pale = (hex: number) => patch(std({ map: T.concrete().map, normalMap: T.concrete().normal, color: hex, roughness: 0.9 }), 'cast', castYard);
+  flat(b, fore, pale(0xc9b7a6), 0.045, 4); flat(b, toShape(red), pale(0xc08c7a), 0.045, 4); flat(b, toShape([[45.8, 316.6], [52.6, 316.6], [52.6, 366.2], [45.8, 366.2]]), pale(0xd9d6ce), 0.045, 4);
 
   // lawns (raised in granite kerbs)
-  const lakeLawn = toShape([[95, 296], [100, 287], [108, 278.5], [150, 276.5], [200, 275], [201, 288], [193, 296], [191, 306], [197, 316], [203, 322], [203, 329], [201, 338], [169, 338], [167.5, 351], [160, 363], [140, 366.5], [112, 365.5], [96, 357], [94, 334], [94, 316]]);
+  const lakeLawn = toShape([[95, 296], [100, 287], [108, 278.5], [150, 276.5], [200, 275], [201, 288], [193, 296], [191, 306], [197, 316], [203, 322], [203, 329], [201, 338], [169, 338], [167.5, 351], [160, 363], [140, 366.5], [112, 365.4], ...[...WEST_LAWN].reverse(), [84.6, 332], [89, 332], [93, 329], [94, 326.4], [94, 316]]);
   lakeLawn.holes.push(lakeHole());
   slab(b, lakeLawn, lawnMat, 0.14);
   const lawns: Pt[][] = [
+    WEST_TRIANGLE,
     [[84.5, 275], [95, 276.5], [85, 293]],                                                     // triangle by the west drive
     [[170, 342], [201, 342], [201, 365.5], [165, 365.5]],                                      // field east of the lake
     [[210, 290], [217.5, 276], [217.5, 326], [212, 326], [212, 318]],                          // strip between fountain and 科技楼
@@ -175,7 +179,7 @@ export function buildSite(root: THREE.Group, season: () => string) {
   /* ------------------------ paths ------------------------ */
   // asphalt drives with a yellow centre line: north branch to 综合楼, south branch past the lake to the plaza
   strip(b, [[81, 318], [84.5, 306], [91, 293], [100, 281.5], [112, 273.5], [152, 270.5]], 6, asphalt, 0.09, 0.1, 4, { dash: yellow, rim: curb });
-  strip(b, [[78, 352], [88, 364.5], [104, 370.5], [160, 370.8], [214, 372.5]], 6, asphalt, 0.09, 0.1, 4, { dash: yellow, rim: curb });
+  strip(b, [[57, 361.2], [71, 361.8], [82, 363.9], [96, 366.2], [110, 369], [124, 370.7], [160, 370.8], [214, 372.5]], 6, asphalt, 0.09, 0.1, 4, { dash: yellow, rim: curb });
   // lakeside promenade (outside the willow ring)
   const sp = shorePoints(2.5, 5.2).map(p => [p.x + OX, p.y + OY] as Pt);
   const loop: Pt[] = sp.filter(([x, y]) => !(x > 142 && y > 320) && !(y > 355));
@@ -210,7 +214,7 @@ export function buildSite(root: THREE.Group, season: () => string) {
     for (let s = 0; s <= len; s += 0.22) b.add(new THREE.BoxGeometry(0.03, 1.6, 0.03), iron, mat4(x0 + (x1 - x0) * s / len, 1.5, z0 + (z1 - z0) * s / len), { cast: false });
     for (let s = 0; s <= len; s += 4) b.add(new THREE.BoxGeometry(0.5, 2.5, 0.5), wallMat, mat4(x0 + (x1 - x0) * s / len, 1.25, z0 + (z1 - z0) * s / len), { uv: 'box', uvScale: 1.2 });
   };
-  wallRun([36, 264], [36, 312]); wallRun([36, 363], [36, 398]);
+  wallRun([39, 405], [41.5, 398]); // the gate fills the gap between its two neighbours and both stand open to the street: there is no fence before them (drone film 2025)
   wallRun([39, 405], [165.8, 420.6]); wallRun([197.1, 424.6], [210, 426]); // 南院平房 stands on the line and closes it with its own back wall
   wallRun([210, 426], [341, 437]);
   wallRun([341, 437], [352, 436]); wallRun([352, 436], [359, 354]); wallRun([359, 354], [308, 347]);
