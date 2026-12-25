@@ -12,3 +12,7 @@ export { Nav } from '../../src/game/nav';
 export { MISSIONS, READY } from '../../src/game/missions';
 export { wx, wz } from '../../src/world/layout';
 export { default as RAPIER } from '@dimforge/rapier3d-compat';
+export { Tricks } from '../../src/game/tricks';
+export { FEATS, LANE, Watch, starsFor } from '../../src/game/feats';
+export { Arena } from '../../src/game/arena';
+export { RAMPS } from '../../src/game/sandbox';

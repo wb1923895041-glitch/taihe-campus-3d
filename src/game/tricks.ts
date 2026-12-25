@@ -25,10 +25,11 @@ export class Tricks {
       if (this.air > 0.35) this.live = ['🚀 腾空 ' + this.air.toFixed(1) + ' 秒', ...this.turns()].join('　'); return null;
     }
     if (this.from) {
-      const far = Math.hypot(p.x - this.from.x, p.z - this.from.z), names = this.turns(), flips = whole(this.over) + whole(this.side), air = this.air, peak = this.peak, up = Math.cos(d.body.lie?.x ?? 0) * Math.cos(d.body.lie?.y ?? 0), clean = up > 0.94 && d.blow.hard < 3;
+      const far = Math.hypot(p.x - this.from.x, p.z - this.from.z), turned = this.turns(), all = whole(this.over) + whole(this.side), air = this.air, peak = this.peak, up = Math.cos(d.body.lie?.x ?? 0) * Math.cos(d.body.lie?.y ?? 0), clean = up > 0.94 && !d.scraped, flips = clean && far > 5 ? all : 0, names = flips || clean && !all ? turned : [];
       this.reset(); d.airTime = d.airPeak = 0;
-      if (air > 0.5 && peak > 0.9 || flips && air > 0.4) {
-        const good = clean && up > 0.985; return { kind: 'jump', label: names.length ? `🚀 ${names.join(' + ')}！` : '🚀 特技飞跃！', detail: `滞空 ${air.toFixed(1)} 秒 · 最高 ${peak.toFixed(1)} 米 · 飞出 ${far.toFixed(0)} 米${good ? ' · 平稳落地' : ''}`, pay: Math.min(40, Math.round(8 + peak * 4 + air * 8)) + Math.min(60, flips * 20) + (names.length && good ? 10 : 0), far, air, peak, flips, clean };
+      if (all && !flips && far > 5) return { kind: 'jump', label: '💥 差一点！', detail: `${turned.join(' + ')}没站稳，早点松开空格就能自动摆正`, pay: 5, far, air, peak, flips: 0, clean };
+      if ((air > 0.5 && peak > 0.9 && (far > 6 || peak > 3) || flips && air > 0.4) && !all === !flips) {
+        const good = clean && up > 0.985 && d.blow.hard < 3; return { kind: 'jump', label: names.length ? `🚀 ${names.join(' + ')}！` : '🚀 特技飞跃！', detail: `滞空 ${air.toFixed(1)} 秒 · 最高 ${peak.toFixed(1)} 米 · 飞出 ${far.toFixed(0)} 米${good ? ' · 平稳落地' : ''}`, pay: Math.min(40, Math.round(8 + peak * 4 + air * 8)) + Math.min(60, flips * 20) + (names.length && good ? 10 : 0), far, air, peak, flips, clean };
       }
       return null;
     }

@@ -6,14 +6,14 @@ import { RAMPS } from './sandbox';
 export type Feat = { id: string; kind: 'jump' | 'speed' | 'drift' | 'bowl'; name: string; unit: string; x: number; z: number; r: number; /** one, two, three stars */ goals: [number, number, number]; tip: string };
 const at = (sx: number, sy: number) => ({ x: wx(sx), z: wz(sy) });
 /** from the end of the lane, looking north, to the pins */
-export const LANE = { sx: 318, from: 128, pins: 74 };
+export const LANE = { sx: 326, from: 128, pins: 74 };
 export const FEATS: Feat[] = [
   ...RAMPS.map((r, i): Feat => ({ id: 'jump' + i, kind: 'jump', name: r.name, unit: '米', ...at(r.sx, r.sy), r: 9, goals: r.name.startsWith('北操场') ? [15, 30, 50] : [6, 11, 17], tip: '看谁飞得远：助跑越长、氮气越足越远' })),
   { id: 'speed0', kind: 'speed', name: '国泰路南测速点', unit: 'km/h', ...at(14, 470), r: 12, goals: [85, 115, 150], tip: '全速冲过去' },
   { id: 'speed1', kind: 'speed', name: '国泰路北测速点', unit: 'km/h', ...at(14, 170), r: 12, goals: [85, 115, 150], tip: '全速冲过去' },
-  { id: 'drift0', kind: 'drift', name: '操场漂移圈', unit: '米', ...at(366, 112), r: 17, goals: [25, 60, 120], tip: '进圈后点空格甩尾，松开后按住油门一直漂' },
-  { id: 'drift1', kind: 'drift', name: '国泰路漂移段', unit: '米', ...at(14, 385), r: 24, goals: [20, 45, 80], tip: '看准车流空当再甩尾' },
-  { id: 'bowl', kind: 'bowl', name: '巨型保龄球', unit: '个', ...at(LANE.sx, LANE.pins), r: 6, goals: [6, 9, 10], tip: '开车从南边冲过来撞倒十个瓶子，校巴最猛' },
+  { id: 'drift0', kind: 'drift', name: '操场漂移圈', unit: '米', ...at(366, 112), r: 17, goals: [20, 45, 80], tip: '进圈后点空格甩尾，松开后按住油门一直漂' },
+  { id: 'drift1', kind: 'drift', name: '国泰路漂移段', unit: '米', ...at(14, 385), r: 24, goals: [15, 30, 50], tip: '看准车流空当再甩尾' },
+  { id: 'bowl', kind: 'bowl', name: '巨型保龄球', unit: '个', ...at(LANE.sx, LANE.pins), r: 6, goals: [6, 9, 10], tip: '开车从南边冲过来，撞倒十个瓶子。越正中倒得越多' },
 ];
 export const starsFor = (f: Feat, v: number | undefined) => v === undefined ? 0 : f.goals.filter(g => v >= g - 1e-6).length;
 export const starRow = (n: number) => '★'.repeat(n) + '☆'.repeat(3 - n);

@@ -35,7 +35,7 @@ export class Drive extends Ride {
   override launch(vy: number, vf = 0) {
     const u = this.rigid.linvel(), s = Math.sin(this.body.yaw), c = Math.cos(this.body.yaw);
     this.rigid.wakeUp();
-    this.rigid.setLinvel({ x: u.x + s * vf, y: Math.max(u.y, vy), z: u.z + c * vf }, true);
+    this.rigid.setLinvel({ x: u.x + s * vf, y: Math.max(u.y, vy), z: u.z + c * vf }, true); this.rose = 99;
   }
 
   override update(dt: number, p: Pedals) {
@@ -96,11 +96,13 @@ export class Drive extends Ride {
   }
   /* ---- in the air ---- */
   /** turned about its own axes since it left the ground: over its nose, about the upright, over its side */ readonly turned = new THREE.Vector3();
+  /** its body, not its wheels, struck something on this flight */ scraped = false; private rose = 99;
   /** Space held: W and S throw it over nose or tail, A and D over its side. Let go, it comes back level by itself, faster with the upgrade. */
   private fly(h: number, p: Pedals) {
-    const R = this.rigid, r = R.rotation(), a = R.angvel(), lv = this.tuning.air; _q.set(r.x, r.y, r.z, r.w); const back = _q.clone().invert(), w = new THREE.Vector3(a.x, a.y, a.z).applyQuaternion(back);
-    if (p.stop && (p.go || p.steer)) { const k = 1 - Math.exp(-h * (7 + lv * 2)), rate = (this.body.kind === 6 ? 4.6 : 6.4) + lv * 1.1; w.x += (p.go * rate - w.x) * k; w.z += (-p.steer * (p.go ? 0 : rate * 1.1) - w.z) * k; w.y *= 1 - k; }
-    else { const up = new THREE.Vector3(0, 1, 0).applyQuaternion(back), k = 1 - Math.exp(-h * (3 + lv * 3)), tilt = Math.acos(THREE.MathUtils.clamp(up.y, -1, 1)), l = Math.hypot(up.x, up.z), rate = Math.min(tilt * (3 + lv * 1.5), 5.5 + lv * 1.5), on = Math.sign(w.x) || 1;
+    // only a blow from below speeds it up again: no more turning then, or it would tumble on across the field
+    const R = this.rigid, r = R.rotation(), a = R.angvel(), lv = this.tuning.air; _q.set(r.x, r.y, r.z, r.w); const vy = R.linvel().y; if (vy > this.rose + 0.6 && _v.set(0, 1, 0).applyQuaternion(_q).y < 0.9) this.scraped = true; this.rose = vy; const back = _q.clone().invert(), w = new THREE.Vector3(a.x, a.y, a.z).applyQuaternion(back);
+    if (p.stop && !this.scraped && (p.go || p.steer)) { const k = 1 - Math.exp(-h * (7 + lv * 2)), rate = (this.body.kind === 6 ? 5 : 7.8) + lv * 0.8; w.x += (p.go * rate - w.x) * k; w.z += (-p.steer * (p.go ? 0 : rate * 1.1) - w.z) * k; w.y *= 1 - k; }
+    else { const up = new THREE.Vector3(0, 1, 0).applyQuaternion(back), k = 1 - Math.exp(-h * (5 + lv * 2.4)), tilt = Math.acos(THREE.MathUtils.clamp(up.y, -1, 1)), l = Math.hypot(up.x, up.z), rate = Math.min(tilt * (4.5 + lv), 7 + lv), on = Math.sign(w.x) || 1;
       const x = l > 1e-3 ? up.z / l * rate : on * rate, z = l > 1e-3 ? -up.x / l * rate : 0; w.x += (x - w.x) * k; w.z += (z - w.z) * k; w.y += (p.steer * (1.1 + lv * 0.5) - w.y) * k * 0.5; }
     this.turned.addScaledVector(w, h); w.applyQuaternion(_q); R.setAngvel({ x: w.x, y: w.y, z: w.z }, true);
   }
@@ -132,7 +134,7 @@ export class Drive extends Ride {
     const y = this.hubs.map((h, i) => { if (this.ctl.wheelIsInContact(i)) grounded++; const len = this.ctl.wheelSuspensionLength(i) ?? 0.2, a = this.ctl.wheelChassisConnectionPointCs(i)!; return _v.set(a.x, a.y - len - h.r, a.z).applyQuaternion(_q).y + t.y; }), base = this.hubs[0].z - this.hubs[2].z, track = this.hubs[0].x * 2;
     const front = (y[0] + y[1]) / 2, back = (y[2] + y[3]) / 2, gp = Math.atan2(back - front, base), gr = Math.atan2((y[0] + y[2] - y[1] - y[3]) / 2, track), mid = (front + back) / 2;
     const hAbove = t.y - TIP - this.ph.floor(t.x, t.z), flew = this.airborne; this.wheels = grounded;
-    this.airborne = grounded === 0 && hAbove > 0.45; if (this.airborne && !flew) this.turned.set(0, 0, 0);
+    this.airborne = grounded === 0 && hAbove > 0.45; if (this.airborne && !flew) { this.turned.set(0, 0, 0); this.scraped = false; this.rose = u.y; }
     if (this.airborne) { this.airTime += dt; this.airPeak = Math.max(this.airPeak, hAbove); }
     b.pos.set(t.x, mid, t.z); if (up > 0.9 && t.y > -0.5 && grounded > 2) this.safe.copy(b.pos);
     const turn = Math.atan2(Math.sin(b.yaw - was), Math.cos(b.yaw - was)) / Math.max(dt, 1e-3), lean = this.car ? 0 : THREE.MathUtils.clamp(-Math.atan(this.v * turn / G), -0.75, 0.75); this.lean += (lean - this.lean) * (1 - Math.exp(-dt * 9));

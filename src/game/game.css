@@ -140,6 +140,9 @@ body.slowmo #app canvas { filter: saturate(.76) contrast(1.08) brightness(.98); 
 #g-focus-bar { width: 68px; height: 6px; border-radius: 99px; background: rgba(255, 255, 255, .18); overflow: hidden; }
 #g-focus-bar i { display: block; height: 100%; background: linear-gradient(90deg, #38bdf8, #facc15); border-radius: 99px; transition: width 70ms linear; }
 
+#g-trick { position: absolute; left: 50%; bottom: 27%; transform: translateX(-50%); padding: 5px 18px; border-radius: 99px; background: rgba(12, 18, 30, .72); color: #fff; font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; text-shadow: 0 1px 3px rgba(0, 0, 0, .6); } #g-trick.empty { display: none; }
+.ph-flair { display: flex !important; align-items: center; gap: 9px; margin-bottom: 10px; flex-wrap: wrap; } #g-phone .ph-flair button { display: inline-flex; align-items: center; gap: 7px; margin: 0; padding: 4px 11px; border-radius: 8px; font-size: 13px; } .ph-flair button i { width: 15px; height: 15px; border-radius: 50%; } .ph-flair > span { min-width: 28px; }
+.ph-feats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 26px; margin-bottom: 22px; } .ph-feats h4 { grid-column: 1 / -1; } .ph-feats h4 small { font-weight: 400; margin-left: 10px; } .ph-feats div { display: grid; grid-template-columns: 1fr auto; column-gap: 8px; } .ph-feats div small { grid-column: 1 / -1; } .ph-feats i { font-style: normal; color: #c98a00; letter-spacing: .05em; }
 #g-combo { position: absolute; left: 50%; top: 11.5%; transform: translateX(-50%) scale(.9); padding: 4px 14px; border-radius: 99px; background: rgba(16, 24, 42, .86); border: 2px solid #f59e0b; color: #fde047; font-size: 15px; font-weight: 800; letter-spacing: .04em; opacity: 0; pointer-events: none; transition: opacity .18s, transform .18s; box-shadow: 0 4px 16px rgba(0, 0, 0, .4); }
 #g-combo.on { opacity: 1; transform: translateX(-50%) scale(1); }
 
