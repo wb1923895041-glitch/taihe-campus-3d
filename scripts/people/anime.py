@@ -12,7 +12,7 @@ SRC, OLD, OUT = sys.argv[1:4]
 PEOPLE = [
   ['boy_a', 'm', 'Sakurada_Fumiriya', None, 'boy_a', (74, 68, 70), 1.0], ['boy_b', 'm', 'HairSample_Male', None, 'boy_a', (46, 41, 56), 1.0],
   ['girl_a', 'f', 'Sendagaya_Shino', None, 'girl_a', (50, 46, 52), 1.0], ['girl_b', 'f', 'Sendagaya_Shibu', None, 'girl_a', (58, 50, 48), 1.0], ['girl_c', 'f', 'Vivi', None, 'girl_a', (76, 64, 59), 1.10],
-  ['teacher_m', 'm', 'Sakurada_Fumiriya', 'Vita', 'teacher_m', (40, 37, 40), 1.0], ['teacher_f', 'f', 'HairSample_Female', None, 'teacher_f', (62, 48, 44), 1.0],
+  ['teacher_m', 'm', 'Sakurada_Fumiriya', 'HairSample_Male', 'teacher_m', (40, 37, 40), 1.0], ['teacher_f', 'f', 'HairSample_Female', None, 'teacher_f', (62, 48, 44), 1.0],
   ['girl_d', 'f', 'Victoria_Rubin', None, 'girl_a', (68, 58, 55), 1.10]]
 # how the figure differs from the Rocketbox one: torso (wide, high, deep), legs (long, round), arms (long, round)
 SHAPE = {'boy_a': ((.84, .88, .88), (1.02, .86), (.93, .86)), 'girl_a': ((.80, .90, .88), (.985, .84), (.94, .82)), 'teacher_m': ((.88, .92, .92), (1.02, .92), (.95, .92)), 'teacher_f': ((.86, .92, .92), (1.0, .90), (.95, .88))}
@@ -58,7 +58,6 @@ def head_parts(v, want):
             if T is None: continue
             hairy = T.startswith('Hair')
             if hairy != ('hair' in want) and not ('hair' in want and 'face' in want): continue
-            if mat in DROP.get(v.name, ()): continue
             a = p['attributes']; ix = v.acc(p['indices'])[:, 0].astype(int); P = v.acc(a['POSITION']) * [-100, 100, -100] - joint; N = v.acc(a['NORMAL']) * [-1, 1, -1]; U = v.acc(a['TEXCOORD_0']).astype(float); D = np.zeros((len(P), 3, 3)); tri = ix.reshape(-1, 3)
             if 'targets' in p:
                 for k, q in enumerate((blink, oh, smile)): D[:, k] = v.acc(p['targets'][q]['POSITION']) * [-100, 100, -100]
@@ -79,7 +78,6 @@ def head_parts(v, want):
             out.append(dict(p=P, n=N, u=U, k=np.full(len(P), kind), d=D, g=gaze, s=sway, f=ix, body=body, front=T))
     return out
 
-DROP = {'Vita': {'F00_000_Hair_00_HAIR_02', 'F00_000_Hair_00_HAIR_03'}}
 lum = lambda a: a[..., :3] @ [.299, .587, .114]
 
 def picture(face, hair, tint):

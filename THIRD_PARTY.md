@@ -30,13 +30,13 @@ SOFTWARE.
 
 ## VRoid 样本人物（CC0）
 
-`public/people.js` 中人物的脸和头发取自 VRoid Studio 的样本人物，来源 https://github.com/madjin/vrm-samples （提交 e16eb187，仓库说明写明 CC0）：Sendagaya Shino、Sendagaya Shibu、Sakurada Fumiriya、HairSample_Male、Vivi、Victoria Rubin（六名学生），HairSample_Female、Vita（只用于两位老师）。
+`public/people.js` 中人物的脸和头发取自 VRoid Studio 的样本人物，来源 https://github.com/madjin/vrm-samples （提交 e16eb187，仓库说明写明 CC0）：Sendagaya Shino、Sendagaya Shibu、Sakurada Fumiriya、HairSample_Male、Vivi、Victoria Rubin（六名学生），HairSample_Female（只用于女老师）。
 
 授权依据：
 
 - 所用的每个 VRM 文件内，授权字段都写着 `licenseName: CC0`。转换脚本 `scripts/people/anime.py` 会检查这个字段，不是 CC0 就停止。
-- 官方说明 https://vroid.pixiv.help/hc/en-us/articles/4402614652569 点名列为 CC0 的有 HairSample_Male、HairSample_Female 等，没有逐个点名其余六个。
-- 2021-06-29 的 v0.14.0 起，Vivi、Vita、Victoria Rubin 改名为 AvatarSample_E、F、G，Shino、Shibu、Fumiriya 停止附带（https://vroid.pixiv.help/hc/en-us/articles/4402035114777 ）。这里用的是改名、停止附带之前导出的文件。
+- 官方说明 https://vroid.pixiv.help/hc/en-us/articles/4402614652569 点名列为 CC0 的有 HairSample_Male、HairSample_Female 等，没有逐个点名其余五个。
+- 2021-06-29 的 v0.14.0 起，Vivi、Victoria Rubin 改名为 AvatarSample_E、G，Shino、Shibu、Fumiriya 停止附带（https://vroid.pixiv.help/hc/en-us/articles/4402035114777 ）。这里用的是改名、停止附带之前导出的文件。
 
 已修改：头发改为自然发色，去掉猫耳等饰物，减面，配上上面 Rocketbox 的服装和动作。
 
