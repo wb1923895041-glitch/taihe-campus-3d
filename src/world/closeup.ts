@@ -20,15 +20,16 @@ const SHAPES: Record<Shape, () => THREE.BufferGeometry> = {
   ball: () => new THREE.SphereGeometry(0.5, 14, 10), ring: () => new THREE.TorusGeometry(0.5, 0.08, 8, 28), pane: () => new THREE.PlaneGeometry(1, 1),
 };
 const _s = new THREE.Matrix4(), _v = new THREE.Vector3();
-type Cell = { x: number; z: number; r: number; parts: Map<string, { mat: THREE.Material; shape: Shape; m: number[] }>; group: THREE.Group };
+type Cell = { x: number; z: number; r: number; parts: Map<string, { mat: THREE.Material; shape: Shape; m: number[]; im?: THREE.InstancedMesh }>; group: THREE.Group };
 
 class Closeup {
-  readonly group = new THREE.Group(); private cells = new Map<string, Cell>(); private shapes = new Map<Shape, THREE.BufferGeometry>(); count = 0;
+  readonly group = new THREE.Group(); private cells = new Map<string, Cell>(); private shapes = new Map<Shape, THREE.BufferGeometry>(); count = 0; /** set while something is built that can be knocked over: gets a way to hide each part */ owner: ((on: boolean) => void)[] | null = null;
   constructor() { this.group.name = 'closeup'; }
   put(mat: THREE.Material, shape: Shape, m: THREE.Matrix4) {
     const e = m.elements, i = Math.floor(e[12] / CELL), j = Math.floor(e[14] / CELL), key = i + ',' + j; let c = this.cells.get(key);
     if (!c) this.cells.set(key, c = { x: (i + 0.5) * CELL, z: (j + 0.5) * CELL, r: CELL * 0.71, parts: new Map(), group: new THREE.Group() });
     const k = mat.uuid + shape; let p = c.parts.get(k); if (!p) c.parts.set(k, p = { mat, shape, m: [] }); for (let q = 0; q < 16; q++) p.m.push(e[q]); this.count++;
+    if (this.owner) { const at = p.m.length / 16 - 1, q = p, own = m.clone(); this.owner.push(on => { if (q.im) { q.im.setMatrixAt(at, on ? own : _s.makeScale(0, 0, 0)); q.im.instanceMatrix.needsUpdate = true; } }); }
   }
   /** a box of size w × h × d at a place given in a frame */
   box(mat: THREE.Material, F: THREE.Matrix4, w: number, h: number, d: number) { this.put(mat, 'box', F.clone().multiply(_s.makeScale(w, h, d))); }
@@ -38,7 +39,7 @@ class Closeup {
     for (const c of this.cells.values()) {
       for (const p of c.parts.values()) {
         let g = this.shapes.get(p.shape); if (!g) this.shapes.set(p.shape, g = SHAPES[p.shape]());
-        const n = p.m.length / 16, im = new THREE.InstancedMesh(g, p.mat, n); (im.instanceMatrix.array as Float32Array).set(p.m); im.name = 'closeup'; im.castShadow = false; im.receiveShadow = true; im.matrixAutoUpdate = false; im.computeBoundingSphere(); c.group.add(im);
+        const n = p.m.length / 16, im = new THREE.InstancedMesh(g, p.mat, n); (im.instanceMatrix.array as Float32Array).set(p.m); p.im = im; im.name = 'closeup'; im.castShadow = false; im.receiveShadow = true; im.matrixAutoUpdate = false; im.computeBoundingSphere(); c.group.add(im);
       }
       c.parts.clear(); c.group.visible = false; this.group.add(c.group);
     }
