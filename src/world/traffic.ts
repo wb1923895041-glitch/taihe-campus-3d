@@ -219,6 +219,8 @@ export class Traffic {
     this.beams = flat(`if (hidden(0.03) <= 0.0) discard; float t = q.y * 0.5 + 0.5, w = mix(0.22, 0.95, t), k = smoothstep(w, w * 0.25, abs(q.x)) * smoothstep(0.0, 0.10, t) * pow(1.0 - t, 1.3) * 1.5; float pw = max(clamp(lamps * 1.5, 0.0, 1.0), step(1.5, vT) * 0.85); gl_FragColor = vec4(pow(vec3(1.0, 0.93, 0.80) * k * 0.18 * pw, vec3(0.75)) * min(vT, 1.4), 0.0);`);
     this.fill(); live.scene.add(this.group, this.blob, this.beams); live.casters.push(this.group);
   }
+  /** the finest shape of a kind and what it is painted with, for a picture of it elsewhere */
+  shape(kind: Kind) { const m = this.fleets[kind].meshes[0]; return { geometry: m.geometry, material: m.material as THREE.ShaderMaterial }; }
   show(on: boolean) { this.group.visible = this.blob.visible = this.beams.visible = on; }
 
   /** off: metres to the right of the drawn line */
