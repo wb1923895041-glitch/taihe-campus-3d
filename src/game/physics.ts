@@ -23,6 +23,7 @@ const meets = (is: number, what: number) => ((is << 16) | what) >>> 0;
 export const GROUP = {
   floor: meets(IS.floor, 0xffff), wall: meets(IS.wall, 0xffff), shore: meets(IS.shore, 0xffff), span: meets(IS.span, 0xffff),
   car: meets(IS.car, IS.floor | IS.wall | IS.shore | IS.span | IS.car | IS.bike | IS.toy | IS.junk), bike: meets(IS.bike, IS.floor | IS.wall | IS.shore | IS.car | IS.bike | IS.toy | IS.junk),
+  /** a car somebody drives: its plain box, and the outline that only loose pieces meet */ shell: meets(IS.car, IS.floor | IS.wall | IS.shore | IS.span | IS.car | IS.bike | IS.toy), skin: meets(IS.car, IS.junk),
   toy: meets(IS.toy, 0xffff & ~(IS.shore | IS.span)), person: meets(IS.person, IS.toy), hero: meets(IS.hero, IS.toy), wheel: meets(IS.car, IS.floor),
   /** pieces of what was knocked down (wreck.ts): never touch anybody */ junk: meets(IS.junk, IS.floor | IS.wall | IS.car | IS.bike | IS.toy | IS.junk), /** the same, run over: rolls under the car without lifting it */ under: meets(IS.junk, IS.floor | IS.wall | IS.junk), /** and what still stands */ post: meets(IS.wall, IS.car | IS.bike | IS.toy | IS.junk),
 };
