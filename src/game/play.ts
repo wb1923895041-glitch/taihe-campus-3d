@@ -167,6 +167,8 @@ export class Play {
     h.pos.y = y; this.phys?.step(dt, this.pos.x, this.pos.z, h.pos);
     const kp = this.w.people.keep; kp.x = this.pos.x; kp.z = this.pos.z; kp.r = 0.35;
   }
+  /** the first look at one of the frogs, see world/naiwa.ts */
+  meet(n: number, all: number) { if (this.on) this.toast(n === 1 ? `遇到奶蛙了！校园里一共 ${all} 只　${n} / ${all}<br><small>网友二创形象，非商业使用，与奶龙官方和学校无关。模型：lanlanyangyang，CC BY-NC 4.0，有简化</small>` : n < all ? `又遇到一只奶蛙　${n} / ${all}` : `${all} 只奶蛙全都找到了！`, n === 1 ? 7 : 3); }
   private jump() { if (this.ride || this.air) return; this.air = true; this.vy = 3; }
   /** a ball at his feet goes where he looks */
   private kick() { const t = this.ride ? null : this.toys?.near(this.hero.pos); if (!t) return false; const v = this.toys!.kick(t, -Math.sin(this.look), -Math.cos(this.look), this.speed); this.noise.bump(v * 0.12); return true; }

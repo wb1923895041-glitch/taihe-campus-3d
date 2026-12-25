@@ -58,6 +58,8 @@ export class Noises {
   pass() { [523, 659, 784, 1047].forEach((f, i) => { this.note(f, i * 0.13, i === 3 ? 1.1 : 0.34, 0.17); this.note(f / 2, i * 0.13, 0.4, 0.09); }); }
   fail() { [392, 330, 262].forEach((f, i) => this.note(f, i * 0.2, 0.5, 0.15)); }
   bell() { for (let i = 0; i < 3; i++) for (const f of [880, 1108.7, 1318.5]) this.note(f, i * 0.42, 0.9, 0.08, 'sine'); }
+  /** a silly croaking laugh */
+  giggle() { for (let i = 0; i < 9; i++) { const f = 300 - i * 9 + (i % 3) * 26; this.note(f, 0.5 + i * 0.17, 0.12, 0.05, 'sawtooth'); this.note(f * 2.02, 0.5 + i * 0.17, 0.09, 0.05, 'triangle'); } }
   horn(car: boolean) { for (const f of car ? [415, 523] : [1900, 2210]) this.note(f, 0, car ? 0.4 : 0.22, car ? 0.12 : 0.07, car ? 'sawtooth' : 'sine'); }
   bump(k: number) { const c = this.c; if (!c || !this.on) return; const o = c.createOscillator(), a = c.createGain(), t = c.currentTime; o.frequency.setValueAtTime(110, t); o.frequency.exponentialRampToValueAtTime(38, t + 0.18); a.gain.setValueAtTime(Math.min(0.6, 0.12 + k * 0.05), t); a.gain.exponentialRampToValueAtTime(0.001, t + 0.24); o.connect(a).connect(this.out); o.start(t); o.stop(t + 0.3); }
   stop() { this.drive(null, 0, 0); }

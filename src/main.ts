@@ -18,6 +18,7 @@ import { GhostTrees, campusTreePlacements, cityTreePlacements, windUniform, Seas
 import { POIS, POI, OX, OY } from './world/layout';
 import { buildSpray } from './world/fountain';
 import { People } from './world/people';
+import { Naiwa, SHOW as FROGS } from './world/naiwa';
 import { Traffic } from './world/traffic';
 import { populate } from './world/crowd';
 import { LAKE, buildLake, reflection, shorePoints } from './world/lake';
@@ -158,7 +159,7 @@ async function startPlay() {
   walkLevels(); if (mode === 'walk') walker.stop(); setMode('walk');
   play ??= new Play({ camera, dom: R.renderer.domElement, live: R.live, people, traffic: traffic!, levels: levels!, grid: ground(), roofs, enter, hour: () => env.hour, setTime: h => { timeAnim = null; setTime(h); }, season: s => { applySeason(s); env.setTime(env.hour); }, leave: stopPlay, engine, look: p => { if (p) R.setPlay(p); return R.play; } });
   if (PHONE) setTimeout(() => lighten(world), 2500); R.setBrisk(true); reflection.every = 3; enter.rest = 5;
-  play.start(); warmRooms(); camera.updateMatrixWorld(); enter.update(camera, true); if (!sound.on) $('#sound').classList.toggle('on', sound.toggle()); busy = false; await fade(false);
+  naiwa.met = (n, all) => play!.meet(n, all); naiwa.laughs = () => { if (play!.on) play!.noise.giggle(); }; play.start(); warmRooms(); camera.updateMatrixWorld(); enter.update(camera, true); if (!sound.on) $('#sound').classList.toggle('on', sound.toggle()); busy = false; await fade(false);
 }
 function stopPlay() {
   if (!play?.on) return; const p = play.pos.clone(); play.stop(); R.setBrisk(false); reflection.every = 1; if (enter) enter.rest = 1; setMode('orbit'); camera.fov = 42; camera.near = 0.5; camera.updateProjectionMatrix(); controls.target.set(p.x, 0, p.z); camera.position.set(p.x + 40, 70, p.z + 80); controls.update();
@@ -178,7 +179,7 @@ let trees: Trees, ghosts: GhostTrees | null = null;
 let site: ReturnType<typeof buildSite>;
 let props: ReturnType<typeof buildProps>;
 let spray: ReturnType<typeof buildSpray> | null = null;
-const people = new People();
+const people = new People(), naiwa = new Naiwa();
 let traffic: Traffic | null = null;
 let lake: ReturnType<typeof buildLake>;
 let flagMesh: THREE.Mesh | undefined;
@@ -233,8 +234,8 @@ async function build() {
   flyTo(first, first === POIS[0] ? 5.5 : 2.5); took('shown');
   // the campus can already be looked at; its people and the insides of its buildings follow
   const pause = (ms: number) => new Promise(r => setTimeout(r, ms));
-  await pause(400); await people.load(R.live).then(() => { slim(people.group); populate(people, world); return warm(R, people.group, false); }).catch(e => console.warn('people not available', e)); took('people');
-  ($('#play') as HTMLButtonElement).textContent = '正在准备教室…'; await pause(200); await loadRooms().catch(e => console.warn('rooms not available', e)); took('rooms'); void loadEngine().then(() => took('physics')).catch(() => {});
+  let open: ReturnType<typeof populate> | null = null; await pause(400); await people.load(R.live).then(() => { slim(people.group); open = populate(people, world); return warm(R, people.group, false); }).catch(e => console.warn('people not available', e)); took('people');
+  ($('#play') as HTMLButtonElement).textContent = '正在准备教室…'; await pause(200); await loadRooms().catch(e => console.warn('rooms not available', e)); took('rooms'); if (FROGS && open) await naiwa.load(R.live, people, open).catch(e => console.warn('naiwa not available', e)); void loadEngine().then(() => took('physics')).catch(() => {});
   const b = $('#play') as HTMLButtonElement; if (people.ready && enter) { b.disabled = false; b.textContent = '开始游戏'; if (location.hash === '#play') void startPlay(); } else b.remove();
 }
 async function loadRooms() {
@@ -489,7 +490,7 @@ function frame(now = 0) {
   if (trees) trees.update(camera, !R.plain);
   if (drawing) near.update(camera.position, mode === 'walk');
   if (site) site.grass.update(camera.position), props?.hedge.update(camera.position);
-  people.update(dt, t, camera);
+  people.update(dt, t, camera); naiwa.update(dt, camera, play?.on ? play.pos : mode === 'walk' ? camera.position : null);
   traffic?.update(dt, camera, env.night, play?.on ? play.pos : mode === 'walk' ? camera.position : null, play?.ride ?? null);
   if (mode === 'walk') { const d = Math.hypot(camera.position.x - lastStep.x, camera.position.z - lastStep.z); if (d < 1) walked += d; lastStep.copy(camera.position); }
   sound.update(dt, camera, { fountain: spring, hour: env.hour, season, inside: indoors(), walked: play?.on ? play.walked : walked, floor: enter?.here?.cell ? 'tile' : 'stone' });
@@ -515,4 +516,4 @@ if (import.meta.env.DEV) (window as any).__bake = async (n?: number) => { const 
 if (import.meta.env.DEV) (window as any).__bakeRoom = async (n?: number) => { const h0 = env.hour, sun = [6, 8, 10, 12, 14, 16, 18].map(h => { env.setTime(h); return env.sunDir.clone(); }); env.setTime(h0); return (await import('./dev/bakeroom')).bakeRoom(R.renderer, kit!.group, h => sun[(h - 6) / 2], n); };
 (window as any).__taihe = { camera, controls, env, R, scene, exportGLB: (n?: string) => exportGLB(scene, n), flyTo: (id: string, d = 0.01) => flyTo(POIS.find(p => p.id === id)!, d),
   shot: (id: string, cam?: [number, number, number], tgt?: [number, number, number], free = false) => { const poi = POIS.find(p => p.id === id) ?? POIS[0]; flight = null as any; dodge.set(0, 0, 0); current = poi; showCard(poi); camera.position.set(...(cam ?? poi.cam)); controls.target.set(...(tgt ?? poi.target)); controls.update(); if (free) { roofs?.free(camera.position, controls.target); camera.lookAt(controls.target); } camera.updateMatrixWorld(); env.followTarget(controls.target, camera.position.distanceTo(controls.target) * 0.9 + 40); site.grass.update(camera.position), props?.hedge.update(camera.position); people.update(0.016, clock.elapsedTime, camera); if (wideDue && photoLook) bakeWide(); for (let i = 0; i < 26; i++) R.render(1 / 60); return fetch('/__shot?name=' + id, { method: 'POST', body: R.renderer.domElement.toDataURL('image/jpeg', 0.9) }).then(r => r.text()); },
-  get roofs() { return roofs; }, get traffic() { return traffic; }, get enter() { return enter; }, people, sound, get play() { return play; }, MISSIONS, startPlay, setTime, applySeason, setPhotoLook, POIS, walker, world, HULLS, get levels() { return walkLevels(); }, get campusGrid() { return ground(); }, startWalk, goTo, get mode() { return mode; } };
+  get roofs() { return roofs; }, get traffic() { return traffic; }, get enter() { return enter; }, people, naiwa, sound, get play() { return play; }, MISSIONS, startPlay, setTime, applySeason, setPhotoLook, POIS, walker, world, HULLS, get levels() { return walkLevels(); }, get campusGrid() { return ground(); }, startWalk, goTo, get mode() { return mode; } };

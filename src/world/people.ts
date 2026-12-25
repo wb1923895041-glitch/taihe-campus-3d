@@ -15,7 +15,7 @@ type Lod = { data: THREE.InstancedBufferAttribute[]; meshes: THREE.Mesh[]; count
 const CLOSE = 7;
 export type Pose = 'walk' | 'idle' | 'talk' | 'listen' | 'sit' | 'chair' | 'teach' | 'lean';
 const VARIANTS: Record<Pose, string[]> = { walk: ['walk', 'walk2'], idle: ['idle', 'idle2'], talk: ['talk', 'talk2'], listen: ['listen', 'listen2'], sit: ['sit', 'sit2', 'think', 'sit3', 'look'], chair: ['chair'], teach: ['teach', 'talk'], lean: ['idle'] };
-export type Someone = { body: number; pose: Pose; clip: string; pos: THREE.Vector3; yaw: number; size: number; tint: number; phase: number; rate: number; route?: Route; at: number; dirn: number; side: number; seed: number; glasses: boolean; seat: number; /** somebody indoors: the light where they are and the way it comes from (world), see Kit.sample */ glow?: THREE.Color; way?: THREE.Vector3; /** fades from the frame shown last into a new motion */ fade?: number; row?: number; was?: string; /** how far they have stepped aside for somebody driving */ stray?: number; /** pitch and roll of what they ride */ tip?: { x: number; y: number } };
+export type Someone = { body: number; pose: Pose; clip: string; pos: THREE.Vector3; yaw: number; size: number; tint: number; phase: number; rate: number; route?: Route; at: number; dirn: number; side: number; seed: number; glasses: boolean; seat: number; /** takes up room but is drawn elsewhere (naiwa.ts) */ unseen?: boolean; /** somebody indoors: the light where they are and the way it comes from (world), see Kit.sample */ glow?: THREE.Color; way?: THREE.Vector3; /** fades from the frame shown last into a new motion */ fade?: number; row?: number; was?: string; /** how far they have stepped aside for somebody driving */ stray?: number; /** pitch and roll of what they ride */ tip?: { x: number; y: number } };
 export type Route = { pts: THREE.Vector3[]; len: number[]; total: number; closed: boolean };
 const MAX = 420, bytes = (s: string) => Uint8Array.from(atob(s), c => c.charCodeAt(0)).buffer;
 
@@ -106,7 +106,7 @@ export class People {
     if (!this.ready) return; dt = Math.min(dt, 0.1); for (const b of this.bodies) for (const l of b.lods) l.count = 0; let blobs = 0; this.seen.setFromProjectionMatrix(this.pm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
     this.one.length = 0; if (this.hero) this.one.push(this.hero);
     for (const l of [this.list, this.guests, this.one]) for (const s of l) {
-      const b = this.bodies[s.body]; let c = b.clips[s.clip];
+      if (s.unseen) continue; const b = this.bodies[s.body]; let c = b.clips[s.clip];
       if (s.route && this.waits(s)) c = b.clips.idle; else if (s.route) {
         const L = s.route, v = c.speed * s.size * s.rate; s.at += v * dt * s.dirn; if (L.closed) s.at = (s.at + L.total) % L.total; else if (s.at > L.total - 0.3) s.dirn = -1; else if (s.at < 0.3) s.dirn = 1;
         const p = along(L, s.at), q = along(L, s.at + s.dirn * 0.7), dx = q.x - p.x, dz = q.z - p.z, want = Math.atan2(dx, dz); let turn = want - s.yaw; turn = Math.atan2(Math.sin(turn), Math.cos(turn)); if (dx * dx + dz * dz > 0.01) s.yaw += turn * Math.min(1, dt * 4);
