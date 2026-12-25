@@ -7,7 +7,7 @@ import { LIVE_LIGHT, LivePass } from '../core/live';
    scripts/people/build.mjs), dressed in an invented navy and white uniform. Nobody here is a real pupil or teacher. */
 
 type Raw = { name: string; sex: 'm' | 'f'; nv: number; H: number; hip: number; hairAt: number; hairN: number; p: string; n: string; u: string; bi: string; bw: string; f: string; rest: string; inv: string; img: string; nm: string; hair: string };
-type ClipRaw = { n: number; len: number; speed: number; q: string; p: string };
+type ClipRaw = { n: number; len: number; speed: number; dq: string; dp: string };
 type Clip = { at: number; n: number; len: number; speed: number };
 type Body = { raw: { name: string; H: number; sex: 'm' | 'f' }; clips: Record<string, Clip>; lods: Lod[] };
 /** near people keep every triangle; from a few metres on a fifth of them does */
@@ -18,15 +18,21 @@ const VARIANTS: Record<Pose, string[]> = { walk: ['walk', 'walk2'], idle: ['idle
 export type Someone = { body: number; pose: Pose; clip: string; pos: THREE.Vector3; yaw: number; size: number; tint: number; phase: number; rate: number; route?: Route; at: number; dirn: number; side: number; seed: number; glasses: boolean; seat: number; /** somebody indoors: the light where they are and the way it comes from (world), see Kit.sample */ glow?: THREE.Color; way?: THREE.Vector3; /** fades from the frame shown last into a new motion */ fade?: number; row?: number; was?: string; /** how far they have stepped aside for somebody driving */ stray?: number; /** jumping out of the way of a vehicle: seconds since, side and heading */ leap?: { t: number; sgn: number; yaw: number; far: number }; /** pitch and roll of what they ride */ tip?: { x: number; y: number } };
 export type Route = { pts: THREE.Vector3[]; len: number[]; total: number; closed: boolean };
 const MAX = 420, bytes = (s: string) => Uint8Array.from(atob(s), c => c.charCodeAt(0)).buffer;
+/** motions are stored as differences from one picture to the next, the bytes of one weight together (scripts/pack_fast.py) */
+async function runs(s: string, width: 2 | 4, items: number) {
+  const b = new Uint8Array(await new Response(new Blob([bytes(s)]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()), n = b.length / width, rows = n / items, o = width === 2 ? new Uint16Array(n) : new Uint32Array(n);
+  for (let c = 0; c < items; c++) for (let r = 0, i = c * rows, last = 0; r < rows; r++, i++) { const z = (width === 2 ? b[i] | b[i + n] << 8 : b[i] | b[i + n] << 8 | b[i + 2 * n] << 16 | b[i + 3 * n] << 24) >>> 0; last = last + ((z >>> 1) ^ -(z & 1)) | 0; o[r * items + c] = last; }
+  return o.buffer;
+}
 
 export class People {
   readonly group = new THREE.Group(); readonly list: Someone[] = []; /** people in the rooms near the visitor, see pupils.ts */ guests: Someone[] = []; private bodies: Body[] = []; private feet!: THREE.InstancedMesh; reach = 260;
   get ready() { return !!this.feet; }
 
   async load(live: LivePass) {
-    await MeshoptSimplifier.ready; const w = window as any; await file('people');
-    const D = w.__PEOPLE as { bones: string[]; parents: number[]; bodies: Raw[]; clips: Record<'m' | 'f', Record<string, ClipRaw>> }; delete w.__PEOPLE; const nb = D.bones.length, clips = { m: {}, f: {} } as Record<'m' | 'f', Record<string, { q: Int16Array; p: Float32Array; raw: ClipRaw }>>;
-    for (const s of ['m', 'f'] as const) for (const [k, c] of Object.entries(D.clips[s])) clips[s][k] = { q: new Int16Array(bytes(c.q)), p: new Float32Array(bytes(c.p)), raw: c };
+    await MeshoptSimplifier.ready; const w = window as any; await file('people', 'people_2');
+    const D = w.__PEOPLE as { bones: string[]; parents: number[]; bodies: Raw[]; clips: Record<'m' | 'f', Record<string, ClipRaw>> }; D.bodies.push(...w.__PEOPLE2); delete w.__PEOPLE; delete w.__PEOPLE2; const nb = D.bones.length, clips = { m: {}, f: {} } as Record<'m' | 'f', Record<string, { q: Int16Array; p: Float32Array; raw: ClipRaw }>>;
+    for (const s of ['m', 'f'] as const) await Promise.all(Object.entries(D.clips[s]).map(async ([k, c]) => { const [q, p] = await Promise.all([runs(c.dq, 2, nb * 4), runs(c.dp, 4, 3)]); clips[s][k] = { q: new Int16Array(q), p: new Float32Array(p), raw: c }; }));
     const pic = async (b: string, type: string, color: boolean) => { const im = new Image(); im.src = `data:image/${type};base64,` + b; await im.decode().catch(() => new Promise(r => (im.onload = r))); const t = new THREE.Texture(im); t.colorSpace = THREE.NoColorSpace; t.anisotropy = color ? 8 : 2; t.premultiplyAlpha = false; t.needsUpdate = true; return t; };
     for (const r of D.bodies) {
       // every frame of every motion becomes one line of a picture: the finished bone matrices, ready for the graphics card
