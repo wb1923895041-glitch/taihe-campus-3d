@@ -28,7 +28,7 @@ export const WATER_GLSL = /* glsl */ `
     vec2 s = vec2(0.0); float fade = 1.0 - smoothstep(9.0, 30.0, dist); if (fade <= 0.0) return s;
     for (int l = 0; l < 3; l++) { vec2 q = p * (1.5 + float(l) * 0.55) + float(l) * 7.3, id = floor(q); float r0 = h2(id + 0.7), t = time * 1.25 + r0, n = floor(t), a = fract(t);
       vec2 d = fract(q) - 0.5 - (vec2(h2(id + n * 1.3), h2(id * 1.7 + n * 2.1)) - 0.5) * 0.44; float r = length(d), w = r - a * 0.34; s += d / max(r, 0.02) * sin(w * 62.0) * exp(-w * w * 900.0) * (1.0 - a) * (1.0 - a); }
-    return s * 0.30 * fade; }
+    return s * 0.55 * fade; }
   float caustic(vec2 p){ float a = vn(p * 2.1 + time * 0.35), b = vn(p * 2.3 - time * 0.31 + 7.0); return pow(1.0 - abs(a - b), 14.0); }
   /** what stands behind the water, upside down: where the ray thrown back by the ripple comes out, some metres on. Sharp at the foot of a wall, drawn out up and down by the ripples the further it is from there */
   vec3 mirrored(vec3 w, vec3 s, vec3 rr, float dist, float off){

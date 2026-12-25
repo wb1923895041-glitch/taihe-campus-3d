@@ -228,7 +228,7 @@ export class Trees {
         m: list.map(p => new THREE.Matrix4().compose(new THREE.Vector3(p.x, 0, p.z), q.setFromAxisAngle(up, p.r ?? Math.abs(Math.sin(p.x * 3.1 + p.z * 1.7)) * Math.PI * 2), sc.setScalar(p.s))),
         tint: list.map(p => { const a = Math.abs(Math.sin(p.x * 0.7 + p.z * 1.3)), h = Math.sin(p.x * 2.3 - p.z * 1.9); return new THREE.Color(0.84 + a * 0.3 + h * 0.07, 0.86 + a * 0.28, 0.84 + a * 0.26 - h * 0.05); }),
         wood: make(g.wood, woods.get(bk)!), leaf: make(g.leaf, this.mat(sp, 'summer')), twin: [] as { wood: THREE.InstancedMesh; leaf: THREE.InstancedMesh; who: number[] }[] };
-      // ripples blur what the lake shows, so the nearest trees stand in it in their middle shape
+      // ripples blur what the lake shows, so the nearest trees stand in it in their middle shape, those further off in the far one
       for (const l of [1, 2]) { const [wood, leaf] = [make([g.wood[l]], woods.get(bk)!)[0], make([g.leaf[l]], this.mat(sp, 'summer'))[0]], t = { wood, leaf, who: [] as number[] }; for (const x of [wood, leaf]) { x.castShadow = false; x.visible = false; this.only(x, t); } leaf.renderOrder = 1; set.twin.push(t); }
       for (const x of set.leaf) x.renderOrder = 1; // after the buildings: leaves hidden behind them are not coloured in
       this.sets.push(set);
@@ -329,7 +329,7 @@ export class Trees {
       const wood = s.wood[l], leaf = s.leaf[l]; if (!wood.count) { s.order[l].length = 0; continue; }
       const seen: number[] = [], shade: number[] = [], rest: number[] = [];
       for (let i = 0; i < s.at.length; i++) { if (s.lvl[i] !== l) continue;
-        const e = s.m[i].elements, k = s.size[i], r = s.r * k + 2.5; _c.set(e[12], e[13] + s.mid * k, e[14]); const see = f.intersectsSphere(_ball.set(_c, r)); if (lake) { _ball.center.y = 2 * MIRROR_Y - _c.y; if (lake.intersectsSphere(_ball)) twins[l ? l - 1 : 0].push(i); }
+        const e = s.m[i].elements, k = s.size[i], r = s.r * k + 2.5; _c.set(e[12], e[13] + s.mid * k, e[14]); const see = f.intersectsSphere(_ball.set(_c, r)); if (lake) { _ball.center.y = 2 * MIRROR_Y - _c.y; if (lake.intersectsSphere(_ball)) twins[l ? 1 : 0].push(i); }
         if (see) { seen.push(i); continue; } _c.sub(sun.target.position); const along = _c.dot(dir); (_c.lengthSq() - along * along < (r2 + r) ** 2 ? shade : rest).push(i); }
       const n = this.need.get(leaf); if (!n) { const v: [number, number] = [0, 0]; this.need.set(wood, v); this.need.set(leaf, v); } const v = this.need.get(leaf)!; v[0] = seen.length; v[1] = seen.length + shade.length;
       const now = seen.concat(shade, rest), was = s.order[l]; if (now.length === was.length && now.every((x, i) => x === was[i])) continue; s.order[l] = now;
