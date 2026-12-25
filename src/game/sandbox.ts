@@ -37,11 +37,20 @@ const SNAP: Record<MatKind, number> = { wood: 5.2, brick: 4.6, metal: 1e9, domin
 
 export type RampSpec = { sx: number; sy: number; yaw: number; w: number; h: number; l: number; name: string };
 export const RAMPS: RampSpec[] = [
-  { sx: -12, sy: 344, yaw: Math.PI, w: 4.8, h: 1.85, l: 7.5, name: '西门空地飞坡' },
-  { sx: 349, sy: 96, yaw: Math.PI, w: 5.4, h: 2.05, l: 8.2, name: '北操场南飞坡' },
-  { sx: 349, sy: 56, yaw: 0, w: 5.4, h: 2.05, l: 8.2, name: '北操场北飞坡' },
-  { sx: 304, sy: 337, yaw: -Math.PI / 2, w: 4.6, h: 1.55, l: 6.8, name: '集会广场飞坡' },
+  { sx: -34, sy: 300, yaw: -Math.PI / 2, w: 4.8, h: 1.85, l: 7.5, name: '西门空地飞坡' },
+  // side by side, not face to face: who flies off one passes beside the other
+  { sx: 352.4, sy: 96, yaw: Math.PI, w: 5.4, h: 2.05, l: 8.2, name: '北操场南飞坡' },
+  { sx: 345.6, sy: 56, yaw: 0, w: 5.4, h: 2.05, l: 8.2, name: '北操场北飞坡' },
+  { sx: 291, sy: 341, yaw: -Math.PI / 2, w: 4.6, h: 1.55, l: 6.8, name: '集会广场飞坡' },
 ];
+
+/** the middle of the open lot across the road from the west gate, south of the side street: hut (wreck.ts), carport and scaffolding stand round it */
+export const YARD: [sx: number, sy: number] = [-20, 311];
+/** how high a ramp is at a place, null beside it; `pad` widens it */
+export function rampAt(x: number, z: number, pad = 0): number | null {
+  for (const r of RAMPS) { const dx = x - wx(r.sx), dz = z - wz(r.sy); if (Math.abs(dx) > 8 || Math.abs(dz) > 8) continue; const s = Math.sin(r.yaw), c = Math.cos(r.yaw), a = dx * s + dz * c, b = dx * c - dz * s; if (Math.abs(a) < r.l / 2 + pad && Math.abs(b) < r.w / 2 + pad) return r.h * THREE.MathUtils.clamp(a / r.l + 0.5, 0, 1); }
+  return null;
+}
 
 const _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _m = new THREE.Matrix4(), _y = new THREE.Vector3(0, 1, 0), _i = new THREE.Quaternion(), NOTHING = new THREE.Matrix4().makeScale(0, 0, 0);
 
@@ -145,6 +154,8 @@ export class Sandbox {
   private t = 0;
   broken = 0;
   onBreak: ((name: string, weight: number) => void) | null = null;
+  /** pieces that fell without being told of by onBreak, which speaks up at most every 0.14 s and never of more than 3 */
+  onMore: ((pieces: number) => void) | null = null;
 
   constructor(live: LivePass, private ph: Physics, private marks: Marks, private noise: Noises) {
     this.buildRamps(live);
@@ -181,7 +192,7 @@ export class Sandbox {
     };
 
     // 1. Two-story fictional construction tower / scaffolding with load-bearing pillars & plank decks (west lot)
-    addCluster('scaffold', '双层工地脚手架', -22, 330, (cx, cy, cz, push) => {
+    addCluster('scaffold', '双层工地脚手架', -31, 312, (cx, cy, cz, push) => {
       const col: [number, number, number] = [0.68, 0.36, 0.22], wood: [number, number, number] = [0.62, 0.44, 0.24], steel: [number, number, number] = [0.24, 0.30, 0.38];
       const W = 4.6, D = 3.2, pH = 1.95;
       // Ground floor: 4 brick/steel columns (stacked in 2 segments so impact shears them cleanly)
@@ -214,7 +225,7 @@ export class Sandbox {
     });
 
     // 2. Corrugated-tin carport / roadside kiosk (west lot, near Guotai Rd)
-    addCluster('carport', '简易铁皮车棚', -11, 312, (cx, cy, cz, push) => {
+    addCluster('carport', '简易铁皮车棚', -14, 312, (cx, cy, cz, push) => {
       const post: [number, number, number] = [0.22, 0.25, 0.30], tin: [number, number, number] = [0.18, 0.36, 0.52], wall: [number, number, number] = [0.78, 0.76, 0.72];
       const W = 5.4, D = 3.2, H = 2.35;
       for (const sx of [-W / 2 + 0.25, 0, W / 2 - 0.25]) for (const sz of [-D / 2 + 0.25, D / 2 - 0.25]) {
@@ -403,8 +414,8 @@ export class Sandbox {
         this.noise.crash(snd, Math.min(1, 0.35 + newlyMoved * 0.18));
         this.marks.puff(1, lastX, Math.max(0.2, lastY), lastZ, Math.min(18, 4 + newlyMoved * 3), 2.4, 0.55, 1.8);
         if (lastKind === 'metal') this.marks.puff(2, lastX, Math.max(0.3, lastY), lastZ, 8, 3.5, 0.015, 0.45);
-        this.onBreak?.(cl.name, Math.min(3, newlyMoved));
-      }
+        this.onBreak?.(cl.name, Math.min(3, newlyMoved)); if (newlyMoved > 3) this.onMore?.(newlyMoved - 3);
+      } else if (newlyMoved > 0) this.onMore?.(newlyMoved);
       if (!cl.collapsed) {
         let count = 0;
         for (let i = 0; i < cl.displaced.length; i++) count += cl.displaced[i];

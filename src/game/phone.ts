@@ -20,10 +20,13 @@ export type CareerStats = {
   goals: number;
   photos: number;
   maxCombo: number;
+  /** most stars he got away from; jobs done unseen */
+  escaped: number;
+  ghost: number;
 };
 
 export const DEFAULT_UPGRADES = (): Upgrades => ({ turbo: 0, tires: 0, drift: 0, air: 0, cannon: 0, pad: 0 });
-export const DEFAULT_STATS = (): CareerStats => ({ bestJump: 0, bestDrift: 0, nearMiss: 0, destroyed: 0, goals: 0, photos: 0, maxCombo: 1 });
+export const DEFAULT_STATS = (): CareerStats => ({ bestJump: 0, bestDrift: 0, nearMiss: 0, destroyed: 0, goals: 0, photos: 0, maxCombo: 1, escaped: 0, ghost: 0 });
 
 export const PAINTS: { name: string; hex: string }[] = [
   { name: '烈焰红', hex: '#c81d25' },
@@ -90,6 +93,8 @@ export const ACHIEVEMENTS: Achievement[] = [
   { id: 'drift', icon: 'drift', name: '秋名山车神', desc: '一次连续漂移超过 35 米', at: s => [s.bestDrift, 35], unit: '米' },
   { id: 'miss', icon: 'miss', name: '刀尖舞者', desc: '极限擦车 8 次', at: s => [s.nearMiss, 8], unit: '次' },
   { id: 'wreck', icon: 'wreck', name: '拆迁大队长', desc: '拆掉 40 块构件', at: s => [s.destroyed, 40], unit: '块' },
+  { id: 'runner', icon: 'guard', name: '金蝉脱壳', desc: '被三星以上追赶时成功脱身', at: s => [s.escaped, 3], unit: '星' },
+  { id: 'ghost', icon: 'flag', name: '来无影去无踪', desc: '一次都没被发现，完成逃课大作战', at: s => [s.ghost, 1], unit: '次' },
   { id: 'photo', icon: 'camera', name: '校园摄影师', desc: '用拍照模式存下 1 张照片', at: s => [s.photos, 1], unit: '张' },
   { id: 'tune', icon: 'wrench', name: '满配极客', desc: '买下 4 级改装', at: (_s, u) => [levels(u), 4], unit: '级' },
 ];

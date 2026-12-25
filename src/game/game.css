@@ -9,7 +9,7 @@
 .g-row { display: flex; gap: 14px; justify-content: flex-end; align-items: center; font-size: 24px; font-weight: 600; }
 .g-credit { font-size: 17px; margin-top: 2px; } .g-credit b { font-size: 26px; color: var(--go); margin-left: 4px; }
 #g-stars { display: inline-flex; gap: 5px; } #g-stars i { width: 20px; height: 20px; background: rgba(255, 255, 255, .28); clip-path: polygon(50% 0, 62% 35%, 98% 35%, 69% 57%, 80% 92%, 50% 71%, 20% 92%, 31% 57%, 2% 35%, 38% 35%); } #g-stars i.on { background: #ff5b4a; }
-#g-time { display: inline-block; margin-top: 52px; /* below the terminal button */ padding: 3px 14px; background: var(--plate); border: 2px solid var(--rim); border-radius: 8px; font-size: 26px; font-weight: 700; } #g-time.late { background: #b3261e; }
+#g-time { display: inline-block; padding: 3px 14px; background: var(--plate); border: 2px solid var(--rim); border-radius: 8px; font-size: 26px; font-weight: 700; } #g-time.late { background: #b3261e; }
 #g-low { position: absolute; left: 50%; bottom: 30px; transform: translateX(-50%); display: grid; justify-items: center; gap: 10px; width: min(760px, calc(100vw - 620px)); min-width: 380px; text-align: center; }
 #g-task { font-size: 21px; font-weight: 600; color: var(--go); text-shadow: 0 0 6px rgba(0, 0, 0, .95), 0 1px 2px #000; }
 #g-toast { font-size: 14px; line-height: 1.9; padding: 5px 16px; border-radius: 8px; background: rgba(12, 16, 26, .72); } #g-toast b { font-weight: 700; color: var(--go); }
@@ -219,3 +219,17 @@ body.phone-open #game > :not(#g-phone) { visibility: hidden; }
 @media (min-width: 1500px) and (min-height: 860px) { .ph-plate { zoom: 1.2; } } @media (min-width: 1800px) and (min-height: 950px) { .ph-plate { zoom: 1.32; } } @media (min-width: 2300px) and (min-height: 1250px) { .ph-plate { zoom: 1.75; } }
 /* a small window: the list of pages lies along the top */
 @media (max-width: 900px) { .ph-plate { grid-template: auto 52px minmax(0, 1fr) / minmax(0, 1fr); width: calc(100vw - 22px); height: calc(100vh - 22px); } .ph-rail { grid-row: 1; flex-direction: row; overflow-x: auto; padding: 6px 8px; } #g-phone .ph-rail h2, .ph-now, .ph-foot, .ph-rail kbd { display: none !important; } .ph-rail button { gap: 6px; padding: 6px 9px; font-size: 14px !important; white-space: nowrap; } .ph-body { padding: 4px 14px 14px; } .ph-body:is(.ph-home, .ph-map, .ph-jobs, .ph-cars, .ph-campus, .ph-album) { display: flex; flex-direction: column; gap: 14px; overflow-y: auto; } .ph-body > * { flex: none; } .ph-chart { height: 60vh; } .ph-hour { display: flex !important; flex-wrap: wrap; } .ph-tune section { grid-template-columns: 40px minmax(0, 1fr); } .ph-tune :is(dl, button) { grid-area: auto / 2 !important; } .ph-facts, .ph-badges { grid-template-columns: 1fr 1fr; } }
+
+/* the chase: what the guards are doing, how nearly they have him, what helps him; the question a guard asks */
+#g-chase { display: flex; flex-wrap: wrap; gap: 5px 8px; justify-content: flex-end; align-items: center; margin-top: 6px; font-size: 15px; } #g-chase.empty, #g-extra.empty { display: none; }
+#g-chase b { font-weight: 700; } #g-chase span { padding: 1px 9px; border-radius: 6px; background: rgba(12, 16, 26, .72); font-size: 13px; }
+#g-chase i { flex: 0 0 150px; height: 8px; border-radius: 4px; background: rgba(12, 16, 26, .72); overflow: hidden; } #g-chase u { display: block; height: 100%; background: var(--go); transition: width .15s linear; } #g-chase i.hot u { background: #ff5b4a; }
+#g-extra { margin-top: 6px; font-size: 14px; } #g-extra s { text-decoration: none; padding: 2px 10px; border-radius: 6px; background: rgba(12, 16, 26, .72); } #g-extra s.lost { opacity: .6; }
+#g-ask small { font-size: .82em; font-weight: 400; }
+#g-held { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(8, 12, 22, .5); pointer-events: auto; }
+#g-held section { width: min(520px, calc(100vw - 32px)); box-sizing: border-box; padding: 24px 28px 22px; background: var(--plate); border: 2px solid var(--rim); border-radius: 14px; display: grid; gap: 11px; }
+#g-held h2 { margin: 0; font-size: 24px; color: var(--go); } #g-held p { font-size: 18px; line-height: 1.6; margin: 0 0 4px; } #g-held small { font-size: 14px; }
+#g-held button { font: inherit; font-size: 17px; text-align: left; color: #fff; padding: 11px 16px; border-radius: 8px; border: 1px solid rgba(255, 255, 255, .45); background: rgba(255, 255, 255, .1); cursor: pointer; } #g-held button:hover { background: rgba(255, 255, 255, .22); }
+#g-held button kbd { font: inherit; font-weight: 700; color: var(--go); margin-right: 8px; } #g-held button.right { background: #1f7a45; border-color: #8be08b; } #g-held button.wrong { background: #8f2a22; border-color: #ff9d8f; }
+/* clear of the button of the terminal, whether there is a clock or not */
+#g-under { margin-top: 52px; } .fingers #g-under { margin-top: 4px; }
