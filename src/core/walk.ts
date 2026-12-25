@@ -143,7 +143,7 @@ export class Walker {
   eye = 1.62; radius = 0.24; tight = 0.2; floorY = 0; // tight: how far the body gives way in a doorway
   private keys = new Set<string>();
   private dragging = false;
-  private bob = 0; private steady = steadyView(); side = 1; private y = 0; // the eye follows the floor a little late: `y` is the smoothed floor height
+  private vx = 0; private vz = 0; private bob = 0; private steady = steadyView(); side = 1; private y = 0; // the eye follows the floor a little late: `y` is the smoothed floor height
   private touch = new Map<number, { x: number; y: number; dx: number; dy: number; walk: boolean }>();
   onLockChange: (locked: boolean) => void = () => {};
 
@@ -172,7 +172,7 @@ export class Walker {
 
   /** Starts at a point on the floor at height floorY; a plain grid stands for one flat floor. */
   start(x: number, z: number, lookX: number, lookZ: number, where: Levels | Grid | null, floorY = 0) {
-    this.levels = where instanceof Grid ? new Levels(where, []) : where; this.active = true; this.steady = steadyView(); this.keys.clear(); this.touch.clear();
+    this.levels = where instanceof Grid ? new Levels(where, []) : where; this.active = true; this.steady = steadyView(); this.keys.clear(); this.touch.clear(); this.vx = this.vz = 0;
     this.teleport(new THREE.Vector3(x, floorY, z), new THREE.Vector3(lookX, floorY + this.eye, lookZ)); this.pitch = -0.04; this.apply();
   }
   stop() {
@@ -212,13 +212,15 @@ export class Walker {
     if (k.has('ArrowLeft')) this.yaw += dt * 1.6;
     if (k.has('ArrowRight')) this.yaw -= dt * 1.6;
     let gain = 1; for (const t of this.touch.values()) if (t.walk) { const l = Math.hypot(t.dx, t.dy); if (l > 8) { f -= t.dy / l; s += t.dx / l; gain = Math.min(1, l / 50); hurry ||= l > 110; } }
-    const speed = (hurry ? 4.2 : 1.7) * gain;
-    if (f || s) {
-      const l = Math.hypot(f, s); f /= l; s /= l;
-      const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw), way = speed * Math.min(dt, 0.25), n = Math.max(1, Math.ceil(way / 0.08)), dx = (fx * f - fz * s) * way / n, dz = (fz * f + fx * s) * way / n, x0 = this.pos.x, z0 = this.pos.z;
+    const speed = (hurry ? 4.2 : 1.7) * gain, l = Math.hypot(f, s) || 1, fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw), go = f || s ? speed / l : 0;
+    // gets going and stops within about a sixth of a second instead of from one picture to the next
+    { const dx = (fx * f - fz * s) * go - this.vx, dz = (fz * f + fx * s) * go - this.vz, d = Math.hypot(dx, dz), most = (hurry ? 22 : 11) * dt, k = d > most ? most / d : 1; this.vx += dx * k; this.vz += dz * k; }
+    const v = Math.hypot(this.vx, this.vz);
+    if (v > 0.02) {
+      const way = v * Math.min(dt, 0.25), n = Math.max(1, Math.ceil(way / 0.08)), dx = this.vx / v * way / n, dz = this.vz / v * way / n, x0 = this.pos.x, z0 = this.pos.z;
       for (let i = 0; i < n; i++) if (!this.step(dx, dz)) break;
-      this.bob += dt * 4.2 * speed * Math.min(1, Math.hypot(this.pos.x - x0, this.pos.z - z0) / (way || 1));
-    } else this.bob *= 0.9;
+      this.bob += dt * 4.2 * v * Math.min(1, Math.hypot(this.pos.x - x0, this.pos.z - z0) / (way || 1));
+    } else { this.vx = this.vz = 0; this.bob *= 0.9; }
     this.y += (this.floorY - this.y) * (1 - Math.exp(-dt * 14)); if (Math.abs(this.y - this.floorY) > 0.6) this.y = this.floorY + Math.sign(this.y - this.floorY) * 0.6;
     this.pos.y = this.y + this.eye;
     this.apply();
