@@ -68,6 +68,7 @@ export default defineConfig({
     __FILE_MARKS__: JSON.stringify(Object.fromEntries(data.map(f => [f.slice(0, -3), createHash('sha256').update(readFileSync(`public/${f}`)).digest('hex').slice(0, 12)]))), // for the copy kept in the browser
   },
   plugins: [treePictures(), classicScript(), shotSaver()],
+  worker: { format: 'iife', plugins: () => [treePictures()] }, // the trees are grown in one, see src/world/treeworker.ts
   build: {
     target: 'es2020',
     modulePreload: false,
