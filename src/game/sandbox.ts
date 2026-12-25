@@ -182,7 +182,7 @@ export class Sandbox {
     };
 
     // 1. Two-story fictional construction tower / scaffolding with load-bearing pillars & plank decks (west lot)
-    addCluster('scaffold', '双层工地脚手架', -22, 330, (cx, cy, cz, push) => {
+    addCluster('scaffold', '双层工地脚手架', -35, 316, (cx, cy, cz, push) => {
       const col: [number, number, number] = [0.68, 0.36, 0.22], wood: [number, number, number] = [0.62, 0.44, 0.24], steel: [number, number, number] = [0.24, 0.30, 0.38];
       const W = 4.6, D = 3.2, pH = 1.95;
       // Ground floor: 4 brick/steel columns (stacked in 2 segments so impact shears them cleanly)
@@ -215,7 +215,7 @@ export class Sandbox {
     });
 
     // 2. Corrugated-tin carport / roadside kiosk (west lot, near Guotai Rd)
-    addCluster('carport', '简易铁皮车棚', -11, 312, (cx, cy, cz, push) => {
+    addCluster('carport', '简易铁皮车棚', -14, 312, (cx, cy, cz, push) => {
       const post: [number, number, number] = [0.22, 0.25, 0.30], tin: [number, number, number] = [0.18, 0.36, 0.52], wall: [number, number, number] = [0.78, 0.76, 0.72];
       const W = 5.4, D = 3.2, H = 2.35;
       for (const sx of [-W / 2 + 0.25, 0, W / 2 - 0.25]) for (const sz of [-D / 2 + 0.25, D / 2 - 0.25]) {

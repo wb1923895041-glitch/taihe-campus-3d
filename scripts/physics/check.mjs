@@ -25,10 +25,17 @@ for (const kind of [0, 5, 6]) { // over a ramp: sheet metal and springs swallow 
 }
 { // crates fly to pieces, a brick column checks a car, nothing throws it about, walkers cannot pass through what stands
   const live = { uniforms: {}, scene: new THREE.Scene(), casters: [] }, marks = { puff() {} }, noise = { crash() {} };
-  for (const [id, sx, sy, off] of [['crates', 338, 75, 0], ['scaffold', -22, 330, 1.8], ['domino', 360, 75, 0]]) {
+  for (const [id, sx, sy, off] of [['crates', 338, 75, 0], ['scaffold', -35, 316, 1.8], ['domino', 360, 75, 0]]) {
     const cx = wx(sx), cz = wz(sy), v = make(0, cx + off, cz - 26, 0), G = new Grid(cx - 80, cz - 80, cx + 80, cz + 80, 0.25), L = new Levels(G, []), people = { list: [], ground, aside() {}, startle() {} }, ph = new Physics(RAPIER, G, L, people, { all: [v], knock() {}, rejoin() {} }), r = new Drive(v, G, L, people, { all: [v] }, ph), sb = new Sandbox(live, ph, marks, noise); let tilt = 0, fast = 0, slow = 99, held = 0;
     for (let i = 0; i < 420; i++) { r.update(H, { go: i < 40 ? 0 : 1, steer: 0, stop: false, most: 14 }); sb.update(H, v.pos.x, v.pos.z, r, false); if (i === 39) held = G.data.reduce((a, b) => a + (b ? 1 : 0), 0); const t = r.rigid.rotation(); tilt = Math.max(tilt, Math.hypot(t.x, t.z) * 114.6); if (sb.broken) slow = Math.min(slow, r.v); else fast = r.v; }
     const c = sb.clusters.find(k => k.id === id), n = c.gone.reduce((a, b) => a + b, 0); say(held > 20 && tilt < 14 && slow < fast && (id === 'domino' ? !n : n > 0), `${id}: ${q(fast)} -> ${q(slow)} m/s, ${n} of ${c.count} pieces broke, the car tilts ${q(tilt)}°, ${held} cells closed to walkers`);
+  }
+}
+{ // what was put up stands on open ground, and stands by itself once it is touched
+  const live = { uniforms: {}, scene: new THREE.Scene(), casters: [] }, people = { list: [], ground, aside() {}, startle() {} }, ph = new Physics(RAPIER, grid, levels, people, { all: [], knock() {}, rejoin() {} }), sb = new Sandbox(live, ph, { puff() {} }, { crash() {} });
+  for (const c of sb.clusters) {
+    const hit = c.specs.filter(p => [-1, 0, 1].some(a => [-1, 0, 1].some(b => grid.blocked(p.x + a * p.w / 2, p.z + b * p.d / 2)))).length; ph.settle(c.cx + 12, c.cz); for (let i = 0; i < 60; i++) { ph.step(H, c.cx + 12, c.cz, null); sb.update(H, c.cx + 12, c.cz); }
+    for (const b of c.bodies) b.wakeUp(); for (let i = 0; i < 180; i++) { ph.step(H, c.cx + 12, c.cz, null); sb.update(H, c.cx + 12, c.cz); } const down = c.displaced.reduce((a, b) => a + b, 0); say(!hit && c.bodies.length > 0 && !down, `${c.id}: ${hit} pieces in a wall, ${down} of ${c.count} fall when nudged awake`); sb.tidy();
   }
 }
 { // round the campus at random: never inside a wall, rarely held fast
