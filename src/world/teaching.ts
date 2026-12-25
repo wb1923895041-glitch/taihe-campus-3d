@@ -18,7 +18,7 @@ import { alu, chrome, cladding, curtainGlass, darkPane, goldBall, groove, pavers
  */
 
 export const FH = 3.6;
-const GREY = 0x79777a, GREY_LIGHT = 0x8a898c, GREY_DARK = 0x67666a;
+const GREY = 0x777876, GREY_LIGHT = 0x8a898c, GREY_DARK = 0x67666a;
 type Dir = 'n' | 's' | 'e' | 'w';
 const RY: Record<Dir, number> = { s: 0, n: Math.PI, e: Math.PI / 2, w: -Math.PI / 2 };
 const TH = 0.3;
@@ -237,10 +237,18 @@ function northWing(b: Batch) {
   }
   for (let i = 0; i <= 10; i++) b.add(new THREE.BoxGeometry(0.42, H, 0.5), plaster(GREY_DARK), at(FO, -L / 2 + (i * L) / 10, H / 2, 0.08), { uv: 'box', uvScale: 2.4 });
   // rear and roof
-  const FN = plane('n', cxs, zN), rear = grid(L, 3.3, 1.8, 1.55, 0.95, 0, 6);
-  wall(b, FN, L, 0, H + 1.2, rear, plaster(GREY)); rear.forEach(h => { slider(b, FN, h, 'plaza'); if (h.y > FH) { const q = rand(), v = Math.abs(Math.sin(h.k * 91.7 + h.y * 37.3)); if (q < 0.72) condenser(b, FN, h.k + (v < 0.75 ? 1.5 : -1.5) + (v - 0.5) * 0.3, h.y + (q * 13 % 1 - 0.35) * 1.1); } }); // the lane side is full of them courses(b, FN, L, [1, 2, 3, 4, 5, 6].map(f => f * FH + 0.35));
+  const FN = plane('n', cxs, zN), tall = (len: number, bay: number) => grid(len, bay, 1.7, 1.85, 0.9, 0, 6), rear = tall(L, 3.3), ends = tall(7.5, 3.6);
+  wall(b, FN, L, 0, H + 1.2, rear, plaster(GREY)); 
+  // the lane side: every window barred, one unit or two to each, hung wherever the bracket went in
+  const laneWindow = (F: THREE.Matrix4, h: Hole, ends = false) => {
+    if (!ends) slider(b, F, h, 'plaza'); for (let i = 1; i < 6; i++) b.add(new THREE.BoxGeometry(0.018, h.h, 0.018), alu(), at(F, h.k - h.w / 2 + (i * h.w) / 6, h.y + h.h / 2, -0.03), { cast: false }); for (const q of [0.25, 0.75]) b.add(new THREE.BoxGeometry(h.w, 0.02, 0.02), alu(), at(F, h.k, h.y + h.h * q, -0.03), { cast: false });
+    if (h.y < FH) return; const q = rand(), v = Math.abs(Math.sin(h.k * 91.7 + h.y * 37.3)); if (q < 0.93) condenser(b, F, h.k + (v < 0.8 ? 1.34 : -1.34) + (v - 0.5) * 0.16, h.y + (q * 13 % 1 - 0.45) * 0.9);
+  };
+  rear.forEach(h => laneWindow(FN, h)); courses(b, FN, L, [1, 2, 3, 4, 5, 6].map(f => f * FH + 0.35)); for (let k = -L / 2 + 3.6; k < L / 2; k += 9.9) pipes(b, FN, k, H);
+  // the west gable over the science block: two single windows and a broad one per storey (drone picture of the lane)
+  const gable: Hole[] = [1, 2, 3, 4, 5].flatMap(f => [[-6.4, 1.2], [3.2, 1.5], [7.6, 3.2]].map(([k, w]) => ({ k, y: f * FH + 1.0, w, h: 1.45 })));
   core('wing', L, H - 0.2, zC - zN - 1.4, mat4(wx(cxs), H / 2, wz((zN + zC) / 2)));
-  addHull({ id: 'wing', name: '教学楼北翼', use: 'wing', x: wx((x0 + x1) / 2), z: wz((zN + zT) / 2), ry: 0, w: x1 - x0, d: zT - zN, floors: 6, fh: FH, g: 0.54, t: TH, holes: { ...noHoles(), n: [...rear, ...[-28.75, 28.75].flatMap(c => grid(7.5, 3.6, 1.8, 1.55, 0.95, 0, 6).map(h => ({ ...h, k: h.k + c })))], s: [...inner, ...doors].map(h => ({ ...h, k: h.k + cxs - (x0 + x1) / 2 })) }, grade: '高三' });
+  addHull({ id: 'wing', name: '教学楼北翼', use: 'wing', x: wx((x0 + x1) / 2), z: wz((zN + zT) / 2), ry: 0, w: x1 - x0, d: zT - zN, floors: 6, fh: FH, g: 0.54, t: TH, holes: { ...noHoles(), w: gable, n: [...rear, ...[-28.75, 28.75].flatMap(c => ends.map(h => ({ ...h, k: h.k + c })))], s: [...inner, ...doors].map(h => ({ ...h, k: h.k + cxs - (x0 + x1) / 2 })) }, grade: '高三' });
   b.add(new THREE.BoxGeometry(L, 0.14, zO - zN - 0.3), M.roofMembrane, mat4(wx(cxs), H + 0.25, wz((zN + zO) / 2)), { uv: 'box', uvScale: 4 });
   wall(b, FO, L, H + 0.15, H + 1.2, [], plaster(GREY)); b.add(new THREE.BoxGeometry(L, 0.09, 0.44), slabWhite(), at(FO, 0, H + 1.23, -0.15), { cast: false });
   // stair towers at both ends, standing proud of the corridor
@@ -248,7 +256,15 @@ function northWing(b: Batch) {
   const col = (k: number, f0 = 1) => Array.from({ length: 6 - f0 }, (_, i) => ({ k, y: (i + f0) * FH + 1.0, w: 1.5, h: 1.5 }));
   const way = (k: number): Hole[] => Array.from({ length: 6 }, (_, f) => ({ k, y: f ? f * FH + 0.09 : 0.54, w: 2.3, h: f ? 2.7 : 2.4, door: true }));
   const pass = (k: number): Hole[] => way(k).map(o => ({ ...o, w: 1.79, h: o.y > 1 ? 3.42 : 2.97 })); // the inner passage goes on into the towers
-  tw(320.5, x1, { w: [...col(8.2), ...way(4.8), ...pass(-5.885)], n: grid(7.5, 3.6, 1.8, 1.55, 0.95, 0, 6) }); tw(x0, 270.5, { e: [...col(-8.2), ...way(-4.8), ...pass(5.885)], n: grid(7.5, 3.6, 1.8, 1.55, 0.95, 0, 6) });
+  tw(320.5, x1, { w: [...col(8.2), ...way(4.8), ...pass(-5.885)], n: ends }); tw(x0, 270.5, { e: [...col(-8.2), ...way(-4.8), ...pass(5.885)], w: gable, n: ends });
+  for (const c of [324.25, 266.75]) for (const h of ends) laneWindow(plane('n', c, zN), h, true);
+  for (const h of gable) if (h.w < 2 && rand() < 0.7) condenser(b, plane('w', x0, (zN + zT) / 2), h.k + 0.2, h.y - 0.45);
+  { // along the foot: painted kerb with a cap, notice boards, a cloth over the ground-floor windows, a canopy
+    const F = plane('n', (x0 + x1) / 2, zN), W = x1 - x0, kerb = plaster(0x8a97a3), red = std({ color: 0x9c2a22, roughness: 0.85, snow: 0 }), maroon = std({ color: 0x5e2a28, roughness: 0.7 });
+    b.add(new THREE.BoxGeometry(W - 1, 0.42, 0.95), kerb, at(F, 0, 0.21, 0.5), { uv: 'box', uvScale: 2 }); b.add(new THREE.BoxGeometry(W - 0.9, 0.07, 1.05), kerb, at(F, 0, 0.45, 0.5), { uv: 'box', uvScale: 2 });
+    b.add(new THREE.BoxGeometry(30, 0.55, 0.03), red, at(F, 12, 3.35, 0.06), { cast: false }); b.add(new THREE.BoxGeometry(5.4, 0.12, 1.6), maroon, at(F, -6, 3.2, 0.8)); for (const e of [-2.5, 2.5]) b.add(new THREE.CylinderGeometry(0.05, 0.05, 2.75, 8), M.steel, at(F, -6 + e, 1.83, 0.9));
+    for (const k of [25, 19, -16, -22]) { b.add(new THREE.BoxGeometry(2.3, 1.35, 0.08), M.blueSign, at(F, k, 1.75, 0.8)); b.add(new THREE.BoxGeometry(2.0, 0.9, 0.02), std({ color: 0xb9c6d2, roughness: 0.6, snow: 0 }), at(F, k, 1.68, 0.85), { cast: false }); for (const e of [-1, 1]) b.add(new THREE.CylinderGeometry(0.035, 0.035, 1.8, 8), M.steel, at(F, k + e, 1.2, 0.76)); }
+  }
   // stone foot and red notice boards on the towers
   const board = (F: THREE.Matrix4, k: number, w: number, t: string) => {
     b.add(new THREE.BoxGeometry(w, 2.5, 0.08), M.redSign, at(F, k, 2.35, 0.1)); const tx = textTexture(t, { w: 512, h: 512, bg: '#b5140f', color: '#f3cf6a', font: KAI, size: 58 });

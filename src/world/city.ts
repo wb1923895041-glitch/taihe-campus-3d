@@ -149,7 +149,7 @@ export function buildCity(root: THREE.Group) {
     if (target !== near) return;
     // pitched blue steel / red tile roofs on the old low-rise town, as in the aerial footage
     if (_roofKind && _roofKind !== 'flat' && floors <= 5) hipRoof(near, roofs[_roofKind], x, H + 0.8, z, w + 0.6, d + 0.6, Math.min(w, d) * 0.22);
-    else towerDetail(near, x, z, w, d, floors, style === 'shop' ? 4 : 3, resi, 0);
+    else towerDetail(near, x, z, w, d, floors, style === 'shop' ? 4 : 3, resi, 0, style === 'dorm');
   };
 
   for (const [a, b2, c, d, f] of HIGH) put([a, b2, c, d], f, pick(['cityA', 'cityA', 'cityC']));

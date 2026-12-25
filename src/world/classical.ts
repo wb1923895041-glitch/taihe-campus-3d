@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { bmats } from './buildings';
 import { Batch, mat4 } from '../core/batch';
 import { std, withNightEmissive } from '../core/materials';
 import { foldGate, panelDoor, rebuiltAt } from './fittings';
@@ -336,9 +337,9 @@ export function huaxilou(b0: Batch, o: { x: number; z: number }) {
       for (let i = 0; i < 3; i++) b0.add(new THREE.BoxGeometry(LW - 0.4, 0.15, 0.4), std({ color: 0xa8483a, roughness: 0.7 }), mat4(lx, P - 0.075 - i * 0.15, front + 0.45 + i * 0.32), { cast: false });
     }
     // flat dark felt roof behind a sloping skirt of orange tiles on the lane side and both ends
-    const y = P + LH, felt = std({ color: 0x35373a, roughness: 0.95 });
+    const y = P + LH, felt = bmats().roofMembrane;
     b0.add(new THREE.BoxGeometry(LW + 0.3, 0.3, D2 + 0.3), mats.greyBrick, mat4(lx, y + 0.15, lz), { uv: 'box', uvScale: 1.2 });
-    b0.add(new THREE.BoxGeometry(LW - 0.2, 0.12, D2 - 0.6), felt, mat4(lx, y + 0.95, lz - 0.2));
+    b0.add(new THREE.BoxGeometry(LW - 0.2, 0.12, D2 - 0.6), felt, mat4(lx, y + 0.95, lz - 0.2), { uv: 'box', uvScale: 4 });
     b0.add(new THREE.BoxGeometry(LW, 0.7, D2 - 0.4), mats.greyBrick, mat4(lx, y + 0.6, lz - 0.2), { uv: 'box', uvScale: 1.2 });
     skirt(b0, lx, y + 0.12, front + 0.62, LW + 0.9, 0, 1.5);
     const end = x0 < o.x ? x0 : x1, sd = x0 < o.x ? -1 : 1;

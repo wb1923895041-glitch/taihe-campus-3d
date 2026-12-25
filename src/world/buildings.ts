@@ -18,7 +18,7 @@ export const STYLES: Record<string, FacadeStyle> = {
   blueGrey: { wall: [118, 130, 150], band: [104, 116, 136], glass: [46, 70, 96], frame: '#f2f4f6', bay: 3.6, floor: 3.6, winW: 0.6, winH: 0.58, sill: 0.2, mullions: 2 },
   mess: { wall: [112, 116, 136], glass: [34, 46, 58], frame: '#5a626c', bay: 3.6, floor: 3.7, winW: 0.72, winH: 0.58, sill: 0.22, mullions: 2 },
   grey: { wall: [150, 152, 154], band: [132, 134, 136], glass: [52, 74, 92], frame: '#eef0f0', bay: 3.6, floor: 3.6, winW: 0.6, winH: 0.58, sill: 0.2, mullions: 2 },
-  neo: { wall: [136, 138, 138], band: [122, 124, 124], glass: [40, 54, 64], frame: '#55595c', bay: 3.6, floor: 3.9, winW: 0.66, winH: 0.66, sill: 0.16, mullions: 3, pier: [128, 130, 131] },
+  neo: { wall: [114, 116, 117], band: [108, 110, 111], glass: [40, 54, 64], frame: '#55595c', bay: 3.6, floor: 3.9, winW: 0.66, winH: 0.66, sill: 0.16, mullions: 3, pier: [128, 130, 131] },
   white: { wall: [222, 222, 216], band: [200, 202, 200], glass: [56, 92, 120], frame: '#f4f4f2', bay: 3.4, floor: 3.3, winW: 0.56, winH: 0.58, sill: 0.24, mullions: 2, ac: true },
   /* south row, 2021 drone picture: white strip tiles, long bands of dark blue glass between narrow piers */
   strip: { wall: [194, 195, 194], band: [188, 189, 188], glass: [36, 56, 84], frame: '#aeb6bd', bay: 3.4, floor: 3.3, winW: 0.9, winH: 0.5, sill: 0.3, mullions: 4, ac: true },
@@ -72,7 +72,7 @@ function bandMat(key: string) {
 }
 /** What the rooms are used for, by the look of the block: staff housing, offices in 综合楼, classrooms elsewhere. */
 const USE: Record<string, RoomKind> = { zhGrey: 'office', old: 'home', white: 'office', strip: 'office' };
-const roomWin = (key: string) => { const st = STYLES[key]; return roomMat({ kind: USE[key] ?? 'class', from: 'uv', width: st.bay * 3, storey: st.floor, share: st.winW, ...(key === 'strip' ? { tint: 0x6f8fb8, cloth: 1 } : {}) }); };
+const roomWin = (key: string) => { const st = STYLES[key]; return roomMat({ kind: USE[key] ?? 'class', from: 'uv', width: st.bay * 3, storey: st.floor, share: st.winW, ...(key === 'strip' ? { tint: 0x6f8fb8, cloth: 1 } : key === 'zhGrey' ? { tint: 0xcfe4f6, sky: 0.6, coat: 0.36 } : key === 'neo' ? { tint: 0x7f878e, coat: 0.12 } : {}) }); };
 const frameCache = new Map<string, THREE.MeshStandardMaterial>();
 function frameMat(key: string) {
   let m = frameCache.get(key);
@@ -109,7 +109,7 @@ const AC: Record<string, number> = { zhGrey: 0.62, strip: 0.12, white: 0.2, old:
 const lot = (a: number, b: number, c: number, d: number) => { const v = Math.sin(a * 12.9898 + b * 78.233 + c * 37.719 + d * 4.581) * 43758.5453; return v - Math.floor(v); };
 /** What sets one bay apart from the next: the unit outside, where its owner had it hung, its pipe, and what has run down the wall. */
 function weatheredBay(b: ReturnType<typeof framed>, P: (k: number, y: number, out: number) => THREE.Matrix4, s: BuildingSpec, side: Side, f: number, i: number, kc: number, ww: number, bw: number, yb: number, R: number) {
-  const M = bmats(), q = (n: number) => lot(s.x + 'nsew'.indexOf(side) * 7, f, i, n), lane = s.id === 'jxNE' && side === 'n', share = lane ? 0.75 : AC[s.style] ?? 0;
+  const M = bmats(), q = (n: number) => lot(s.x + 'nsew'.indexOf(side) * 7, f, i, n), lane = (s.id === 'jxNE' || s.id === 'kejiN') && side === 'n', share = lane ? 0.94 : AC[s.style] ?? 0;
   const drip = (k: number, y: number, w: number, h: number, n: number) => { const g = new THREE.PlaneGeometry(w, h), u = g.attributes.uv, v = Math.floor(q(n) * 4), flip = q(n + 1) < 0.5; for (let e = 0; e < 4; e++) u.setX(e, (v + (flip ? 1 - u.getX(e) : u.getX(e))) / 4); b.add(g, M.drip, P(k, y - h / 2, R + 0.006), { cast: false }); };
   if (q(1) < 0.62) drip(kc + (q(2) - 0.5) * 0.2 * ww, yb - 0.07, ww * (0.75 + 0.3 * q(3)), 0.5 + 1.3 * q(4) * q(5), 6);
   if (q(8) < 0.5) drip(kc + (q(9) < 0.5 ? -1 : 1) * ww * 0.5, yb - 0.05, 0.42, 0.9 + 1.0 * q(10), 11);
@@ -241,16 +241,17 @@ function mk() {
     concrete: patch(std({ map: T.concrete().map, normalMap: T.concrete().normal, roughness: 0.9 }), 'wall3.6', plainWear),
     granite: std({ map: T.paving('grey').map, normalMap: T.paving('grey').normal, roughness: 0.6, color: 0xc9c6c0 }),
     graniteDark: std({ color: 0x4a4846, roughness: 0.45 }),
-    roofMembrane: patch(std({ color: 0x64666a, roughness: 0.95, map: T.concrete().map, envMapIntensity: 0.4 }), 'felt', oldFelt),
+    roofMembrane: patch(std({ color: 0x5a5c5f, roughness: 0.95, map: T.concrete().map, envMapIntensity: 0.4 }), 'felt', oldFelt),
     rail: std({ color: 0xeeeeea, roughness: 0.35, metalness: 0.6, snow: 0.2 }),
     darkRail: std({ color: 0x3a3e42, roughness: 0.4, metalness: 0.7, snow: 0.2 }),
     steel: std({ color: 0xb8bbbe, roughness: 0.28, metalness: 0.95, snow: 0.2 }),
     darkGlass: std({ color: 0x1d2a33, roughness: 0.06, metalness: 0.9, envMapIntensity: 1.4, snow: 0 }),
     blueGlass: std({ color: 0x2a5a80, roughness: 0.05, metalness: 0.85, envMapIntensity: 1.6, snow: 0 }),
     acUnit: std({ color: 0xe6e6e2, roughness: 0.6 }),
-    acOld: [0xdedfdc, 0xd3cfc2, 0xc6bfac].map(c => std({ color: c, roughness: 0.62, snow: 0.6 })),
+    acOld: [0xe6e7e4, 0xdddcd6, 0xcfcabd].map(c => std({ color: c, roughness: 0.62, snow: 0.6 })),
     drip: dripMat(),
     pipe: std({ color: 0xd9dbd8, roughness: 0.5, metalness: 0.1, snow: 0.2 }),
+    awning: patch(std({ color: 0x452c22, roughness: 0.8 }), 'sheet', fadedSheet),
     acFan: std({ color: 0x73777a, roughness: 0.7 }),
     acGrille: std({ color: 0x2c2f31, roughness: 0.7, metalness: 0.3 }),
     tank: std({ color: 0xcfd3d6, roughness: 0.4, metalness: 0.7 }),
@@ -442,23 +443,24 @@ export function building(b0: Batch, s: BuildingSpec, F: Frame = { x: 0, z: 0, ry
        the piers, string courses below and above them, an attic with low windows, and a sloping eave far out over it. The ground storey is hidden there. */
     // (no `cast: false` in here: the batch would then drop the shadow of everything made of the same stone, parapets included)
     const against = (side: Side, k: number, half: number) => (s.joined ?? []).some(([q, a, c]) => { const p = k + (side === 'n' || side === 's' ? s.x : s.z); return q === side && p + half > a && p - half < c; });
-    const bay = STYLES[s.style].bay, y0 = fh + 0.3, y1 = (s.floors - 1) * fh + 0.2, st = { uv: 'box', uvScale: 1.2 };
+    const D = 0.95, bay = STYLES[s.style].bay, y0 = fh + 0.3, y1 = (s.floors - 1) * fh + 0.2, st = { uv: 'box', uvScale: 1.2 };
     for (const side of ['n', 's', 'e', 'w'] as Side[]) {
       const [vx, vz] = sideVec[side], along = vx === 0, len = along ? s.w : s.d, half = (along ? s.d : s.w) / 2;
       const put = (m: THREE.Material, k: number, y: number, out: number, w: number, h: number, d: number, o: any = st) => b.add(new THREE.BoxGeometry(along ? w : d, h, along ? d : w), m, mat4(s.x + vx * (half + out) + (along ? k : 0), y, s.z + vz * (half + out) + (along ? 0 : k)), o);
       const n = Math.max(1, Math.round((len - 0.6) / bay)), bw = (len - 0.6) / n, blind = s.blind?.includes(side);
       if (!blind) for (let i = 0; i <= n; i++) {
-        const edge = i === 0 || i === n, w = edge ? 0.95 : 1.1, k = i === 0 ? -len / 2 + w / 2 - 0.42 : i === n ? len / 2 - w / 2 + 0.42 : -len / 2 + 0.3 + i * bw;
-        if (!against(side, k, w / 2 - 0.5)) { put(M.neoStone, k, (y0 + y1) / 2, 0.21, w, y1 - y0, 0.42); put(M.neoStone, k, y1 + 0.42 + (H - 0.55 - y1 - 0.42) / 2, 0.05, 0.86, H - 0.97 - y1 - 0.2, 0.1); }
+        const edge = i === 0 || i === n, w = edge ? 0.53 + D : 1.1, k = i === 0 ? -len / 2 + w / 2 - D : i === n ? len / 2 - w / 2 + D : -len / 2 + 0.3 + i * bw;
+        if (!against(side, k, w / 2 - 0.5)) { put(M.neoStone, k, (y0 + y1) / 2, D / 2, w, y1 - y0, D); put(M.neoStone, k, y1 + 0.42 + (H - 0.55 - y1 - 0.42) / 2, 0.05, 0.86, H - 0.97 - y1 - 0.2, 0.1); }
         if (edge && i) continue; if (i === n) continue;
         const c = -len / 2 + 0.3 + (i + 0.5) * bw, span = bw - 1.1; if (against(side, c, span / 2)) continue;
         for (let f = 1; f < s.floors - 1; f++) { // rail: kerb, solid panels set back between posts, hand rail
-          const y = f * fh + 0.3; put(M.neoStone, c, y + 0.06, 0.2, span, 0.12, 0.4); put(M.neoStoneDark, c, y + 0.42, 0.27, span, 0.6, 0.07); put(M.neoStone, c, y + 0.8, 0.27, span, 0.13, 0.17);
-          for (const q of [-0.5, -0.17, 0.17, 0.5]) put(M.neoStone, c + q * (span - 0.14), y + 0.43, 0.28, 0.13, 0.62, 0.13);
+          const y = f * fh + 0.3; put(M.neoStone, c, y - 0.06, (D - 0.06) / 2, span, 0.36, D - 0.06); put(M.neoStoneDark, c, y + 0.42, D - 0.22, span * 0.56, 0.6, 0.07); put(M.neoStone, c, y + 0.8, D - 0.2, span, 0.13, 0.17);
+          b.add(new THREE.CylinderGeometry(0.045, 0.045, fh - 0.5, 8), M.pipe, mat4(s.x + vx * (half + 0.1) + (along ? c + span / 2 - 0.14 : 0), y + fh / 2 - 0.1, s.z + vz * (half + 0.1) + (along ? 0 : c + span / 2 - 0.14)), { cast: false });
+          for (const q of [-0.5, -0.29, 0.29, 0.5]) put(M.neoStone, c + q * (span - 0.14), y + 0.43, D - 0.2, 0.13, 0.62, 0.13);
         }
       }
       // string courses run round the corners; where another block stands they are inside its wall
-      for (const [y, h, o] of [[fh + 0.02, 0.2, 0.56], [fh + 0.2, 0.2, 0.48], [fh - 0.16, 0.14, 0.4], [y1 + 0.12, 0.24, 0.5], [y1 + 0.31, 0.12, 0.62], [H - 0.42, 0.18, 0.14]]) {
+      for (const [y, h, o] of [[fh + 0.02, 0.2, D + 0.14], [fh + 0.2, 0.2, D + 0.06], [fh - 0.16, 0.14, D - 0.02], [y1 + 0.12, 0.24, D + 0.08], [y1 + 0.31, 0.12, D + 0.2], [H - 0.42, 0.18, 0.14]]) {
         const spans: [number, number][] = [[-len / 2 - o, len / 2 + o]], mid = along ? s.x : s.z;
         for (const [q, a, c] of s.joined ?? []) if (q === side) { const [u, v] = spans.pop()!; const e = a - mid, g = c - mid; if (e > u + 0.7) spans.push([u, e]); if (g < v - 0.7) spans.push([g, v]); if (!spans.length) spans.push([0, 0]); }
         for (const [u, v] of spans) if (v > u) put(M.neoStone, (u + v) / 2, y, o / 2, v - u, h, o);
@@ -615,10 +617,34 @@ const balconyGlass = () => (_bg ??= patch(std({ color: 0x46586c, roughness: 0.2,
       diffuseColor.rgb *= 0.55 + 0.9 * h; if (g > 0.6) diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.34, 0.33, 0.30), vec3(0.20, 0.26, 0.36), step(0.82, g)), 0.65);
       float bar = max(1.0 - smoothstep(0.035, 0.035 + w, min(fract(al), 1.0 - fract(al))), 1.0 - smoothstep(0.010, 0.010 + v, abs(fy - 0.74))); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.63, 0.63), bar * min(1.0, 0.07 / max(w, 0.05))); }`); }));
 
-export function towerDetail(b: Batch, x: number, z: number, w: number, d: number, floors: number, fh: number, resi: boolean, ry = 0) {
+/** The white staff flats along the north lane, from the drone picture of 花戏楼: closed-in balconies with dark blue glass standing out from the wall,
+ * brown weather boards over some, iron cages at the windows between them, air conditioners and pipes wherever there was room. Which flat has what is guessed. */
+function laneFlats(b: Batch, w: number, d: number, floors: number, fh: number, F: THREE.Matrix4) {
+  const M = bmats(), at = (x: number, y: number, z: number, rx = 0) => F.clone().multiply(mat4(x, y, z, 0, 1, 1, 1, rx)), n = Math.max(2, Math.round(w / 7.6)), unit = w / n, bw = 3.9, out = 1.25, z = d / 2, o = { cast: false };
+  const box = (m: THREE.Material, x: number, y: number, zz: number, ww: number, h: number, dd: number, rx = 0, cast = false) => b.add(new THREE.BoxGeometry(ww, h, dd), m, at(x, y, zz, rx), { uv: 'box', uvScale: 1, ...(cast ? {} : o) });
+  for (let i = 0; i < n; i++) {
+    const kx = -w / 2 + (i + 0.36) * unit, kw = kx + bw / 2 + (unit - bw) / 2;
+    b.add(new THREE.CylinderGeometry(0.055, 0.055, floors * fh, 8), M.pipe, at(kx - bw / 2 - 0.18, floors * fh / 2, z + 0.09), o);
+    for (let f = 0; f < floors; f++) {
+      const y = f * fh, q = (a: number) => lot(w, f, i, a), cage = (x: number, ww: number, yy: number, h: number, zz: number, dd: number) => {
+        for (let k = 0; k <= Math.round(ww / 0.17); k++) box(M.darkRail, x - ww / 2 + (k * ww) / Math.round(ww / 0.17), yy, zz + dd, 0.022, h, 0.022);
+        for (const e of [-0.5, 0, 0.5]) box(M.darkRail, x, yy + e * h, zz + dd, ww, 0.03, 0.03); for (const e of [-0.5, 0.5]) for (const v of [-0.5, 0.5]) box(M.darkRail, x + e * ww, yy + v * h, zz + dd / 2, 0.03, 0.03, dd); box(M.darkRail, x, yy - h / 2, zz + dd / 2, ww, 0.02, dd); };
+      if (f) {
+        box(M.tileWhite, kx, y + 0.42, z + out / 2, bw, 1.0, out, 0, true); // floor and solid breast
+        box(balconyGlass(), kx, y + 1.72, z + out / 2 - 0.03, bw - 0.12, 1.6, out - 0.1); box(M.tileWhite, kx, y + 2.6, z + out / 2, bw, 0.2, out);
+        if (q(1) < 0.38) { box(M.awning, kx, y + 2.62, z + out + 0.3, bw + 0.2, 0.04, 0.8, 0.38); } if (q(2) < 0.3) cage(kx, bw - 0.1, y + 1.7, 1.6, z + out, 0.32);
+      }
+      if (q(3) < 0.62) cage(kw, 1.75, y + 1.65, 1.6, z + 0.02, 0.28); if (q(4) < 0.4) box(M.awning, kw, y + 2.62, z + 0.32, 2.0, 0.04, 0.66, 0.42);
+      if (f && q(5) < 0.8) { const m = M.acOld[Math.floor(q(6) * 2.99)], side = q(7) < 0.5, x = side ? kw + (q(8) - 0.5) * 1.2 : kx + (q(8) - 0.5) * 2.4, zz = side ? z + 0.24 : z + out + 0.2, yy = y + (side ? 0.45 : 0.3); box(m, x, yy, zz, 0.82, 0.56, 0.3); b.add(new THREE.CylinderGeometry(0.21, 0.21, 0.02, 16), M.acFan, at(x - 0.12, yy, zz + 0.155, Math.PI / 2), o); }
+    }
+  }
+}
+
+export function towerDetail(b: Batch, x: number, z: number, w: number, d: number, floors: number, fh: number, resi: boolean, ry = 0, lane = false) {
   const M = bmats(), H = floors * fh, F = mat4(x, 0, z, ry);
   const at = (x: number, y: number, z: number, r = 0) => F.clone().multiply(mat4(x, y, z, r));
   // south-facing balconies: slab, solid lower panel, rail, occasional enclosed glass
+  const all = b; if (lane) { laneFlats(b, w, d, floors, fh, F); b = { add() {} } as unknown as Batch; } // the same random numbers are drawn, so the rest of the town stays as it was
   if (resi && w > 8) {
     const bay = 3.3, nb = Math.floor((w - 1) / (bay * 2));
     for (let i = 0; i < nb; i++) {
@@ -636,6 +662,7 @@ export function towerDetail(b: Batch, x: number, z: number, w: number, d: number
     // AC units scattered on the north face
     for (let f = 1; f < floors; f++) for (let k = -w / 2 + 2; k < w / 2 - 1; k += 3.3) if (rand() < 0.3) b.add(new THREE.BoxGeometry(0.8, 0.55, 0.3), M.acUnit, at(k, f * fh + 0.35, -d / 2 - 0.16), { cast: false });
   }
+  b = all;
   // rooftop: solar water heaters (tube racks + tanks), stair hut, vents
   if (resi) {
     const n = Math.floor(rr(2, Math.max(3, w / 4)));
