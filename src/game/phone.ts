@@ -173,6 +173,7 @@ export class CampusPhone {
     if (c === 'Tab') { const all = this.stops(), i = all.indexOf(document.activeElement as HTMLElement), n = all[(i + (e.shiftKey ? -1 : 1) + all.length) % all.length]; n?.focus(); e.preventDefault(); return true; }
     const now = TABS.findIndex(t => t[0] === this.tab); if (c === 'KeyQ' || c === 'KeyE') { this.go(TABS[(now + (c === 'KeyE' ? 1 : TABS.length - 1)) % TABS.length][0]); return true; }
     const d = /^(?:Digit|Numpad)([1-8])$/.exec(c); if (d) { this.go(TABS[+d[1] - 1][0]); return true; }
+    if (c === 'PageDown' || c === 'PageUp') { this.body.scrollBy({ top: (c === 'PageDown' ? 0.8 : -0.8) * this.body.clientHeight, behavior: 'smooth' }); e.preventDefault(); return true; }
     if (slider && (c === 'ArrowLeft' || c === 'ArrowRight')) return true;
     const way = ({ ArrowUp: [0, -1], KeyW: [0, -1], ArrowDown: [0, 1], KeyS: [0, 1], ArrowLeft: [-1, 0], KeyA: [-1, 0], ArrowRight: [1, 0], KeyD: [1, 0] } as Record<string, [number, number]>)[c]; if (way) { this.step(way[0], way[1]); e.preventDefault(); }
     return true;
