@@ -41,7 +41,7 @@ export const BUILDINGS: BuildingSpec[] = [
 ];
 
 /** Glass without bays (bands, doors): rooms are laid out by position. */
-const openGlass = (kind: 'office' | 'class', storey: number, tint = 0xffffff) => roomMat({ kind, from: 'world', width: 9.6, storey, curtains: false, tint, keep: true });
+const openGlass = (kind: 'office' | 'class', storey: number, tint = 0xffffff, more: { sky?: number; coat?: number } = {}) => roomMat({ kind, from: 'world', width: 9.6, storey, curtains: false, tint, keep: true, ...more });
 /** panes beside a front door: the hall behind is real now, so nothing is painted on them */
 const lobbyGlass = () => curtainGlass('plaza', 0x8fa6ad);
 /** New teaching complex: two U-blocks closing into a 回 plan, in a frame rotated with the street. */
@@ -170,10 +170,11 @@ function zonghe(b: Batch) {
   b.add(new THREE.BoxGeometry(s.w + 0.7, 0.45, s.d + 0.7), wall, mat4(s.x, H + top + 1.85, s.z), { uv: 'box', uvScale: 6 });
   b.add(new THREE.BoxGeometry(s.w - 1, 0.1, s.d - 1), M.roofMembrane, mat4(s.x, H + top + 2.1, s.z), { uv: 'box', uvScale: 4 });
   const gx0 = s.x - s.w / 2 + 1.2, gx1 = s.x + s.w / 2 - 6.2, gw = gx1 - gx0, gh = 3.7, gy = H + 1.5 + gh / 2;
-  b.add(new THREE.BoxGeometry(gw, gh, 0.16), openGlass('office', 4.7, 0xa9bccb), mat4((gx0 + gx1) / 2, gy, fz + 0.06));
+  b.add(new THREE.BoxGeometry(gw, gh, 0.16), openGlass('office', 4.7, 0xa8d4f0, { sky: 1.1, coat: 0.66 }), mat4((gx0 + gx1) / 2, gy, fz + 0.06));
   const nv = Math.round(gw / 1.2);
   for (let i = 0; i <= nv; i++) b.add(new THREE.BoxGeometry(0.07, gh, 0.12), M.rail, mat4(gx0 + (gw * i) / nv, gy, fz + 0.16), { cast: false });
   for (let k = 0; k <= 3; k++) b.add(new THREE.BoxGeometry(gw, 0.07, 0.12), M.rail, mat4((gx0 + gx1) / 2, gy - gh / 2 + (gh * k) / 3, fz + 0.16), { cast: false });
+  for (const [i, k] of [[Math.round(nv * 0.1), 2], [Math.round(nv * 0.55), 1], [nv - 4, 2]]) b.add(new THREE.BoxGeometry(gw / nv - 0.09, gh / 3 - 0.09, 0.04), M.darkRail, mat4(gx0 + (gw * (i + 0.5)) / nv, gy - gh / 2 + (gh * (k + 0.5)) / 3, fz + 0.15), { cast: false }); // lights standing open
   for (let i = 0; i < 5; i++) b.add(new THREE.BoxGeometry(0.16, gh, 0.12), M.rail, mat4(gx1 + 1.4 + i * 0.85, gy, fz + 0.05));
   // the last bay has no windows: there hang the badge (small lozenges) and the gold name, as in the photograph from the park
   const nx = s.x + s.w / 2 - 1.75, ex0 = nx - 1.75;

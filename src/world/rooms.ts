@@ -9,10 +9,10 @@ export type RoomKind = 'class' | 'office' | 'home';
 const KIND: Record<RoomKind, number> = { class: 0, office: 1, home: 2 };
 
 /** Where the glass lies in its room. 'uv': u counts rooms along the face (three bays each), v counts storeys. 'world': taken from the position, for 9.6 m rooms and 3.6 m storeys; uv runs 0..1 over one window. */
-export type RoomSpec = { kind: RoomKind; from: 'uv' | 'world'; width: number; storey: number; win?: [number, number]; share?: number; bays?: number; curtains?: boolean; tint?: number; round?: boolean; keep?: boolean; /** 1: blue curtains, as in the south row */ cloth?: number };
+export type RoomSpec = { kind: RoomKind; from: 'uv' | 'world'; width: number; storey: number; win?: [number, number]; share?: number; bays?: number; curtains?: boolean; tint?: number; round?: boolean; keep?: boolean; /** how much of the glass mirrors (0..1), and how much of what it mirrors is open sky */ coat?: number; sky?: number; /** 1: blue curtains, as in the south row */ cloth?: number };
 
 export const ROOM_COMMON = /* glsl */ `
-  varying vec2 vWu; uniform float uNight; uniform vec2 uWin, uRoom; uniform float uShare, uBays, uKind, uCurtain; uniform vec3 uTint; uniform float uCloth, uCoat;
+  varying vec2 vWu; uniform float uNight; uniform vec2 uWin, uRoom; uniform float uShare, uBays, uKind, uCurtain; uniform vec3 uTint; uniform float uCloth, uCoat, uSky;
   float h1(vec3 p){ return fract(sin(dot(p, vec3(12.99, 78.23, 37.72))) * 43758.5453); }
   vec3 books(vec2 q, float id){ // spines on shelves 0.36 m apart
     vec2 c = vec2(floor(q.x / 0.045), floor(q.y / 0.36)); float r = h1(vec3(c, id)), y = fract(q.y / 0.36);
@@ -84,7 +84,7 @@ export const ROOM_COMMON = /* glsl */ `
 
 /** Adds the room to a glass material. The alpha it writes marks glass for the relighting pass. */
 export function roomPatch(sh: any, s: RoomSpec) {
-  Object.assign(sh.uniforms, { uNight: globalUniforms.uNight, uWin: { value: new THREE.Vector2(...(s.win ?? [2, 2])) }, uRoom: { value: new THREE.Vector2(s.width, s.storey) }, uShare: { value: s.share ?? 0.66 }, uBays: { value: s.bays ?? 3 }, uKind: { value: KIND[s.kind] }, uCurtain: { value: s.curtains === false ? 0 : 1 }, uTint: { value: new THREE.Color(s.tint ?? 0xffffff) }, uCloth: { value: s.cloth ?? 0 }, uCoat: { value: s.keep ? 0.34 : 0.17 }, ...(s.keep ? {} : openHulls) });
+  Object.assign(sh.uniforms, { uNight: globalUniforms.uNight, uWin: { value: new THREE.Vector2(...(s.win ?? [2, 2])) }, uRoom: { value: new THREE.Vector2(s.width, s.storey) }, uShare: { value: s.share ?? 0.66 }, uBays: { value: s.bays ?? 3 }, uKind: { value: KIND[s.kind] }, uCurtain: { value: s.curtains === false ? 0 : 1 }, uTint: { value: new THREE.Color(s.tint ?? 0xffffff) }, uCloth: { value: s.cloth ?? 0 }, uCoat: { value: s.coat ?? (s.keep ? 0.34 : 0.17) }, uSky: { value: s.sky ?? 0 }, ...(s.keep ? {} : openHulls) });
   sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vWu;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvWu = uv;');
   const where = s.from === 'uv' ? /* glsl */ `
       vec2 ru = vec2(fract(vWu.x) * uRoom.x, fract(vWu.y) * uRoom.y); vec3 rid = vec3(floor(vWu), ${s.round ? '3.0' : 'floor(dot(vSnowP, wN) + 0.5)'});
@@ -104,8 +104,8 @@ export function roomPatch(sh: any, s: RoomSpec) {
       float kc = h1(rid + 2.0); vec3 cc = uCloth > 0.5 ? mix(vec3(0.16, 0.27, 0.55), vec3(0.24, 0.36, 0.62), kc) : kc < 0.4 ? vec3(0.42, 0.50, 0.58) : kc < 0.8 ? vec3(0.70, 0.68, 0.61) : vec3(0.80, 0.80, 0.78); cc *= 0.8 + 0.35 * r3;
       diffuseColor.rgb = mix(vec3(0.012), cc * fold * 0.5, cur); inside = mix(inside, cc * fold * (0.10 * (1.0 - uNight) + lampOn * uNight * 0.35), cur) * uTint; if (abs(wN.y) > 0.9) inside = vec3(0.02);
       { /* by day a pane is first of all a mirror: pale where it shows the sky, dim where it shows trees and houses; now and then a sash stands open */
-        float pn = floor(wu * 2.0), hp = h1(wid + pn * 3.0 + 41.0); bool ajar = hp > 0.90 && uCurtain > 0.5; vec3 rf = reflect(rd, wN); rf.y += (h1(wid + pn + 17.0) - 0.5) * (uCurtain > 0.5 ? 0.09 : 0.02);
-        float edge = snowNoise(vec2(atan(rf.x, rf.z) * 9.0, floor(rid.y))) * 0.20, sky = smoothstep(0.02 + edge, 0.12 + edge, rf.y); vec3 seen = mix(vec3(0.055, 0.065, 0.062), mix(vec3(0.80, 0.86, 0.92), vec3(0.42, 0.56, 0.78), smoothstep(0.1, 0.9, rf.y)), sky) * (1.0 - uNight);
+        float pn = floor(wu * 2.0), hp = h1(wid + pn * 3.0 + 41.0); bool ajar = hp > 0.90 - 0.12 * uSky && uCurtain > 0.5; vec3 rf = reflect(rd, wN); rf.y += (h1(wid + pn + 17.0) - 0.5) * (uCurtain > 0.5 ? 0.09 : 0.02);
+        float edge = snowNoise(vec2(atan(rf.x, rf.z) * 9.0, floor(rid.y))) * 0.20, sky = max(smoothstep(0.02 + edge, 0.12 + edge, rf.y), uSky * (uCoat > 0.5 ? 0.86 : 0.55 + 0.45 * h1(wid + pn + 53.0)) * (0.9 + 0.12 * h1(wid + pn + 29.0))); vec3 seen = mix(vec3(0.055, 0.065, 0.062), mix(vec3(0.80, 0.86, 0.92), vec3(0.42, 0.56, 0.78), smoothstep(0.1, 0.9, rf.y)), sky) * (1.0 - uNight);
         float F = ajar ? 0.0 : uCoat + (1.0 - uCoat) * pow(1.0 - max(-dot(rd, wN), 0.0), 5.0), dusty = 0.03 * snowNoise(vec2(wu * 5.0, vSnowP.y * 2.0) + wid.xy) * (1.0 - uNight);
         inside = (ajar ? inside * 0.5 : inside) * (1.0 - F) + seen * F * mix(vec3(1.0), uTint, 0.35) + (ajar ? 0.0 : dusty); }`)
     .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>

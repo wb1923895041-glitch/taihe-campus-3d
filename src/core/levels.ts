@@ -25,6 +25,9 @@ export class Levels {
   // result of the last look: what is underfoot
   private h = 0; private on: Foot = 'out'; private house: House | null = null; private f = 0; private area: Area | null = null; private px = 0; private pz = 0;
 
+  /** the rooms are not there yet: nobody gets in. `knocked` says that somebody has tried */
+  shut = false; knocked = false;
+
   constructor(private outdoor: Grid | null, plans: Plan[]) { this.houses = plans.flatMap(p => p.annexes ?? []).concat(plans as Annex[]).map(p => this.build(p)); this.fill(); }
 
   private build(plan: Plan): House {

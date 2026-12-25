@@ -231,7 +231,7 @@ export async function loadInterior(renderer: THREE.WebGLRenderer, onStep: (s: st
   // light: traced beforehand, see src/core/roomlight.ts
   const light = new RoomLight();
   try {
-    if (!w.__ROOM) await file('room');
+    if (!w.__ROOM) await file('room', 'room_2');
     await light.load(w.__ROOM);
   } catch (e) { console.warn('traced room light not available', e); }
   delete w.__ROOM;

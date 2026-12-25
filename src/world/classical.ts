@@ -1,8 +1,11 @@
 import * as THREE from 'three';
+import { bmats } from './buildings';
 import { Batch, mat4 } from '../core/batch';
 import { std, withNightEmissive } from '../core/materials';
 import { foldGate, panelDoor, rebuiltAt } from './fittings';
-import { T, canvas, textTexture, toTex, KAI } from '../core/textures';
+import { T, canvas, heightToNormal, textTexture, toTex, KAI } from '../core/textures';
+import { patch } from './teachmats';
+import { fadedPaint, oldBrick } from './aging';
 import { tmats, curvedRoof, hipGable, RoofKind } from './traditional';
 import { bar, brace, bracketRing, dragonPanel, drum, finial, flameBoard, fretwork, gateBeam, seatRail } from './timber';
 
@@ -156,7 +159,7 @@ export function eastGate(b0: Batch, o: { x: number; z: number; ry: number }) {
   const xs = [-8, -5.45, -2.9, 2.9, 5.45, 8], zs = [-D / 2, 0, D / 2];
   // the columns stand on two plinths; between them the drive runs through at the level of the street
   for (const s of [-1, 1]) b.add(new THREE.BoxGeometry(Wd / 2 + 1.5 - 2.35, P, D + 3), mats.stone, L(s * (2.35 + (Wd / 2 + 1.5 - 2.35) / 2), P / 2, 0), { uv: 'box', uvScale: 2.4 });
-  const post = std({ map: T.redLacquer().map, color: 0xccaeb4, roughness: 0.5, snow: 0 }), dark = std({ map: T.redWall().map, color: 0xb8948c, roughness: 0.85, snow: 0 }), tips = std({ color: 0xd9d2bf, roughness: 0.7, snow: 0 }), green = std({ color: 0x33695d, roughness: 0.6, snow: 0 }), paint = gateBeam();
+  const post = patch(std({ color: 0x6e3a3f, roughness: 0.62, snow: 0 }), 'fadedpaint', fadedPaint), dark = patch(std({ color: 0x5a3334, roughness: 0.9, snow: 0 }), 'fadedpaint', fadedPaint), bBlue = std({ color: 0x35404f, roughness: 0.75, snow: 0 }), bGreen = std({ color: 0x3d524c, roughness: 0.75, snow: 0 }), beamRed = std({ color: 0x4f3836, roughness: 0.75, snow: 0 }), rafters: [THREE.Material, THREE.Material] = [std({ color: 0x47504c, roughness: 0.8, snow: 0 }), std({ color: 0x4c3936, roughness: 0.8, snow: 0 })], tips = std({ color: 0xd9d2bf, roughness: 0.7, snow: 0 }), green = std({ color: 0x465c56, roughness: 0.6, snow: 0 }), paint = gateBeam();
   for (const x of xs) for (const z of zs) {
     if (z === 0 && Math.abs(x) > 7) continue; // stands in the wall
     b.add(new THREE.CylinderGeometry(0.33, 0.35, colH, 18), post, L(x, P + colH / 2, z));
@@ -179,27 +182,32 @@ export function eastGate(b0: Batch, o: { x: number; z: number; ry: number }) {
       b.add(new THREE.BoxGeometry(w, 0.42, 0.34), mid ? paint.mid : paint.side, F, { cast: false }); if (z || mid) for (const e of [-1, 1]) brace(b, L(e < 0 ? x0 : x1, beamY - 0.21, z, e < 0 ? 0 : Math.PI), mid ? 1.15 : w * 0.44); }
   }
   for (const x of xs) b.add(new THREE.BoxGeometry(0.34, 0.5, D), green, L(x, beamY + 0.05, 0));
-  b.add(new THREE.BoxGeometry(Wd + 1.2, 0.22, D + 1.2), mats.bracket, L(0, P + colH + 0.11, 0));
+  b.add(new THREE.BoxGeometry(Wd + 1.2, 0.22, D + 1.2), bGreen, L(0, P + colH + 0.11, 0));
+  // the layers between beam and brackets: a painted band, a red moulding, a row of round pale rafter heads
+  const band = (w: number, d: number, y: number, h: number) => { for (const [len, x, z, ry] of [[w, 0, d / 2, 0], [w, 0, -d / 2, Math.PI], [d, w / 2, 0, Math.PI / 2], [d, -w / 2, 0, -Math.PI / 2]]) {
+    b.add(new THREE.BoxGeometry(len, h, 0.05), coinBand(), L(x, y + h / 2, z, ry), { uvScale: [Math.round(len / h / 4), 1], cast: false }); b.add(new THREE.BoxGeometry(len + 0.1, 0.05, 0.12), beamRed, L(x, y - 0.02, z, ry), { cast: false }); b.add(new THREE.BoxGeometry(len + 0.1, 0.04, 0.12), gilt2, L(x, y + h + 0.015, z, ry), { cast: false });
+    for (let n = Math.round(len / 0.24), i = 0; i < n; i++) b.add(new THREE.CylinderGeometry(0.05, 0.05, 0.12, 8).rotateX(Math.PI / 2), i % 2 ? rafters[1] : tips, L(x, 0, z, ry).multiply(mat4(-len / 2 + (i + 0.5) * len / n, y + h + 0.1, 0.02)), { cast: false }); } }, gilt2 = std({ color: 0x8f7c55, roughness: 0.6, snow: 0 });
+  band(Wd + 1.24, D + 1.24, P + colH + 0.0, 0.2);
   // red boards with gilt flames between the bracket sets
   const flames = (w: number, d: number, y: number, h: number) => { for (const [len, x, z, ry] of [[w, 0, d / 2, 0], [w, 0, -d / 2, Math.PI], [d, w / 2, 0, Math.PI / 2], [d, -w / 2, 0, -Math.PI / 2]]) b.add(new THREE.PlaneGeometry(len, h), flameBoard(), L(x, y + h / 2, z, ry), { uvScale: [Math.max(1, Math.round(len / 1.0)), 1], cast: false }); };
-  flames(Wd + 0.95, D + 0.95, P + colH + 0.22, 0.85); bracketRing(b, m0, Wd + 0.4, D + 0.4, P + colH + 0.22, 1.0, 0.5, mats.bracketBlue, mats.bracket);
+  flames(Wd + 0.95, D + 0.95, P + colH + 0.22, 0.85); bracketRing(b, m0, Wd + 0.4, D + 0.4, P + colH + 0.22, 1.0, 0.5, bBlue, bGreen);
   // lower roof
-  curvedRoof(b0, { x: o.x, y: P + colH + 1.0, z: o.z, w: Wd + 3.8, d: D + 4.4, rise: 2.4, kind: 'hip', tiles: 'glazedOrange', ry: o.ry, lift: 1.0, tips });
+  curvedRoof(b0, { x: o.x, y: P + colH + 1.0, z: o.z, w: Wd + 3.8, d: D + 4.4, rise: 2.4, kind: 'hip', tiles: 'glazedOrange', ry: o.ry, lift: 1.0, tips, rafterMats: rafters });
   // upper storey: a pair of columns at both ends, the LED screen across everything between them
   const uw = 12.2, ud = 3.0, uy0 = P + colH + 2.6, uh = 3.0;
   b.add(new THREE.BoxGeometry(uw, uh, ud), dark, L(0, uy0 + uh / 2, 0), { uv: 'box', uvScale: 2 });
   for (const z of [ud / 2 + 0.05, -ud / 2 - 0.05]) { const ry = z > 0 ? 0 : Math.PI;
-    b.add(new THREE.BoxGeometry(uw + 0.6, 0.16, 0.42), mats.bracketBlue, L(0, uy0 + uh - 0.02, z)); for (const [x, w] of [[-3.65, 2.7], [0, 4.3], [3.65, 2.7]]) b.add(new THREE.BoxGeometry(w, 0.32, 0.3), paint.side, L(x, uy0 + uh - 0.26, z, ry), { cast: false }); for (const e of [-1, 1]) b.add(new THREE.BoxGeometry(0.62, 0.32, 0.3), paint.mid, L(e * 5.62, uy0 + uh - 0.26, z, ry), { cast: false, uvScale: [0.17, 1] });
+    b.add(new THREE.BoxGeometry(uw + 0.6, 0.16, 0.42), bBlue, L(0, uy0 + uh - 0.02, z)); for (const [x, w] of [[-3.65, 2.7], [0, 4.3], [3.65, 2.7]]) b.add(new THREE.BoxGeometry(w, 0.32, 0.3), paint.side, L(x, uy0 + uh - 0.26, z, ry), { cast: false }); for (const e of [-1, 1]) b.add(new THREE.BoxGeometry(0.62, 0.32, 0.3), paint.mid, L(e * 5.62, uy0 + uh - 0.26, z, ry), { cast: false, uvScale: [0.17, 1] });
     for (const x of [-6, -5.2, 5.2, 6]) b.add(new THREE.CylinderGeometry(0.2, 0.2, uh, 14), post, L(x, uy0 + uh / 2, z));
   }
-  b.add(new THREE.BoxGeometry(uw + 0.9, 0.16, ud + 0.9), mats.bracket, L(0, uy0 + uh + 0.2, 0)); flames(uw + 0.8, ud + 0.8, uy0 + uh + 0.28, 0.72); bracketRing(b, m0, uw + 0.3, ud + 0.3, uy0 + uh + 0.28, 0.95, 0.44, mats.bracketBlue, mats.bracket);
+  b.add(new THREE.BoxGeometry(uw + 0.9, 0.16, ud + 0.9), bGreen, L(0, uy0 + uh + 0.2, 0)); flames(uw + 0.8, ud + 0.8, uy0 + uh + 0.28, 0.72); bracketRing(b, m0, uw + 0.3, ud + 0.3, uy0 + uh + 0.28, 0.95, 0.44, bBlue, bGreen);
   const ledMat = ledScreen(['欢迎来到安徽省太和中学', '求真  务实  奋进']), steel = ledCase();
   for (const q of [1, -1]) { const F = L(0, uy0 + 1.72, q * (ud / 2 + 0.1), q > 0 ? 0 : Math.PI); b.add(new THREE.BoxGeometry(10.0, 1.76, 0.16), steel, F, { cast: false }); b.add(new THREE.PlaneGeometry(9.86, 1.64), ledMat, F.clone().multiply(mat4(0, 0, 0.09)), { cast: false }); }
-  curvedRoof(b0, { x: o.x, y: uy0 + uh + 0.35, z: o.z, w: uw + 4.0, d: ud + 4.6, rise: 3.0, kind: 'hip', tiles: 'glazedOrange', ry: o.ry, lift: 1.1, tips });
+  curvedRoof(b0, { x: o.x, y: uy0 + uh + 0.35, z: o.z, w: uw + 4.0, d: ud + 4.6, rise: 3.0, kind: 'hip', tiles: 'glazedOrange', ry: o.ry, lift: 1.1, tips, rafterMats: rafters });
   // name board: deep blue, gilt characters read right-to-left, dull red frame; hangs in front of the bracket sets and the beam
   const plaque = textTexture('學中和太', { w: 1024, h: 226, bg: '#1a2160', color: '#c39c42', font: KAI, stroke: '#5a4310' });
   const pm = std({ map: plaque, roughness: 0.4, snow: 0, emissive: 0xffffff, emissiveMap: plaque, emissiveIntensity: 0 });
-  withNightEmissive(pm, 0.3); const rim = std({ color: 0x8d3a42, roughness: 0.5, snow: 0 });
+  withNightEmissive(pm, 0.3); const rim = std({ color: 0x7a4a4c, roughness: 0.5, snow: 0 });
   for (const q of [1, -1]) { // leans forward a little
     const F = L(0, beamY + 0.24, q * (D / 2 + 0.62), q > 0 ? 0 : Math.PI).multiply(mat4(0, 0, 0, 0, 1, 1, 1, 0.09)), put = (w: number, h: number, d: number, x: number, y: number) => b.add(new THREE.BoxGeometry(w, h, d), rim, F.clone().multiply(mat4(x, y, 0)), { cast: false });
     b.add(new THREE.PlaneGeometry(3.7, 0.82), pm, F.clone().multiply(mat4(0, 0, 0.045)), { cast: false }); put(3.7, 0.82, 0.08, 0, 0); for (const e of [-1, 1]) { put(3.92, 0.09, 0.15, 0, e * 0.45); put(0.09, 0.99, 0.15, e * 1.9, 0); }
@@ -221,6 +229,23 @@ export function eastGate(b0: Batch, o: { x: number; z: number; ry: number }) {
   }
 }
 
+/** Brick of the old hall: small, dark grey-brown, every one a little different, in wide pale mortar; one tile = 1.2 m */
+let _brick: THREE.Material | null = null;
+function hallBrick() {
+  if (_brick) return _brick; const S = 1024, { c, g } = canvas(S), h = canvas(S), rnd = (a: number, b: number) => { const v = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return v - Math.floor(v); };
+  g.fillStyle = '#6e6a62'; g.fillRect(0, 0, S, S); h.g.fillStyle = '#000'; h.g.fillRect(0, 0, S, S); const rows = 18, n = 5, bh = S / rows, bw = S / n;
+  for (let y = 0; y < rows; y++) for (let x = -1; x < n; x++) { const k = (x + n) % n, a = rnd(k + 1, y + 3), t = rnd(k + 7, y + 1), v = 58 + 42 * a, X = x * bw + (y % 2) * bw / 2 + 4 + 5 * t, Y = y * bh + 5, w = bw - 9 - 4 * a, q = bh - 10; g.fillStyle = `rgb(${v + 5 * t | 0},${v | 0},${v - 5 * t | 0})`; h.g.fillStyle = '#fff'; for (const p of [g, h.g]) for (const o of [0, S]) { p.beginPath(); p.roundRect(X + o, Y, w, q, 6); p.fill(); } }
+  for (let i = 0; i < 9000; i++) { g.fillStyle = i % 3 ? 'rgba(30,28,26,.35)' : 'rgba(170,164,150,.28)'; const z = 1 + 3 * rnd(i, 5); g.fillRect(rnd(i, 1) * S, rnd(i, 2) * S, z, z); }
+  return (_brick = patch(std({ map: toTex(c), normalMap: toTex(heightToNormal(h.c, 1.6), { srgb: false }), roughness: 0.95, envMapIntensity: 0.8 }), 'oldbrick', oldBrick));
+}
+
+/** narrow painted band: linked coins in dull blue, green and gold */
+let _coin: THREE.Material | null = null;
+function coinBand() {
+  if (_coin) return _coin; const { c, g } = canvas(256, 64); g.fillStyle = '#2f3c4c'; g.fillRect(0, 0, 256, 64); for (let i = 0; i < 4; i++) { const x = 32 + i * 64; for (const [r, f] of [[29, '#a59468'], [24, i % 2 ? '#4a5f56' : '#6b4640'], [12, '#a59468'], [7, '#2f3c4c']] as [number, string][]) { g.fillStyle = f; g.beginPath(); g.arc(x, 32, r, 0, 7); g.fill(); } }
+  g.fillStyle = '#a59468'; g.fillRect(0, 0, 256, 3); g.fillRect(0, 61, 256, 3); return (_coin = std({ map: toTex(c), roughness: 0.75, snow: 0 }));
+}
+
 /** two lines of red dots on black, as on the gate's screen; what it says changes from day to day */
 function ledScreen(lines: string[]) {
   const W = 2048, H = 340, paint = (ground: string) => { const { c, g } = canvas(W, H); g.fillStyle = ground; g.fillRect(0, 0, W, H); g.fillStyle = '#ff3a24'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.shadowColor = '#ff2a00'; g.shadowBlur = 8;
@@ -230,8 +255,8 @@ function ledScreen(lines: string[]) {
 }
 /** Red board with worn gilt writing. The characters on the hall's board and couplets cannot be read in any photograph we have, so only their size, number and wear are shown. */
 function wornBoard(cols: number, rows: number, seed: number) {
-  const u = 96, W = cols * u + 60, H = rows * u + 40, { c, g } = canvas(W, H); let k = seed; const rnd = () => (k = (k * 16807) % 2147483647) / 2147483647; g.fillStyle = '#6a231d'; g.fillRect(0, 0, W, H); g.lineCap = 'round';
-  for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) { const x = 30 + (i + 0.5) * u, y = 20 + (j + 0.5) * u; for (let q = 0; q < 7; q++) { const h = rnd() < 0.5, a = (rnd() - 0.5) * 52, d = (rnd() - 0.5) * 52, l = 12 + rnd() * 22; g.strokeStyle = `rgba(196,140,62,${0.25 + rnd() * 0.4})`; g.lineWidth = 4 + rnd() * 5; g.beginPath(); g.moveTo(x + (h ? -l : a), y + (h ? d : -l)); g.quadraticCurveTo(x + (h ? 0 : a), y + (h ? d - 4 : 0), x + (h ? l : a - 5), y + (h ? d : l)); g.stroke(); } }
+  const u = 96, W = cols * u + 60, H = rows * u + 40, { c, g } = canvas(W, H); let k = seed; const rnd = () => (k = (k * 16807) % 2147483647) / 2147483647; g.fillStyle = '#452e2b'; g.fillRect(0, 0, W, H); g.lineCap = 'round';
+  for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) { const x = 30 + (i + 0.5) * u, y = 20 + (j + 0.5) * u; for (let q = 0; q < 7; q++) { const h = rnd() < 0.5, a = (rnd() - 0.5) * 52, d = (rnd() - 0.5) * 52, l = 12 + rnd() * 22; g.strokeStyle = `rgba(170,138,88,${0.25 + rnd() * 0.4})`; g.lineWidth = 4 + rnd() * 5; g.beginPath(); g.moveTo(x + (h ? -l : a), y + (h ? d : -l)); g.quadraticCurveTo(x + (h ? 0 : a), y + (h ? d - 4 : 0), x + (h ? l : a - 5), y + (h ? d : l)); g.stroke(); } }
   return std({ map: toTex(c, { wrap: false }), roughness: 0.6, snow: 0 });
 }
 
@@ -278,17 +303,17 @@ export function huaxilou(b0: Batch, o: { x: number; z: number }) {
   const red = std({ color: 0x8e1d14, roughness: 0.55 });
   const lacquer = std({ color: 0x9a2a1c, roughness: 0.45 });
   const plaster = std({ color: 0xe9e4d8, roughness: 0.9 });
-  const P = 0.45;
+  const P = 0.45, brick = hallBrick();
   // --- the hall itself: brick piers left and right of a recessed timber bay, 歇山 roof (photographs) ---
   const W = 13, D = 10.4, H = 5.2, fz = o.z + D / 2, bay = 4.8, back = 0.9, pier = (W - bay) / 2, bz = fz - back;
   b0.add(new THREE.BoxGeometry(W + 0.5, P, D + 0.7), mats.stone, mat4(o.x, P / 2, o.z + 0.1), { uv: 'box', uvScale: 2.4 });
-  b0.add(new THREE.BoxGeometry(W, H, D - back), mats.greyBrick, mat4(o.x, P + H / 2, o.z - back / 2), { uv: 'box', uvScale: 1.2 });
-  for (const e of [-1, 1]) b0.add(new THREE.BoxGeometry(pier, H, back + 0.02), mats.greyBrick, mat4(o.x + e * (bay + pier) / 2, P + H / 2, fz - back / 2), { uv: 'box', uvScale: 1.2 });
+  b0.add(new THREE.BoxGeometry(W, H, D - back), brick, mat4(o.x, P + H / 2, o.z - back / 2), { uv: 'box', uvScale: 1.2 });
+  for (const e of [-1, 1]) b0.add(new THREE.BoxGeometry(pier, H, back + 0.02), brick, mat4(o.x + e * (bay + pier) / 2, P + H / 2, fz - back / 2), { uv: 'box', uvScale: 1.2 });
   hipGable(b0, { x: o.x, y: P + H + 0.08, z: o.z, w: W + 2.0, d: D + 2.0, rise: 3.9, skirt: 2.0, lift: 0.75 });
-  const timber = std({ color: 0x5c2a24, roughness: 0.6, snow: 0 }), doorRed = std({ color: 0x6c342c, roughness: 0.55, snow: 0 }), hole = std({ color: 0x17120f, roughness: 0.9, snow: 0 }), rim = std({ color: 0xbfae88, roughness: 0.8 }), wire = std({ color: 0x4a4238, roughness: 0.7, snow: 0 });
+  const timber = std({ color: 0x3a2d2b, roughness: 0.75, snow: 0 }), doorRed = std({ color: 0x4d3936, roughness: 0.7, snow: 0 }), hole = std({ color: 0x17120f, roughness: 0.9, snow: 0 }), rim = std({ color: 0x857c6c, roughness: 0.9 }), wire = std({ color: 0x4a4238, roughness: 0.7, snow: 0 });
   // the walls carry on up to the underside of the roof, which rises inward: without this the loft and its white gables show from the lane
-  b0.add(new THREE.BoxGeometry(W - 0.3, 0.42, D - back - 0.15), mats.greyBrick, mat4(o.x, P + H + 0.21, o.z - back / 2), { uv: 'box', uvScale: 1.2 });
-  for (const e of [-1, 1]) b0.add(new THREE.BoxGeometry(pier - 0.15, 0.42, back), mats.greyBrick, mat4(o.x + e * ((bay + pier) / 2 - 0.075), P + H + 0.21, fz - back / 2 - 0.15), { uv: 'box', uvScale: 1.2 });
+  b0.add(new THREE.BoxGeometry(W - 0.3, 0.42, D - back - 0.15), brick, mat4(o.x, P + H + 0.21, o.z - back / 2), { uv: 'box', uvScale: 1.2 });
+  for (const e of [-1, 1]) b0.add(new THREE.BoxGeometry(pier - 0.15, 0.42, back), brick, mat4(o.x + e * ((bay + pier) / 2 - 0.075), P + H + 0.21, fz - back / 2 - 0.15), { uv: 'box', uvScale: 1.2 });
   b0.add(new THREE.BoxGeometry(bay, 0.62, 0.1), timber, mat4(o.x, P + H + 0.31, bz - 0.05), { cast: false });
   const at = (w: number, h: number, d: number, x: number, y: number, z: number, m: THREE.Material, opt: any = { cast: false }) => b0.add(new THREE.BoxGeometry(w, h, d), m, mat4(o.x + x, P + y, bz + z), opt);
   // timber frame of the bay: two posts, a beam at 3 m, the screen above it
@@ -299,15 +324,15 @@ export function huaxilou(b0: Batch, o: { x: number; z: number }) {
   at(2.1, 2.62, 0.1, 0, 1.31, 0.04, timber); for (const e of [-1, 1]) { at(0.92, 2.46, 0.08, e * 0.47, 1.25, 0.08, doorRed); at(0.92, 0.03, 0.1, e * 0.47, 0.5, 0.08, timber); at(0.92, 0.03, 0.1, e * 0.47, 2.1, 0.08, timber); b0.add(new THREE.TorusGeometry(0.05, 0.012, 6, 16), hole, mat4(o.x + e * 0.12, P + 1.25, bz + 0.14), { cast: false });
     at(0.24, 0.3, 0.3, e * 1.12, 0.15, 0.12, mats.stone); at(0.2, 0.16, 0.16, e * 1.0, 2.52, 0.1, mats.stone); at(0.44, 2.7, 0.06, e * 1.42, 1.62, 0.06, wornBoard(1, 10, e > 0 ? 31 : 53));
     // round windows with a stone rim and diagonal wire
-    const x = o.x + e * (bay + pier) / 2, y = P + 3.35; b0.add(new THREE.TorusGeometry(0.62, 0.1, 10, 36).scale(1, 1, 0.7), rim, mat4(x, y, fz + 0.03)); b0.add(new THREE.TorusGeometry(0.5, 0.05, 8, 36), rim, mat4(x, y, fz + 0.03)); b0.add(new THREE.CircleGeometry(0.55, 32), hole, mat4(x, y, fz + 0.015), { cast: false });
+    const x = o.x + e * (bay + pier) / 2, y = P + 3.35; b0.add(new THREE.TorusGeometry(0.60, 0.085, 10, 36).scale(1, 1, 0.7), rim, mat4(x, y, fz + 0.03)); b0.add(new THREE.TorusGeometry(0.5, 0.05, 8, 36), rim, mat4(x, y, fz + 0.03)); b0.add(new THREE.CircleGeometry(0.55, 32), hole, mat4(x, y, fz + 0.015), { cast: false });
     for (const t of [-1, 1]) for (let k = -4; k <= 4; k++) { const u = k * 0.11, l = 2 * Math.sqrt(0.49 * 0.49 - u * u); b0.add(new THREE.BoxGeometry(l, 0.012, 0.012), wire, mat4(x - Math.sin(t * Math.PI / 4) * u, y + Math.cos(t * Math.PI / 4) * u, fz + 0.03, 0, 1, 1, 1, 0, t * Math.PI / 4), { cast: false }); }
-    for (let i = 0; i < 4; i++) b0.add(new THREE.BoxGeometry(0.34, 0.16, 0.2 + i * 0.14), i === 1 ? rim : mats.greyBrick, mat4(o.x + e * (bay / 2 + 0.17), P + H - 0.95 + i * 0.17, fz + 0.06 + i * 0.07), { uv: 'box', uvScale: 1.2 }); // corbels at the edge of the bay
+    for (let i = 0; i < 4; i++) b0.add(new THREE.BoxGeometry(0.34, 0.16, 0.2 + i * 0.14), i === 1 ? rim : brick, mat4(o.x + e * (bay / 2 + 0.17), P + H - 0.95 + i * 0.17, fz + 0.06 + i * 0.07), { uv: 'box', uvScale: 1.2 }); // corbels at the edge of the bay
   }
   b0.add(new THREE.BoxGeometry(W + 0.06, 0.5, 0.08), mats.stone, mat4(o.x, P + 0.1, fz + 0.03), { uv: 'box', uvScale: 1.2, cast: false }); b0.add(new THREE.BoxGeometry(bay - 0.4, 0.5, back + 0.2), mats.stone, mat4(o.x, P - 0.24, fz - back / 2 + 0.1), { uv: 'box', uvScale: 2.4 });
   // the bronze plate that names the building, on the brick beside the bay
   { const t = textTexture('太和县山西会馆（花戏楼）', { w: 768, h: 420, bg: '#3a2c22', color: '#c79a4a', font: KAI, size: 56 }); b0.add(new THREE.BoxGeometry(0.72, 0.42, 0.03), std({ map: t, roughness: 0.4, metalness: 0.3, snow: 0 }), mat4(o.x - bay / 2 - 0.62, P + 1.45, fz + 0.03), { cast: false }); }
   for (const [w, h, z] of [[5.0, 0.15, 0.62], [4.7, 0.3, 0.3]]) b0.add(new THREE.BoxGeometry(w, h, 0.4), mats.stone, mat4(o.x, h / 2, fz + 0.1 + z), { uv: 'box', uvScale: 2.4 });
-  rebuiltAt(o.x, fz - 0.1, W + 1.2, 2.6, P + H + 0.05, false); // the front alone: the picture was taken from the west end and shows roof and gable much as the photographs do
+  rebuiltAt(o.x, o.z, W + 3.4, D + 3.4, 11.5, false);
   // --- low flat-roofed ranges ---
   const glass = std({ color: 0x1f2826, roughness: 0.25, metalness: 0.4, snow: 0 });
   const range = (x0: number, x1: number, D2: number, porch: boolean) => {
@@ -336,9 +361,9 @@ export function huaxilou(b0: Batch, o: { x: number; z: number }) {
       for (let i = 0; i < 3; i++) b0.add(new THREE.BoxGeometry(LW - 0.4, 0.15, 0.4), std({ color: 0xa8483a, roughness: 0.7 }), mat4(lx, P - 0.075 - i * 0.15, front + 0.45 + i * 0.32), { cast: false });
     }
     // flat dark felt roof behind a sloping skirt of orange tiles on the lane side and both ends
-    const y = P + LH, felt = std({ color: 0x35373a, roughness: 0.95 });
+    const y = P + LH, felt = bmats().roofMembrane;
     b0.add(new THREE.BoxGeometry(LW + 0.3, 0.3, D2 + 0.3), mats.greyBrick, mat4(lx, y + 0.15, lz), { uv: 'box', uvScale: 1.2 });
-    b0.add(new THREE.BoxGeometry(LW - 0.2, 0.12, D2 - 0.6), felt, mat4(lx, y + 0.95, lz - 0.2));
+    b0.add(new THREE.BoxGeometry(LW - 0.2, 0.12, D2 - 0.6), felt, mat4(lx, y + 0.95, lz - 0.2), { uv: 'box', uvScale: 4 });
     b0.add(new THREE.BoxGeometry(LW, 0.7, D2 - 0.4), mats.greyBrick, mat4(lx, y + 0.6, lz - 0.2), { uv: 'box', uvScale: 1.2 });
     skirt(b0, lx, y + 0.12, front + 0.62, LW + 0.9, 0, 1.5);
     const end = x0 < o.x ? x0 : x1, sd = x0 < o.x ? -1 : 1;

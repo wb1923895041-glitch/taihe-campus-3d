@@ -48,6 +48,10 @@ export function roomOf(kind: RoomSort, c: Cell): Placement {
   return { m: c.m, fit: fitOf(kind, c.L, c.D, c.H), lit: c.light, flip: c.flip, curtains, pots: kind === 'class' && !c.flip ? wins.filter((_, i) => i % 2 === 0).map(g => [(g.a + g.b) / 2 - 0.25, g.y0] as [number, number]) : [], board: kind !== 'office' && !c.gaps.C.some(g => g.b > mid[0] && g.a < mid[1]) };
 }
 
+/** metres: nearer than this, furniture and its shadows have to agree in every room */
+const NEARBY = 16;
+type Ball = { id: string; c: THREE.Vector3; r: number };
+
 /* ---------------- taking the storey apart ---------------- */
 type Tag = 'big' | 'fine' | 'small' | 'curtain' | 'pot' | 'board';
 type Look = 'misc' | 'desk_top' | 'chair_seat' | 'podium' | 'chalkboard' | 'backboard' | 'floor_tile' | 'books' | 'vials' | 'glow' | 'text' | 'lesson';
@@ -84,7 +88,7 @@ export class Kit {
   readonly group = new THREE.Group(); readonly lights: RoomLight;
   private photos: RoomPhotos; private looks = new Map<Look, THREE.Material>(); private surfaces = new Map<Surface, THREE.Material>(); private lit: THREE.MeshStandardMaterial[] = [];
   private sets = new Map<string, Module>(); private rects: Record<RoomSort, number[][]> = { class: [], lab: [], office: [] };
-  private rooms = new Map<RoomSort, { list: Placement[]; near: number; at: { c: THREE.Vector3; r: number }[] }>();
+  private rooms = new Map<RoomSort, { list: Placement[]; near: number; at: Ball[]; moreAt: Ball[]; /** per part of the kit: how many of its places are in the picture, and those of the other rooms round about, with the number of the room */ tail: Map<Tag, { from: number; spots: (Spot & { room: number })[] }> }>();
   private shade = fitDepth(); private env: Environment | null = null; private probe: THREE.WebGLRenderTarget | null = null; private pm: THREE.PMREMGenerator; private box = mirrorRoom();
   private pane = { low: { value: new THREE.Color() }, up: { value: new THREE.Color() }, own: { value: new THREE.Color() } };
 
@@ -195,41 +199,69 @@ export class Kit {
   }
 
   /* ---------------- rooms ---------------- */
-  /** Furnishes these rooms (replaces the ones placed before). The first `near` of them also get books, bottles and paper; sort them by distance. */
-  place(kind: RoomSort, rooms: Placement[], near: number) {
+  /** Furnishes these rooms (replaces the ones placed before). The first `near` of them also get books, bottles and paper; sort them by distance.
+      `more`: rooms round about that are out of view or one too many. They only go into the shadow map, so that it still holds when the visitor turns round. */
+  place(kind: RoomSort, rooms: Placement[], near: number, more: Placement[] = []) {
     for (const [k, s] of this.sets) if (k.startsWith(kind + '|')) { for (const m of s.meshes) { this.group.remove(m); m.geometry.dispose(); m.dispose(); } s.meshes = []; }
-    this.rooms.delete(kind); this.shown.delete(kind); if (!rooms.length) return;
-    this.rooms.set(kind, { list: rooms, near: Math.min(near, rooms.length), at: rooms.map(r => { const L = lengthOf(kind, r.fit), D = r.fit[2] * ROOM_D; return { c: new THREE.Vector3(L / 2, r.fit[1] / 2, -D / 2).applyMatrix4(r.m), r: Math.hypot(L, r.fit[1], D) / 2 + 0.3 }; }) });
-    const put = (tag: Tag, at: Spot[]) => {
+    this.rooms.delete(kind); this.shown.delete(kind); if (!rooms.length && !more.length) return;
+    const ball = (r: Placement): Ball => { const L = lengthOf(kind, r.fit), D = r.fit[2] * ROOM_D; return { c: new THREE.Vector3(L / 2, r.fit[1] / 2, -D / 2).applyMatrix4(r.m), r: Math.hypot(L, r.fit[1], D) / 2 + 0.3, id: [kind, r.flip, ...[12, 13, 14].map(i => r.m.elements[i].toFixed(1))].join(' ') }; };
+    this.rooms.set(kind, { list: rooms, near: Math.min(near, rooms.length), at: rooms.map(ball), moreAt: more.map(ball), tail: new Map() }); const tail = this.rooms.get(kind)!.tail;
+    const put = (tag: Tag, at: Spot[], shown = at.length) => { // `shown` of them are in the picture, the others behind them are only for the shadow map
       const s = this.sets.get(`${kind}|${tag}`), n = at.length; if (!s || !n) return; const [mats, fit, lit] = [16, 4, 4].map(w => new THREE.InstancedBufferAttribute(new Float32Array(n * w), w)); at.forEach((a, i) => { a.m.toArray(mats.array, i * 16); fit.set(a.fit, i * 4); lit.set(a.lit, i * 4); });
       for (const p of s.parts) {
         const g = new THREE.BufferGeometry(); for (const [k, a] of Object.entries(p.geo.attributes)) g.setAttribute(k, a); g.setIndex(p.geo.index); g.setAttribute('aFit', fit); g.setAttribute('aLit', lit);
-        const mesh = new THREE.InstancedMesh(g, this.looks.get(p.look)!, 0); mesh.instanceMatrix = mats; mesh.count = n; mesh.name = `kit_${kind}_${tag}_${p.look}`; mesh.frustumCulled = false; mesh.receiveShadow = true; mesh.castShadow = tag !== 'small' && tag !== 'board' && tag !== 'pot' && p.look !== 'text' && p.look !== 'lesson' && p.look !== 'glow'; mesh.customDepthMaterial = this.shade; mesh.renderOrder = p.look === 'text' || p.look === 'lesson' ? 2 : p.look === 'vials' ? 3 : 1; /* after the facades: what they hide costs nothing */ s.meshes.push(mesh); this.group.add(mesh);
+        const mesh = new THREE.InstancedMesh(g, this.looks.get(p.look)!, 0); mesh.instanceMatrix = mats; mesh.count = shown; mesh.name = `kit_${kind}_${tag}_${p.look}`; mesh.frustumCulled = false; mesh.receiveShadow = true; mesh.castShadow = tag !== 'small' && tag !== 'board' && tag !== 'pot' && p.look !== 'text' && p.look !== 'lesson' && p.look !== 'glow'; mesh.customDepthMaterial = this.shade; if (mesh.castShadow) { let kept = 0; mesh.onBeforeShadow = () => { kept = mesh.count; mesh.count = mesh.userData.cast ?? kept; }; mesh.onAfterShadow = () => { mesh.count = kept; }; } mesh.renderOrder = p.look === 'text' || p.look === 'lesson' ? 2 : p.look === 'vials' ? 3 : 1; /* after the facades: what they hide costs nothing */ s.meshes.push(mesh); this.group.add(mesh);
       }
     };
-    const plain = rooms.map(r => ({ m: r.m, fit: r.fit, lit: [...r.lit, r.flip ? 1 : 0] })); put('big', plain); put('fine', plain); put('small', plain.slice(0, near)); put('board', plain.filter((_, i) => rooms[i].board));
+    const spot = (r: Placement): Spot => ({ m: r.m, fit: r.fit, lit: [...r.lit, r.flip ? 1 : 0] }), plain = rooms.map(spot), others = more.map((r, room) => ({ ...spot(r), room }));
+    for (const tag of ['big', 'fine'] as Tag[]) { put(tag, [...plain, ...others], plain.length); tail.set(tag, { from: plain.length, spots: others }); }
+    put('small', plain.slice(0, near)); put('board', plain.filter((_, i) => rooms[i].board));
     // curtains hang on the bright side, which is z = 0 in the kit: a flipped room gets them turned about its middle
-    const hang: Spot[] = [], pots: Spot[] = [], cx = this.middle(kind, 'curtain'), px = this.middle(kind, 'pot'), shift = (m: THREE.Matrix4, x: number, y = 0) => m.clone().multiply(new THREE.Matrix4().makeTranslation(x, y, 0));
-    rooms.forEach((r, i) => {
-      const L = lengthOf(kind, r.fit), turned = r.m.clone().multiply(new THREE.Matrix4().makeRotationY(Math.PI).setPosition(L, 0, -r.fit[2] * ROOM_D)), fit: Fit = [1, r.fit[1], 1, 0], lit = [...r.lit, 0];
-      for (const x of r.curtains ?? []) hang.push({ m: r.flip ? shift(turned, L - x - cx) : shift(r.m, x - cx), fit, lit });
-      if (i < near) for (const [x, y] of r.pots ?? []) pots.push({ m: shift(r.m, x - px, y - 0.9), fit, lit });
-    });
-    put('curtain', hang); put('pot', pots);
+    const curtains = (r: Placement): Spot[] => { const L = lengthOf(kind, r.fit), turned = r.m.clone().multiply(new THREE.Matrix4().makeRotationY(Math.PI).setPosition(L, 0, -r.fit[2] * ROOM_D)); return (r.curtains ?? []).map(x => ({ m: r.flip ? shift(turned, L - x - cx) : shift(r.m, x - cx), fit: [1, r.fit[1], 1, 0] as Fit, lit: [...r.lit, 0] })); };
+    const pots: Spot[] = [], cx = this.middle(kind, 'curtain'), px = this.middle(kind, 'pot'), shift = (m: THREE.Matrix4, x: number, y = 0) => m.clone().multiply(new THREE.Matrix4().makeTranslation(x, y, 0));
+    rooms.slice(0, near).forEach(r => { for (const [x, y] of r.pots ?? []) pots.push({ m: shift(r.m, x - px, y - 0.9), fit: [1, r.fit[1], 1, 0], lit: [...r.lit, 0] }); });
+    const hang = rooms.flatMap(curtains), hidden = more.flatMap((r, room) => curtains(r).map(c => ({ ...c, room }))); tail.set('curtain', { from: hang.length, spots: hidden });
+    put('curtain', [...hang, ...hidden], hang.length); put('pot', pots);
   }
   private middle(kind: RoomSort, tag: Tag) { const b = new THREE.Box3(); for (const p of this.sets.get(`${kind}|${tag}`)?.parts ?? []) { p.geo.computeBoundingBox(); b.union(p.geo.boundingBox!); } return b.isEmpty() ? 0 : (b.min.x + b.max.x) / 2 - ROOM_SPEC[kind].x0; }
 
   /** how far off table legs and the like are drawn, metres */
   reach = 45;
+  /** the rooms whose furniture is in the shadow map as it was last drawn */
+  private cast = new Map<string, Ball>();
+  /** `rim`: metres a room has to reach into the picture. enter.ts judges by a slightly smaller ball: a room it leaves out at the very edge does not count as cleared */
+  private sees(a: Ball, rim = 0) { return this.view.intersectsSphere(this.ball.set(a.c, a.r - rim)); }
+  /** Turning round furnishes other rooms while the shadow map stays. It is drawn again only when a room in view is missing from it, or a near one in view
+      has been cleared: doing so for every change of rooms would mean the whole campus many times in one turn of the head. Further off, where only so many
+      rooms are furnished, the shadows of desks in an empty room are not noticed. */
+  private stale(eye: THREE.Vector3) {
+    const here = new Set<string>();
+    for (const r of this.rooms.values()) for (const a of r.at) { here.add(a.id); if (!this.cast.has(a.id) && this.sees(a)) return true; }
+    for (const [id, a] of this.cast) if (!here.has(id) && a.c.distanceTo(eye) < NEARBY && this.sees(a, 1)) return true;
+    return false;
+  }
+  /** the shadow map is about to be drawn: every furnished room goes in, and those that turning round will bring into view */
+  private gather(eye: THREE.Vector3) {
+    this.cast.clear();
+    for (const [kind, r] of this.rooms) {
+      for (const a of r.at) this.cast.set(a.id, a); const out = r.moreAt.map(a => a.c.distanceTo(eye) >= NEARBY || !this.sees(a, 1)); r.moreAt.forEach((a, i) => { if (out[i]) this.cast.set(a.id, a); });
+      for (const [tag, t] of r.tail) {
+        const s = this.sets.get(`${kind}|${tag}`); if (!s?.meshes.length) continue; const M = s.meshes[0].instanceMatrix, { aFit, aLit } = s.meshes[0].geometry.attributes as Record<string, THREE.InstancedBufferAttribute>; let n = t.from;
+        for (const p of t.spots) if (out[p.room]) { p.m.toArray(M.array, n * 16); aFit.set(p.fit, n * 4); aLit.set(p.lit, n * 4); n++; }
+        M.needsUpdate = aFit.needsUpdate = aLit.needsUpdate = true; for (const m of s.meshes) m.userData.cast = n;
+      }
+    }
+  }
   /** Call before every frame: only rooms in view are drawn. While a shadow map is due all of them are. */
   private view = new THREE.Frustum(); private pv = new THREE.Matrix4(); private ball = new THREE.Sphere(); private shown = new Map<string, string>();
   cull(cam: THREE.Camera) {
-    cam.updateMatrixWorld(); this.view.setFromProjectionMatrix(this.pv.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)); const all = this.renderer.shadowMap.needsUpdate, eye = new THREE.Vector3().setFromMatrixPosition(cam.matrixWorld);
+    cam.updateMatrixWorld(); this.view.setFromProjectionMatrix(this.pv.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)); const eye = new THREE.Vector3().setFromMatrixPosition(cam.matrixWorld); if (this.stale(eye)) this.renderer.shadowMap.needsUpdate = true;
+    const all = this.renderer.shadowMap.needsUpdate; if (all) this.gather(eye);
     for (const [kind, r] of this.rooms) {
-      const sees = r.at.map(a => all || this.view.intersectsSphere(this.ball.set(a.c, a.r))), close = r.at.map(a => all || a.c.distanceTo(eye) - a.r < this.reach), key = sees.map((s, i) => (s ? close[i] ? 2 : 1 : 0)).join(''); if (this.shown.get(kind) === key) continue; this.shown.set(kind, key);
+      const sees = r.at.map(a => all || this.sees(a)), close = r.at.map(a => all || a.c.distanceTo(eye) - a.r < this.reach), key = sees.map((s, i) => (s ? close[i] ? 2 : 1 : 0)).join('') + (all ? 'all' : ''); if (this.shown.get(kind) === key) continue; this.shown.set(kind, key);
       for (const tag of ['big', 'fine', 'small'] as Tag[]) {
         const s = this.sets.get(`${kind}|${tag}`); if (!s?.meshes.length) continue; const M = s.meshes[0].instanceMatrix, F = s.meshes[0].geometry.attributes.aFit as THREE.InstancedBufferAttribute, L = s.meshes[0].geometry.attributes.aLit as THREE.InstancedBufferAttribute; let n = 0;
-        r.list.forEach((p, i) => { if (!sees[i] || (tag === 'small' && i >= r.near) || (tag !== 'big' && !close[i])) return; p.m.toArray(M.array, n * 16); F.set(p.fit, n * 4); L.set([...p.lit, p.flip ? 1 : 0], n * 4); n++; }); M.needsUpdate = F.needsUpdate = L.needsUpdate = true; for (const m of s.meshes) { m.count = n; m.visible = n > 0; }
+        r.list.forEach((p, i) => { if (!sees[i] || (tag === 'small' && i >= r.near) || (tag !== 'big' && !close[i])) return; p.m.toArray(M.array, n * 16); F.set(p.fit, n * 4); L.set([...p.lit, p.flip ? 1 : 0], n * 4); n++; }); M.needsUpdate = F.needsUpdate = L.needsUpdate = true; for (const m of s.meshes) { m.count = n; m.visible = n > 0 || all; }
       }
     }
   }

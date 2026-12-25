@@ -105,23 +105,16 @@ export class PhotoPass extends Pass {
     this.wideMat.set(.5, 0, 0, .5, 0, .5, 0, .5, 0, 0, .5, .5, 0, 0, 0, 1).multiply(cam.projectionMatrix).multiply(cam.matrixWorldInverse);
   }
 
-  /** rebuilt: places modelled anew after the pictures were made; a picture says nothing about them, nor (behind) about what is seen past them */
-  async load(renderer: THREE.WebGLRenderer, scene: THREE.Scene, views: PhotoView[], uris: Record<string, string>, rebuilt: { box: THREE.Box3; behind: boolean }[] = []) {
-    const list = views.filter(v => uris[v.id]), n = list.length; if (!n) return;
+  private slots: { id: string; at: THREE.Vector3 }[] = []; private uploader = raw(`uniform sampler2D t; varying vec2 vUv; void main(){ gl_FragColor = vec4(texture2D(t, vUv).rgb, 1.0); }`, { t: { value: null } }); private coming = new Set<number>();
+  /** rebuilt: places modelled anew after the pictures were made; a picture says nothing about them, nor (behind) about what is seen past them.
+      Everything the pictures need except themselves: they are added one by one with `add` as they arrive. */
+  async load(renderer: THREE.WebGLRenderer, scene: THREE.Scene, views: PhotoView[], rebuilt: { box: THREE.Box3; behind: boolean }[] = []) {
+    const list = views, n = list.length; this.slots = views.map(v => ({ id: v.id, at: v.pos.clone() }));
     const t0 = performance.now(), took = (k: string) => ((window as any).__load ??= []).push(['  ' + k, Math.round(performance.now() - t0)]);
-    const pics = await Promise.all(list.map(async v => { const im = new Image(), there = new Promise<void>((ok, no) => { im.onload = () => ok(); im.onerror = no; }); im.src = uris[v.id]; await there; await Promise.race([im.decode(), new Promise(r => setTimeout(r, 2500))]); return im; /* decode() never ends while the tab is in the background */ })); took('decode');
     const prev = renderer.getRenderTarget();
     this.photos = new THREE.WebGLArrayRenderTarget(PW, PH, n, { depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter });
     this.depths = new THREE.WebGLArrayRenderTarget(DW, DH, n, { depthBuffer: false, format: THREE.RGFormat, type: THREE.HalfFloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
 
-    const copy = raw(`uniform sampler2D t; varying vec2 vUv; void main(){ gl_FragColor = vec4(texture2D(t, vUv).rgb, 1.0); }`, { t: { value: null } });
-    for (let i = 0; i < n; i++) {
-      const tx = new THREE.Texture(pics[i]); tx.generateMipmaps = false; tx.minFilter = THREE.LinearFilter; tx.colorSpace = THREE.NoColorSpace; tx.needsUpdate = true;
-      copy.uniforms.t.value = tx; this.quad.material = copy;
-      renderer.setRenderTarget(this.photos, i); this.quad.render(renderer); tx.dispose();
-    }
-
-    renderer.getContext().finish(); took('upload');
     // what each picture's camera sees: distance per pixel; negative right behind an outline, where colours of the thing in front spill over
     const cam = new THREE.PerspectiveCamera(42, 16 / 9, 0.5, 6000);
     const shot = new THREE.WebGLRenderTarget(DW, DH, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthTexture: new THREE.DepthTexture(DW, DH, THREE.UnsignedIntType) });
@@ -153,11 +146,11 @@ export class PhotoPass extends Pass {
     shot.depthTexture!.dispose(); shot.dispose(); renderer.setRenderTarget(prev);
 
     this.project = raw(/* glsl */ `precision highp float; precision highp sampler2DArray; layout(location = 1) out highp vec4 fineness;
-      uniform sampler2D tDepth, tShore, tScene; uniform sampler2DArray photos, depths; uniform mat4 inv, vp[N]; uniform vec3 pos[N], fw[N], eye; uniform float fl[N], focal, winter; varying vec2 vUv;
+      uniform sampler2D tDepth, tShore, tScene; uniform sampler2DArray photos, depths; uniform mat4 inv, vp[N]; uniform vec3 pos[N], fw[N], eye; uniform float fl[N], have[N], focal, winter; uniform bool shown; varying vec2 vUv;
       vec3 world(vec2 u, float d){ vec4 p = inv * vec4(vec3(u, d) * 2.0 - 1.0, 1.0); return p.xyz / p.w; }
       void main(){
         vec4 own = texture2D(tScene, vUv); if (own.a > 0.8 && own.a < 0.93) { gl_FragColor = vec4(own.rgb, 0.0); fineness = vec4(0.0, 0.0, own.a, 1.0); return; } // a room: no picture shows it
-        float d = texture2D(tDepth, vUv).r; bool sky = d >= 0.9999999;
+        float d = texture2D(tDepth, vUv).r; bool sky = d >= 0.9999999; if (sky && !shown) { gl_FragColor = vec4(0.0); fineness = vec4(0.0, 0.0, own.a, 1.0); return; } // the relighting draws its own sky: searching all the pictures for it was for nothing
         vec3 w = world(vUv, min(d, 0.9999)), ray = normalize(w - eye); if (sky) w = eye + ray * 4000.0;
         // surface direction from neighbouring depths, taking the side that lies on the same surface
         vec2 px = 1.0 / vec2(textureSize(tDepth, 0));
@@ -166,13 +159,13 @@ export class PhotoPass extends Pass {
         vec3 nor = normalize(cross(dot(xa, xa) < dot(xb, xb) ? xa : xb, dot(ya, ya) < dot(yb, yb) ? ya : yb));
         if (dot(nor, ray) > 0.0) nor = -nor; // toward the viewer: a picture of the other side of a thin wall must not show through
         float dist = length(w - eye);
-        // walls and roofs of the school wear their own materials, set after photographs: the painted pictures show tiles, windows and colours that are not there. The stone bridge and the ground keep them
-        bool town = w.x < -181.0 || w.x > 192.0 || w.z > 112.0 || (w.z < -85.0 && w.z > -172.0), bridge = w.x > -112.0 && w.x < -52.0 && w.z > -16.0 && w.z < -4.0 && w.y < 5.0, leafy = own.a > 0.35 && own.a < 0.75;
-        bool yard = (w.x > -13.0 && w.x < 157.0 && w.z > -4.0) || (w.x > 150.0 && w.x < 192.0 && w.z > -59.0) || (w.x > -87.0 && w.z > 62.0) || (w.x > -63.0 && w.x < 157.0 && w.z > -74.0 && w.z < -59.0); // cast concrete, as the aerial photographs show
-        if (!sky && !town && !bridge && !leafy && (yard ? w.y > -0.02 : w.y > (nor.y > 0.8 ? 0.55 : 0.16))) { gl_FragColor = vec4(0.0); fineness = vec4(0.0, 0.0, own.a, 0.0); return; }
+        // walls and roofs of the school wear their own materials, set after photographs: the painted pictures show tiles, windows and colours that are not there. The ground keeps them
+        bool town = (w.x < -181.0 && !(w.x > -190.2 && w.z > -18.0 && w.z < 33.0 && w.y < 0.2)) || w.x > 192.0 || w.z > 112.0 || (w.z < -85.0 && w.z > -172.0) || (w.z < -172.0 && (w.x < 60.0 || w.x > 192.0)), bridge = w.x > -112.0 && w.x < -52.0 && w.z > -16.0 && w.z < -4.0 && w.y < 5.0, leafy = own.a > 0.35 && own.a < 0.75;
+        float aloft = town ? smoothstep(115.0, 160.0, eye.y) : 1.0; bool yard = (w.x > -13.0 && w.x < 157.0 && w.z > -4.0) || (w.x > 150.0 && w.x < 192.0 && w.z > -59.0) || (w.x > -87.0 && w.z > 62.0) || (w.x > -63.0 && w.x < 157.0 && w.z > -74.0 && w.z < -59.0); // cast concrete, as the aerial photographs show
+        if (!sky && !leafy && (aloft <= 0.0 /* pictures drawn from far off: up close they were a blur over streets and houses that have materials of their own; from high up they are what makes the town dense (aloft fades them in) */ || !town && (yard ? w.y > -0.3 : w.y > (bridge ? -0.5 : nor.y > 0.8 ? (own.g > max(own.r * 1.06, own.b * 1.25) ? 0.55 : -0.02) : 0.16)))) { gl_FragColor = vec4(0.0); fineness = vec4(0.0, 0.0, own.a, 0.0); return; }
         vec3 sum = vec3(0.0); float tot = 0.0, best = 0.0, res = 0.0;
         for (int i = 0; i < N; i++) {
-          vec4 q = vp[i] * vec4(w, 1.0); if (q.w < 0.5) continue;
+          if (have[i] <= 0.0) continue; vec4 q = vp[i] * vec4(w, 1.0); if (q.w < 0.5) continue;
           vec2 u = q.xy / q.w * 0.5 + 0.5; if (u.x < 0.0 || u.x > 1.0 || u.y < 0.0 || u.y > 1.0) continue;
           float home = exp(-dot(pos[i] - eye, pos[i] - eye) / 6.0);
           vec2 e = smoothstep(vec2(0.0), vec2(mix(0.06, 0.012, home)), min(u, 1.0 - u)); float frame = e.x * e.y; if (frame <= 0.0) continue;
@@ -188,12 +181,12 @@ export class PhotoPass extends Pass {
           float sharp = (fl[i] / r) / (focal / dist) * mix(clamp(-dot(nor, to) / max(-dot(nor, ray), 0.05), 0.15, 1.0), 1.0, home), // a wall the picture saw at a slant is stretched
              same = max(0.0, dot(to, ray));
           if (sky) { sharp = 1.0; same = 1.0; face = exp(-dot(pos[i] - eye, pos[i] - eye) / 400.0); }
-          float fine = smoothstep(0.03, 0.2, sharp), ok = seen * face * frame * fine; if (ok <= 0.001) continue;
+          float fine = smoothstep(0.03, 0.2, sharp), ok = seen * face * frame * fine * have[i]; if (ok <= 0.001) continue;
           float wt = ok * (0.05 + pow(same, 6.0)) * min(sharp, 2.0); wt *= wt;
           sum += textureLod(photos, vec3(u, float(i)), max(0.0, log2(sharp) - 0.35)).rgb * wt; tot += wt; best = max(best, ok); res += max(home, min(sharp, 1.5) / 1.5) * wt;
         }
-        gl_FragColor = tot > 0.0 ? vec4(sum / tot, smoothstep(0.0, 0.6, best)) : vec4(0.0); fineness = vec4(tot > 0.0 ? res / tot : 0.0, texture2D(tShore, (w.xz - vec2(-102.0, -47.0)) / vec2(52.0, 81.0)).r, texture2D(tScene, vUv).a, 1.0); // what kind of surface it is travels along: the relighting has no texture unit to spare
-      }`, { tScene: { value: this.source.rt.texture }, tDepth: { value: this.source.rt.depthTexture }, tShore: waterUniforms.tShore, photos: { value: this.photos.texture }, depths: { value: this.depths.texture }, inv: { value: new THREE.Matrix4() }, vp: { value: vp }, pos: { value: pos }, fw: { value: fw }, fl: { value: fl }, eye: { value: new THREE.Vector3() }, focal: { value: 1 }, winter: { value: 0 } }, { N: n });
+        gl_FragColor = tot > 0.0 ? vec4(sum / tot, aloft * smoothstep(0.0, 0.6, best)) : vec4(0.0); fineness = vec4(tot > 0.0 ? res / tot : 0.0, texture2D(tShore, (w.xz - vec2(-102.0, -47.0)) / vec2(52.0, 81.0)).r, texture2D(tScene, vUv).a, 1.0); // what kind of surface it is travels along: the relighting has no texture unit to spare
+      }`, { tScene: { value: this.source.rt.texture }, tDepth: { value: this.source.rt.depthTexture }, tShore: waterUniforms.tShore, photos: { value: this.photos.texture }, depths: { value: this.depths.texture }, inv: { value: new THREE.Matrix4() }, vp: { value: vp }, pos: { value: pos }, fw: { value: fw }, fl: { value: fl }, have: { value: Array(n).fill(0) }, eye: { value: new THREE.Vector3() }, focal: { value: 1 }, winter: { value: 0 }, shown: { value: false } }, { N: n });
     this.measure = raw(/* glsl */ `uniform sampler2D tDiffuse, tPaint, tDepth; varying vec2 vUv; ${BACK_GLSL} void main(){
         vec4 p = texture2D(tPaint, vUv); float a = texture2D(tDepth, vUv).r >= 0.9999999 ? 0.0 : p.a * p.a;
         vec3 c = clamp(recovered(texture2D(tDiffuse, vUv).rgb), 0.04, 0.96), q = clamp(p.rgb, 0.04, 0.96);
@@ -212,17 +205,17 @@ export class PhotoPass extends Pass {
       vec3 skyAt(vec3 r){
         float up = max(r.y, 0.0), s = max(dot(r, dir), 0.0);
         vec3 c = mix(horizon, zenith, 1.0 - exp(-up * 3.2)); c += sunC * (0.05 * pow(s, 6.0) + 0.16 * pow(s, 60.0) + 2.5 * smoothstep(0.99985, 0.99995, s));
-        vec2 q = r.xz / (up + 0.16) * 1.15 + time * 0.0016; float n = fbm(q + 0.6 * fbm(q * 1.7)), n2 = fbm(q + dir.xz * 0.12 + 0.6 * fbm(q * 1.7));
-        float cover = smoothstep(mix(0.50, 0.18, winter), mix(0.78, 0.62, winter), n) * smoothstep(0.02, 0.2, up); vec3 cl = skyC * 0.95 + sunC * (0.34 + 0.9 * clamp((n - n2) * 2.2 + 0.12, 0.0, 0.55));
+        vec2 q = r.xz / (up + 0.16) * 1.15 + time * 0.0016; float bend = 0.6 * fbm(q * 1.7), n = fbm(q + bend), n2 = fbm(q + dir.xz * 0.12 + bend);
+        float cover = smoothstep(mix(0.50, 0.18, winter), mix(0.78, 0.62, winter), n) * smoothstep(0.02, 0.2, up); vec3 cl = skyC * mix(0.95, 0.55, clamp(lamps, 0.0, 1.0)) + sunC * (0.34 + 0.9 * clamp((n - n2) * 2.2 + 0.12, 0.0, 0.55));
         return mix(c, cl, cover * 0.85);
       }
       ${WATER_GLSL}
       /* ---- seasons: worked on the finished surface colour, so autumn and winter keep every detail of the pictures ---- */
       float veg(vec3 c){ float g = (c.g - max(c.r, c.b)) / max(c.g, 0.05); return smoothstep(0.015, 0.10, g) * smoothstep(-0.05, 0.06, (c.r - c.b) / max(c.g, 0.05)); } // foliage and grass, not green glazed tiles
       float swept(vec3 w){ vec2 q = (w.xz + vec2(200.0, 130.0) + (vec2(vn(w.xz * 0.6), vn(w.xz * 0.6 + 9.0)) - 0.5) * 0.35 + (vec2(vn(w.xz * 7.0), vn(w.xz * 7.0 + 9.0)) - 0.5) * 0.16) / vec2(400.0, 260.0); return q.x < 0.0 || q.x > 1.0 || q.y < 0.0 || q.y > 1.0 ? 0.0 : texture2D(tFall, vec2(q.x, max(0.5 + q.y * 0.5, 0.5015))).r; } // ways that are walked and cleared
-      vec4 litter(vec3 w, float dist){ // fallen leaves: colour, cover
+      vec4 litter(vec3 w, float dist, float much){ // fallen leaves: colour, cover
         vec2 q = (w.xz + vec2(200.0, 130.0)) / vec2(400.0, 260.0); if (q.x < 0.0 || q.x > 1.0 || q.y < 0.0 || q.y > 1.0) return vec4(0.0);
-        vec3 k = texture2D(tFall, vec2(q.x, min(q.y * 0.5, 0.4985))).rgb * (1.0 - 0.75 * swept(w)); float all = k.r + k.g + k.b; if (all < 0.01) return vec4(0.0);
+        vec3 k = texture2D(tFall, vec2(q.x, min(q.y * 0.5, 0.4985))).rgb * (1.0 - 0.75 * swept(w)) * much; float all = k.r + k.g + k.b; if (all < 0.01) return vec4(0.0);
         float heap = 0.55 + 0.9 * vn(w.xz * 0.7) * vn(w.xz * 2.3 + 7.0), dens = clamp(all * heap, 0.0, 0.92);
         vec3 mean = (k.r * vec3(0.86, 0.66, 0.13) + k.g * vec3(0.60, 0.38, 0.17) + k.b * vec3(0.66, 0.60, 0.25)) / all; float px1 = dist * 0.0011;
         vec4 o = vec4(mean, dens * 0.62); float near = 1.0 - smoothstep(0.02, 0.075, px1); if (near <= 0.0) return o;
@@ -234,6 +227,22 @@ export class PhotoPass extends Pass {
               one = vec4(t * (0.62 + 0.6 * r1 / max(dens, 0.2)) * (0.86 + 0.14 * smoothstep(0.0, 0.05, abs(d.x))), s); } } }
         return mix(o, one, near);
       }
+      /* what years of feet, rain and brooms do to the paving: tone, slabs laid anew, dirt that gathers where nobody walks, marks, grain.
+         x puddle, y damp */
+      float grit(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); ivec2 k = ivec2(i); vec4 h; for (int n = 0; n < 4; n++) { uvec2 v = uvec2(k + ivec2(n & 1, n >> 1)) * uvec2(1664525u, 1013904223u); v.x += v.y * 1664525u; v.y += v.x * 1013904223u; v ^= v >> 16u; v.x += v.y * 1664525u; h[n] = float((v.x ^ (v.x >> 16u)) & 65535u) / 65535.0; } return mix(mix(h.x, h.y, f.x), mix(h.z, h.w, f.x), f.y); }
+      vec2 worn(inout vec3 c, vec3 w, float dist, float open, float tiled){
+        vec2 q = w.xz; float px = dist * 0.0011, l = dot(c, vec3(0.3, 0.55, 0.15)), sat = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b)), plain = 1.0 - smoothstep(0.22, 0.34, sat);
+        c *= mix(1.0, (min(l, 0.40) + max(l - 0.40, 0.0) * 0.46) / max(l, 0.01), plain) * (tiled > 0.0 ? 1.0 : mix(1.0, 1.32, plain)); if (w.x > -190.2 && w.x < -169.0 && w.z > -18.0 && w.z < 33.0) c *= mix(1.0, 0.56, plain); /* under the yellow grid the ground is nearly black on the drone film */ float calm = 1.0 - 0.55 * smoothstep(70.0, 220.0, dist) - 0.2 * step(tiled, 0.0); c = mix(c, vec3(dot(c, vec3(0.3, 0.55, 0.15))), 0.30 * plain); /* photographs show the paving hardly lighter than the grey walls */
+        float big = vn(q * 0.11) * 0.5 + vn(q * 0.37 + 7.0) * 0.3 + vn(q * 1.3 + 3.0) * 0.2, mid = vn(q * 2.7 + 5.0), edge = 1.0 - smoothstep(0.30, 0.72, open + (big - 0.5) * 0.3), walked = swept(w);
+        c *= mix(1.0, 0.80 + 0.38 * big, calm); c *= mix(vec3(1.0), vec3(0.74, 0.72, 0.66), edge * (0.55 + 0.45 * mid) * (1.0 - 0.5 * walked)); c *= 1.0 + 0.05 * walked;
+        if (tiled > 0.0 && px < 0.12) { vec2 s = q / 0.6, id = floor(s), f = abs(fract(s) - 0.5); float r1 = h2(id + 3.0), r2 = h2(id * 1.7 + 11.0), near = tiled * (1.0 - smoothstep(0.03, 0.12, px));
+          c *= mix(1.0, (0.92 + 0.15 * r1) * (r2 > 0.972 ? 0.80 : 1.0), near);
+          float joint = smoothstep(0.5 - 0.035 - px, 0.5 - 0.008, max(f.x, f.y)); c = mix(c, vec3(0.20, 0.20, 0.145), joint * near * (0.10 + 0.50 * smoothstep(0.45, 0.75, vn(q * 0.9 + 17.0) + 0.35 * edge)));
+          if (r2 < 0.035) { vec2 g = fract(s) - 0.5; float a = r1 * 6.2832, k = abs(dot(g, vec2(cos(a), sin(a))) + 0.10 * (vn(q * 9.0) - 0.5) + 0.2 * (r1 - 0.5)); c *= 1.0 - 0.55 * near * (1.0 - smoothstep(0.004, 0.010 + px, k)); } } /* a cracked slab */
+        float mark = vn(q * 0.83 + 11.0) * 0.55 + vn(q * 2.9 + 1.0) * 0.30 + vn(q * 8.7) * 0.15; c *= 1.0 - calm * (0.13 * smoothstep(0.64, 0.73, mark) + 0.09 * smoothstep(0.60, 0.80, vn(q * 0.55 + 31.0)));
+        if (px < 0.03) { float k = 1.0 - smoothstep(0.004, 0.03, px); vec2 g = mat2(0.82, 0.57, -0.57, 0.82) * q; c *= 1.0 + k * (0.14 * (grit(g * 27.0) - 0.5) + 0.12 * (grit(g * 61.0) - 0.5) + 0.20 * (grit(g * 137.0) - 0.5) * (1.0 - smoothstep(0.002, 0.012, px))); } /* sand and grit */
+        float low = vn(q * 0.13 + 21.0) * 0.55 + vn(q * 0.43 + 5.0) * 0.30 + vn(q * 1.9 + 2.0) * 0.11 + vn(q * 7.0) * 0.04, sees = smoothstep(0.35, 0.55, open), damp = smoothstep(0.685, 0.715, low) * sees;
+        c *= mix(vec3(1.0), vec3(0.66, 0.65, 0.64), damp * calm); return vec2(smoothstep(0.725, 0.732, low) * sees, damp); }
       float snowOn(vec3 w, vec3 n, float open, vec3 c, float dist){ // how much snow lies on a surface that sees that much of the sky
         float rough = vn(w.xz * 0.35) * 0.5 + vn(w.xz * 1.3) * 0.3 + vn(w.xz * 5.0) * 0.2, lum = dot(c, vec3(0.3, 0.5, 0.2)), a = smoothstep(0.42, 0.78, n.y + (rough - 0.5) * 0.3);
         a *= smoothstep(0.16, 0.46, open + (rough - 0.5) * 0.2);
@@ -246,12 +255,14 @@ export class PhotoPass extends Pass {
       float shade(vec3 w, vec3 n, float leaf){
         float turn = ign(gl_FragCoord.xy) * 6.2831853, lit = 0.0, wlit = 0.0, folk = 0.0;
         vec4 a = nearM * vec4(w + dir * mix(0.06, 0.7, leaf) + n * mix(0.10, 0.0, leaf), 1.0), b = wideM * vec4(w + dir * mix(0.5, 1.2, leaf) + n * mix(0.35, 0.0, leaf), 1.0);
+        // of the two maps only the one that counts here is read: the sharp one around the view, the wide one beyond, both where they meet
+        vec2 e = abs(a.xy - 0.5), f = abs(b.xy - 0.5); float edge = max(e.x, e.y), sharp = nearOn * (1.0 - smoothstep(0.44, 0.49, edge)); bool useNear = sharp > 0.0, useWide = sharp < 1.0, useFolk = folkOn > 0.5 && nearOn > 0.5 && edge < 0.499;
         for (int i = 0; i < 10; i++) {
           float t = float(i) * 2.3999632 + turn; vec2 o = vec2(cos(t), sin(t)) * sqrt((float(i) + 0.5) / 10.0);
-          lit += textureLod(tNear, vec3(a.xy + o * 1.8 / nearSize, a.z), 0.0); if (folkOn > 0.5) folk += a.z - 0.00006 <= texture2D(tFolk, a.xy + o * 1.3 / ${FOLK}.0).r ? 0.0 : 0.1; wlit += b.z - 0.0002 <= texture2D(tWide, b.xy + o * 1.5 / ${WIDE}.0).r ? 1.0 : 0.0;
+          if (useNear) lit += textureLod(tNear, vec3(a.xy + o * 1.8 / nearSize, a.z), 0.0); if (useFolk) folk += a.z - 0.00006 <= texture2D(tFolk, a.xy + o * 1.3 / ${FOLK}.0).r ? 0.0 : 0.1; if (useWide) wlit += b.z - 0.0002 <= texture2D(tWide, b.xy + o * 1.5 / ${WIDE}.0).r ? 1.0 : 0.0;
         }
-        vec2 e = abs(a.xy - 0.5), f = abs(b.xy - 0.5); wlit = mix(wlit * 0.1, 0.8, smoothstep(0.46, 0.5, max(f.x, f.y)));
-        return mix(wlit, lit * 0.1, nearOn * (1.0 - smoothstep(0.44, 0.49, max(e.x, e.y)))) * (1.0 - folk * nearOn * step(max(e.x, e.y), 0.499));
+        wlit = mix(wlit * 0.1, 0.8, smoothstep(0.46, 0.5, max(f.x, f.y)));
+        return mix(wlit, lit * 0.1, sharp) * (1.0 - folk);
       }
       /* where a ray from w meets something the screen shows: xy the spot, z 1 on a hit. thick: how deep things are taken to be */
       vec3 meet(vec3 w, vec3 r, float len, float thick, int n, float grow){
@@ -296,11 +307,16 @@ export class PhotoPass extends Pass {
             float v = leaf > 0.5 ? 1.0 : veg(c), l = dot(c, vec3(0.3, 0.55, 0.15)), a1 = vn(w.xz * 0.23 + 2.0) * 0.55 + vn(w.xz * 0.9 + 8.0) * 0.3 + vn(w.xz * 3.7) * 0.15;
             c = mix(c, l * mix(vec3(0.93, 1.09, 0.62), vec3(1.20, 1.12, 0.72), smoothstep(0.35, 0.72, a1)) * mix(0.74, 1.04, smoothstep(0.2, 0.7, a1)), 0.86 * v); }
           if (leaf > 0.5 && w.y > 0.36) { float l = dot(c, vec3(0.3, 0.55, 0.15)); c = mix(c, l * vec3(0.98, 1.10, 0.62), 0.42 * (1.0 - max(autumn, winter)) * step(c.r, c.g)); } // crowns and hedges: olive rather than emerald
+          vec2 water = vec2(0.0); bool gate = w.x > -190.2 && w.x < -169.0 && w.z > -18.0 && w.z < 33.0; bool ours = (gate || w.x > -181.0) && w.x < 192.0 && w.z < 112.0 && w.z > -85.0;
+          if (ours && glass < 0.5 && leaf < 0.5 && pond < 0.5 && flatN.y > 0.93 && w.y < 0.36 && w.y > -0.03 && c.g < max(c.r * 1.05, c.b * 1.2)) {
+            bool castG = (w.x > -13.0 && w.x < 157.0 && w.z > -4.0) || (w.x > 150.0 && w.x < 192.0 && w.z > -59.0) || (w.x > -87.0 && w.z > 62.0) || (w.x > -63.0 && w.x < 157.0 && w.z > -74.0 && w.z < -59.0);
+            water = worn(c, w, dist, open, castG ? 0.0 : smoothstep(0.42, 0.56, dot(c, vec3(0.3, 0.55, 0.15)))); if (winter > 0.5) water = vec2(0.0);
+            if (autumn + winter < 0.5 && dist < 60.0) { vec4 f = litter(w, dist, 0.16 + 0.30 * (1.0 - smoothstep(0.35, 0.7, open))); c = mix(c, f.rgb * vec3(0.72, 0.74, 0.70), f.a * 0.85); } }
           if (autumn > 0.0 && glass < 0.5 && leaf < 0.5) {
             float v = veg(c) * (1.0 - pond) * step(-128.0, w.z), l = dot(c, vec3(0.3, 0.55, 0.15)), pick = vn(w.xz * 0.11 + 5.0) * 0.6 + vn(w.xz * 0.9) * 0.4; bool lawn = n.y > 0.85 && w.y < 0.36;
             vec3 dry = l * (lawn ? mix(vec3(1.10, 1.14, 0.50), vec3(1.38, 1.22, 0.66), pick) : vec3(1.02, 1.08, 0.52)); // grass yellows; clipped hedges are evergreen here
             c = mix(c, dry, v * autumn * (lawn ? 0.62 : 0.25));
-            if (n.y > 0.8 && w.y < 1.0 && pond < 0.5) { vec4 f = litter(w, dist); c = mix(c, f.rgb, f.a * autumn * smoothstep(0.15, 0.5, open)); }
+            if (n.y > 0.8 && w.y < 1.0 && pond < 0.5) { vec4 f = litter(w, dist, 1.0); c = mix(c, f.rgb, f.a * autumn * smoothstep(0.15, 0.5, open)); }
           }
           if (winter > 0.0 && glass < 0.5 && leaf < 0.5) {
             float v = veg(c), l = dot(c, vec3(0.3, 0.55, 0.15)); c = mix(c, l * vec3(1.12, 1.0, 0.76), v * winter * 0.75); snowy = snowOn(w, n, open, c, dist) * winter;
@@ -314,9 +330,10 @@ export class PhotoPass extends Pass {
           float sh = nl > 0.0 ? shade(w, flatN, leaf) * smoothstep(0.0, 0.08, nl) : 0.0;
           if (plush > 0.5 && sh > 0.02 && glass < 0.5 && dist < 45.0) sh *= 1.0 - (leaf > 0.5 ? 0.45 : 0.85) * (1.0 - smoothstep(25.0, 45.0, dist)) * meet(w + flatN * (0.008 + dist * 0.0012), dir, 0.16 + dist * 0.014, 0.25, 7, 1.3).z; // the small shadows a shadow map is too coarse for: sills, kerbs, frames, blades
           float ao = mix(texture2D(tAO, vUv).r, 1.0, mix(0.25, 0.7, leaf));
-          vec3 alb = pow(c, vec3(2.2));
+          vec3 alb = pow(c, vec3(2.2)); ao = leaf > 0.5 ? ao : pow(ao, 1.35);
           vec3 amb = skyC * mix(0.62, 1.0, up) * ao + sunC * 0.09 * (1.0 - up); // sky from above, light bounced off the ground from below
           if (gk > 0.0) amb = mix(amb, skyC * skyShare(gs) * ao + sunC * gb * BACK * mix(ao, 1.0, 0.4), gk);
+          if (leaf < 0.5) amb *= 1.0 + mix(0.32, 0.10, winter) * dot(n.xz, normalize(dir.xz + 1e-4)) * (1.0 - clamp(lamps, 0.0, 1.0));
           lit = alb * (amb + sunC * nl * sh);
           if (glass < 0.5 && leaf < 0.5 && pond < 0.5) { // stone, tile, paint and asphalt are not chalk: they throw back the sun and, at a low angle, the sky and what stands behind
             float floorish = step(0.9, flatN.y) * step(w.y, 1.4), grass = floorish * veg(day), lum = dot(alb, vec3(0.3, 0.55, 0.15)), wear = vn(w.xz * 0.45 + w.y * 0.6) * 0.6 + vn(w.xz * 3.1 + w.y * 2.7) * 0.4;
@@ -327,7 +344,13 @@ export class PhotoPass extends Pass {
               vec3 rr = reflect(ray, normalize(mix(flatN, n, 0.35))); rr.y = floorish > 0.5 ? abs(rr.y) : rr.y;
               vec3 air = rr.y > 0.0 ? mix(horizon, zenith, 1.0 - exp(-rr.y * 3.2)) : skyC * 0.30; air = mix(air, vec3(dot(air, vec3(0.3, 0.55, 0.15))), 0.45); /* clouds and dust: the sheen on paving is nearly grey */ 
               if (plush > 0.5 && floorish > 0.5 && dist < 70.0 && fr > 0.05) { vec3 h = meet(w + flatN * 0.02, normalize(rr + (vec3(h2(gl_FragCoord.xy + frame), h2(gl_FragCoord.yx + frame * 1.7), 0.5) - 0.5) * ro * 0.16), 45.0, 1.5, 12, 2.0); if (h.z > 0.5) { vec2 ed = smoothstep(vec2(0.0), vec2(0.08), min(h.xy, 1.0 - h.xy)); air = mix(air, pow(clamp(recovered(texture2D(tDiffuse, h.xy).rgb), 0.0, 1.0), vec3(2.2)) * (skyC * 0.8 + sunC * 0.25), ed.x * ed.y); } }
-              lit = lit * (1.0 - fr * gloss * 0.6) + min(air, vec3(1.3)) * fr * gloss * mix(ao, 1.0, 0.3) * smoothstep(0.05, 0.75, open) * (1.0 - 0.6 * clamp(lamps, 0.0, 1.0)); } }
+              lit = lit * (1.0 - fr * gloss * 0.6) + min(air, vec3(1.3)) * fr * gloss * mix(ao, 1.0, 0.3) * smoothstep(0.05, 0.75, open) * (1.0 - 0.6 * clamp(lamps, 0.0, 1.0));
+              if (lamps > 0.0 && floorish > 0.5) lit += lampGlint(w, rr, 22.0) * lamps * gloss * (0.02 + 0.22 * pow(1.0 - max(dot(flatN, -ray), 0.0), 4.0)); /* trodden stone shines under the lamps */ } }
+          if (water.y > 0.0) { /* rain that has not dried: a dark damp rim, and in the hollow a thin sheet that mirrors sky and walls */
+            vec3 pn = normalize(vec3((vn(w.xz * 5.0 + time * 0.5) - 0.5) * 0.012, 1.0, (vn(w.xz * 5.0 - time * 0.4 + 9.0) - 0.5) * 0.012)), rr = reflect(ray, pn); rr.y = abs(rr.y); float fr = 0.025 + 0.975 * pow(1.0 - max(dot(-ray, pn), 0.0), 5.0);
+            vec3 seen = min(skyAt(rr), vec3(1.2)); if (dist < 90.0) { vec3 h = meet(w + vec3(0.0, 0.02, 0.0), rr, 60.0, 2.5, 18, 2.0); if (h.z > 0.5) { vec2 ed = smoothstep(vec2(0.0), vec2(0.06), min(h.xy, 1.0 - h.xy)); seen = mix(seen, pow(clamp(recovered(texture2D(tDiffuse, h.xy).rgb), 0.0, 1.0), vec3(2.2)) * (skyC * 0.8 + sunC * 0.3), ed.x * ed.y); } }
+            if (lamps > 0.0) seen += lampGlint(w, rr, 260.0) * lamps * 1.6;
+            lit = lit * (1.0 - (0.30 + 0.70 * fr) * water.x) + seen * fr * mix(0.12 * water.y, 1.0, water.x) + sunC * sh * water.x * 2.5 * pow(max(dot(rr, dir), 0.0), 700.0); }
           lit += alb * vec3(1.0, 0.95, 0.4) * sunC * leaf * sh * 0.35 * pow(max(dot(ray, dir), 0.0), 3.0); // sun through the leaves
           if (wet > 0.0) { vec3 rr = reflect(ray, normalize(n + vec3(vn(w.xz * 3.0) - 0.5, 0.0, vn(w.xz * 3.0 + 5.0) - 0.5) * 0.10)); lit += min(skyAt(vec3(rr.x, abs(rr.y), rr.z)), vec3(1.0)) * (0.03 + 0.97 * pow(1.0 - max(dot(-ray, n), 0.0), 5.0)) * wet * 0.42 * smoothstep(0.1, 0.7, open); } // wet stone shines
           if (leaf > 0.5) lit = mix(vec3(dot(lit, vec3(0.2126, 0.7152, 0.0722))), lit, 0.82);
@@ -366,6 +389,21 @@ export class PhotoPass extends Pass {
         dir: { value: this.light.dir }, sunC: { value: this.light.sun }, skyC: { value: this.light.sky }, horizon: { value: this.light.horizon }, zenith: { value: this.light.zenith }, lamps: { value: 0 }, inv: this.project.uniforms.inv, eye: this.project.uniforms.eye, tFolk: { value: null }, folkOn: { value: 0 }, tMirror: waterUniforms.tMirror, mirrorM: waterUniforms.mirrorM, mirrorGain: waterUniforms.mirrorGain, fountainAt: waterUniforms.fountainAt, jetsOn: waterUniforms.jetsOn, ...this.bounce.uniforms, ...lampUniforms, ...dayBack.uniforms });
     this.ready = this.enabled = true;
   }
+  /** one picture has arrived: unpacked beside the page, then it fades in (see `fade`) */
+  async add(renderer: THREE.WebGLRenderer, id: string, uri: string) {
+    const i = this.slots.findIndex(s => s.id === id); if (i < 0) return;
+    const im = new Image(), there = new Promise<void>((ok, no) => { im.onload = () => ok(); im.onerror = no; }); im.src = uri; await there; await Promise.race([im.decode(), new Promise(r => setTimeout(r, 2500))]); /* decode() never ends while the tab is in the background */
+    const tx = new THREE.Texture(im); tx.generateMipmaps = false; tx.minFilter = THREE.LinearFilter; tx.colorSpace = THREE.NoColorSpace; tx.needsUpdate = true;
+    const prev = renderer.getRenderTarget(); this.uploader.uniforms.t.value = tx; this.quad.material = this.uploader; renderer.setRenderTarget(this.photos, i); this.quad.render(renderer); tx.dispose(); this.uploader.uniforms.t.value = null; renderer.setRenderTarget(prev); this.coming.add(i);
+  }
+  /** the picture taken nearest to p, of those still missing */
+  nearest(p: THREE.Vector3, missing: (id: string) => boolean) { let best: string | null = null, d = 1e9; for (const s of this.slots) if (missing(s.id)) { const q = s.at.distanceTo(p); if (q < d) { d = q; best = s.id; } } return best; }
+  /** pictures and traced light that have just arrived come in within a second and a half; true while anything changes */
+  fade(dt: number) {
+    const k = dt / 1.5, have = this.project?.uniforms.have.value as number[] | undefined, sky = this.bounce.uniforms.gOn; let busy = false;
+    for (const i of this.coming) { have![i] = Math.min(1, have![i] + k); busy = true; if (have![i] === 1) this.coming.delete(i); }
+    if (this.bounce.on && sky.value < 1) { sky.value = Math.min(1, sky.value + k); busy = true; } return busy;
+  }
 
   override setSize(w: number, h: number) { this.paint.setSize(w, h); this.ratio.setSize(w >> 1, h >> 1); }
 
@@ -373,7 +411,7 @@ export class PhotoPass extends Pass {
     const u = this.project.uniforms, c = this.camera;
     u.inv.value.multiplyMatrices(c.matrixWorld, c.projectionMatrixInverse); u.eye.value.setFromMatrixPosition(c.matrixWorld);
     u.winter.value = this.season === 'winter' ? 1 : 0; u.focal.value = this.paint.height / 2 / Math.tan(THREE.MathUtils.degToRad(c.fov / 2));
-    this.before(renderer);
+    u.shown.value = this.debug === 1; this.before(renderer);
     const run = (m: THREE.ShaderMaterial, t: THREE.WebGLRenderTarget | null) => { this.quad.material = m; renderer.setRenderTarget(t); this.quad.render(renderer); };
     run(this.project, this.paint); /* also with the photo look off: it hands on the rooms and what kind of surface each pixel is */
     this.measure.uniforms.tDiffuse.value = this.mix.uniforms.tDiffuse.value = readBuffer.texture;

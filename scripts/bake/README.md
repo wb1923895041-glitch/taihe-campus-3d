@@ -6,6 +6,6 @@
 1. `apt-get install libembree-dev`，然后 `g++ -O3 -march=native -fopenmp bake.cpp -lembree4 -o bake`
 2. 打开网页等加载完，在页面里执行 `tris.js`：它把模型三角形放进 `window.__tri`（存成 `tris.bin`），返回值里的 `sun` 七行存成 `sun.txt`
    （6 到 18 点的太阳方向，按夏季算）。不要在走进楼里之后导出。
-3. `./bake 1024` 写出 `light.bin`，放到 `blender/export/`，再运行 `python3 scripts/pack_light.py`
+3. `./bake 1024` 写出 `light.bin`，放到 `blender/export/`，再运行 `python3 scripts/pack_light.py`，然后 `python3 scripts/pack_fast.py`（会分成 `light.js`、`light_2.js`）
 
 首次使用时拿没改过的地方和旧数据比过，天光一项相关系数 0.97，差别只出现在改过的楼附近。

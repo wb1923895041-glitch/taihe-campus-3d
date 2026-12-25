@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { Batch, mat4 } from '../core/batch';
 import { std, withNightEmissive } from '../core/materials';
 import { patch } from './teachmats';
-import { agedGlaze, plainWear } from './aging';
+import { agedGlaze, oldTile, plainWear, sooty } from './aging';
 import { T, canvas, toTex, textTexture, KAI } from '../core/textures';
 import { bar, bracketRing, hipBeasts, limb, ridgeBar, ridgeBeast, ridgeEnd } from './timber';
 
@@ -44,7 +44,7 @@ export function tmats() { return (M ??= makeMats()); }
  * kind: 'hip' (庑殿/歇山 look), 'gable' (悬山), 'pyramid' (攒尖)
  * Built so the grid runs exactly along hips and ridge, giving crisp creases.
  */
-export function curvedRoof(b: Batch, o: { x: number; y: number; z: number; w: number; d: number; rise: number; lift?: number; kind?: 'hip' | 'gable' | 'pyramid'; tiles: RoofKind; ry?: number; thick?: number; ridgeH?: number; beasts?: boolean; tileRows?: boolean; rafters?: boolean; tips?: THREE.Material }) {
+export function curvedRoof(b: Batch, o: { x: number; y: number; z: number; w: number; d: number; rise: number; lift?: number; kind?: 'hip' | 'gable' | 'pyramid'; tiles: RoofKind; ry?: number; thick?: number; ridgeH?: number; beasts?: boolean; tileRows?: boolean; rafters?: boolean; tips?: THREE.Material; rafterMats?: [THREE.Material, THREE.Material] }) {
   const mats = tmats();
   const kind = o.kind ?? 'hip';
   const lift = o.lift ?? 0.9;
@@ -180,7 +180,7 @@ export function curvedRoof(b: Batch, o: { x: number; y: number; z: number; w: nu
   if (o.rafters !== false) {
     const R = kind === 'gable' ? Infinity : rl, step = 0.26, eave = (len: number, at: (u: number, e: number) => [number, number], hip: (u: number) => number) => {
       const n = Math.round(len / step); for (let i = 0; i < n; i++) { const u = -len / 2 + (i + 0.5) * len / n, room = hip(u) - 0.12;
-        for (const [e0, e1, t, dy] of [[0.07, 1.15, 0.085, 0.045], [0.62, 2.3, 0.1, 0.13]]) { const e = Math.min(e1, room, bb - 0.1); if (e < e0 + 0.12) continue; const P = (k: number) => { const [x, z] = at(u, k); return new THREE.Vector3(x, height(x, z) - thick - dy, z); }; bar(b, m, P(e0), P(e), t, dy < 0.1 ? mats.bracket : mats.column); if (o.tips) bar(b, m, P(e0 - 0.03), P(e0), t * 1.04, o.tips); } } };
+        for (const [e0, e1, t, dy] of [[0.07, 1.15, 0.085, 0.045], [0.62, 2.3, 0.1, 0.13]]) { const e = Math.min(e1, room, bb - 0.1); if (e < e0 + 0.12) continue; const P = (k: number) => { const [x, z] = at(u, k); return new THREE.Vector3(x, height(x, z) - thick - dy, z); }; bar(b, m, P(e0), P(e), t, dy < 0.1 ? o.rafterMats?.[0] ?? mats.bracket : o.rafterMats?.[1] ?? mats.column); if (o.tips) bar(b, m, P(e0 - 0.03), P(e0), t * 1.04, o.tips); } } };
     for (const s of [-1, 1]) { eave(2 * a, (u, e) => [u, s * (bb - e)], u => R === Infinity ? Infinity : a - Math.abs(u)); if (R !== Infinity) eave(2 * bb, (u, e) => [s * (a - e), u], u => bb - Math.abs(u)); }
   }
   return { height, a, b: bb };
@@ -193,7 +193,7 @@ export function curvedRoof(b: Batch, o: { x: number; y: number; z: number; w: nu
  */
 export function hipGable(b: Batch, o: { x: number; y: number; z: number; w: number; d: number; rise: number; skirt: number; lift: number }) {
   const mats = tmats(), a = o.w / 2, bb = o.d / 2, g = a - o.skirt, s = o.skirt, over = 0.35, thick = 0.24, m = mat4(o.x, o.y, o.z);
-  const pan = std({ map: T.roofTiles('grey').map, normalMap: T.roofTiles('grey').normal, color: 0x9c8b7a, roughness: 0.9 }), roll = std({ color: 0xa4562a, roughness: 0.5 }), rolls = [roll, std({ color: 0x8c4524, roughness: 0.6 }), std({ color: 0xb87630, roughness: 0.45 }), std({ color: 0x9a5030, roughness: 0.6 })], grey = std({ color: 0x5b5a56, roughness: 0.85 }), plaster = std({ color: 0xe4dfd3, roughness: 0.9 }), red = std({ color: 0x7c2a20, roughness: 0.6, snow: 0 });
+  const pan = std({ map: T.roofTiles('grey').map, normalMap: T.roofTiles('grey').normal, color: 0x7d706a, roughness: 0.95 }), old = (color: number, roughness: number) => patch(std({ color, roughness, envMapIntensity: 0.8 }), 'oldtile', oldTile), roll = old(0xa0644a, 0.7), rolls = [old(0xa2664e, 0.8), old(0x8c563f, 0.85), old(0xae7252, 0.7), old(0x965f4c, 0.85)], grey = patch(std({ color: 0x3f3e3c, roughness: 0.9, envMapIntensity: 0.7 }), 'sooty', sooty), plaster = std({ color: 0xe4dfd3, roughness: 0.9 }), red = std({ color: 0x55403c, roughness: 0.7 });
   const sm = (e0: number, x: number) => { const t = THREE.MathUtils.clamp((x - e0) / (1 - e0), 0, 1); return t * t * (3 - 2 * t); };
   const Y = (e: number, x: number, z: number) => { const t = Math.min(e / bb, 1); return o.rise * (0.42 * t + 0.58 * t * t) + o.lift * sm(0.62, Math.abs(x) / a) * sm(0.45, Math.abs(z) / bb) * Math.pow(1 - t, 3); };
   const main = (x: number, z: number) => new THREE.Vector3(x, Y(bb - Math.abs(z), x, z), z), side = (x: number, z: number) => new THREE.Vector3(x, Y(a - Math.abs(x), x, z), z);
@@ -204,7 +204,7 @@ export function hipGable(b: Batch, o: { x: number; y: number; z: number; w: numb
     sheet(0, s, 5, e, k => a - k, (u, k) => main(u, e * (bb - k)), true); sheet(s, bb, 9, e, () => g + over, (u, k) => main(u, e * (bb - k)), true); sheet(0, s + 0.05, 5, e, k => bb - k, (u, k) => side(e * (a - k), u), false);
   }
   const mk = (p: number[], u?: number[]) => { const q = new THREE.BufferGeometry(); q.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); if (u) q.setAttribute('uv', new THREE.Float32BufferAttribute(u, 2)); q.computeVertexNormals(); return q; };
-  const both = std({ color: 0x6e3a22, roughness: 0.6 }); both.side = THREE.DoubleSide; b.add(mk(top, uv), pan, m); b.add(mk(bot), mats.under, m); b.add(mk(rim), both, m);
+  const both = std({ color: 0x4d3a33, roughness: 0.6 }); both.side = THREE.DoubleSide; b.add(mk(top, uv), pan, m); b.add(mk(bot), std({ map: (mats.under as THREE.MeshStandardMaterial).map, color: 0x6f7a74, roughness: 0.9, snow: 0 }), m); b.add(mk(rim), both, m);
   // round tiles with end caps and drips
   const cap = new THREE.CylinderGeometry(0.1, 0.1, 0.05, 12), run = (at: (e: number) => THREE.Vector3, e0: number, e1: number, ry: number, i: number) => { if (e1 - e0 < 0.3) return; const roll = rolls[(i * 7 + (i >> 2) * 5) % 4]; const n = e1 > s + 0.1 ? 10 : 4, P = Array.from({ length: n + 1 }, (_, i) => at(e0 + (e1 - e0) * i / n).add(new THREE.Vector3(0, 0.04, 0)));
     b.add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(P), n, 0.066, 6, false), roll, m); b.add(cap, roll, m.clone().multiply(mat4(P[0].x, P[0].y - 0.02, P[0].z, ry, 1, 1, 1, Math.PI / 2)), { cast: false }); b.add(new THREE.BoxGeometry(0.2, 0.11, 0.05), roll, m.clone().multiply(mat4(P[0].x + Math.cos(ry) * 0.16, P[0].y - 0.08, P[0].z - Math.sin(ry) * 0.16, ry)), { cast: false }); };
@@ -220,19 +220,19 @@ export function hipGable(b: Batch, o: { x: number; y: number; z: number; w: numb
     for (const t of [-1, 1]) {
       const down = Array.from({ length: 9 }, (_, i) => main(e * (g + over * 0.4), t * (0.1 + (z1 - 0.1) * i / 8))), hip = Array.from({ length: 7 }, (_, i) => { const k = s * (1 - i / 6); return main(e * (a - k), t * (bb - k)); });
       const wallAlong = (P: THREE.Vector3[], h: number, th: number) => { for (let i = 0; i + 1 < P.length; i++) { const p = P[i], q = P[i + 1], d = q.clone().sub(p), l = d.length(); b.add(new THREE.BoxGeometry(th, h, l + 0.05), grey, m.clone().multiply(mat4((p.x + q.x) / 2, (p.y + q.y) / 2 + h / 2 - 0.02, (p.z + q.z) / 2, Math.atan2(d.x, d.z), 1, 1, 1, -Math.asin(d.y / l)))); b.add(new THREE.CylinderGeometry(th * 0.62, th * 0.62, l + 0.05, 8).rotateX(Math.PI / 2), grey, m.clone().multiply(mat4((p.x + q.x) / 2, (p.y + q.y) / 2 + h, (p.z + q.z) / 2, Math.atan2(d.x, d.z), 1, 1, 1, -Math.asin(d.y / l)))); } };
-      wallAlong(down, 0.42, 0.16); wallAlong(hip, 0.26, 0.14);
+      wallAlong(down, 0.52, 0.2); wallAlong(hip, 0.42, 0.18);
       const c = hip[6], n = new THREE.Vector3(e, 0, t).normalize(), prow = [0, 0.3, 0.55, 0.7].map((k, i) => new THREE.Vector3(c.x + n.x * k, c.y + 0.12 + [0, 0.1, 0.32, 0.62][i], c.z + n.z * k)); b.add(limb(prow.map((p, i) => [p.x, p.y, p.z, [0.09, 0.08, 0.06, 0.02][i], [0.2, 0.15, 0.09, 0.02][i]] as [number, number, number, number, number]), 8, 4), grey, m);
       const v = down[8]; b.add(new THREE.SphereGeometry(0.17, 12, 8), roll, m.clone().multiply(mat4(v.x, v.y + 0.5, v.z, 0, 0.9, 1.5, 0.9))); hipBeasts(b, k => hip[0].clone().lerp(hip[6], k).add(new THREE.Vector3(0, 0.27, 0)), m, 0.24, roll, 2); // beasts where the two ridges meet
     }
   }
   // main ridge: carved grey tiles, beasts along the top, three-ball gourd in the middle
-  const L = 2 * (g + over), rh = 0.72, y0 = o.rise - 0.08; const carve = ridgeCarving(); b.add(new THREE.BoxGeometry(L, rh, 0.2), carve, m.clone().multiply(mat4(0, y0 + rh / 2, 0)), { uvScale: [Math.round(L / 0.72), 1] });
-  for (const [yy, h, d] of [[0.05, 0.1, 0.34], [rh - 0.02, 0.09, 0.32]]) b.add(new THREE.BoxGeometry(L + 0.06, h, d), grey, m.clone().multiply(mat4(0, y0 + yy, 0))); b.add(new THREE.BoxGeometry(L, 0.05, 0.22), roll, m.clone().multiply(mat4(0, y0 + rh + 0.05, 0)));
-  for (const e of [-1, 1]) { ridgeEnd(b, m.clone().multiply(mat4(e * (L / 2 - 0.1), y0 + 0.1, 0, e > 0 ? 0 : Math.PI)), 1.35, grey); for (let i = 1; i <= 5; i++) { const x = e * (0.35 + i * (L / 2 - 0.9) / 5.4); b.add(ridgeBeast(), roll, m.clone().multiply(mat4(x, y0 + rh + 0.06, 0, e > 0 ? 0 : Math.PI, 0.26, 0.3, 0.26)), { cast: false }); } }
+  const L = 2 * (g + over), rh = 0.98, y0 = o.rise - 0.08; const carve = ridgeCarving(); b.add(new THREE.BoxGeometry(L, rh, 0.2), carve, m.clone().multiply(mat4(0, y0 + rh / 2, 0)), { uvScale: [Math.round(L / 0.98), 1] });
+  for (const [yy, h, d] of [[0.06, 0.14, 0.44], [0.2, 0.06, 0.34], [rh - 0.03, 0.12, 0.42]]) b.add(new THREE.BoxGeometry(L + 0.06, h, d), grey, m.clone().multiply(mat4(0, y0 + yy, 0))); b.add(new THREE.BoxGeometry(L, 0.07, 0.24), grey, m.clone().multiply(mat4(0, y0 + rh + 0.05, 0)));
+  for (const e of [-1, 1]) { ridgeEnd(b, m.clone().multiply(mat4(e * (L / 2 - 0.1), y0 + 0.1, 0, e > 0 ? 0 : Math.PI)), 1.7, grey); for (let i = 1; i <= 5; i++) { const x = e * (0.35 + i * (L / 2 - 0.9) / 5.4); b.add(ridgeBeast(), i % 2 ? grey : roll, m.clone().multiply(mat4(x, y0 + rh + 0.06, 0, e > 0 ? 0 : Math.PI, 0.34, 0.4, 0.34)), { cast: false }); } }
   for (const [yy, r] of [[0.16, 0.2], [0.46, 0.17], [0.72, 0.13]]) { b.add(new THREE.SphereGeometry(r, 16, 12), roll, m.clone().multiply(mat4(0, y0 + rh + yy, 0))); b.add(new THREE.CylinderGeometry(r * 0.9, r * 0.9, 0.05, 14), roll, m.clone().multiply(mat4(0, y0 + rh + yy + r * 0.9, 0))); } b.add(new THREE.CylinderGeometry(0.012, 0.012, 0.9, 5), grey, m.clone().multiply(mat4(0, y0 + rh + 1.25, 0)));
 }
-const ridgeCarving = (() => { let v: THREE.Material | null = null; return () => { if (v) return v; const { c, g } = canvas(256, 256); g.fillStyle = '#55524c'; g.fillRect(0, 0, 256, 256); // one flower between leaves
-  const leaf = (x: number, y: number, r: number, a: number, f: string) => { g.fillStyle = f; g.beginPath(); g.ellipse(x, y, r, r * 0.42, a, 0, 7); g.fill(); }; for (const [q, f] of [[7, '#2c2a27'], [0, '#8d877b']] as [number, string][]) { for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2; leaf(128 + Math.cos(a) * 34 + q, 128 + Math.sin(a) * 34 + q, 32, a, f); } for (const [x, y, a] of [[24, 70, 0.8], [24, 186, -0.8], [232, 70, -0.8], [232, 186, 0.8], [0, 128, 0], [256, 128, 0]]) leaf(x + q, y + q, 38, a, f); } g.fillStyle = '#a59e90'; g.beginPath(); g.arc(128, 128, 15, 0, 7); g.fill(); return (v = std({ map: toTex(c), roughness: 0.9 })); }; })();
+const ridgeCarving = (() => { let v: THREE.Material | null = null; return () => { if (v) return v; const { c, g } = canvas(256, 256); g.fillStyle = '#34322f'; g.fillRect(0, 0, 256, 256); // one flower between leaves
+  const leaf = (x: number, y: number, r: number, a: number, f: string) => { g.fillStyle = f; g.beginPath(); g.ellipse(x, y, r, r * 0.42, a, 0, 7); g.fill(); }; for (const [q, f] of [[7, '#121110'], [0, '#5c5953']] as [number, string][]) { for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2; leaf(128 + Math.cos(a) * 34 + q, 128 + Math.sin(a) * 34 + q, 32, a, f); } for (const [x, y, a] of [[24, 70, 0.8], [24, 186, -0.8], [232, 70, -0.8], [232, 186, 0.8], [0, 128, 0], [256, 128, 0]]) leaf(x + q, y + q, 38, a, f); } g.fillStyle = '#6e6a62'; g.beginPath(); g.arc(128, 128, 15, 0, 7); g.fill(); return (v = std({ map: toTex(c), roughness: 0.9 })); }; })();
 
 /** Row of 斗拱 bracket sets along a rectangle's perimeter at height y. */
 export function brackets(b: Batch, cx: number, cz: number, w: number, d: number, y: number, ry: number, spacing = 0.9, size = 0.42) {

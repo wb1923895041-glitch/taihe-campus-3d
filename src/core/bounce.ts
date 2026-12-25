@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { volumes } from './volumes';
 
 /* Light that has been around a corner: how much sky every spot of the campus sees, and what colour the sunny walls and
    paving throw back into the shade. Traced beforehand over the whole model (src/dev/bakelight.ts), one point every 2 m. */
@@ -9,17 +10,16 @@ export class Bounce {
   on = false;
   uniforms: Record<string, THREE.IUniform> = { gOn: { value: 0 }, gSky: { value: null }, gBack: { value: null }, gSun: { value: null }, gDir: { value: null } };
   private d!: Uint8Array; private sun!: THREE.Data3DTexture; private dir!: THREE.Data3DTexture; private at = -1;
-  async load(b64: string) {
-    const raw = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
-    const p = new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+  async load(parts: string[]) {
+    const p = await volumes(parts);
     const n = GRID.nx * GRID.ny * GRID.nz, blocks = 2 + 2 * GRID.hours.length; let at = 0;
     if (p.length !== n * (blocks * 3 + 1)) throw new Error('light data does not fit the grid');
-    const d = this.d = new Uint8Array(n * 4 * blocks).fill(255), nx = GRID.nx;
-    for (let k = 0; k < blocks; k++) for (let c = 0; c < (k ? 3 : 4); c++) for (let i = 0, o = k * n * 4 + c; i < n; i += nx) for (let x = 0, v = 0; x < nx; x++, o += 4) { v = (v + p[at++]) & 255; d[o] = v > 127 ? 255 : v * 2; }
+    const d = this.d = new Uint8Array(n * 4 * blocks).fill(255);
+    for (let k = 0; k < blocks; k++) for (let c = 0; c < (k ? 3 : 4); c++) for (let i = 0, o = k * n * 4 + c; i < n; i++, o += 4) { const v = p[at++]; d[o] = v > 127 ? 255 : v * 2; }
     const tex = (a: Uint8Array) => { const t = new THREE.Data3DTexture(a as any, GRID.nx, GRID.ny, GRID.nz); t.format = THREE.RGBAFormat; t.minFilter = t.magFilter = THREE.LinearFilter; t.unpackAlignment = 1; t.needsUpdate = true; return t; };
     this.uniforms.gSky.value = tex(this.d.subarray(0, n * 4)); this.uniforms.gBack.value = tex(this.d.subarray(n * 4, n * 8));
     this.uniforms.gSun.value = this.sun = tex(new Uint8Array(n * 4)); this.uniforms.gDir.value = this.dir = tex(new Uint8Array(n * 4));
-    this.on = true; this.uniforms.gOn.value = 1;
+    this.on = true; // gOn: how far it has faded in, see main.ts
   }
   /** blend the two nearest traced hours */
   setHour(h: number) {

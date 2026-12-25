@@ -8,7 +8,7 @@ import { pictured } from './fittings';
 import { wx, wz } from './layout';
 import { addHull, core, noHoles, type Hole } from './hulls';
 import { DOME } from './annex';
-import { alu, chrome, cladding, curtainGlass, darkPane, goldBall, groove, pavers, plaster, redGranite, roomGlass, slabWhite, Zone } from './teachmats';
+import { alu, cladding, curtainGlass, darkPane, dullSteel, goldBall, groove, pavers, plaster, redGranite, roomGlass, slabWhite, Zone } from './teachmats';
 
 /*
  * The 教学楼 court, modelled from the ground-level frames in research/bili-teaching-dome.png:
@@ -18,7 +18,7 @@ import { alu, chrome, cladding, curtainGlass, darkPane, goldBall, groove, pavers
  */
 
 export const FH = 3.6;
-const GREY = 0x79777a, GREY_LIGHT = 0x8a898c, GREY_DARK = 0x67666a;
+const GREY = 0x777876, GREY_LIGHT = 0x8a898c, GREY_DARK = 0x67666a;
 type Dir = 'n' | 's' | 'e' | 'w';
 const RY: Record<Dir, number> = { s: 0, n: Math.PI, e: Math.PI / 2, w: -Math.PI / 2 };
 const TH = 0.3;
@@ -237,10 +237,18 @@ function northWing(b: Batch) {
   }
   for (let i = 0; i <= 10; i++) b.add(new THREE.BoxGeometry(0.42, H, 0.5), plaster(GREY_DARK), at(FO, -L / 2 + (i * L) / 10, H / 2, 0.08), { uv: 'box', uvScale: 2.4 });
   // rear and roof
-  const FN = plane('n', cxs, zN), rear = grid(L, 3.3, 1.8, 1.55, 0.95, 0, 6);
-  wall(b, FN, L, 0, H + 1.2, rear, plaster(GREY)); rear.forEach(h => { slider(b, FN, h, 'plaza'); if (h.y > FH) { const q = rand(), v = Math.abs(Math.sin(h.k * 91.7 + h.y * 37.3)); if (q < 0.72) condenser(b, FN, h.k + (v < 0.75 ? 1.5 : -1.5) + (v - 0.5) * 0.3, h.y + (q * 13 % 1 - 0.35) * 1.1); } }); // the lane side is full of them courses(b, FN, L, [1, 2, 3, 4, 5, 6].map(f => f * FH + 0.35));
+  const FN = plane('n', cxs, zN), tall = (len: number, bay: number) => grid(len, bay, 1.7, 1.85, 0.9, 0, 6), rear = tall(L, 3.3), ends = tall(7.5, 3.6);
+  wall(b, FN, L, 0, H + 1.2, rear, plaster(GREY)); 
+  // the lane side: every window barred, one unit or two to each, hung wherever the bracket went in
+  const laneWindow = (F: THREE.Matrix4, h: Hole, ends = false) => {
+    if (!ends) slider(b, F, h, 'plaza'); for (let i = 1; i < 6; i++) b.add(new THREE.BoxGeometry(0.018, h.h, 0.018), alu(), at(F, h.k - h.w / 2 + (i * h.w) / 6, h.y + h.h / 2, -0.03), { cast: false }); for (const q of [0.25, 0.75]) b.add(new THREE.BoxGeometry(h.w, 0.02, 0.02), alu(), at(F, h.k, h.y + h.h * q, -0.03), { cast: false });
+    if (h.y < FH) return; const q = rand(), v = Math.abs(Math.sin(h.k * 91.7 + h.y * 37.3)); if (q < 0.93) condenser(b, F, h.k + (v < 0.8 ? 1.34 : -1.34) + (v - 0.5) * 0.16, h.y + (q * 13 % 1 - 0.45) * 0.9);
+  };
+  rear.forEach(h => laneWindow(FN, h)); courses(b, FN, L, [1, 2, 3, 4, 5, 6].map(f => f * FH + 0.35)); for (let k = -L / 2 + 3.6; k < L / 2; k += 9.9) pipes(b, FN, k, H);
+  // the west gable over the science block: two single windows and a broad one per storey (drone picture of the lane)
+  const gable: Hole[] = [1, 2, 3, 4, 5].flatMap(f => [[-6.4, 1.2], [3.2, 1.5], [7.6, 3.2]].map(([k, w]) => ({ k, y: f * FH + 1.0, w, h: 1.45 })));
   core('wing', L, H - 0.2, zC - zN - 1.4, mat4(wx(cxs), H / 2, wz((zN + zC) / 2)));
-  addHull({ id: 'wing', name: '教学楼北翼', use: 'wing', x: wx((x0 + x1) / 2), z: wz((zN + zT) / 2), ry: 0, w: x1 - x0, d: zT - zN, floors: 6, fh: FH, g: 0.54, t: TH, holes: { ...noHoles(), n: [...rear, ...[-28.75, 28.75].flatMap(c => grid(7.5, 3.6, 1.8, 1.55, 0.95, 0, 6).map(h => ({ ...h, k: h.k + c })))], s: [...inner, ...doors].map(h => ({ ...h, k: h.k + cxs - (x0 + x1) / 2 })) }, grade: '高三' });
+  addHull({ id: 'wing', name: '教学楼北翼', use: 'wing', x: wx((x0 + x1) / 2), z: wz((zN + zT) / 2), ry: 0, w: x1 - x0, d: zT - zN, floors: 6, fh: FH, g: 0.54, t: TH, holes: { ...noHoles(), w: gable, n: [...rear, ...[-28.75, 28.75].flatMap(c => ends.map(h => ({ ...h, k: h.k + c })))], s: [...inner, ...doors].map(h => ({ ...h, k: h.k + cxs - (x0 + x1) / 2 })) }, grade: '高三' });
   b.add(new THREE.BoxGeometry(L, 0.14, zO - zN - 0.3), M.roofMembrane, mat4(wx(cxs), H + 0.25, wz((zN + zO) / 2)), { uv: 'box', uvScale: 4 });
   wall(b, FO, L, H + 0.15, H + 1.2, [], plaster(GREY)); b.add(new THREE.BoxGeometry(L, 0.09, 0.44), slabWhite(), at(FO, 0, H + 1.23, -0.15), { cast: false });
   // stair towers at both ends, standing proud of the corridor
@@ -248,7 +256,15 @@ function northWing(b: Batch) {
   const col = (k: number, f0 = 1) => Array.from({ length: 6 - f0 }, (_, i) => ({ k, y: (i + f0) * FH + 1.0, w: 1.5, h: 1.5 }));
   const way = (k: number): Hole[] => Array.from({ length: 6 }, (_, f) => ({ k, y: f ? f * FH + 0.09 : 0.54, w: 2.3, h: f ? 2.7 : 2.4, door: true }));
   const pass = (k: number): Hole[] => way(k).map(o => ({ ...o, w: 1.79, h: o.y > 1 ? 3.42 : 2.97 })); // the inner passage goes on into the towers
-  tw(320.5, x1, { w: [...col(8.2), ...way(4.8), ...pass(-5.885)], n: grid(7.5, 3.6, 1.8, 1.55, 0.95, 0, 6) }); tw(x0, 270.5, { e: [...col(-8.2), ...way(-4.8), ...pass(5.885)], n: grid(7.5, 3.6, 1.8, 1.55, 0.95, 0, 6) });
+  tw(320.5, x1, { w: [...col(8.2), ...way(4.8), ...pass(-5.885)], n: ends }); tw(x0, 270.5, { e: [...col(-8.2), ...way(-4.8), ...pass(5.885)], w: gable, n: ends });
+  for (const c of [324.25, 266.75]) for (const h of ends) laneWindow(plane('n', c, zN), h, true);
+  for (const h of gable) if (h.w < 2 && rand() < 0.7) condenser(b, plane('w', x0, (zN + zT) / 2), h.k + 0.2, h.y - 0.45);
+  { // along the foot: painted kerb with a cap, notice boards, a cloth over the ground-floor windows, a canopy
+    const F = plane('n', (x0 + x1) / 2, zN), W = x1 - x0, kerb = plaster(0x8a97a3), red = std({ color: 0x9c2a22, roughness: 0.85, snow: 0 }), maroon = std({ color: 0x5e2a28, roughness: 0.7 });
+    b.add(new THREE.BoxGeometry(W - 1, 0.42, 0.95), kerb, at(F, 0, 0.21, 0.5), { uv: 'box', uvScale: 2 }); b.add(new THREE.BoxGeometry(W - 0.9, 0.07, 1.05), kerb, at(F, 0, 0.45, 0.5), { uv: 'box', uvScale: 2 });
+    b.add(new THREE.BoxGeometry(30, 0.55, 0.03), red, at(F, 12, 3.35, 0.06), { cast: false }); b.add(new THREE.BoxGeometry(5.4, 0.12, 1.6), maroon, at(F, -6, 3.2, 0.8)); for (const e of [-2.5, 2.5]) b.add(new THREE.CylinderGeometry(0.05, 0.05, 2.75, 8), M.steel, at(F, -6 + e, 1.83, 0.9));
+    for (const k of [25, 19, -16, -22]) { b.add(new THREE.BoxGeometry(2.3, 1.35, 0.08), M.blueSign, at(F, k, 1.75, 0.8)); b.add(new THREE.BoxGeometry(2.0, 0.9, 0.02), std({ color: 0xb9c6d2, roughness: 0.6, snow: 0 }), at(F, k, 1.68, 0.85), { cast: false }); for (const e of [-1, 1]) b.add(new THREE.CylinderGeometry(0.035, 0.035, 1.8, 8), M.steel, at(F, k + e, 1.2, 0.76)); }
+  }
   // stone foot and red notice boards on the towers
   const board = (F: THREE.Matrix4, k: number, w: number, t: string) => {
     b.add(new THREE.BoxGeometry(w, 2.5, 0.08), M.redSign, at(F, k, 2.35, 0.1)); const tx = textTexture(t, { w: 512, h: 512, bg: '#b5140f', color: '#f3cf6a', font: KAI, size: 58 });
@@ -313,27 +329,40 @@ function scienceEast(b: Batch) {
   for (const e of [-0.6, 0.6]) b.add(new THREE.TorusGeometry(4.78, 0.07, 6, 28, Math.PI * 0.62).rotateY(-Math.PI / 2).translate(e, 0, 0), M.steel, mat4(dx, y + 4.0, dz), { cast: false });
 }
 
-/** Stainless sculpture, traced from the 144 s frame (u = south, y = up; it faces the main block and 科技楼). */
-function sculpture(b: Batch) {
-  const cx = wx(293), cz = wz(C.sx + 0.3), ch = chrome(), F = mat4(cx, 0, cz);
-  b.add(new THREE.BoxGeometry(2.4, 0.95, 4.6), redGranite(), at(F, 0, 0.62, 0), { uv: 'box', uvScale: 1 }); b.add(new THREE.BoxGeometry(2.8, 0.16, 5.0), redGranite(), at(F, 0, 0.13, 0), { uv: 'box', uvScale: 1 }); b.add(new THREE.BoxGeometry(2.55, 0.1, 4.75), redGranite(), at(F, 0, 1.12, 0), { uv: 'box', uvScale: 1 });
-  const blade = (pts: number[][], wide: number, thick: number, a0 = 0.03, a1 = 0.02) => {
-    const c = new THREE.CatmullRomCurve3(pts.map(([u, y]) => new THREE.Vector3(0, y, u))), N = 64, Q = 20, pos: number[] = [], idx: number[] = [];
-    for (let i = 0; i <= N; i++) { const t = i / N, p = c.getPointAt(t), d = c.getTangentAt(t), s = Math.sin(Math.PI * (0.04 + 0.92 * t)), w = Math.max(i < N / 2 ? a0 : a1, wide * Math.pow(s, 0.85)), h = Math.max(0.02, thick * Math.pow(s, 0.7));
-      for (let j = 0; j < Q; j++) { const a = (j / Q) * Math.PI * 2, u = Math.cos(a), v = Math.sin(a); pos.push(v * h, p.y + d.z * u * w, p.z - d.y * u * w); } }
-    for (let i = 0; i < N; i++) for (let j = 0; j < Q; j++) { const j2 = (j + 1) % Q, A = i * Q + j, B = i * Q + j2, E = A + Q, G = B + Q; idx.push(A, E, B, B, E, G); }
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
-    const n = g.attributes.normal, p0 = g.attributes.position; const k = (N / 2) * Q; if (n.getX(k + 5) * p0.getX(k + 5) < 0) { for (let i = 0; i < idx.length; i += 3) { const q = idx[i]; idx[i] = idx[i + 1]; idx[i + 1] = q; } g.setIndex(idx); g.computeVertexNormals(); }
-    b.add(mergeVertices(g), ch, F);
+/**
+ * Dull steel sculpture in front of 科技楼, traced from two photographs (looking east and looking west; u = south, y = up).
+ * A leaning blade carries a cupped shell whose rim runs out into three horns; a spear with a small gilt ball passes between them.
+ * The size comes from the eye height and the storeys behind it: base 3.4 m long, 6.6 m to the tip of the spear.
+ */
+export function sculpture(b: Batch) {
+  const cx = wx(293), cz = wz(C.sx + 0.3), steel = dullSteel(), F = mat4(cx, 0, cz), V = (x: number, y: number, u: number) => new THREE.Vector3(x, y, u), box = { uv: 'box' as const, uvScale: 1 };
+  b.add(new THREE.BoxGeometry(1.7, 0.8, 3.36), redGranite(), at(F, 0, 0.44, 0), box); b.add(new THREE.BoxGeometry(1.78, 0.06, 3.44), redGranite(), at(F, 0, 0.85, 0), box);
+  /** grid of points to a surface; rows share their normals along the grid only, so edges between two sheets stay sharp */
+  const sheet = (nu: number, nv: number, p: (i: number, j: number) => THREE.Vector3, flip = false) => {
+    const pos: number[] = [], idx: number[] = []; for (let i = 0; i <= nu; i++) for (let j = 0; j <= nv; j++) { const q = p(i / nu, j / nv); pos.push(q.x, q.y, q.z); }
+    for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) { const A = i * (nv + 1) + j, B = A + 1, E = A + nv + 1, G = E + 1; flip ? idx.push(A, B, E, B, G, E) : idx.push(A, E, B, B, E, G); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals(); b.add(g, steel, F, box);
   };
-  blade([[-2.7, 2.3], [-1.2, 1.75], [0.4, 1.3], [1.9, 1.05]], 0.85, 0.8);
-  blade([[3.2, 5.9], [1.3, 5.3], [-0.4, 4.6], [-1.0, 3.9]], 0.52, 0.45);
-  blade([[-1.0, 4.0], [-0.75, 3.2], [0.4, 3.0], [2.1, 4.1]], 0.5, 0.42);
-  blade([[-0.6, 2.4], [0.7, 2.3], [1.8, 2.8], [2.8, 3.9]], 0.42, 0.36);
-  b.add(new THREE.SphereGeometry(1.05, 48, 32), ch, at(F, 0, 2.5, 0.35));
-  const a = new THREE.Vector3(0, 7.9, -2.6), e = new THREE.Vector3(0, 1.7, 3.2), dir = e.clone().sub(a), g = new THREE.CylinderGeometry(0.05, 0.15, dir.length(), 20);
-  g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, -1, 0), dir.clone().normalize())); const mid = a.clone().add(e).multiplyScalar(0.5); b.add(g, ch, at(F, 0.1, mid.y, mid.z));
-  b.add(new THREE.SphereGeometry(0.58, 48, 32), goldBall(), at(F, 0.1, 7.0, -1.75));
+  // the leaning blade: flat bright top with rounded ends, a hollow line along it, a deep belly below
+  const p0 = V(0, 0.80, 1.22), p1 = V(0, 2.44, -1.90), dir = p1.clone().sub(p0), up = V(0, -dir.z, dir.y).normalize(), wide = (t: number) => 0.52 * Math.pow(1 - Math.pow(Math.max(0, (t - 0.45) / 0.55), 2.4), 0.5) * (0.82 + 0.18 * Math.min(1, t * 2)), deep = (t: number) => 0.34 + 0.66 * Math.pow(1 - t, 0.8);
+  const on = (t: number, x: number, d: number) => p0.clone().addScaledVector(dir, t).add(V(x, 0, 0)).addScaledVector(up, d + 0.16 * Math.sin(Math.PI * t));
+  sheet(40, 16, (t, v) => { const k = v * 2 - 1; return on(t, k * wide(t), -0.07 * Math.exp(-Math.pow(k / 0.22, 2)) * Math.min(1, (1 - t) * 3)); }, true);
+  sheet(40, 24, (t, v) => { const a = Math.PI * v; return on(t, -Math.cos(a) * wide(t), -Math.sin(a) * deep(t) * Math.min(1, wide(t) / 0.2)); });
+  b.add(new THREE.SphereGeometry(1, 28, 18), steel, at(F, 0, 1.70, -0.30).multiply(new THREE.Matrix4().makeScale(0.20, 0.26, 0.42)), box); // where the shell rests on the blade
+  // the shell: s runs from its back out along the horns, each a third of the way round
+  const O = V(0, 2.56, -1.2), ax = V(0, 0.40, 0.916).normalize(), v1 = V(0, ax.z, -ax.y), v2 = V(1, 0, 0), S0 = 1.0, horns: [number, number, number][] = [[90, 4.05, 0.66], [207, 3.15, 0.34], [333, 3.2, 0.62]]; // direction round the axis, length, distance of the tip from the axis
+  const rad = Math.PI / 180, R = (s: number, tip: number, len: number) => s < 0.9 ? 0.98 * Math.sqrt(Math.max(0, 1 - Math.pow(1 - s / 0.9, 2))) : THREE.MathUtils.lerp(0.98, tip, THREE.MathUtils.smoothstep(s, 0.7, len));
+  for (const [deg, len, tip] of horns) {
+    const half = (s: number) => s <= S0 ? 60 : 60 * (1 - (0.72 * Math.pow((s - S0) / (len - S0), 0.42) + 0.28 * (s - S0) / (len - S0))), thick = (s: number) => Math.min(0.40, s * 0.6) * Math.pow(Math.max(0, 1 - Math.max(0, s - 0.9) / (len - 0.9)), 0.8) + 0.012;
+    const P = (t: number, v: number, inner: number) => { const s = 0.002 + (len - 0.002) * (t < 0.35 ? t / 0.35 * S0 : S0 + (len - S0) * Math.pow((t - 0.35) / 0.65, 1.6)) / len, a = (deg + (v * 2 - 1) * half(s)) * rad, r = Math.max(0.001, R(s, tip, len) - inner * thick(s)); return O.clone().addScaledVector(ax, s + (s < 0.9 ? inner * thick(s) * (1 - s / 0.9) : 0)).addScaledVector(v1, Math.sin(a) * r).addScaledVector(v2, Math.cos(a) * r); };
+    sheet(64, 20, (t, v) => P(t, v, 0)); sheet(64, 20, (t, v) => P(t, v, 1), true); // outside, inside
+    for (const e of [0, 1]) sheet(44, 3, (t, k) => P(0.35 + 0.65 * t, e, k), e === 1); // the wide cut edge that catches the light
+  }
+  // the spear: thin at both ends, a thicker middle, and the ball on a short stem beside it
+  const hi = V(-0.42, 6.6, -1.98), lo = V(0.3, 1.72, 2.32), l = hi.distanceTo(lo), q = new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), hi.clone().sub(lo).normalize()), prof: [number, number][] = [[0.012, 0], [0.035, 0.5], [0.05, 1.25], [0.085, 1.3], [0.1, l * 0.5], [0.085, l - 1.35], [0.05, l - 1.3], [0.03, l - 0.4], [0.008, l]];
+  const spear = new THREE.LatheGeometry(prof.map(([r, y]) => new THREE.Vector2(r, y)), 18); spear.applyQuaternion(q); spear.translate(lo.x, lo.y, lo.z); b.add(spear, steel, F, box);
+  const ball = V(-0.32, 5.92, -0.86), near = lo.clone().lerp(hi, 0.80), stem = ball.clone().sub(near), g = new THREE.CylinderGeometry(0.035, 0.05, stem.length(), 10); g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), stem.clone().normalize())); const mid = near.clone().add(ball).multiplyScalar(0.5); b.add(g, steel, at(F, mid.x, mid.y, mid.z));
+  b.add(new THREE.SphereGeometry(0.31, 40, 28), goldBall(), at(F, ball.x, ball.y, ball.z));
 }
 
 /** Court paving: pale slabs crossed by blue-grey bands that run along and across the court. */
@@ -343,6 +372,7 @@ function paving(b: Batch) {
   for (const dz of [-6, 0, 6]) slab(269, C.sx + dz - 0.45, 326.5, C.sx + dz + 0.45, 0.085, pavers('band'));
   for (let x = 277; x < 326; x += 8) slab(x - 0.45, 287.5, x + 0.45, 310.2, 0.087, pavers('band'));
   for (const [x, z, w, d] of [[93.4, -28.6, 4.4, 2.6], [94.4, -34.6, 6.6, 3.6]]) pictured.push({ x, z, w, h: 0.2, d }); // one picture leaves streaks of the sculpture on the paving in front of it
+  pictured.push({ x: wx(293), z: wz(C.sx + 0.3), w: 2.6, h: 8.4, d: 6.6 }); // the pictures show the earlier, larger sculpture: without this its outline is painted on the paving behind it
 }
 
 /** Low shrubs in the strip at the foot of the south hall (survey x, y, scale). */

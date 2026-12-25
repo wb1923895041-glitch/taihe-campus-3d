@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { volumes } from './volumes';
 
 /* Light inside the furnished rooms, traced beforehand (src/dev/bakeroom.ts) for one teaching storey, the "kit": one point every
    25 cm stores what daylight, ceiling lamps and sun patches on floor and desks send there after bouncing about. The parts stay
@@ -125,13 +126,12 @@ export class RoomLight {
     }
     col.needsUpdate = dir.needsUpdate = true;
   }
-  async load(b64: string) {
-    const raw = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
-    const p = new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+  async load(parts: string[]) {
+    const p = await volumes(parts);
     const n = RGRID.nx * RGRID.ny * RGRID.nz, blocks = 4 + 2 * RGRID.hours.length; let at = 0;
     if (p.length !== n * blocks * 3) throw new Error('room light does not fit the grid');
-    const d = this.d = new Uint8Array(n * 3 * blocks), nx = RGRID.nx;
-    for (let k = 0; k < blocks; k++) for (let c = 0; c < 3; c++) for (let i = 0, o = k * n * 3 + c; i < n; i += nx) for (let x = 0, v = 0; x < nx; x++, o += 3) { v = (v + p[at++]) & 255; d[o] = v; }
+    const d = this.d = new Uint8Array(n * 3 * blocks);
+    for (let k = 0; k < blocks; k++) for (let c = 0; c < 3; c++) for (let i = 0, o = k * n * 3 + c; i < n; i++, o += 3) d[o] = p[at++];
     const u = this.uniforms; u.rCol.value = this.tex(RGRID.nz * 2); u.rDir.value = this.tex(RGRID.nz * 2); u.rSunCol.value = this.tex(RGRID.nz); u.rSunDir.value = this.tex(RGRID.nz);
     this.fill(u.rCol.value, u.rDir.value, 0, [[0, ROOM_SCALE.day]]); this.fill(u.rCol.value, u.rDir.value, 1, [[2, ROOM_SCALE.lamp]]);
     for (let k = 0; k < blocks; k += 2) { const s = k === 0 ? ROOM_SCALE.day : k === 2 ? ROOM_SCALE.lamp : ROOM_SCALE.sun, t = [0, 0, 0]; for (let i = 0; i < n; i++) for (let c = 0; c < 3; c++) t[c] += RoomLight.sq[this.d[(k * n + i) * 3 + c]]; this.avg[k] = t.map(v => v / n * s); }

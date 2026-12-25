@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { Piece } from './batch';
 import { Levels } from './levels';
 
 /**
@@ -7,9 +8,9 @@ import { Levels } from './levels';
  * other triangles are sliced at a few heights and the slice segments are rasterised (walls, legs, rails).
  * Bit 1: blocked; bit 2: by something higher than TALL, which also stands in the way of somebody on a flight of steps.
  */
-const TALL = 1.02;
+const TALL = 1.02, _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3();
 export class Grid {
-  data: Uint8Array; w: number; h: number;
+  data: Uint8Array; w: number; h: number; /** cells blocked by nothing but things that can be knocked over */ private loose = new Set<number>();
   constructor(public x0: number, public z0: number, x1: number, z1: number, public cell: number) {
     this.w = Math.ceil((x1 - x0) / cell); this.h = Math.ceil((z1 - z0) / cell);
     this.data = new Uint8Array(this.w * this.h);
@@ -20,6 +21,8 @@ export class Grid {
     return j * this.w + i;
   }
   blocked(x: number, z: number) { const k = this.idx(x, z); return k < 0 || this.data[k] !== 0; }
+  /** only something that can be knocked over stands here */
+  light(x: number, z: number) { return this.loose.size > 0 && this.loose.has(this.idx(x, z)); }
   tall(x: number, z: number) { const k = this.idx(x, z); return k < 0 || (this.data[k] & 2) !== 0; }
   mark(x: number, z: number, v = 1) { const k = this.idx(x, z); if (k >= 0) this.data[k] |= v; }
   /** nobody walks inside this outline (the lake) */
@@ -48,10 +51,39 @@ export class Grid {
     }
     this.segment(a.x, a.z, b.x, b.z, w); this.segment(b.x, b.z, c.x, c.z, w); this.segment(c.x, c.z, a.x, a.z, w);
   }
-  /** Adds every mesh under `root`. `fill(mesh)` forces whole-footprint blocking (e.g. water). */
+  /** One thing of the ones left out by `add`: remembers which cells it blocks. */
+  piece(p: Piece) {
+    const box = new Grid(p.x - 2.5, p.z - 2.5, p.x + 2.5, p.z + 2.5, this.cell); box.x0 = this.x0 + Math.round((box.x0 - this.x0) / this.cell) * this.cell; box.z0 = this.z0 + Math.round((box.z0 - this.z0) / this.cell) * this.cell;
+    for (const q of p.parts) { const a = q.mesh.geometry.attributes.position as THREE.BufferAttribute; for (let t = q.at; t < q.at + q.n; t += 3) box.solid(_a.fromBufferAttribute(a, t), _b.fromBufferAttribute(a, t + 1), _c.fromBufferAttribute(a, t + 2), 0.38, 1.9); }
+    for (let j = 0; j < box.h; j++) for (let i = 0; i < box.w; i++) { const v = box.data[j * box.w + i], k = v ? this.idx(box.x0 + (i + 0.5) * this.cell, box.z0 + (j + 0.5) * this.cell) : -1; if (k < 0) continue; const more = v & ~this.data[k]; if (!more) continue; if (!this.data[k]) this.loose.add(k); this.data[k] |= more; p.cells.push([k, more]); }
+  }
+  /** blocks one more cell for a while; -1 when something stands there already */
+  hold(x: number, z: number) { const k = this.idx(x, z); if (k < 0 || this.data[k]) return -1; this.data[k] = 1; this.loose.add(k); return k; }
+  /** and lets such cells go */
+  free4(cells: number[]) { for (const k of cells) if (this.loose.delete(k)) this.data[k] = 0; }
+  /** it is gone from its place, or back again */
+  lift(p: Piece) { for (const [k, v] of p.cells) { this.data[k] &= ~v; this.loose.delete(k); } }
+  back(p: Piece) { for (const [k, v] of p.cells) { if (!this.data[k]) this.loose.add(k); this.data[k] |= v; } }
+  /** one triangle: whatever of it lies between the two heights is in the way */
+  solid(a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3, yMin: number, yMax: number) {
+    const lo = Math.min(a.y, b.y, c.y), hi = Math.max(a.y, b.y, c.y);
+    if (hi < yMin || lo > yMax) return;
+    if (hi - lo < 0.04) { this.triangle(a, b, c, hi > TALL ? 3 : 1); return; }
+    for (const y of [yMin + 0.05, (yMin + yMax) / 2, yMax - 0.05]) {
+      if (y < lo || y > hi) continue;
+      // intersection of the triangle with the plane at height y
+      const pts: number[] = [];
+      const cut = (p0: THREE.Vector3, p1: THREE.Vector3) => {
+        if ((p0.y - y) * (p1.y - y) > 0 || p0.y === p1.y) return;
+        const s = (y - p0.y) / (p1.y - p0.y); pts.push(p0.x + (p1.x - p0.x) * s, p0.z + (p1.z - p0.z) * s);
+      };
+      cut(a, b); cut(b, c); cut(c, a);
+      if (pts.length >= 4) this.segment(pts[0], pts[1], pts[2], pts[3], y > TALL ? 3 : 1);
+    }
+  }
+  /** Adds every mesh under `root`; things that can be knocked over are left to `piece`. `fill(mesh)` forces whole-footprint blocking (e.g. water). */
   add(root: THREE.Object3D, yMin: number, yMax: number, fill?: (m: THREE.Mesh) => boolean, skip?: (m: THREE.Mesh) => boolean) {
     const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), mtx = new THREE.Matrix4();
-    const slices = [yMin + 0.05, (yMin + yMax) / 2, yMax - 0.05];
     const bx0 = this.x0, bz0 = this.z0, bx1 = this.x0 + this.w * this.cell, bz1 = this.z0 + this.h * this.cell;
     root.updateMatrixWorld(true);
     root.traverseVisible(o => {
@@ -61,7 +93,7 @@ export class Grid {
       const inst = (m as unknown as THREE.InstancedMesh).isInstancedMesh ? (m as unknown as THREE.InstancedMesh) : null;
       if (!g.boundingBox) g.computeBoundingBox();
       const full = fill?.(m) ?? false;
-      const index = g.index;
+      const index = g.index, loose = m.userData.loose as [number, number][] | undefined; let next = 0;
       const n = index ? index.count : p.count;
       const copies = inst ? inst.count : 1;
       for (let k = 0; k < copies; k++) {
@@ -70,23 +102,11 @@ export class Grid {
         if (bb.max.x < bx0 || bb.min.x > bx1 || bb.max.z < bz0 || bb.min.z > bz1) continue;
         if (!full && (bb.max.y < yMin || bb.min.y > yMax)) continue;
         for (let t = 0; t < n; t += 3) {
+          if (loose) { while (next < loose.length && loose[next][1] <= t) next++; if (next < loose.length && t >= loose[next][0]) { t = loose[next][1] - 3; continue; } }
           const ia = index ? index.getX(t) : t, ib = index ? index.getX(t + 1) : t + 1, ic = index ? index.getX(t + 2) : t + 2;
           a.fromBufferAttribute(p, ia).applyMatrix4(mtx); b.fromBufferAttribute(p, ib).applyMatrix4(mtx); c.fromBufferAttribute(p, ic).applyMatrix4(mtx);
           if (full) { this.triangle(a, b, c); continue; }
-          const lo = Math.min(a.y, b.y, c.y), hi = Math.max(a.y, b.y, c.y);
-          if (hi < yMin || lo > yMax) continue;
-          if (hi - lo < 0.04) { this.triangle(a, b, c, hi > TALL ? 3 : 1); continue; }
-          for (const y of slices) {
-            if (y < lo || y > hi) continue;
-            // intersection of the triangle with the plane at height y
-            const pts: number[] = [];
-            const cut = (p0: THREE.Vector3, p1: THREE.Vector3) => {
-              if ((p0.y - y) * (p1.y - y) > 0 || p0.y === p1.y) return;
-              const s = (y - p0.y) / (p1.y - p0.y); pts.push(p0.x + (p1.x - p0.x) * s, p0.z + (p1.z - p0.z) * s);
-            };
-            cut(a, b); cut(b, c); cut(c, a);
-            if (pts.length >= 4) this.segment(pts[0], pts[1], pts[2], pts[3], y > TALL ? 3 : 1);
-          }
+          this.solid(a, b, c, yMin, yMax);
         }
       }
     });
@@ -209,7 +229,7 @@ export type Stander = { pos: THREE.Vector3; floorY: number; side: number };
 export function stepOn(L: Levels, who: Stander, dx: number, dz: number, radii: number[]): boolean {
   for (const r of radii) for (let i = 0; i < SLIDE.length; i++) for (const s of i ? [who.side, -who.side] : [1]) {
     const a = SLIDE[i] * s, c = Math.cos(a), n = Math.sin(a), k = i ? c : 1, x = who.pos.x + (dx * c - dz * n) * k, z = who.pos.z + (dx * n + dz * c) * k;
-    if (!L.free(x, who.floorY, z, r)) continue;
+    if (!L.free(x, who.floorY, z, r)) continue; if (L.shut && L.where(x, who.floorY + 0.1, z) && !L.where(who.pos.x, who.floorY + 0.1, who.pos.z)) { L.knocked = true; continue; }
     who.pos.x = x; who.pos.z = z; who.floorY = L.ground(x, z, who.floorY); if (i) who.side = s; return true;
   }
   return false;

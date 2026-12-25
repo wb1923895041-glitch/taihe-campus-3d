@@ -28,7 +28,7 @@
 .g-set { display: flex; gap: 6px; align-items: center; } .g-set span { width: 46px; flex: none; white-space: nowrap; font-size: 14px; } #g-menu .g-set button { padding: 6px 11px; font-size: 14px; }
 #g-menu .g-set button.on { background: #ffcf3f; color: #14202f; }
 #g-menu dl { display: grid; grid-template-columns: 84px 1fr; gap: 5px 10px; font-size: 14px; margin: 10px 0; } #g-menu dt { color: var(--go); font-weight: 600; } #g-menu dd { margin: 0; }
-#g-use, #g-more, #g-run, #g-stop, #g-horn, #g-eye, #g-stick, #g-menu .touch { display: none; }
+#g-use, #g-more, #g-run, #g-stop, #g-jump, #g-horn, #g-eye, #g-stick, #g-menu .touch { display: none; }
 #g-shut { position: absolute; right: max(20px, env(safe-area-inset-right)); top: max(20px, env(safe-area-inset-top)); font: inherit; font-weight: 700; padding: 11px 18px; color: #14285e; background: var(--go); border: 0; border-radius: 9px; cursor: pointer; }
 #g-feel { flex: 1; height: 28px; accent-color: var(--go); } .g-set output { width: 26px; text-align: right; font-variant-numeric: tabular-nums; }
 body.playing :is(#brand, #controls, #card, #spots, #rooms, #walk-hud, #crosshair, #tags, #note) { display: none !important; }
@@ -40,10 +40,10 @@ body.playing :is(#brand, #controls, #card, #spots, #rooms, #walk-hud, #crosshair
 .fingers #game { --l: max(12px, env(safe-area-inset-left)); --r: max(12px, env(safe-area-inset-right)); --t: max(10px, env(safe-area-inset-top)); --b: max(14px, env(safe-area-inset-bottom)); }
 .fingers #game, .fingers #app canvas { touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
 .fingers #game .keys, .fingers #g-ask kbd { display: none; } .fingers #g-menu .touch { display: grid; }
-.fingers :is(#g-use:not(:empty), #g-more, #g-run, #g-stop:not([hidden]), #g-horn:not([hidden]), #g-eye) { display: grid; place-items: center; position: absolute; pointer-events: auto; font: inherit; font-size: 15px; font-weight: 700; padding: 0; color: #fff; background: rgba(23, 52, 128, .72); border: 2px solid var(--rim); border-radius: 50%; touch-action: none; }
+.fingers :is(#g-use:not(:empty), #g-more, #g-run, #g-stop:not([hidden]), #g-jump:not([hidden]), #g-horn:not([hidden]), #g-eye) { display: grid; place-items: center; position: absolute; pointer-events: auto; font: inherit; font-size: 15px; font-weight: 700; padding: 0; color: #fff; background: rgba(23, 52, 128, .72); border: 2px solid var(--rim); border-radius: 50%; touch-action: none; }
 .fingers #game > button:active { background: #fff; color: #17347f; } .fingers #game > button#g-run.on { background: var(--go); border-color: var(--go); color: #14285e; }
 .fingers #g-use { width: 78px; height: 78px; right: var(--r); bottom: var(--b); font-size: 17px !important; } .fingers #g-run { width: 62px; height: 62px; right: calc(var(--r) + 90px); bottom: var(--b); }
-.fingers #g-eye { width: 50px; height: 50px; right: calc(var(--r) + 14px); bottom: calc(var(--b) + 90px); font-size: 13px !important; } .fingers #g-horn { width: 50px; height: 50px; right: calc(var(--r) + 160px); bottom: var(--b); font-size: 13px !important; } .fingers #g-stop { width: 62px; height: 62px; right: calc(var(--r) + 76px); bottom: calc(var(--b) + 74px); }
+.fingers #g-eye { width: 50px; height: 50px; right: calc(var(--r) + 14px); bottom: calc(var(--b) + 90px); font-size: 13px !important; } .fingers #g-horn { width: 50px; height: 50px; right: calc(var(--r) + 160px); bottom: var(--b); font-size: 13px !important; } .fingers :is(#g-stop, #g-jump) { width: 62px; height: 62px; right: calc(var(--r) + 76px); bottom: calc(var(--b) + 74px); }
 .fingers #g-more { right: calc(var(--r) + 104px); top: var(--t); width: 58px; height: 42px; border-radius: 10px !important; }
 .fingers #g-top { right: var(--r); top: var(--t); } .fingers .g-row { font-size: 19px; gap: 8px; } .fingers .g-credit { font-size: 14px; margin: 0; } .fingers .g-credit b { font-size: 19px; } .fingers #g-stars i { width: 15px; height: 15px; } .fingers #g-time { margin-top: 4px; padding: 1px 10px; font-size: 20px; }
 .fingers #g-map { left: var(--l); top: var(--t); bottom: auto; width: 138px; pointer-events: auto; } .fingers #g-map canvas { height: 88px; } .fingers #g-place { font-size: 12px; min-height: 26px; padding: 3px 8px; }
