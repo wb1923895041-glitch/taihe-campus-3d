@@ -117,9 +117,10 @@ export class Physics {
       body.setLinvel({ x: u.x + ux * dv, y: u.y + Math.max(0.32, dy / d + lift) * dv * 0.72, z: u.z + uz * dv }, true);
       body.setAngvel({ x: (Math.random() - 0.5) * dv * 0.65, y: (Math.random() - 0.5) * dv * 0.65, z: (Math.random() - 0.5) * dv * 0.65 }, true);
     };
-    for (const l of this.loose.values()) push(l.body, 10.5, 3.2);
-    for (const t of this.toys) push(t.body, 22, 1);
-    if (extra) for (const b of extra) push(b, 16, 1.25);
+    const boost = Math.sqrt(Math.max(1, strength / 115));
+    for (const l of this.loose.values()) push(l.body, 10.5 * boost, 3.2);
+    for (const t of this.toys) push(t.body, 22 * boost, 1);
+    if (extra) for (const b of extra) push(b, 16 * boost, 1.25);
   }
 
   /* ---- vehicles that nobody drives ---- */
