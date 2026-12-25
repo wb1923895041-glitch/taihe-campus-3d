@@ -5,6 +5,7 @@ import { FEATS, FLAMES, GLOWS, starRow, starsFor, type Flair } from './feats';
 import type { Spot } from './missions';
 import type { XZ } from './nav';
 import { topSpeed } from './ride';
+import { rigOf } from './rigs';
 
 /* The campus terminal (B): a big enamel plate like the ones beside the school's doors, blue rim, white face. Eight pages: overview, map,
    jobs, garage, tuning, campus (time, season, weather, radio), album, career. It only shows and asks; everything that happens is done by play.ts.
@@ -38,12 +39,12 @@ export const PAINTS: { name: string; hex: string }[] = [
 
 export type CarKind = 5 | 6 | 1 | 0 | 4;
 /** pull, grip: as in drive.ts, for the bars */
-export const GARAGE_CARS: { kind: CarKind; name: string; desc: string; cost: number; pull: number; grip: number }[] = [
-  { kind: 5, name: 'GT 跑车', desc: '最快的一辆，冲飞坡就靠它', cost: 15, pull: 8.2, grip: 1.28 },
-  { kind: 6, name: '校园巴士', desc: '又重又长，撞得开，转弯要提前', cost: 15, pull: 4.2, grip: 0.95 },
-  { kind: 1, name: '越野 SUV', desc: '和轿车一样快，车身更高更大', cost: 10, pull: 5.2, grip: 1.05 },
-  { kind: 0, name: '家用轿车', desc: '不起眼，但校内外都好开', cost: 0, pull: 5.2, grip: 1.05 },
-  { kind: 4, name: '校园电驴', desc: '小路、桥上都能走，上课不迟到', cost: 0, pull: 3.6, grip: 0.95 },
+export const GARAGE_CARS: { kind: CarKind; name: string; desc: string; cost: number }[] = [
+  { kind: 5, name: 'GT 跑车', desc: '最快的一辆，冲飞坡就靠它', cost: 15 },
+  { kind: 6, name: '校园巴士', desc: '又重又长，撞得开，转弯要提前', cost: 15 },
+  { kind: 1, name: '越野 SUV', desc: '车身又高又软，比轿车稍慢，转弯会侧倾', cost: 10 },
+  { kind: 0, name: '家用轿车', desc: '不起眼，但校内外都好开', cost: 0 },
+  { kind: 4, name: '校园电驴', desc: '小路、桥上都能走，上课不迟到', cost: 0 },
 ];
 
 /** at: what a level is worth, from the numbers in drive.ts, gadgets.ts */
@@ -177,6 +178,7 @@ export class CampusPhone {
     if (c === 'Tab') { const all = this.stops(), i = all.indexOf(document.activeElement as HTMLElement), n = all[(i + (e.shiftKey ? -1 : 1) + all.length) % all.length]; n?.focus(); e.preventDefault(); return true; }
     const now = TABS.findIndex(t => t[0] === this.tab); if (c === 'KeyQ' || c === 'KeyE') { this.go(TABS[(now + (c === 'KeyE' ? 1 : TABS.length - 1)) % TABS.length][0]); return true; }
     const d = /^(?:Digit|Numpad)([1-8])$/.exec(c); if (d) { this.go(TABS[+d[1] - 1][0]); return true; }
+    if (c === 'PageDown' || c === 'PageUp') { this.body.scrollBy({ top: (c === 'PageDown' ? 0.8 : -0.8) * this.body.clientHeight, behavior: 'smooth' }); e.preventDefault(); return true; }
     if (slider && (c === 'ArrowLeft' || c === 'ArrowRight')) return true;
     const way = ({ ArrowUp: [0, -1], KeyW: [0, -1], ArrowDown: [0, 1], KeyS: [0, 1], ArrowLeft: [-1, 0], KeyA: [-1, 0], ArrowRight: [1, 0], KeyD: [1, 0] } as Record<string, [number, number]>)[c]; if (way) { this.step(way[0], way[1]); e.preventDefault(); }
     return true;
@@ -273,11 +275,11 @@ export class CampusPhone {
   }
 
   private cars() {
-    const h = this.host, c = GARAGE_CARS.find(c => c.kind === this.car)!, up = h.upgrades(), paint = h.paint(), short = c.cost - h.credit(), top = topSpeed(c.kind) * (1 + up.turbo * 0.05) * (1.32 + up.turbo * 0.06) * 3.6, boost = 1.55 + up.turbo * 0.15, grip = c.grip * (1 + up.tires * 0.14);
+    const h = this.host, c = GARAGE_CARS.find(c => c.kind === this.car)!, up = h.upgrades(), paint = h.paint(), short = c.cost - h.credit(), top = topSpeed(c.kind) * (1 + up.turbo * 0.05) * (1.32 + up.turbo * 0.06) * 3.6, rig = rigOf(c.kind, c.kind !== 4), pull = rig.pull * (1 + up.turbo * 0.12) * (1.55 + up.turbo * 0.15), grip = rig.mu * (1 + up.tires * 0.14);
     const figure = (name: string, k: number, v = '') => `<div><dt>${name}</dt><dd>${bar(k)}<b>${v}</b></dd></div>`, on = h.riding();
     return `<div class="ph-list">${GARAGE_CARS.map(q => btn('car:' + q.kind, `<canvas data-car="${q.kind}"></canvas><span>${q.name}</span><small>${q.cost ? q.cost + ' 学分' : '免费'}</small>`, { on: q === c })).join('')}</div>
       <div class="ph-stand"><canvas id="ph-car" title="按住拖动可以转"></canvas><h4>${c.name}</h4><p>${c.desc}</p>
-      <dl>${figure('氮气极速', top / 170, Math.round(top) + ' km/h')}${figure('加速', c.pull * boost / 15.5)}${figure('抓地', grip / 1.65)}</dl>
+      <dl>${figure('氮气极速', top / 170, Math.round(top) + ' km/h')}${figure('加速', pull / 19.5)}${figure('抓地', grip / 1.65)}</dl>
       <div class="ph-paints"><span>车漆</span>${PAINTS.map(p => btn('paint:' + p.hex, `<i style="background:${p.hex}"></i>`, { on: p.hex === paint, label: p.name })).join('')}<small>${PAINTS.find(p => p.hex === paint)?.name ?? ''}${on !== null ? '，正在开的车会立刻换上' : ''}</small></div>
       ${this.flair()}
       <div class="ph-row">${btn('summon', short > 0 ? `学分不够，还差 ${short}` : `叫到身边${c.cost ? `，${c.cost} 学分` : ''}`, { cls: 'main', off: short > 0 })}<small>停在你前方的空地上，走近按 F 上车。</small></div></div>`;
