@@ -371,15 +371,17 @@ export class Play {
   }
   cancel() { this.job = this.next = this.again = null; this.goal = this.pin = null; this.inner = this.ready = null; this.way = []; this.running = false; this.missionProg = 0; this.things.clear(); this.left = []; this.beacon.off(); this.put('#g-task', ''); this.patrol.end(); if (this.on) this.marks(); }
   private target(): XZ | null { if (this.goal) return [this.goal.x, this.goal.z]; if (this.left.length) { const c = this.left.reduce((a, b) => Math.hypot(a.x - this.pos.x, a.z - this.pos.z) < Math.hypot(b.x - this.pos.x, b.z - this.pos.z) ? a : b); return [c.x, c.z]; } return this.pin; }
+  /** in the house of the room one is sent to, or on the steps of its door */
+  private inside() { return !!this.inner && (this.indoors() || (!this.ride && this.inner.knows(this.pos.x, this.pos.z, this.floorY))); }
   private indoors() { return !this.ride && !!this.w.levels.where(this.pos.x, this.floorY + 0.1, this.pos.z); }
   private route() {
-    const t = this.inner?.door ?? this.target(); this.wayAt = 0; if (this.inner && this.indoors()) { this.way = this.inner.way(this.pos.x, this.pos.z, this.floorY) ?? []; return; }
+    const t = this.inner?.door ?? this.target(); this.wayAt = 0; if (this.inner && this.inside()) { this.way = this.inner.way(this.pos.x, this.pos.z, this.floorY) ?? []; return; }
     this.way = t ? this.nav.route(this.pos.x, this.pos.z, t[0], t[1], !!this.ride, this.ride?.car ? this.ride.wide : 0) : [];
     if (this.inner?.door && t && !this.ride) this.way.push(...(this.inner.way(t[0], t[1], 0) ?? []).slice(1, 12)); // on through the door, not only up to it
   }
   /** what has been walked already goes from the line; far off it a new one is looked for */
   private follow(dt: number) {
-    if (this.inner && (this.innerAt += dt) > 0.4) { this.innerAt = 0; const was = this.within; this.within = this.indoors(); if (this.within || was) { this.route(); return; } } if (this.way.length < 2) return; let k = 0, bd = 1e9; for (let i = 0; i < Math.min(this.way.length, 60); i++) { const d = Math.hypot(this.way[i][0] - this.pos.x, this.way[i][1] - this.pos.z); if (d < bd) { bd = d; k = i; } } if (k) this.way.splice(0, k);
+    if (this.inner && (this.innerAt += dt) > 0.4) { this.innerAt = 0; const was = this.within; this.within = this.inside(); if (this.within || was) { this.route(); return; } } if (this.way.length < 2) return; let k = 0, bd = 1e9; for (let i = 0; i < Math.min(this.way.length, 60); i++) { const d = Math.hypot(this.way[i][0] - this.pos.x, this.way[i][1] - this.pos.z); if (d < bd) { bd = d; k = i; } } if (k) this.way.splice(0, k);
     this.wayAt += dt; if (bd > 14 && this.wayAt > 1.5 && this.floorY < 1) this.route(); if (this.pin && !this.job && Math.hypot(this.pin[0] - this.pos.x, this.pin[1] - this.pos.z) < 5) { if (!this.next) this.toast('到了', 2); this.pin = this.next = null; this.way = []; }
   }
 

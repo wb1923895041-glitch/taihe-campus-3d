@@ -22,6 +22,8 @@ export class Indoors {
   private at(x: number, z: number, y: number): Node | null {
     for (let r = 0; r < 4; r++) for (let b = -r; b <= r; b++) for (let a = -r; a <= r; a++) { if (Math.max(Math.abs(a), Math.abs(b)) !== r) continue; const n = this.known.get(this.key(x + a * S, z + b * S, y)); if (n && Math.abs(n.y - y) < 0.7) return n; } return null;
   }
+  /** the way is known from here: also on the steps and under the porch before the door, which count as outdoors */
+  knows(x: number, z: number, y: number) { return !!this.at(x, z, y); }
   /** from somewhere in the house to the room; null when there is no way */
   way(x: number, z: number, y: number): XZ[] | null {
     let n = this.at(x, z, y); while (!n && this.grow()) if (this.n % 400 === 0) n = this.at(x, z, y); n ??= this.at(x, z, y); if (!n) return null;
