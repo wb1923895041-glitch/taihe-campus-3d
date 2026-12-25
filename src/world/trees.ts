@@ -259,7 +259,7 @@ export class Trees {
         transformed.x += (sin(uWind * 1.3 + wph) * ${sp === 'willow' ? '0.26' : '0.05'} + sin(uWind * 3.1 + flut) * 0.012) * reach;
         transformed.z += (cos(uWind * 1.1 + wph * 1.3) * 0.05 + cos(uWind * 2.7 + flut) * 0.012) * reach;`);
       // snow lies in clumps on the sprays, more towards the top, never as one white cap
-      sh.fragmentShader = sh.fragmentShader.replace('float snowAmt = snowCover();', 'float clump = snowNoise(vSnowP.xz * 2.1 + vSnowP.y * 1.7) * 0.6 + snowNoise(vSnowP.zy * 6.3 + vSnowP.x * 4.0) * 0.4; float snowAmt = uSnow * uSnowMask * smoothstep(0.52, 0.86, clump + vSnowN.y * 0.26);');
+      sh.fragmentShader = sh.fragmentShader.replace('float snowAmt = snowCover();', `float clump = snowNoise(vSnowP.xz * 2.1 + vSnowP.y * 1.7) * 0.6 + snowNoise(vSnowP.zy * 6.3 + vSnowP.x * 4.0) * 0.4; float snowAmt = uSnow * uSnowMask * ${sp === 'willow' ? '0.7 * smoothstep(0.62, 1.0, clump * 0.55 + 0.45 * snowNoise(vec2((vSnowP.x + vSnowP.z) * 9.0, vSnowP.y * 1.3)) + vSnowN.y * 0.30)' /* bare hanging twigs hold only threads of it */ : 'smoothstep(0.52, 0.86, clump + vSnowN.y * 0.26)'};`);
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uLum; uniform vec3 uTint, uLeafSun;\nvec2 sprig(vec2 t, float k){ return fract(vec2(dot(t, vec2(0.381, 0.619)) + k * 5.3, dot(t, vec2(0.729, 0.273)) + k * 8.9)); }')
         .replace('#include <map_fragment>', `#include <map_fragment>
         float grain = 1.0; { vec2 tz = vec2(textureSize(map, 0)); vec2 dx = dFdx(vMapUv) * tz, dy = dFdy(vMapUv) * tz; float lod = max(0.0, 0.5 * log2(max(dot(dx, dx), dot(dy, dy)))); ${sp === 'willow' || kind === 'palm' ? '' : `
