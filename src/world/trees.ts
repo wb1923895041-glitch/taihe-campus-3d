@@ -44,17 +44,18 @@ function prepare(im: CanvasImageSource & { width: number; height: number }) {
   return { t, lum: lum / n };
 }
 
-/** Hanging willow twigs with long narrow leaves. */
+/** Hanging willow twigs with long narrow leaves, drawn in metres: 0.56 m across, `TWIG` metres long. */
+const TWIG = 7;
 function willowTexture() {
-  const W = 256, H = 1024, { c, g } = canvas(W, H); g.clearRect(0, 0, W, H); seed(77);
-  for (let s = 0; s < 7; s++) {
-    let x = 14 + s / 6 * (W - 28) + rr(-6, 6); const len = H * rr(0.7, 0.99), tw = rr(-0.05, 0.05);
-    const pts: [number, number][] = []; for (let y = 0; y < len; y += 6) { x += tw + rr(-0.5, 0.5); pts.push([x, y]); }
-    g.strokeStyle = '#6d6a35'; g.lineWidth = 1.6; g.beginPath(); pts.forEach(([a, b], i) => i ? g.lineTo(a, b) : g.moveTo(a, b)); g.stroke();
-    pts.forEach(([a, b], i) => { for (const side of [-1, 1]) { if (rand() < 0.42) continue;
-      const l = rr(17, 27) * (1 - 0.4 * b / H), v = Math.floor(rr(70, 185)); g.save(); g.translate(a, b + rr(-2, 2)); g.rotate(-side * rr(0.25, 0.75));
-      g.fillStyle = `rgb(${Math.floor(v * 0.86)},${v},${Math.floor(v * 0.42)})`; g.beginPath(); g.moveTo(0, 0); g.quadraticCurveTo(2.6, l * 0.4, 0, l); g.quadraticCurveTo(-2.6, l * 0.4, 0, 0); g.fill();
-      g.restore(); } });
+  const W = 1024, H = 2048, { c, g } = canvas(W, H); g.clearRect(0, 0, W, H); seed(77); g.scale(W / 0.56, H / TWIG);
+  for (let s = 0; s < 11; s++) {
+    let x = 0.03 + s / 10 * 0.50 + rr(-0.015, 0.015); const len = TWIG * rr(0.72, 0.99), tw = rr(-0.0012, 0.0012), old = rr(0.72, 1.1);
+    const pts: [number, number][] = []; for (let y = 0; y < len; y += 0.045) { x += tw + rr(-0.0022, 0.0022); pts.push([Math.min(0.545, Math.max(0.015, x)), y]); }
+    g.strokeStyle = '#5a5530'; g.lineWidth = 0.004; g.beginPath(); pts.forEach(([a, b], i) => i ? g.lineTo(a, b) : g.moveTo(a, b)); g.stroke();
+    for (const [a, b] of pts) for (const side of [-1, 1]) { if (rand() < 0.22) continue;
+      const l = rr(0.075, 0.125) * (1 - 0.35 * b / TWIG), v = Math.floor(rr(62, 178) * old); g.save(); g.translate(a, b + rr(-0.012, 0.012)); g.rotate(-side * rr(0.15, 0.62));
+      g.fillStyle = `rgb(${Math.floor(v * 0.84)},${v},${Math.floor(v * 0.44)})`; g.beginPath(); g.moveTo(0, 0); g.quadraticCurveTo(0.0085, l * 0.4, 0, l); g.quadraticCurveTo(-0.0085, l * 0.4, 0, 0); g.fill();
+      g.restore(); }
   }
   return c;
 }
@@ -66,12 +67,12 @@ const geo = (p: Part) => {
 };
 
 /** Cards (each `n` vertices, first vertex set at its stem) thinned out for one distance; normals follow the crown, the inside of the crown is darker. */
-function leaves(cards: { v: Float32Array; uv: Float32Array; idx: number[]; stem: THREE.Vector3; shade: [number, number] }[], c: THREE.Vector3, r: THREE.Vector3, [step, grow]: [number, number]) {
+function leaves(cards: { v: Float32Array; uv: Float32Array; idx: number[]; stem: THREE.Vector3; shade: [number, number] }[], c: THREE.Vector3, r: THREE.Vector3, [step, grow]: [number, number], inner = 0.5) {
   const p = empty(), n = new THREE.Vector3();
   for (let i = 0; i < cards.length; i += step) {
     const k = cards[i], base = p.pos.length / 3, m = k.v.length / 3;
     const out = Math.min(1.2, Math.hypot((k.stem.x - c.x) / r.x, (k.stem.y - c.y) / r.y, (k.stem.z - c.z) / r.z)), low = THREE.MathUtils.clamp((k.stem.y - c.y) / r.y * 0.5 + 0.5, 0, 1);
-    const ao = THREE.MathUtils.lerp(0.5, 1.08, THREE.MathUtils.smoothstep(out, 0.25, 1.0)) * THREE.MathUtils.lerp(0.72, 1.08, low) * k.shade[0];
+    const ao = THREE.MathUtils.lerp(inner, 1.08, THREE.MathUtils.smoothstep(out, 0.25, 1.0)) * THREE.MathUtils.lerp(0.72, 1.08, low) * k.shade[0];
     for (let q = 0; q < m; q++) {
       const x = k.stem.x + (k.v[q * 3] - k.stem.x) * grow, y = k.stem.y + (k.v[q * 3 + 1] - k.stem.y) * grow, z = k.stem.z + (k.v[q * 3 + 2] - k.stem.z) * grow;
       p.pos.push(x, y, z); n.set((x - c.x) / r.x, (y - c.y) / r.y + 0.25, (z - c.z) / r.z); n.x += k.shade[1]; n.z -= k.shade[1] * 0.7; n.normalize();
@@ -147,31 +148,37 @@ function grow(sp: Species, v: number): Grown {
   return { wood, leaf: THIN.map(k => leaves(cards, c, r, k)) };
 }
 
+/** Old weeping willows as they stand round the lake in the photographs: some twelve metres high, a broad dome from which long curtains
+    of twigs hang in separate falls, bright where they catch the sun and nearly black between and behind them. */
 function willow(v: number): Grown {
   seed(v * 409 + 5); const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z), wood: THREE.BufferGeometry[] = [];
-  const H = rr(7, 9), lx = rr(-0.7, 0.7), lz = rr(-0.7, 0.7), top = V(lx, rr(2.3, 3), lz), mid = V(lx * 0.35 + rr(-0.15, 0.15), top.y * 0.55, lz * 0.35);
+  const H = rr(10.6, 12.4), R = rr(4.6, 5.4), lx = rr(-0.7, 0.7), lz = rr(-0.7, 0.7), top = V(lx, rr(3.0, 3.8), lz), mid = V(lx * 0.35 + rr(-0.15, 0.15), top.y * 0.55, lz * 0.35);
   limb(wood, V(0, -0.3, 0), mid, 0.36, 0.29, 20); limb(wood, mid, top, 0.29, 0.25, 20);
-  { const f = empty(), g0 = V(0, -0.1, 0).lerp(mid, 0.0); flare(f, g0, mid, 0.352, 0.29, v, 2.88, 1.5); wood.push(geo(f)); }
-  const cards: Parameters<typeof leaves>[0] = [], tufts: THREE.Vector3[] = [];
-  for (let i = 0; i < 9; i++) {
-    const a = i / 9 * Math.PI * 2 + rr(-0.3, 0.3), reach = rr(1.5, 3.3), hi = rr(0.72, 1) * H;
-    const p1 = top.clone().add(V(Math.cos(a) * reach * 0.3, (hi - top.y) * 0.55, Math.sin(a) * reach * 0.3)), p2 = V(lx + Math.cos(a) * reach * 0.75, hi, lz + Math.sin(a) * reach * 0.75), p3 = V(lx + Math.cos(a) * (reach + 0.7), hi - 0.5, lz + Math.sin(a) * (reach + 0.7));
-    limb(wood, top, p1, 0.17, 0.1, 10); limb(wood, p1, p2, 0.1, 0.05, 7); limb(wood, p2, p3, 0.05, 0.02, 4);
-    for (const [f, g, k] of [[p1, p2, 0.55], [p2, p2, 0], [p2, p3, 0.8], [p3, p3, 0]] as [THREE.Vector3, THREE.Vector3, number][]) { const q = f.clone().lerp(g, k); q.x += rr(-0.4, 0.4); q.z += rr(-0.4, 0.4); tufts.push(q); }
+  { const f = empty(), g0 = V(0, -0.1, 0); flare(f, g0, mid, 0.352, 0.29, v, 2.88, 1.5); wood.push(geo(f)); }
+  // big lobes make the outline uneven, like several crowns grown into one
+  const lobes = [0, 1, 2, 3].map(i => ({ a: i * 1.571 + rr(-0.4, 0.4), k: rr(0.74, 1.08) })), dome = (a: number, r: number) => { let k = 0, w = 0; for (const l of lobes) { const q = Math.pow(Math.max(0, Math.cos((a - l.a) / 2)), 6); k += q * l.k; w += q; } return { reach: R * (0.55 + 0.45 * k / w) * r, y: H * (k / w * 0.35 + 0.65) * (1 - 0.40 * Math.pow(r, 2.4)) }; };
+  const cards: Parameters<typeof leaves>[0] = [], falls: { p: THREE.Vector3; r: number }[] = [], F = 54, arms: THREE.Vector3[] = [];
+  for (let i = 0; i < 9; i++) { const a = i / 9 * Math.PI * 2 + rr(-0.25, 0.25), d = dome(a, rr(0.42, 0.62)), p1 = top.clone().add(V(Math.cos(a) * d.reach * 0.35, (d.y - top.y) * 0.52, Math.sin(a) * d.reach * 0.35)), p2 = V(lx + Math.cos(a) * d.reach, d.y - 0.35, lz + Math.sin(a) * d.reach); limb(wood, top, p1, 0.19, 0.11, 10); limb(wood, p1, p2, 0.11, 0.04, 7); arms.push(p1, p2); }
+  for (let i = 0; i < F; i++) {
+    const r = Math.sqrt((i + 0.5) / F), a = i * 2.39996 + rr(-0.2, 0.2), d = dome(a, r), p = V(lx + Math.cos(a) * d.reach, d.y + rr(-0.5, 0.35), lz + Math.sin(a) * d.reach); falls.push({ p, r });
+    let from = arms[0]; for (const q of arms) if (q.distanceToSquared(p) < from.distanceToSquared(p)) from = q; if (from.distanceTo(p) > 0.6) limb(wood, from, p, 0.045, 0.014, 4);
   }
-  for (const q of tufts) { const droop = rr(0.4, 1.25), tone = rr(0.72, 1.15); for (let i = 0; i < 13; i++) {
-    const a = rand() * Math.PI * 2, d = rr(0.1, 0.95), x = q.x + Math.cos(a) * d, z = q.z + Math.sin(a) * d, y0 = q.y + rr(-0.35, 0.25), R = Math.hypot(x - lx, z - lz);
-    const L = Math.min(5.6, (y0 - rr(0.6, 2.4)) * droop - Math.max(0, 1.6 - R) * 1.2); if (L < 1) continue;
-    const g = new THREE.PlaneGeometry(rr(0.34, 0.62), L, 1, 5), pos = g.attributes.position, uv = g.attributes.uv, away = Math.atan2(x - lx, z - lz), span = Math.min(1, L / 4.4);
-    for (let j = 0; j < pos.count; j++) { const t0 = 0.5 - pos.getY(j) / L; pos.setY(j, -t0 * L); pos.setZ(j, 0.45 * Math.sin(Math.min(1, t0 * 2.4) * Math.PI / 2)); uv.setY(j, (1 - t0) * span); }
-    g.rotateY(away + rr(-0.9, 0.9)); g.translate(x, y0, z);
-    cards.push({ v: pos.array as Float32Array, uv: uv.array as Float32Array, idx: Array.from(g.index!.array), stem: V(x, y0, z), shade: [rr(0.7, 1.15) * tone, rr(-0.5, 0.5)] });
-  } }
+  const hang = (x: number, y0: number, z: number, L: number, turn: number, shade: [number, number]) => {
+    const g = new THREE.PlaneGeometry(rr(0.42, 0.66), L, 1, 5), pos = g.attributes.position, uv = g.attributes.uv, away = Math.atan2(x - lx, z - lz), span = Math.min(1, L / TWIG), off = rand() * (1 - span), out = rr(0.25, 0.65), flip = rand() < 0.5;
+    for (let j = 0; j < pos.count; j++) { const t0 = 0.5 - pos.getY(j) / L; pos.setY(j, 0.22 * Math.sin(Math.min(1, t0 * 5) * Math.PI) - t0 * L); pos.setZ(j, out * Math.sin(Math.min(1, t0 * 2.6) * Math.PI / 2)); uv.setY(j, span * (1 - t0) + (t0 > 0.99 ? 0 : off * (1 - t0))); if (flip) uv.setX(j, 1 - uv.getX(j)); }
+    g.rotateY(away + turn); g.translate(x, y0, z); cards.push({ v: pos.array as Float32Array, uv: uv.array as Float32Array, idx: Array.from(g.index!.array), stem: V(x, y0, z), shade });
+  };
+  for (const { p, r } of falls) {
+    const tone = rr(0.66, 1.18), low = r > 0.6 ? rr(0.9, 3.4) : rr(2.6, 4.6), n = r > 0.5 ? 17 : 12;
+    for (let i = 0; i < n; i++) { const a = rand() * Math.PI * 2, d = 0.72 * Math.sqrt(rand()), y0 = p.y + rr(-0.55, 0.3) - d * 0.35, L = Math.min(7.6, (y0 - low) * rr(0.62, 1)); if (L > 1) hang(p.x + Math.cos(a) * d, y0, p.z + Math.sin(a) * d, L, rr(-1.0, 1.0), [rr(0.78, 1.15) * tone, rr(-0.35, 0.35)]); }
+    // tips reach on below the top of the fall, so that the dome is closed and no bare tops show
+    for (let i = 0; i < 3; i++) hang(p.x + rr(-0.7, 0.7), p.y + rr(0.05, 0.4), p.z + rr(-0.7, 0.7), rr(1.4, 2.6), rr(-1.6, 1.6), [rr(0.95, 1.2) * tone, rr(-0.3, 0.3)]);
+  }
   for (let i = cards.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [cards[i], cards[j]] = [cards[j], cards[i]]; }
-  const c = V(lx, H * 0.6, lz), r = V(4, H * 0.42, 4), w = joined(wood);
+  const c = V(lx, H * 0.55, lz), r = V(R, H * 0.46, R), w = joined(wood);
   // twigs only get wider, never longer
   const wide = (k: number) => cards.map(q => { if (k === 1) return q; const a = q.v.slice(); for (let j = 0; j < a.length / 3; j += 2) { const mx = (a[j * 3] + a[j * 3 + 3]) / 2, mz = (a[j * 3 + 2] + a[j * 3 + 5]) / 2; for (const o of [0, 3]) { a[j * 3 + o] = mx + (a[j * 3 + o] - mx) * k; a[j * 3 + 2 + o] = mz + (a[j * 3 + 2 + o] - mz) * k; } } return { ...q, v: a }; });
-  return { wood: [w, w, w], leaf: [leaves(cards, c, r, [1, 1]), leaves(wide(1.6), c, r, [2, 1]), leaves(wide(2.3), c, r, [4, 1])] };
+  return { wood: [w, w, w], leaf: [leaves(cards, c, r, [1, 1], 0.26), leaves(wide(1.6), c, r, [2, 1], 0.26), leaves(wide(2.3), c, r, [4, 1], 0.26)] };
 }
 function joined(list: THREE.BufferGeometry[]) {
   const p = empty(); for (const g of list) { const b = p.pos.length / 3; p.pos.push(...g.attributes.position.array); p.nor.push(...g.attributes.normal.array); p.uv.push(...g.attributes.uv.array); for (const i of g.index!.array) p.idx.push(b + i); } return geo(p);

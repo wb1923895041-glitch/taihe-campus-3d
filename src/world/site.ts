@@ -78,7 +78,7 @@ export function buildSite(root: THREE.Group, season: () => string) {
   const soil = std({ color: 0x5a4a38, roughness: 1 });
 
   // city ground
-  const cg = std({ map: T.concrete().map, color: 0x8e8b84, roughness: 0.95 });
+  const cg = patch(std({ map: T.concrete().map, color: 0x9c968a, roughness: 0.95 }), 'cast', castYard); // lanes and yards between the houses: the same cast concrete, not a picture
   (cg.map as THREE.Texture) = (cg.map as THREE.Texture).clone(); (cg.map as THREE.Texture).repeat.set(1, 1); (cg.map as THREE.Texture).needsUpdate = true;
   const gs = new THREE.Shape(); gs.moveTo(-3000, -3000); gs.lineTo(3000, -3000); gs.lineTo(3000, 3000); gs.lineTo(-3000, 3000); gs.closePath();
   gs.holes.push(lakeHole());

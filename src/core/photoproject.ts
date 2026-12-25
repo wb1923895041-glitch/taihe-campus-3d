@@ -167,9 +167,9 @@ export class PhotoPass extends Pass {
         if (dot(nor, ray) > 0.0) nor = -nor; // toward the viewer: a picture of the other side of a thin wall must not show through
         float dist = length(w - eye);
         // walls and roofs of the school wear their own materials, set after photographs: the painted pictures show tiles, windows and colours that are not there. The ground keeps them
-        bool town = w.x < -181.0 || w.x > 192.0 || w.z > 112.0 || (w.z < -85.0 && w.z > -172.0), bridge = w.x > -112.0 && w.x < -52.0 && w.z > -16.0 && w.z < -4.0 && w.y < 5.0, leafy = own.a > 0.35 && own.a < 0.75;
+        bool town = w.x < -181.0 || w.x > 192.0 || w.z > 112.0 || (w.z < -85.0 && w.z > -172.0) || (w.z < -172.0 && (w.x < 60.0 || w.x > 192.0)), bridge = w.x > -112.0 && w.x < -52.0 && w.z > -16.0 && w.z < -4.0 && w.y < 5.0, leafy = own.a > 0.35 && own.a < 0.75;
         bool yard = (w.x > -13.0 && w.x < 157.0 && w.z > -4.0) || (w.x > 150.0 && w.x < 192.0 && w.z > -59.0) || (w.x > -87.0 && w.z > 62.0) || (w.x > -63.0 && w.x < 157.0 && w.z > -74.0 && w.z < -59.0); // cast concrete, as the aerial photographs show
-        if (!sky && !town && !leafy && (yard ? w.y > -0.02 : w.y > (bridge ? -0.5 : nor.y > 0.8 ? 0.55 : 0.16))) { gl_FragColor = vec4(0.0); fineness = vec4(0.0, 0.0, own.a, 0.0); return; }
+        if (!sky && !leafy && (town /* pictures drawn from far off: up close they were a blur over streets and houses that have materials of their own */ || (yard ? w.y > -0.02 : w.y > (bridge ? -0.5 : nor.y > 0.8 ? 0.55 : 0.16)))) { gl_FragColor = vec4(0.0); fineness = vec4(0.0, 0.0, own.a, 0.0); return; }
         vec3 sum = vec3(0.0); float tot = 0.0, best = 0.0, res = 0.0;
         for (int i = 0; i < N; i++) {
           vec4 q = vp[i] * vec4(w, 1.0); if (q.w < 0.5) continue;

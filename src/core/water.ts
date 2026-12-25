@@ -17,12 +17,14 @@ export const WATER_GLSL = /* glsl */ `
     mat2 A = mat2(0.94, 0.34, -0.34, 0.94), B = mat2(0.77, -0.64, 0.64, 0.77); vec2 s = slope1(A * p * vec2(0.55, 0.8) + time * vec2(0.16, 0.10)).xy * 0.050;
     s += slope1(B * p * vec2(1.7, 2.6) + time * vec2(0.42, -0.22)).xy * mix(0.035, 0.085, gust) * (1.0 - smoothstep(0.12, 0.5, px));
     s += slope1(A * p * vec2(4.6, 7.4) - time * vec2(0.55, 0.62)).xy * mix(0.020, 0.095, gust) * (1.0 - smoothstep(0.04, 0.18, px));
-    s += slope1(B * p * vec2(13.0, 19.0) + time * vec2(1.3, 0.9)).xy * mix(0.010, 0.060, gust) * (1.0 - smoothstep(0.012, 0.055, px)); return s;
+    s += slope1(B * p * vec2(13.0, 19.0) + time * vec2(1.3, 0.9)).xy * mix(0.010, 0.060, gust) * (1.0 - smoothstep(0.012, 0.055, px)); return s * 0.42; // the lake lies in the lee of trees and houses: the photographs show it nearly still
   }
   float caustic(vec2 p){ float a = vn(p * 2.1 + time * 0.35), b = vn(p * 2.3 - time * 0.31 + 7.0); return pow(1.0 - abs(a - b), 14.0); }
   vec3 mirrored(vec3 w, vec2 s, vec3 rr, float dist){
     float reach = min(1.5 + dist * 0.42, 11.0); vec4 q = mirrorM * vec4(w.x - s.x * reach * 2.0, w.y, w.z - s.y * reach * 2.0, 1.0); vec2 u = clamp(q.xy / q.w, 0.002, 0.998);
-    vec4 m = texture2D(tMirror, u) * 0.5 + texture2D(tMirror, u + vec2(0.0, 0.004 + 0.012 * abs(s.y) * 10.0)) * 0.25 + texture2D(tMirror, u - vec2(0.0, 0.004)) * 0.25;
+    // ripples too small to be seen one by one draw every reflection out up and down, the more the further away and the flatter one looks
+    float flat1 = clamp(1.0 - rr.y * 1.6, 0.0, 1.0), draw = (0.006 + 0.034 * smoothstep(2.0, 40.0, dist)) * mix(0.35, 1.0, flat1), j = ign(gl_FragCoord.xy + 31.0); vec4 m = vec4(0.0); float wsum = 0.0;
+    for (int i = 0; i < 8; i++) { float t = (float(i) + j) / 8.0 * 2.0 - 1.0, k = exp(-2.2 * t * t); m += texture2D(tMirror, clamp(u + vec2(0.0016 * sin(float(i) * 2.4 + j * 6.28), t * draw), 0.002, 0.998)) * k; wsum += k; } m /= wsum;
     vec3 sky = min(skyAt(rr), vec3(1.15)); return mix(sky, m.rgb * mirrorGain, smoothstep(0.03, 0.22, m.a)); }
   vec3 pond3(vec3 w, vec3 ray, float dist, float sh, vec3 pic, float picK, vec3 amb){
     float off = texture2D(tFine, vUv).g * 10.0;
@@ -32,7 +34,7 @@ export const WATER_GLSL = /* glsl */ `
     // bed: silt, pebbles near the wall, algae
     float g = vn(b * 1.3), g2 = vn(b * 5.2), g3 = vn(b * 17.0); vec3 bed = mix(vec3(0.115, 0.095, 0.058), vec3(0.20, 0.175, 0.12), g2 * 0.6 + g3 * 0.4); bed = mix(bed, vec3(0.050, 0.075, 0.026), smoothstep(0.45, 0.75, g)); bed *= 0.75 + 0.5 * g3;
     vec3 down = amb * 0.8 + sunC * sh * (0.55 + 0.9 * caustic(b * 1.2) * exp(-deep * 1.2)), T = exp(-way * vec3(2.3, 1.55, 2.5) * 0.9);
-    float silt = 0.8 + 0.4 * vn(w.xz * 0.12 + time * 0.01); vec3 body = vec3(0.060, 0.086, 0.044) * silt * (amb + sunC * mix(0.10, 0.42, sh)); body = mix(body, pic * (amb + sunC * mix(0.12, 0.6, sh)), smoothstep(30.0, 95.0, dist) * picK * 0.75);
+    float silt = 0.8 + 0.4 * vn(w.xz * 0.12 + time * 0.01); vec3 body = vec3(0.064, 0.078, 0.042) * silt * (amb + sunC * mix(0.10, 0.42, sh)); body = mix(body, pic * (amb + sunC * mix(0.12, 0.6, sh)), smoothstep(30.0, 95.0, dist) * picK * 0.75);
     vec3 c = mix(body, bed * down * vec3(0.72, 0.80, 0.60), T) * (1.0 - fr);
     // willow leaves and dust drift into the quiet corners
     float px = dist * 0.0011; if (px < 0.03 && off < 3.2) { vec2 f = w.xz * 9.0 + s * 3.0 + vec2(time * 0.015, 0.0), id = floor(f); float r1 = h2(id + 3.3), r2 = h2(id * 1.7 + 9.1), drift = smoothstep(0.45, 0.8, vn(w.xz * 0.45 + 11.0)) * smoothstep(3.2, 0.2, off); if (r1 < drift * 0.22) { float a = r2 * 6.28; vec2 d = fract(f) - 0.5; d = mat2(cos(a), -sin(a), sin(a), cos(a)) * d; float e = 1.0 - length(d * vec2(2.4, 9.0)); float k = smoothstep(0.0, 0.25 + px * 14.0, e) * (1.0 - smoothstep(0.015, 0.03, px)); c = mix(c, mix(vec3(0.26, 0.30, 0.08), vec3(0.42, 0.34, 0.10), r2) * (amb + sunC * sh * 0.8), k); fr *= 1.0 - k; } }

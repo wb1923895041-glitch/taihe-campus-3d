@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { Batch, mat4 } from '../core/batch';
 import { patch } from './teachmats';
-import { oldFelt } from './aging';
+import { oldFelt, fadedSheet, agedGlaze } from './aging';
 import { std, globalUniforms } from '../core/materials';
 import { seed, rand, rr, pick, T } from '../core/textures';
 import { tower, bmats, building, hipRoof, towerDetail } from './buildings';
@@ -62,9 +62,9 @@ export function buildCity(root: THREE.Group) {
   const M = bmats();
   seed(2026);
   const roofs = {
-    blue: std({ color: 0x3f6fa6, roughness: 0.45, metalness: 0.35 }),
-    red: std({ color: 0xa4462e, roughness: 0.7, map: T.roofTiles('grey').map }),
-    grey: std({ map: T.roofTiles('grey').map, color: 0xb0b0b0, roughness: 0.85 }),
+    blue: patch(std({ color: 0x3a6c9c, roughness: 0.55, metalness: 0.1 }), 'sheet', fadedSheet),
+    red: patch(std({ color: 0xa4462e, roughness: 0.75, map: T.roofTiles('grey').map, normalMap: T.roofTiles('grey').normal }), 'glaze', agedGlaze),
+    grey: patch(std({ map: T.roofTiles('grey').map, normalMap: T.roofTiles('grey').normal, color: 0xb0b0b0, roughness: 0.85 }), 'glaze', agedGlaze),
   };
   roofs.blue.name = 'cityroof_blue'; roofs.red.name = 'cityroof_red'; roofs.grey.name = 'cityroof_grey';
   const placed: Box[] = [];
