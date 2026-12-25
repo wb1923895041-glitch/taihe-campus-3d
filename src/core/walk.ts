@@ -132,6 +132,8 @@ export class Grid {
 
 /** how fast the view turns with the mouse or a finger, as chosen in the menu of the game: 0.2 to 2, usually 1 */
 export const mouseFeel = () => { try { const v = +(localStorage.getItem('taihe.mouse') ?? 1); return v >= 0.2 && v <= 2 ? v : 1; } catch { return 1; } };
+/** steady: the camera only does what the player asks for, no swaying, kicking or zooming, which makes some people sick; as chosen in the menu of the game */
+export const steadyView = () => { try { return localStorage.getItem('taihe.steady') !== '0'; } catch { return true; } };
 /** First-person walking: pointer-lock (or drag) mouse look, WASD / arrows, Shift to hurry; on a touch screen the left half walks, the right half looks. */
 export class Walker {
   active = false;
@@ -141,7 +143,7 @@ export class Walker {
   eye = 1.62; radius = 0.24; tight = 0.2; floorY = 0; // tight: how far the body gives way in a doorway
   private keys = new Set<string>();
   private dragging = false;
-  private bob = 0; side = 1; private y = 0; // the eye follows the floor a little late: `y` is the smoothed floor height
+  private bob = 0; private steady = steadyView(); side = 1; private y = 0; // the eye follows the floor a little late: `y` is the smoothed floor height
   private touch = new Map<number, { x: number; y: number; dx: number; dy: number; walk: boolean }>();
   onLockChange: (locked: boolean) => void = () => {};
 
@@ -170,7 +172,7 @@ export class Walker {
 
   /** Starts at a point on the floor at height floorY; a plain grid stands for one flat floor. */
   start(x: number, z: number, lookX: number, lookZ: number, where: Levels | Grid | null, floorY = 0) {
-    this.levels = where instanceof Grid ? new Levels(where, []) : where; this.active = true; this.keys.clear(); this.touch.clear();
+    this.levels = where instanceof Grid ? new Levels(where, []) : where; this.active = true; this.steady = steadyView(); this.keys.clear(); this.touch.clear();
     this.teleport(new THREE.Vector3(x, floorY, z), new THREE.Vector3(lookX, floorY + this.eye, lookZ)); this.pitch = -0.04; this.apply();
   }
   stop() {
@@ -187,7 +189,7 @@ export class Walker {
   }
   private apply() {
     this.camera.position.copy(this.pos);
-    this.camera.position.y += Math.sin(this.bob) * 0.025;
+    this.camera.position.y += this.steady ? 0 : Math.sin(this.bob) * 0.025;
     this.camera.quaternion.setFromEuler(new THREE.Euler(this.pitch, this.yaw, 0, 'YXZ'));
   }
   /** Where the camera looks, a few metres ahead (for orbit hand-off and shadows). */

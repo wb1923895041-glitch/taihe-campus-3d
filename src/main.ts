@@ -453,7 +453,7 @@ const dodge = new THREE.Vector3(); // how far the camera currently stands aside 
 const clock = new THREE.Clock();
 let idle = 0, drawing = false; // nothing is drawn behind the loading screen
 /* On fast screens (120, 144, 165 Hz) every second or third refresh is drawn: 55 to 72 pictures a second look just as smooth and leave the graphics card cool. */
-let drawnAt = 0;
+let drawnAt = 0, shownAt = 0;
 const beat = { last: 0, gaps: [] as number[], skip: 1, n: 0 };
 function due(now: number) {
   if (beat.last) { beat.gaps.push(now - beat.last); if (beat.gaps.length >= 90) { const q = beat.gaps.sort((a, b) => a - b)[9]; beat.skip = Math.max(1, Math.floor(1000 / Math.max(q, 2) / 54)); beat.gaps = []; } }
@@ -461,7 +461,8 @@ function due(now: number) {
 }
 function frame(now = 0) {
   requestAnimationFrame(frame); if (!due(now)) return;
-  const dt = Math.min(clock.getDelta(), 0.1);
+  // the time of the screen's refresh, not of this call: called a little late or early, everything would move in uneven steps
+  const real = clock.getDelta(), dt = Math.min(shownAt && now > shownAt ? (now - shownAt) / 1000 : real, 0.1); shownAt = now;
   const t = clock.elapsedTime;
   globalUniforms.uTime.value = t;
   windUniform.value = t;
