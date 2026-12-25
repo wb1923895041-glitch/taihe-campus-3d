@@ -104,9 +104,9 @@ export class People {
   }
 
   /** somebody on a way stops for what stands in front of him */
-  /** steps out of the way of a vehicle that waits in front: sgn says to which side of its heading */
-  aside(s: Someone, sgn: number, yaw: number, dt: number) {
-    if (s.pose === 'sit' || Math.abs(s.stray ?? 0) > 1.3) return; const d = dt * 0.9 * sgn, e = -Math.cos(s.yaw - yaw) * d;
+  /** steps out of the way of a vehicle that waits in front: sgn says to which side of its heading, far how many metres at most */
+  aside(s: Someone, sgn: number, yaw: number, dt: number, far = 1.3) {
+    if (s.pose === 'sit' || Math.abs(s.stray ?? 0) > far) return; const d = dt * 0.9 * sgn, e = -Math.cos(s.yaw - yaw) * d;
     s.pos.x += Math.cos(yaw) * d; s.pos.z -= Math.sin(yaw) * d; s.side += e; s.stray = (s.stray ?? 0) + (Math.abs(e) > Math.abs(d) * 0.3 ? e : d);
   }
   /** jumps clear of something fast: sgn says to which side of its heading. `free`: is there room at a place */
