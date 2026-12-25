@@ -58,3 +58,68 @@ body.playing :is(#brand, #controls, #card, #spots, #rooms, #walk-hud, #crosshair
 .fingers #g-chart p { left: var(--l); transform: none; white-space: normal; bottom: var(--b); font-size: 13px; max-width: calc(100vw - 40px); box-sizing: border-box; }
 @media (orientation: landscape) { .fingers #g-chart p { max-width: 170px; } }
 @media (orientation: portrait) { .fingers #g-low, .fingers #g-big, .fingers #g-fact { left: var(--l); right: var(--r); width: auto; } .fingers #g-low, .fingers #g-big { top: calc(var(--t) + 126px); } .fingers #g-fact { top: calc(var(--t) + 230px); } .fingers #g-speed { bottom: calc(var(--b) + 158px); left: auto; right: var(--r); transform: none; } .fingers #g-horn { right: calc(var(--r) + 146px); bottom: calc(var(--b) + 80px); } }
+
+/* ---- AAA GTA-style additions: 5-star chase, vehicle telemetry, gadget hotbar/wheel, stunts, photo mode ---- */
+@keyframes g-pulse { 0%, 100% { background: #ff453a; box-shadow: 0 0 10px rgba(255, 69, 58, .85); } 50% { background: #3b9eff; box-shadow: 0 0 10px rgba(59, 158, 255, .85); } }
+@keyframes g-blink { 0%, 100% { opacity: 1; } 50% { opacity: .28; } }
+#g-stars.chase i.on { animation: g-pulse .75s infinite; }
+#g-stars.evade i.on { animation: g-blink .9s infinite; background: #ffcf3f; }
+
+#g-speed { min-width: 196px; padding: 10px 14px 11px; border-radius: 12px; background: rgba(12, 18, 30, .74); backdrop-filter: blur(8px); border: 1.5px solid rgba(255, 255, 255, .24); box-shadow: 0 6px 20px rgba(0, 0, 0, .35); }
+#g-speed .v-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+#g-speed .v-gear { display: inline-grid; place-items: center; min-width: 28px; height: 28px; padding: 0 6px; border-radius: 6px; background: var(--go); color: #142038; font-weight: 800; font-size: 16px; text-shadow: none; }
+#g-speed .v-num { font-size: 44px; line-height: 1; font-weight: 800; letter-spacing: -.02em; }
+#g-speed .v-unit { font-size: 12px; opacity: .78; margin-left: 2px; }
+#g-speed .v-bars { display: grid; gap: 5px; margin-top: 8px; }
+#g-speed .v-bar { position: relative; height: 6px; border-radius: 99px; background: rgba(255, 255, 255, .16); overflow: hidden; }
+#g-speed .v-bar i { display: block; height: 100%; border-radius: 99px; transition: width 60ms linear; }
+#g-speed .v-rpm i { background: linear-gradient(90deg, #4ade80, #facc15 65%, #ef4444); }
+#g-speed .v-nos i { background: linear-gradient(90deg, #38bdf8, #818cf8); box-shadow: 0 0 8px rgba(56, 189, 248, .8); }
+#g-speed .v-meta { display: flex; justify-content: space-between; gap: 8px; margin-top: 7px; font-size: 12px; opacity: .88; text-shadow: none; }
+#g-speed .v-chip { padding: 1px 6px; border-radius: 5px; background: rgba(255, 255, 255, .12); }
+#g-speed .v-chip.on { background: rgba(255, 207, 63, .28); color: var(--go); }
+
+#g-stunt { position: absolute; left: 50%; top: 17%; transform: translate(-50%, -8px) scale(.92); padding: 8px 22px; border-radius: 12px; background: linear-gradient(135deg, rgba(255, 196, 46, .95), rgba(255, 122, 24, .95)); color: #161c2c; font-weight: 800; font-size: 20px; letter-spacing: .04em; box-shadow: 0 8px 28px rgba(0, 0, 0, .4); opacity: 0; pointer-events: none; transition: opacity .25s, transform .25s; text-align: center; }
+#g-stunt.on { opacity: 1; transform: translate(-50%, 0) scale(1); }
+#g-stunt small { display: block; font-size: 13px; font-weight: 600; opacity: .88; }
+
+/* Gadget hotbar (bottom center above tasks when on foot, or compact pill) */
+#g-bar { position: absolute; left: 50%; top: 18px; transform: translateX(-50%); display: flex; gap: 6px; padding: 5px 7px; border-radius: 12px; background: rgba(12, 18, 30, .66); backdrop-filter: blur(8px); border: 1.5px solid rgba(255, 255, 255, .2); pointer-events: auto; }
+#g-bar button { display: flex; align-items: center; gap: 4px; padding: 5px 10px; border-radius: 8px; border: 1px solid transparent; background: rgba(255, 255, 255, .06); color: rgba(255, 255, 255, .86); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; transition: background .15s, border-color .15s, transform .12s; }
+#g-bar button:hover { background: rgba(255, 255, 255, .16); }
+#g-bar button.on { background: rgba(255, 207, 63, .24); border-color: var(--go); color: var(--go); transform: translateY(-1px); }
+#g-bar button kbd { font-size: 11px; opacity: .65; font-family: inherit; }
+
+/* GTA Radial Gadget Wheel (hold Tab) */
+#g-wheel { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(6, 10, 18, .38); backdrop-filter: blur(4px); pointer-events: auto; z-index: 12; }
+#g-wheel .w-ring { position: relative; width: 320px; height: 320px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, .22); background: radial-gradient(circle, rgba(16, 26, 46, .75) 0%, rgba(12, 18, 30, .92) 70%); box-shadow: 0 18px 48px rgba(0, 0, 0, .55); }
+#g-wheel .w-mid { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 116px; text-align: center; pointer-events: none; }
+#g-wheel .w-mid b { display: block; font-size: 17px; color: var(--go); }
+#g-wheel .w-mid span { display: block; font-size: 12px; opacity: .82; margin-top: 3px; line-height: 1.4; }
+#g-wheel .w-item { position: absolute; left: 50%; top: 50%; width: 78px; height: 78px; margin: -39px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, .28); background: rgba(24, 38, 68, .88); color: #fff; font: inherit; display: grid; place-items: center; align-content: center; gap: 2px; cursor: pointer; transition: transform .12s, border-color .12s, background .12s; }
+#g-wheel .w-item i { font-style: normal; font-size: 24px; line-height: 1; }
+#g-wheel .w-item span { font-size: 12px; font-weight: 600; }
+#g-wheel .w-item:hover, #g-wheel .w-item.on { border-color: var(--go); background: rgba(255, 207, 63, .26); color: var(--go); box-shadow: 0 0 18px rgba(255, 207, 63, .38); }
+
+#g-dot { position: absolute; left: 50%; top: 50%; width: 10px; height: 10px; margin: -5px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, .92); box-shadow: 0 0 6px rgba(0, 0, 0, .85); pointer-events: none; }
+
+/* Photo Mode HUD & canvas filters */
+#g-photo { position: absolute; left: 50%; bottom: 26px; transform: translateX(-50%); display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px; padding: 10px 16px; border-radius: 14px; background: rgba(12, 18, 30, .82); backdrop-filter: blur(10px); border: 1.5px solid rgba(255, 255, 255, .28); pointer-events: auto; z-index: 14; }
+#g-photo .p-tip { font-size: 13px; opacity: .88; }
+#g-photo button { font: inherit; font-size: 13px; font-weight: 600; padding: 6px 12px; border-radius: 8px; border: 1px solid rgba(255, 255, 255, .3); background: rgba(255, 255, 255, .1); color: #fff; cursor: pointer; }
+#g-photo button.main { background: var(--go); border-color: var(--go); color: #142038; }
+#g-photo button:hover { background: rgba(255, 255, 255, .22); } #g-photo button.main:hover { background: #ffe078; }
+body.photo-mode #game > :not(#g-photo) { display: none !important; }
+body.photo-clean #g-photo { opacity: 0; pointer-events: none; }
+body.pf-1 #app canvas { filter: contrast(1.08) saturate(1.22) sepia(.18) brightness(1.03); }
+body.pf-2 #app canvas { filter: contrast(1.18) saturate(1.45) hue-rotate(-14deg) brightness(.98); }
+body.pf-3 #app canvas { filter: grayscale(1) contrast(1.22) brightness(1.02); }
+
+/* Mobile touch buttons for gadgets & nitro */
+#g-fire { display: none; }
+.fingers #g-bar { top: auto; bottom: calc(var(--b) + 124px); left: var(--l); transform: none; flex-wrap: wrap; max-width: 170px; padding: 4px; gap: 4px; }
+.fingers #g-bar button { padding: 4px 6px; font-size: 11px; }
+.fingers #g-bar button kbd { display: none; }
+.fingers #g-fire:not([hidden]) { display: grid; place-items: center; position: absolute; pointer-events: auto; font: inherit; font-size: 14px; font-weight: 700; width: 62px; height: 62px; right: calc(var(--r) + 160px); bottom: calc(var(--b) + 74px); color: #142038; background: var(--go); border: 2px solid #fff; border-radius: 50%; }
+@media (max-width: 900px) { #g-bar { top: 10px; gap: 3px; padding: 4px; } #g-bar button { padding: 4px 7px; font-size: 11px; } }
+

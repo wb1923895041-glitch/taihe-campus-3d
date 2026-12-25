@@ -40,8 +40,9 @@ export const MISSIONS: Mission[] = [
     { do: 'go', to: [279, 299], say: '去科技楼东门，抬头找圆顶' }, { do: 'fact', title: '科技楼', text: '屋顶东南角的银色圆顶是天文观测室。' },
     { do: 'go', to: [378, 261.5], say: '最后去东大门' }, { do: 'fact', title: '东大门', text: '面向观音堂街的传统牌楼式大门，匾额“太和中学”，两侧墙上写着“以人为本”“自主发展”。' }] },
 ];
-/** where vehicles stand ready: kind (4 e-bike, 1 suv, 0 sedan), place, heading in degrees (0 = south, 90 = east), colour */
-export const READY: [4 | 1 | 0, number, number, number, string][] = [
+/** where vehicles stand ready: kind (4 e-bike, 1 suv, 0 sedan, 5 sport, 6 bus), place, heading in degrees (0 = south, 90 = east), colour */
+export const READY: [4 | 1 | 0 | 5 | 6, number, number, number, string][] = [
   [4, 72, 336, 90, '#e9e9e6'], [4, 74, 337.5, 90, '#8e1b20'], [4, 216.5, 334.5, 90, '#2f4f7d'], [4, 208, 268, 90, '#d8d4c8'], [4, 284, 306, 270, '#17181b'], [4, 226, 341, 270, '#8e1b20'], [4, 228, 343, 270, '#e9e9e6'],
   [4, 372, 263, 270, '#2f4f7d'], [4, 205, 336, 90, '#e9e9e6'], [4, 296, 345, 270, '#d8d4c8'], [0, 62, 343, 270, '#eceeee'], [1, 256, 344, 90, '#1c2c4c'],
+  [5, 65, 331, 90, '#c81d25'], [5, 326, 134, 0, '#e6b800'], [6, 268, 348, 270, '#d99b1e'],
 ];

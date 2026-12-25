@@ -7,7 +7,7 @@ import { Grid } from '../core/walk';
 import { LAKE, WATER_Y, bridgeDeck } from '../world/lake';
 import type { People, Someone } from '../world/people';
 import type { Traffic, Vehicle } from '../world/traffic';
-import { CARS } from '../world/vehicles';
+import { carSpec, isCar } from '../world/vehicles';
 
 /* Weight, momentum and collisions (Rapier, a rigid-body engine in WebAssembly, see scripts/physics/pack.mjs).
 
@@ -26,7 +26,7 @@ export const GROUP = {
   toy: meets(IS.toy, 0xffff & ~(IS.shore | IS.span)), person: meets(IS.person, IS.toy), hero: meets(IS.hero, IS.toy), wheel: meets(IS.car, IS.floor),
   /** pieces of what was knocked down (wreck.ts): never touch anybody */ junk: meets(IS.junk, IS.floor | IS.wall | IS.car | IS.bike | IS.toy | IS.junk), /** the same, run over: rolls under the car without lifting it */ under: meets(IS.junk, IS.floor | IS.wall | IS.junk), /** and what still stands */ post: meets(IS.wall, IS.car | IS.bike | IS.toy | IS.junk),
 };
-export const MASS = [1400, 1650, 1500, 120, 60]; // by kind of vehicle; a ridden e-bike with its rider
+export const MASS = [1400, 1650, 1500, 120, 60, 1280, 5800]; // sedan, suv, van, ridden bike, parked bike, sport, bus
 
 let engine: Promise<Engine> | null = null;
 /** the engine is a file of its own, fetched after everything one can already look at */
@@ -46,7 +46,7 @@ const BALL = 0.11, CONE = 0.7;
 const Y = new THREE.Vector3(0, 1, 0), _q = new THREE.Quaternion(), _e = new THREE.Euler();
 
 export class Physics {
-  readonly world: World; readonly toys: Toy[] = []; /** nets of goals: no higher than they look */ net: (x: number, z: number) => boolean = () => false; /** snow on the ground */ slippery = false; /** the vehicle the player drives, moved by drive.ts */ own: Vehicle | null = null; /** runs before every small step */ before: ((h: number) => void) | null = null;
+  readonly world: World; readonly toys: Toy[] = []; /** nets of goals: no higher than they look */ net: (x: number, z: number) => boolean = () => false; /** snow on the ground */ slippery = false; /** rain on the ground */ wetRoad = false; /** the vehicle the player drives, moved by drive.ts */ own: Vehicle | null = null; /** runs before every small step */ before: ((h: number) => void) | null = null;
   private tiles = new Map<string, Collider[]>(); readonly loose = new Map<Vehicle, Loose>(); private flow = new Map<Vehicle, Rider>(); private folk = new Map<Someone, RigidBody>(); private hero: RigidBody; private heroOn = false; private speeds = new WeakMap<Vehicle, { x: number; z: number }>(); private due = 0; private lake: Grid;
 
   constructor(readonly E: Engine, private grid: Grid, private levels: Levels, private people: People, private traffic: Traffic) {
@@ -91,11 +91,42 @@ export class Physics {
     }
   }
 
+  /** static sloped stunt ramp that vehicle wheels can drive up smoothly */
+  ramp(x: number, y: number, z: number, yaw: number, w: number, h: number, l: number) {
+    const E = this.E, hw = w / 2, hl = l / 2;
+    const pts = new Float32Array([
+      -hw, 0, -hl, hw, 0, -hl,
+      -hw, 0, hl, hw, 0, hl,
+      -hw, h, hl, hw, h, hl,
+    ]);
+    const q = _q.setFromAxisAngle(Y, yaw);
+    const desc = E.ColliderDesc.convexHull(pts);
+    if (!desc) return null;
+    return this.world.createCollider(desc.setTranslation(x, y, z).setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }).setFriction(0.95).setCollisionGroups(GROUP.floor));
+  }
+
+  /** radial impulse on loose vehicles and toys (for air cannon / gadgets); people are never struck */
+  blast(ox: number, oy: number, oz: number, radius: number, strength: number, lift = 0.45, extra?: RigidBody[]) {
+    const push = (body: RigidBody, cap: number, massScale = 1) => {
+      if (!body.isEnabled()) return;
+      const p = body.translation(), dx = p.x - ox, dy = p.y - oy, dz = p.z - oz, d = Math.hypot(dx, dy, dz);
+      if (d > radius || d < 0.01) return;
+      const fall = (1 - d / radius) ** 1.35, dv = Math.min(cap, strength * massScale * fall / Math.max(1, Math.sqrt(body.mass())));
+      const ux = dx / d, uz = dz / d, u = body.linvel();
+      body.wakeUp();
+      body.setLinvel({ x: u.x + ux * dv, y: u.y + Math.max(0.32, dy / d + lift) * dv * 0.72, z: u.z + uz * dv }, true);
+      body.setAngvel({ x: (Math.random() - 0.5) * dv * 0.65, y: (Math.random() - 0.5) * dv * 0.65, z: (Math.random() - 0.5) * dv * 0.65 }, true);
+    };
+    for (const l of this.loose.values()) push(l.body, 10.5, 3.2);
+    for (const t of this.toys) push(t.body, 22, 1);
+    if (extra) for (const b of extra) push(b, 16, 1.25);
+  }
+
   /* ---- vehicles that nobody drives ---- */
   private stand(v: Vehicle) {
-    const E = this.E, car = v.kind < 3, m = MASS[car ? v.kind : 4], q = _q.setFromEuler(_e.set(v.lie?.x ?? 0, v.yaw, v.lie?.y ?? 0, 'YXZ'));
+    const E = this.E, car = isCar(v.kind), m = MASS[car ? v.kind : 4], q = _q.setFromEuler(_e.set(v.lie?.x ?? 0, v.yaw, v.lie?.y ?? 0, 'YXZ'));
     const body = this.world.createRigidBody(E.RigidBodyDesc.dynamic().setTranslation(v.pos.x, v.pos.y + 0.01, v.pos.z).setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }).setLinearDamping(0.05).setAngularDamping(car ? 0.6 : 0.4).setCcdEnabled(!car));
-    if (car) { const c = CARS[v.kind], tall = v.kind ? 1.6 : 1.35, r = 0.1; this.world.createCollider(E.ColliderDesc.roundCuboid(c.W / 2 - r, tall / 2 - r, c.L / 2 - r, r).setTranslation(0, tall / 2, 0).setMassProperties(m, { x: 0, y: 0.5 - tall / 2, z: 0 }, { x: m * (c.L ** 2 + 1.4 ** 2) / 12, y: m * (c.L ** 2 + c.W ** 2) / 12, z: m * (c.W ** 2 + 1.4 ** 2) / 12 }, { x: 0, y: 0, z: 0, w: 1 }).setFriction(0.62).setCollisionGroups(GROUP.car), body); }
+    if (car) { const c = carSpec(v.kind), tall = v.kind === 6 ? 2.65 : v.kind === 5 ? 1.15 : v.kind ? 1.6 : 1.35, r = 0.1; this.world.createCollider(E.ColliderDesc.roundCuboid(c.W / 2 - r, tall / 2 - r, c.L / 2 - r, r).setTranslation(0, tall / 2, 0).setMassProperties(m, { x: 0, y: 0.5 - tall / 2, z: 0 }, { x: m * (c.L ** 2 + tall ** 2) / 12, y: m * (c.L ** 2 + c.W ** 2) / 12, z: m * (c.W ** 2 + tall ** 2) / 12 }, { x: 0, y: 0, z: 0, w: 1 }).setFriction(0.62).setCollisionGroups(GROUP.car), body); }
     else { // on its stand: narrow at the ground, so a good knock tips it over
       const hull: number[] = []; for (const z of [-0.84, 0.84]) hull.push(-0.17, 0, z * 0.75, 0.17, 0, z * 0.75, -0.2, 0.62, z, 0.2, 0.62, z); hull.push(-0.31, 1.0, 0.32, 0.31, 1.0, 0.32, -0.13, 0.78, -0.6, 0.13, 0.78, -0.6);
       this.world.createCollider(E.ColliderDesc.convexHull(new Float32Array(hull))!.setMassProperties(m, { x: 0, y: 0.42, z: 0 }, { x: 17, y: 16, z: 6 }, { x: 0, y: 0, z: 0, w: 1 }).setFriction(0.5).setRestitution(0.05).setCollisionGroups(GROUP.bike), body);
@@ -113,7 +144,7 @@ export class Physics {
   private around(x: number, z: number) {
     for (const v of this.traffic.all) {
       const d = Math.hypot(v.pos.x - x, v.pos.z - z); if (v === this.own) continue;
-      if (v.lane) { const f = this.flow.get(v); if (d < 34 && !f) { const E = this.E, car = v.kind < 3, c = CARS[Math.min(v.kind, 2)], body = this.world.createRigidBody(E.RigidBodyDesc.kinematicPositionBased().setTranslation(v.pos.x, v.pos.y, v.pos.z)); this.world.createCollider((car ? E.ColliderDesc.roundCuboid(c.W / 2 - 0.1, 0.55, c.L / 2 - 0.1, 0.1) : E.ColliderDesc.cuboid(0.28, 0.6, 0.85)).setTranslation(0, 0.75, 0).setFriction(0.3).setCollisionGroups(car ? GROUP.car : GROUP.bike), body); this.flow.set(v, { v, body }); } else if (d > 40 && f) { this.world.removeRigidBody(f.body); this.flow.delete(v); } continue; }
+      if (v.lane) { const f = this.flow.get(v); if (d < 34 && !f) { const E = this.E, car = isCar(v.kind), c = carSpec(v.kind), body = this.world.createRigidBody(E.RigidBodyDesc.kinematicPositionBased().setTranslation(v.pos.x, v.pos.y, v.pos.z)); this.world.createCollider((car ? E.ColliderDesc.roundCuboid(c.W / 2 - 0.1, 0.55, c.L / 2 - 0.1, 0.1) : E.ColliderDesc.cuboid(0.28, 0.6, 0.85)).setTranslation(0, 0.75, 0).setFriction(0.3).setCollisionGroups(car ? GROUP.car : GROUP.bike), body); this.flow.set(v, { v, body }); } else if (d > 40 && f) { this.world.removeRigidBody(f.body); this.flow.delete(v); } continue; }
       const l = this.loose.get(v); if (!l && d < 26 && !(v.flags & 1) && this.laid(v.pos.x, v.pos.z)) this.stand(v); else if (l && d > 34) this.put(v);
     }
     // people near the player or near a rolling ball
@@ -174,7 +205,7 @@ export class Physics {
   }
   /** a vehicle that was knocked away stops before it reaches anybody */
   private spare() {
-    for (const { v, body } of this.loose.values()) if (v.kind < 3 && !body.isSleeping()) { const s = body.linvel(), w = this.speeds.get(v), dx = w ? w.x - s.x : 0, dz = w ? w.z - s.z : 0; if (Math.hypot(dx, dz) > 1.2) dent(v, dx, dz); if (w) { w.x = s.x; w.z = s.z; } else this.speeds.set(v, { x: s.x, z: s.z }); }
+    for (const { v, body } of this.loose.values()) if (isCar(v.kind) && !body.isSleeping()) { const s = body.linvel(), w = this.speeds.get(v), dx = w ? w.x - s.x : 0, dz = w ? w.z - s.z : 0; if (Math.hypot(dx, dz) > 1.2) dent(v, dx, dz); if (w) { w.x = s.x; w.z = s.z; } else this.speeds.set(v, { x: s.x, z: s.z }); }
     for (const { v, body } of this.loose.values()) { if (body.isSleeping()) continue; const s = body.linvel(); if (Math.hypot(s.x, s.z) < 0.3) continue; const p = body.translation(), r = v.half + 0.9; if (this.people.list.some(q => { const dx = q.pos.x - p.x, dz = q.pos.z - p.z; return Math.abs(dx) < r && Math.abs(dz) < r && Math.hypot(dx, dz) < r && dx * s.x + dz * s.z > 0; })) { body.setLinvel({ x: 0, y: Math.min(0, s.y), z: 0 }, true); body.setAngvel({ x: 0, y: 0, z: 0 }, true); } }
   }
   /** everything the player may have pushed about goes back */

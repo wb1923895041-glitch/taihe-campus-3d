@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { LIVE_LIGHT, LivePass } from '../core/live';
 import type { PhotoPass } from '../core/photoproject';
 import { wx, wz } from './layout';
-import { CARS, CarSpec, EXTRA, bikeGeometry, carGeometry } from './vehicles';
+import { CARS, CarSpec, EXTRA, bikeGeometry, carGeometry, carSpec, isCar } from './vehicles';
 
 /* Cars and e-bikes on the two streets beside the campus. They are made up; the real streets are simply as busy as this.
    Drawn with everything that moves (LivePass), over the relit picture: no street picture is ever projected onto them. */
@@ -54,7 +54,7 @@ function plates() {
 const PLATE = /* glsl */ `uniform sampler2D tPlates; vec3 plate(vec2 uv, float row, float n, float seed){ float k = floor(fract(seed * 13.7) * n); vec2 c = vec2(mod(k, 4.0), row + floor(k / 4.0)); return pow(texture2D(tPlates, vec2((c.x + uv.x) / 4.0, 1.0 - (c.y + 1.0 - uv.y) / 4.0)).rgb, vec3(2.2)); }`;
 
 function carShader(c: CarSpec) {
-  const wz1 = c.mid - c.base / 2, wz2 = c.mid + c.base / 2, nose = c.top[c.top.length - 1][1], tail = c.top[0][1], van = c.name === 'van', suv = c.name === 'suv', sedan = c.name === 'sedan';
+  const wz1 = c.mid - c.base / 2, wz2 = c.mid + c.base / 2, nose = c.top[c.top.length - 1][1], tail = c.top[0][1], van = c.name === 'van' || c.name === 'bus', suv = c.name === 'suv', sedan = c.name === 'sedan' || c.name === 'sport';
   return /* glsl */ `${LIVE_LIGHT} ${SHINE} ${PLATE} varying vec3 vL, vN, vW, vZ; varying vec2 vHub, vSC, vHurt; varying vec4 vPaint, vState;
   const float HW = ${G(c.W / 2)}, HL = ${G(c.L / 2)}, WR = ${G(c.wheel)}, RA = ${G(c.wheel + 0.055)}, SILL = ${G(c.sill)}, B0 = ${G(c.side[0])}, B1 = ${G(c.side[1])}, B2 = ${G(c.side[2])};
   float beltAt(float z){ return mix(${G(c.belt[0])}, ${G(c.belt[1])}, clamp((z + HL) / (1.3 + HL), 0.0, 1.0)); }
@@ -72,7 +72,7 @@ function carShader(c: CarSpec) {
       if (i == 0 && vState.w > 0.5) { float zh = zs + 0.12, th = (zh - p.z) / r.z; if (th > 0.0 && th < t) { vec3 h = p + r * th; vec2 e = vec2(h.x - 0.37, h.y - b0 - 0.21); float man = min(length(e * vec2(1.15, 0.9)) - 0.105, box2(vec2(h.x - 0.37, h.y - b0 + 0.22), vec2(0.22, 0.27), 0.12)); col = mix(col, light * (e.y > -0.02 ? vec3(0.075, 0.05, 0.038) : vec3(0.05) * (0.5 + fract(vState.z * 5.3))), smoothstep(0.012, -0.012, man)); } } }
     return col; }
   void main(){
-    float gone = hidden(0.04); if (gone <= 0.01) discard; int kind = int(vZ.x + 0.5); float ay = vL.y, ax = abs(vL.x), z = vL.z, seed = vState.z, ev = step(1.5, mod(vState.w, 4.0)), moving = step(0.5, mod(vState.w, 2.0)), night = clamp(lamps * 2.2, 0.0, 1.0);
+    float gone = hidden(0.04); if (gone <= 0.01) discard; int kind = int(vZ.x + 0.5); float ay = vL.y, ax = abs(vL.x), z = vL.z, seed = vState.z, ev = step(1.5, mod(vState.w, 4.0)), moving = step(0.5, mod(vState.w, 2.0)), highBeam = step(3.5, mod(vState.w, 8.0)), night = max(clamp(lamps * 2.2, 0.0, 1.0), highBeam);
     vec3 n = normalize(vN), ray = normalize(vW - eye), alb = pow(vPaint.rgb, vec3(2.2)), glow = vec3(0.0); if (dot(n, ray) > 0.0 && kind != 4) n = normalize(n - 1.02 * dot(n, ray) * ray);
     vec3 rl = vec3(ray.x * vSC.y - ray.z * vSC.x, ray.y, ray.x * vSC.x + ray.z * vSC.y); vec2 deep = vL.xy + rl.xy * (0.045 / max(abs(rl.z), 0.3)); // where the look goes 4.5 cm behind the skin of nose and tail
     float metal = vPaint.w, shine = 1.0, gloss = 700.0, glass = 0.0, hollow = 0.0; // shine: how much of the clear coat's mirror image shows
@@ -92,7 +92,7 @@ function carShader(c: CarSpec) {
         float w = sideWindow(z, a, b, 0.0); glass = edge(w); dark = edge(sideWindow(z, a, b, 0.018)) * (1.0 - glass); float post = edge(abs(z - B1 - a * 0.06) - 0.040)${van ? ' + edge(abs(z + 0.86) - 0.05)' : ''}; if (glass > 0.0) { dark = max(dark, post); glass *= 1.0 - min(post, 1.0); }
         ${van ? '' : 'float trim = edge(abs(a - 0.012) - 0.007) * step(B0 + 0.02, z) * step(z, B2 + 0.16); if (trim > 0.0) { alb = mix(alb, vec3(0.45), trim); metal = mix(metal, 0.9, trim); dark *= 1.0 - trim; }'}
       } else if (kind == 2) {
-        float roofIn = vZ.y, scr = max(max(${G(c.screen[0])} - z, z - ${G(c.screen[1] - 0.03)}), 0.050 - roofIn), bck = max(max(${G(c.back[0])} - z, z - (${G(c.back[1])})), 0.075 - roofIn); ${sedan ? '' : `float roofY = ${G(c.name === 'suv' ? 1.60 : 1.70)}; bck = z < ${G(c.name === 'suv' ? -1.80 : -1.95)} ? max(max(${G(c.belt[0] + 0.075)} - ay, ay - roofY), 0.085 - roofIn) : 1.0; if (bck > 0.0 && z < -1.7) { gap = max(gap, seam(roofIn - 0.030, 0.005)); }`} float w = min(scr, bck); glass = edge(w + 0.035); dark = edge(w) * (1.0 - glass); // black print round the glued-in glass
+        float roofIn = vZ.y, scr = max(max(${G(c.screen[0])} - z, z - ${G(c.screen[1] - 0.03)}), 0.050 - roofIn), bck = max(max(${G(c.back[0])} - z, z - (${G(c.back[1])})), 0.075 - roofIn); ${sedan ? '' : `float roofY = ${G(c.name === 'bus' ? 2.52 : c.name === 'suv' ? 1.60 : 1.70)}; bck = z < ${G(c.name === 'bus' ? -3.45 : c.name === 'suv' ? -1.80 : -1.95)} ? max(max(${G(c.belt[0] + 0.075)} - ay, ay - roofY), 0.085 - roofIn) : 1.0; if (bck > 0.0 && z < ${G(c.name === 'bus' ? -3.4 : -1.7)}) { gap = max(gap, seam(roofIn - 0.030, 0.005)); }`} float w = min(scr, bck); glass = edge(w + 0.035); dark = edge(w) * (1.0 - glass); // black print round the glued-in glass
         dark = max(dark, edge(abs(z - ${G(c.screen[1])}) - 0.035) * step(0.03, roofIn)); if (z > ${G(c.screen[1] + 0.03)}) gap = seam(ax - HW * 0.80 + 0.03 * (z - 1.2), 0.0045); ${sedan ? 'if (z < -1.72) gap = max(seam(ax - HW * 0.78, 0.0045), seam(z + 1.70, 0.005));' : ''}
       }
       // the face: lamps that run back into the wings, grille and air intakes lying behind the skin
@@ -128,7 +128,7 @@ function carShader(c: CarSpec) {
           float refl = edge(box2(vec2(ax - 0.62, ay - ${G(c.sill + (sedan ? 0.135 : 0.195))}), vec2(0.075, 0.013), 0.008)) * step(rear, 0.35); if (refl > 0.0) { alb = mix(alb, vec3(0.30, 0.012, 0.012) * (0.7 + 0.6 * step(0.5, fract(ax * 90.0))), refl); metal *= 1.0 - refl; dark *= 1.0 - refl; }
           float cup = kind == 3 ? box2(vL.xy - vec2(0.0, ${G(c.sill + (sedan ? 0.43 : 0.45))}), vec2(0.31, 0.105), 0.03) : 1.0; if (cup < 0.0) { n.y += 0.35 * smoothstep(-0.05, 0.0, cup) * sign(${G(c.sill + (sedan ? 0.43 : 0.45))} - ay); n = normalize(n); alb *= mix(0.55, 0.85, smoothstep(${G(c.sill + 0.53)}, ${G(c.sill + 0.36)}, ay)); } else gap = max(gap, 0.35 * edge(cup - 0.004));
           float bar = kind == 3 ? edge(box2(vL.xy - vec2(0.0, ${G(c.sill + (sedan ? 0.555 : 0.575))}), vec2(0.30, 0.011), 0.008)) : 0.0; alb = mix(alb, vec3(0.42), bar); metal = mix(metal, 0.9, bar); for (int i = 0; i < 2; i++) { float se = length(vec2(ax - (i == 0 ? 0.26 : 0.56), ay - ${G(c.sill + 0.235)})) - 0.011; gap = max(gap, 0.6 * edge(abs(se) - 0.0015)); } }
-        ${sedan ? '' : `if (kind == 2) { float stop = edge(box2(vec2(vL.x, ay - ${G(suv ? 1.625 : 1.725)}), vec2(0.15, 0.008), 0.006)); alb = mix(alb, vec3(0.26, 0.012, 0.012), stop); metal *= 1.0 - stop; glow += stop * moving * vec3(1.0, 0.045, 0.02) * 2.0 * vState.y; }`}
+        ${sedan ? '' : `if (kind == 2) { float stop = edge(box2(vec2(vL.x, ay - ${G(c.name === 'bus' ? 2.58 : suv ? 1.625 : 1.725)}), vec2(0.15, 0.008), 0.006)); alb = mix(alb, vec3(0.26, 0.012, 0.012), stop); metal *= 1.0 - stop; glow += stop * moving * vec3(1.0, 0.045, 0.02) * 2.0 * vState.y; }`}
         if (lamp > 0.0) { // red cover over a dark tray, a bent line of light, white and amber places below
           float lx = s + (abs(deep.x) - ax) * 0.8, dy = ay - yt; float tube = edge(min(max(abs(dy - ht * 0.55) - 0.0065, inn + 0.03 - s), max(abs(s - ${sedan ? '1.02' : '0.92'}) - 0.0065, abs(dy) - ht * 0.6)) ), cell = 0.7 + 0.3 * step(0.5, fract(lx * 34.0)) * step(0.3, fract(deep.y * 60.0)); vec3 in1 = vec3(0.21, 0.008, 0.009) * cell; in1 = mix(in1, vec3(0.42, 0.03, 0.025), tube);
           float white = edge(max(abs(dy + ht * 0.52) - ht * 0.26, max(inn + 0.05 - s, s - inn - 0.17))) * (1.0 - band), amber = edge(max(abs(dy + ht * 0.52) - ht * 0.26, max(inn + 0.18 - s, s - inn - 0.31))) * (1.0 - band); in1 = mix(in1, vec3(0.34, 0.33, 0.33) * cell, white); in1 = mix(in1, vec3(0.34, 0.11, 0.015) * cell, amber); in1 *= mix(0.35, 1.0, max(smoothstep(0.0, -0.007, ld), band));
@@ -160,7 +160,7 @@ function carShader(c: CarSpec) {
 }
 const bikeShader = /* glsl */ `${LIVE_LIGHT} ${SHINE} ${PLATE} varying vec3 vL, vN, vW, vZ; varying vec2 vHub, vSC; varying vec4 vPaint, vState;
   vec3 pickc(float s, vec3 a, vec3 b, vec3 c, vec3 d){ return s < 0.25 ? a : s < 0.5 ? b : s < 0.75 ? c : d; }
-  void main(){ float gone = hidden(0.04); if (gone <= 0.01) discard; int kind = int(vZ.x + 0.5) - 20, k0 = int(vZ.x + 0.5); float s = vState.z, moving = step(0.5, vState.w), night = clamp(lamps * 2.2, 0.0, 1.0); vec3 n = normalize(vN), ray = normalize(vW - eye), alb = pow(vPaint.rgb, vec3(2.2)), glow = vec3(0.0); if (dot(n, ray) > 0.0) n = -n; float shine = 1.0, gloss = 300.0;
+  void main(){ float gone = hidden(0.04); if (gone <= 0.01) discard; int kind = int(vZ.x + 0.5) - 20, k0 = int(vZ.x + 0.5); float s = vState.z, moving = step(0.5, mod(vState.w, 2.0)), highBeam = step(3.5, mod(vState.w, 8.0)), night = max(clamp(lamps * 2.2, 0.0, 1.0), highBeam); vec3 n = normalize(vN), ray = normalize(vW - eye), alb = pow(vPaint.rgb, vec3(2.2)), glow = vec3(0.0); if (dot(n, ray) > 0.0) n = -n; float shine = 1.0, gloss = 300.0;
     if (k0 == 5) { alb = vec3(0.022); shine = 0.08; gloss = 14.0; } else if (k0 == 6 && vZ.y < 0.001) { float r = length(vL.yz - vHub); alb = s < 0.6 ? vec3(0.035) : vec3(0.30); if (r > 0.150) alb = vec3(0.34); if (r < 0.082 && abs(vL.x) < 0.05 && vHub.y < 0.0) alb = vec3(0.16) * (0.75 + 0.25 * sin(atan(vL.y - vHub.x, vL.z - vHub.y) * 40.0) * step(0.055, r)); shine = 0.45; gloss = 50.0; }
     else if (k0 == 6) { vec2 q = vL.yz - vHub; float a = atan(q.x, q.y); alb = mix(vec3(0.02), vec3(0.22), max(step(0.72, abs(fract(a / 6.2831853 * 5.0) - 0.5) * 2.0), step(length(q), 0.055))); shine = 0.2; gloss = 40.0; }
     else if (kind == 0) { float g = seam(abs(vL.z + 0.36) - 0.002, 0.003) * step(vL.y, 0.66) * step(0.05, abs(vL.x)) * step(vL.z, 0.0); alb *= 1.0 - 0.8 * g; shine *= 1.0 - g; }
@@ -179,9 +179,9 @@ const bikeShader = /* glsl */ `${LIVE_LIGHT} ${SHINE} ${PLATE} varying vec3 vL, 
     float sh; vec3 light = daylight(vW, n, vL.y, sh); float nl = max(dot(n, dir), 0.0); vec3 r = reflect(ray, n), env = street(r, vL.y); if (lamps > 0.0) env += lamps * lampGlint(vW, r, 120.0); float fr = 0.04 + 0.96 * pow(1.0 - max(dot(-ray, n), 0.0), 5.0);
     vec3 lit = alb * (light + sunC * nl * sh) + min(env, vec3(1.6)) * fr * shine + sunC * sh * pow(max(dot(r, dir), 0.0), gloss) * shine * (gloss > 200.0 ? 1.8 : 0.10) + glow; gl_FragColor = vec4(finish(lit, vW) * gone, gone); }`;
 
-export type Kind = 0 | 1 | 2 | 3 | 4; // sedan, suv, van, ridden e-bike, parked e-bike
+export type Kind = 0 | 1 | 2 | 3 | 4 | 5 | 6; // sedan, suv, van, ridden e-bike, parked e-bike, sport, bus
 type Lane = { pts: THREE.Vector3[]; len: number[]; total: number; list: Vehicle[] };
-export type Vehicle = { kind: Kind; half: number; at: number; off: number; v: number; want: number; brake: number; roll: number; paint: THREE.Vector4; seed: number; flags: number; pos: THREE.Vector3; yaw: number; lane: Lane | null; /** how it lies on the ground: pitch, roll, angle of the front wheels */ lie?: THREE.Vector4; /** dents, 0 to 1: nose, tail, left (+x) and right side */ hurt?: THREE.Vector4; /** and its body on the springs: pitch, roll, rise */ sway?: THREE.Vector4; /** knocked out of its place: others drive round it */ astray?: boolean };
+export type Vehicle = { kind: Kind; half: number; at: number; off: number; dodge?: number; v: number; want: number; brake: number; roll: number; paint: THREE.Vector4; seed: number; flags: number; pos: THREE.Vector3; yaw: number; lane: Lane | null; /** how it lies on the ground: pitch, roll, angle of the front wheels */ lie?: THREE.Vector4; /** dents, 0 to 1: nose, tail, left (+x) and right side */ hurt?: THREE.Vector4; /** and its body on the springs: pitch, roll, rise */ sway?: THREE.Vector4; /** knocked out of its place: others drive round it */ astray?: boolean };
 type Fleet = { meshes: THREE.Mesh[]; attrs: THREE.InstancedBufferAttribute[][]; count: number[] };
 
 /** what people here drive: mostly white, black, grey and silver; share, colour, how metallic */
@@ -206,8 +206,9 @@ export class Traffic {
       }
       this.fleets.push(f);
     };
-    for (const c of CARS) fleet([carGeometry(c, 0), carGeometry(c, 1), carGeometry(c, 2)], carShader(c), c.L / 2);
+    for (const c of CARS.slice(0, 3)) fleet([carGeometry(c, 0), carGeometry(c, 1), carGeometry(c, 2)], carShader(c), c.L / 2);
     for (const rider of [true, false]) fleet([bikeGeometry(rider, 0), bikeGeometry(rider, 1), bikeGeometry(rider, 2)], bikeShader);
+    for (const c of CARS.slice(3)) fleet([carGeometry(c, 0), carGeometry(c, 1), carGeometry(c, 2)], carShader(c), c.L / 2);
     const flat = (fragment: string) => {
       const g = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2); g.setAttribute('tone', new THREE.InstancedBufferAttribute(new Float32Array(MAX * 3), 1));
       const m = new THREE.InstancedMesh(g, new THREE.ShaderMaterial({ uniforms, vertexShader: `attribute float tone; varying vec2 q; varying float vT; void main(){ q = uv * 2.0 - 1.0; vT = tone; gl_Position = projectionMatrix * viewMatrix * instanceMatrix * vec4(position, 1.0); }`, fragmentShader: `${LIVE_LIGHT} varying vec2 q; varying float vT; void main(){ ${fragment} }`, transparent: true, depthWrite: false, toneMapped: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor }), MAX * 3);
@@ -215,7 +216,7 @@ export class Traffic {
     };
     // the dark under a car, and the light its lamps throw on the road
     this.blob = flat(`vec2 e = max(abs(q) - vec2(0.55, 0.78), 0.0) / vec2(0.45, 0.22); float k = max(0.0, 1.0 - length(e)); if (hidden(0.03) <= 0.0 || k <= 0.0) discard; gl_FragColor = vec4(0.0, 0.0, 0.0, k * k * 0.82 * vT);`);
-    this.beams = flat(`if (hidden(0.03) <= 0.0) discard; float t = q.y * 0.5 + 0.5, w = mix(0.22, 0.95, t), k = smoothstep(w, w * 0.25, abs(q.x)) * smoothstep(0.0, 0.10, t) * pow(1.0 - t, 1.3) * 1.5; gl_FragColor = vec4(pow(vec3(1.0, 0.93, 0.80) * k * 0.16 * clamp(lamps * 1.5, 0.0, 1.0), vec3(0.75)) * vT, 0.0);`);
+    this.beams = flat(`if (hidden(0.03) <= 0.0) discard; float t = q.y * 0.5 + 0.5, w = mix(0.22, 0.95, t), k = smoothstep(w, w * 0.25, abs(q.x)) * smoothstep(0.0, 0.10, t) * pow(1.0 - t, 1.3) * 1.5; float pw = max(clamp(lamps * 1.5, 0.0, 1.0), step(1.5, vT) * 0.85); gl_FragColor = vec4(pow(vec3(1.0, 0.93, 0.80) * k * 0.18 * pw, vec3(0.75)) * min(vT, 1.4), 0.0);`);
     this.fill(); live.scene.add(this.group, this.blob, this.beams); live.casters.push(this.group);
   }
   show(on: boolean) { this.group.visible = this.blob.visible = this.beams.visible = on; }
@@ -227,16 +228,30 @@ export class Traffic {
     for (let i = 1; i < out.length; i++) len.push(len[i - 1] + out[i].distanceTo(out[i - 1])); return { pts: out, len, total: len[len.length - 1], list: [] };
   }
   private paint(kind: Kind) {
-    const v = new THREE.Vector4(), c = new THREE.Color(); if (kind > 2) c.set(BIKES[Math.floor(this.rnd() * BIKES.length)]);
+    const v = new THREE.Vector4(), c = new THREE.Color(); if (!isCar(kind)) c.set(BIKES[Math.floor(this.rnd() * BIKES.length)]);
+    else if (kind === 5) { c.set('#c81d25'); v.w = 0.72; }
+    else if (kind === 6) { c.set('#d99b1e'); v.w = 0.25; }
     else { let r = this.rnd() * (kind === 2 ? 0.75 : 1), i = 0; while (i < PAINTS.length - 1 && r > PAINTS[i][0]) r -= PAINTS[i++][0]; c.set(PAINTS[i][1]); v.w = PAINTS[i][2]; }
     c.convertLinearToSRGB(); v.x = c.r; v.y = c.g; v.z = c.b; return v;
   }
   private make(kind: Kind, o: Partial<Vehicle>): Vehicle {
-    const seed = this.rnd(), v: Vehicle = { kind, half: kind > 2 ? 0.9 : CARS[kind].L / 2, at: 0, off: 0, v: 0, want: 0, brake: 0, roll: this.rnd() * 9, paint: this.paint(kind), seed, flags: 0, pos: new THREE.Vector3(), yaw: 0, lane: null, ...o }; if (kind < 2 && seed > 0.70) v.flags += 2; this.all.push(v); return v; // flags: 1 on the road, 2 electric
+    const seed = this.rnd(), v: Vehicle = { kind, half: isCar(kind) ? carSpec(kind).L / 2 : 0.9, at: 0, off: 0, v: 0, want: 0, brake: 0, roll: this.rnd() * 9, paint: this.paint(kind), seed, flags: 0, pos: new THREE.Vector3(), yaw: 0, lane: null, ...o }; if (kind < 2 && seed > 0.70) v.flags += 2; this.all.push(v); return v; // flags: 1 on the road, 2 electric, 4 manual headlights
   }
   /** one more vehicle standing somewhere, for the player to use */
-  park(kind: Kind, x: number, z: number, yaw: number, color?: string) { const v = this.make(kind, { pos: new THREE.Vector3(x, 0.03, z), yaw }); if (color) { const c = new THREE.Color(color).convertLinearToSRGB(); v.paint.set(c.r, c.g, c.b, 0.2); } return v; }
-  private body(): Kind { const r = this.rnd(); return r < 0.52 ? 0 : r < 0.88 ? 1 : 2; }
+  park(kind: Kind, x: number, z: number, yaw: number, color?: string) { const v = this.make(kind, { pos: new THREE.Vector3(x, 0.03, z), yaw }); if (color) { const c = new THREE.Color(color).convertLinearToSRGB(); v.paint.set(c.r, c.g, c.b, kind === 5 ? 0.72 : 0.22); } return v; }
+  private body(): Kind { const r = this.rnd(); return r < 0.50 ? 0 : r < 0.84 ? 1 : r < 0.96 ? 2 : 5; }
+
+  /** nearby traffic hears a horn and nudges aside or slows down */
+  honk(x: number, z: number, yaw: number) {
+    const sx = Math.sin(yaw), sz = Math.cos(yaw);
+    for (const l of this.lanes) for (const c of l.list) {
+      const dx = c.pos.x - x, dz = c.pos.z - z, d = Math.hypot(dx, dz); if (d > 26) continue;
+      const along = dx * sx + dz * sz; if (along < -2) continue;
+      const side = dx * sz - dz * sx;
+      c.dodge = THREE.MathUtils.clamp((c.dodge ?? 0) + (side >= 0 ? 1.15 : -1.15), -1.55, 1.55);
+      c.brake = Math.max(c.brake, 0.8);
+    }
+  }
 
   private fill() {
     const flow = (l: Lane, gap: number, speed: number, bikes = false) => { this.lanes.push(l); for (let at = this.rnd() * gap; at < l.total - gap * 0.4; at += gap * (0.35 + 1.3 * this.rnd())) { const want = speed * (0.85 + this.rnd() * 0.3), v = this.make(bikes ? 3 : this.body(), { at, want, v: want * 0.95, off: (this.rnd() - 0.5) * 0.3, lane: l }); v.flags |= 1; l.list.push(v); } };
@@ -265,22 +280,28 @@ export class Traffic {
     for (const l of this.lanes) {
       const n = l.list.length; l.list.sort((a, b) => a.at - b.at);
       for (let i = 0; i < n; i++) {
-        const c = l.list[i], f = l.list[(i + 1) % n]; let gap = f.at - c.at - f.half - c.half, dv = c.v - f.v; if (i === n - 1) gap += l.total;
+        const c = l.list[i], f = l.list[(i + 1) % n], car = isCar(c.kind); let gap = f.at - c.at - f.half - c.half, dv = c.v - f.v, wantDodge = 0; if (i === n - 1) gap += l.total;
         if (walker && walker.y < 4) { const dx = walker.x - c.pos.x, dz = walker.z - c.pos.z, fx = Math.sin(c.yaw), fz = Math.cos(c.yaw), t = ride ? ride.body.yaw - c.yaw : 0, co = Math.abs(Math.cos(t)), si = Math.abs(Math.sin(t)), long = ride ? ride.half * co + ride.wide * si : 0, broad = ride ? ride.half * si + ride.wide * co : 0,
-          along = dx * fx + dz * fz, ahead = along - c.half - 1 - long, side = Math.abs(dx * fz - dz * fx); if (along > 0 && ahead < 40 && side < (c.kind > 2 ? 0.9 : ride ? 1.35 : 1.6) + broad && ahead < gap) { gap = Math.max(ahead, 0.3); dv = c.v; } }
-        for (const v of strays) { const dx = v.pos.x - c.pos.x, dz = v.pos.z - c.pos.z, fx = Math.sin(c.yaw), fz = Math.cos(c.yaw), along = dx * fx + dz * fz, ahead = along - c.half - v.half - 0.6; if (along > 0 && ahead < 40 && Math.abs(dx * fz - dz * fx) < (c.kind > 2 ? 0.4 : 1.0) + (v.kind > 2 ? 0.6 : 1.1) && ahead < gap) { gap = Math.max(ahead, 0.3); dv = c.v; } } // knocked into the road
-        const want = (c.kind > 2 ? 1.6 : 2.6) + Math.max(0, c.v * 1.35 + c.v * dv / 3.9), a = THREE.MathUtils.clamp(1.3 * (1 - (c.v / c.want) ** 4 - (want / Math.max(gap, 0.2)) ** 2), -6, 1.3);
+          along = dx * fx + dz * fz, ahead = along - c.half - 1 - long, sideSigned = dx * fz - dz * fx, side = Math.abs(sideSigned);
+          if (along > 0 && ahead < 40 && side < (!car ? 0.9 : ride ? 1.35 : 1.6) + broad) {
+            if (ahead < gap) { gap = Math.max(ahead, 0.3); dv = c.v; }
+            if (ahead < 22 && ride) wantDodge = sideSigned > 0 ? -1.4 : 1.4; // smoothly steer laterally around stopped player car
+          } }
+        for (const v of strays) { const dx = v.pos.x - c.pos.x, dz = v.pos.z - c.pos.z, fx = Math.sin(c.yaw), fz = Math.cos(c.yaw), along = dx * fx + dz * fz, ahead = along - c.half - v.half - 0.6, sideSigned = dx * fz - dz * fx; if (along > 0 && ahead < 40 && Math.abs(sideSigned) < (!car ? 0.4 : 1.0) + (!isCar(v.kind) ? 0.6 : 1.1)) { if (ahead < gap) { gap = Math.max(ahead, 0.3); dv = c.v; } if (ahead < 26) wantDodge = sideSigned > 0 ? -1.45 : 1.45; } } // knocked into the road
+        c.dodge = (c.dodge ?? 0) + (wantDodge - (c.dodge ?? 0)) * (1 - Math.exp(-dt * (wantDodge ? 2.4 : 1.1)));
+        const want = (!car ? 1.6 : 2.6) + Math.max(0, c.v * 1.35 + c.v * dv / 3.9), a = THREE.MathUtils.clamp(1.3 * (1 - (c.v / c.want) ** 4 - (want / Math.max(gap, 0.2)) ** 2), -6, 1.3);
         c.v = Math.max(0, c.v + a * dt); c.brake += ((a < -0.7 ? 1 : 0) - c.brake) * Math.min(1, dt * 8); c.at += c.v * dt; c.roll += c.v * dt; if (c.at > l.total) c.at -= l.total;
-        c.yaw = this.on(l, c.at, c.pos); c.pos.x -= Math.cos(c.yaw) * c.off; c.pos.z += Math.sin(c.yaw) * c.off; c.pos.y = 0.012;
+        c.yaw = this.on(l, c.at, c.pos); const lat = c.off + (c.dodge ?? 0); c.pos.x -= Math.cos(c.yaw) * lat; c.pos.z += Math.sin(c.yaw) * lat; c.pos.y = 0.012;
       }
     }
     for (const f of this.fleets) f.count.fill(0); let shade = 0, beam = 0; this.seen.setFromProjectionMatrix(this.pm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
     const put = (mesh: THREE.InstancedMesh, i: number, c: Vehicle, w: number, len: number, fwd: number, y: number, k: number) => { mesh.setMatrixAt(i, this.m.makeRotationY(c.yaw + Math.PI).scale(this.sc.set(w, 1, len)).setPosition(c.pos.x + Math.sin(c.yaw) * fwd, c.pos.y + y, c.pos.z + Math.cos(c.yaw) * fwd)); mesh.geometry.attributes.tone.setX(i, k); };
     for (const c of this.all) {
-      const d2 = c.pos.distanceToSquared(cam.position); if (d2 > this.reach * this.reach || (c.kind > 2 && d2 > 190 * 190)) continue; this.ball.center.copy(c.pos).y += 0.8; this.ball.radius = d2 < 4900 ? 7 : 3; if (!this.seen.intersectsSphere(this.ball)) continue;
-      const f = this.fleets[c.kind], lod = d2 < close2 ? 0 : d2 < near2 ? 1 : 2, i = f.count[lod]; if (i >= MAX) continue; f.count[lod]++; const [a, b, s, l, w] = f.attrs[lod]; const h = c.hurt, two = (p: number, q: number) => Math.round(p * 31) + 32 * Math.round(q * 31), h1 = h ? two(h.x, h.y) : 0, h2 = h ? two(h.z, h.w) : 0; if (c.lie) l.setXYZW(i, c.lie.x, c.lie.y, c.lie.z, h1); else l.setXYZW(i, 0, 0, 0, h1); if (c.sway) w.setXYZW(i, c.sway.x, c.sway.y, c.sway.z, h2); else w.setXYZW(i, 0, 0, 0, h2); a.setXYZW(i, c.pos.x, c.pos.y, c.pos.z, c.yaw); b.setXYZW(i, c.paint.x, c.paint.y, c.paint.z, c.paint.w); s.setXYZW(i, c.roll, c.brake, c.seed, c.flags); const car = c.kind < 3;
-      if (d2 < 150 * 150 && shade < MAX * 3) put(this.blob, shade++, c, car ? CARS[c.kind].W + 0.45 : 0.7, car ? c.half * 2 + 0.5 : 2, 0, 0.022, car ? 1 : 0.55);
-      if (night > 0.02 && c.flags & 1 && beam < MAX * 3) put(this.beams, beam++, c, car ? 5.6 : 2.2, car ? 17 : 7, car ? c.half + 8.4 : 4.4, 0.045, car ? 1 : 0.45);
+      const car = isCar(c.kind), d2 = c.pos.distanceToSquared(cam.position); if (d2 > this.reach * this.reach || (!car && d2 > 190 * 190)) continue; this.ball.center.copy(c.pos).y += 0.8; this.ball.radius = d2 < 4900 ? 7 : 3; if (!this.seen.intersectsSphere(this.ball)) continue;
+      const f = this.fleets[c.kind], lod = d2 < close2 ? 0 : d2 < near2 ? 1 : 2, i = f.count[lod]; if (i >= MAX) continue; f.count[lod]++; const [a, b, s, l, w] = f.attrs[lod]; const h = c.hurt, two = (p: number, q: number) => Math.round(p * 31) + 32 * Math.round(q * 31), h1 = h ? two(h.x, h.y) : 0, h2 = h ? two(h.z, h.w) : 0; if (c.lie) l.setXYZW(i, c.lie.x, c.lie.y, c.lie.z, h1); else l.setXYZW(i, 0, 0, 0, h1); if (c.sway) w.setXYZW(i, c.sway.x, c.sway.y, c.sway.z, h2); else w.setXYZW(i, 0, 0, 0, h2); a.setXYZW(i, c.pos.x, c.pos.y, c.pos.z, c.yaw); b.setXYZW(i, c.paint.x, c.paint.y, c.paint.z, c.paint.w); s.setXYZW(i, c.roll, c.brake, c.seed, c.flags);
+      if (d2 < 150 * 150 && shade < MAX * 3) put(this.blob, shade++, c, car ? carSpec(c.kind).W + 0.45 : 0.7, car ? c.half * 2 + 0.5 : 2, 0, 0.022, car ? 1 : 0.55);
+      const hi = !!(c.flags & 4);
+      if ((night > 0.02 || hi) && c.flags & 1 && beam < MAX * 3) put(this.beams, beam++, c, car ? (hi ? 7.2 : 5.6) : 2.5, car ? (hi ? 24 : 17) : 8.5, car ? c.half + (hi ? 11.8 : 8.4) : 4.8, 0.045, hi ? (car ? 2.0 : 1.7) : (car ? 1 : 0.45));
     }
     for (const f of this.fleets) f.meshes.forEach((m, k) => { (m.geometry as THREE.InstancedBufferGeometry).instanceCount = f.count[k]; m.visible = f.count[k] > 0; for (const a of f.attrs[k]) { a.clearUpdateRanges(); a.addUpdateRange(0, f.count[k] * 4); a.needsUpdate = true; } });
     for (const [m, n] of [[this.blob, shade], [this.beams, beam]] as const) { m.count = n; m.visible = n > 0; m.instanceMatrix.needsUpdate = true; m.geometry.attributes.tone.needsUpdate = true; }

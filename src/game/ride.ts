@@ -4,19 +4,25 @@ import type { Grid } from '../core/walk';
 import { bridgeDeck } from '../world/lake';
 import type { People } from '../world/people';
 import type { Traffic, Vehicle } from '../world/traffic';
-import { CARS } from '../world/vehicles';
+import { carSpec, isCar } from '../world/vehicles';
 
 /* Driving: a simple model of a car or an e-bike on the walking grid. It cannot leave the ground, run through a wall or hit anybody:
    in front of people it brakes by itself. */
-export type Pedals = { go: number; steer: number; stop: boolean; /** does not go faster than this by itself */ most?: number };
-const discs = (v: Vehicle, x = v.pos.x, z = v.pos.z, yaw = v.yaw): [number, number, number][] => { const car = v.kind < 3, r = car ? 0.98 : 0.3, o = car ? [-1.4, 0, 1.4] : [-0.45, 0.45]; return o.map(k => [x + Math.sin(yaw) * k, z + Math.cos(yaw) * k, r]); };
+export type Pedals = { go: number; steer: number; stop: boolean; /** does not go faster than this by itself */ most?: number; /** nitro boost active */ boost?: boolean };
+const discs = (v: Vehicle, x = v.pos.x, z = v.pos.z, yaw = v.yaw): [number, number, number][] => { const car = isCar(v.kind), r = car ? (v.kind === 6 ? 1.15 : 0.98) : 0.3, o = v.kind === 6 ? [-2.6, 0, 2.6] : car ? [-1.4, 0, 1.4] : [-0.45, 0.45]; return o.map(k => [x + Math.sin(yaw) * k, z + Math.cos(yaw) * k, r]); };
 export class Ride {
   v = 0; private wheel = 0; protected aside = 1; readonly car: boolean; readonly half: number; readonly wide: number; protected rim: [number, number][] = []; private held = 0; private tried = 0; private fails = 0; private from = [0, 0]; protected out: [number, number, number, number][] = []; yielding = false; bump = 0;
+  /** nitro tank 0..1 and whether actively boosting */ nitro = 1; boosting = false;
+  /** airborne and drift telemetry for stunts */ airborne = false; airTime = 0; airPeak = 0; driftDist = 0;
   constructor(readonly body: Vehicle, protected grid: Grid, protected levels: Levels, protected people: People, protected traffic: Traffic) {
-    this.car = body.kind < 3; const c = CARS[Math.min(body.kind, 2)]; this.half = this.car ? c.L / 2 : 0.88; this.wide = this.car ? c.W / 2 : 0.3;
+    this.car = isCar(body.kind); const c = carSpec(body.kind); this.half = this.car ? c.L / 2 : 0.88; this.wide = this.car ? c.W / 2 : 0.3;
     const w = this.wide + 0.02, h = this.half, n = this.car ? 6 : 3; for (let i = 0; i <= n; i++) for (const s of [-1, 1]) this.rim.push([s * w * (i === 0 || i === n ? 0.8 : 1), -h + 2 * h * i / n]); this.rim.push([0, h], [0, -h]);
   }
-  get top() { return this.car ? 23 : 9.8; }
+  get top() { return this.body.kind === 5 ? 33 : this.body.kind === 6 ? 19 : this.car ? 23 : 9.8; }
+  get gear(): string { const s = this.v; if (s < -0.3) return 'R'; if (Math.abs(s) < 0.25) return 'N'; if (!this.car) return 'D'; const km = s * 3.6; return String(km < 22 ? 1 : km < 44 ? 2 : km < 68 ? 3 : km < 94 ? 4 : km < 120 ? 5 : 6); }
+  get rpm(): number { const s = Math.abs(this.v) * 3.6; if (s < 1) return 0.14; const cuts = this.car ? [0, 22, 44, 68, 94, 120, 165] : [0, 48]; let i = 0; while (i < cuts.length - 2 && s > cuts[i + 1]) i++; return THREE.MathUtils.clamp(0.2 + (s - cuts[i]) / Math.max(10, cuts[i + 1] - cuts[i]) * 0.78 + (this.boosting ? 0.12 : 0), 0.15, 1); }
+  repair() { this.body.hurt = undefined; }
+  launch(_vy: number, _vf = 0) {}
   private solid(x: number, z: number) { if (!this.grid.blocked(x, z)) return this.levels.open(x, 0, z) !== 'out'; return this.car || bridgeDeck(x, z) === null; }
   fits(x: number, z: number, yaw: number) { const s = Math.sin(yaw), c = Math.cos(yaw); for (const [a, b] of this.rim) if (this.solid(x + a * c + b * s, z - a * s + b * c)) return false; return true; }
 
@@ -29,7 +35,10 @@ export class Ride {
   halt() { this.v = 0; }
 
   update(dt: number, p: Pedals) {
-    const b = this.body, top = Math.min(this.top, p.most ?? 99), pull = this.car ? 5.2 : 3.6; let v = this.v; this.bump = 0;
+    this.boosting = !!p.boost && this.nitro > 0.04 && p.go > 0 && !p.stop && !this.yielding;
+    if (this.boosting) this.nitro = Math.max(0, this.nitro - dt * 0.34);
+    else this.nitro = Math.min(1, this.nitro + dt * (Math.abs(this.v) > 2 ? 0.10 : 0.05));
+    const b = this.body, top = Math.min(this.top * (this.boosting ? 1.32 : 1), p.most ?? 99), pull = (this.body.kind === 5 ? 8.2 : this.body.kind === 6 ? 4.2 : this.car ? 5.2 : 3.6) * (this.boosting ? 1.55 : 1); let v = this.v; this.bump = 0;
     if (p.stop) v -= Math.sign(v) * Math.min(Math.abs(v), 11 * dt);
     else if (p.go > 0) v += (v < 0 ? 9 : Math.max(-4, pull * (1 - (v / top) ** 2))) * p.go * dt;
     else if (p.go < 0) v += (v > 0.2 ? -9.5 : v > -(this.car ? 5 : 1.6) ? -3 : 0) * -p.go * dt;
