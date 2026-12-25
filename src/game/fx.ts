@@ -142,6 +142,10 @@ export class Noises {
     this.note(440, 0, 0.08, 0.12, 'square'); this.note(587, 0.07, 0.08, 0.12, 'square');
     this.note(880, 0.16, 0.24, 0.13, 'triangle'); this.note(1175, 0.24, 0.32, 0.14, 'triangle');
   }
+  /** somebody is close behind: a soft double thump, higher the closer he is */
+  heart(k: number) { this.note(58 + 14 * k, 0, 0.12, 0.2 + 0.2 * k, 'sine'); this.note(50 + 12 * k, 0.17, 0.14, 0.14 + 0.16 * k, 'sine'); }
+  /** crumpled paper thrown a few metres */
+  paper() { for (let i = 0; i < 5; i++) this.note(1700 + Math.random() * 2600, i * 0.03, 0.035, 0.03, 'square'); }
   /** patrol alert whistle (gentle two-tone) */
   whistle() { this.note(2150, 0, 0.14, 0.08, 'sine'); this.note(2480, 0.16, 0.18, 0.08, 'sine'); }
   /** escalating combo chime (mult 1..5) */

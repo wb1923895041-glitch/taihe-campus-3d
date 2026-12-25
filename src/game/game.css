@@ -196,3 +196,15 @@ body.slowmo #app canvas { filter: saturate(.76) contrast(1.08) brightness(.98); 
 .ph-ach small { display: block; font-size: 10px; opacity: .8; line-height: 1.3; }
 
 
+
+/* the chase: what the guards are doing, how nearly they have him, what helps him; the question a guard asks */
+#g-chase { display: flex; flex-wrap: wrap; gap: 5px 8px; justify-content: flex-end; align-items: center; margin-top: 6px; font-size: 15px; } #g-chase.empty, #g-extra.empty { display: none; }
+#g-chase b { font-weight: 700; } #g-chase span { padding: 1px 9px; border-radius: 6px; background: rgba(12, 16, 26, .72); font-size: 13px; }
+#g-chase i { flex: 0 0 150px; height: 8px; border-radius: 4px; background: rgba(12, 16, 26, .72); overflow: hidden; } #g-chase u { display: block; height: 100%; background: var(--go); transition: width .15s linear; } #g-chase i.hot u { background: #ff5b4a; }
+#g-extra { margin-top: 6px; font-size: 14px; } #g-extra s { text-decoration: none; padding: 2px 10px; border-radius: 6px; background: rgba(12, 16, 26, .72); } #g-extra s.lost { opacity: .6; }
+#g-ask small { font-size: .82em; font-weight: 400; }
+#g-held { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(8, 12, 22, .5); pointer-events: auto; }
+#g-held section { width: min(520px, calc(100vw - 32px)); box-sizing: border-box; padding: 24px 28px 22px; background: var(--plate); border: 2px solid var(--rim); border-radius: 14px; display: grid; gap: 11px; }
+#g-held h2 { margin: 0; font-size: 24px; color: var(--go); } #g-held p { font-size: 18px; line-height: 1.6; margin: 0 0 4px; } #g-held small { font-size: 14px; }
+#g-held button { font: inherit; font-size: 17px; text-align: left; color: #fff; padding: 11px 16px; border-radius: 8px; border: 1px solid rgba(255, 255, 255, .45); background: rgba(255, 255, 255, .1); cursor: pointer; } #g-held button:hover { background: rgba(255, 255, 255, .22); }
+#g-held button kbd { font: inherit; font-weight: 700; color: var(--go); margin-right: 8px; } #g-held button.right { background: #1f7a45; border-color: #8be08b; } #g-held button.wrong { background: #8f2a22; border-color: #ff9d8f; }
