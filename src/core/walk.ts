@@ -9,6 +9,13 @@ import { Levels } from './levels';
  * Bit 1: blocked; bit 2: by something higher than TALL, which also stands in the way of somebody on a flight of steps.
  */
 const TALL = 1.02, _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3();
+/** How high each corner of a shape stands in the world, straight from the numbers: most triangles are far above or below what matters, and to know
+    that one need not work out the rest of them. Null where the numbers cannot be read plainly. Reckoned like Vector3.applyMatrix4, to the last bit. */
+export function heights(p: THREE.BufferAttribute | THREE.InterleavedBufferAttribute, m: THREE.Matrix4): ((i: number) => number) | null {
+  const e = m.elements, q = p.array; if ((p as THREE.InterleavedBufferAttribute).isInterleavedBufferAttribute || p.normalized || p.itemSize !== 3 || e[3] || e[7] || e[11] || e[15] !== 1) return null;
+  const [kx, ky, kz, k] = [e[1], e[5], e[9], e[13]]; return i => kx * q[i *= 3] + ky * q[i + 1] + kz * q[i + 2] + k;
+}
+
 export class Grid {
   data: Uint8Array; w: number; h: number; /** cells blocked by nothing but things that can be knocked over */ private loose = new Set<number>();
   constructor(public x0: number, public z0: number, x1: number, z1: number, public cell: number) {
@@ -101,9 +108,11 @@ export class Grid {
         const bb = g.boundingBox!.clone().applyMatrix4(mtx);
         if (bb.max.x < bx0 || bb.min.x > bx1 || bb.max.z < bz0 || bb.min.z > bz1) continue;
         if (!full && (bb.max.y < yMin || bb.min.y > yMax)) continue;
+        const high = full ? null : heights(p, mtx);
         for (let t = 0; t < n; t += 3) {
           if (loose) { while (next < loose.length && loose[next][1] <= t) next++; if (next < loose.length && t >= loose[next][0]) { t = loose[next][1] - 3; continue; } }
           const ia = index ? index.getX(t) : t, ib = index ? index.getX(t + 1) : t + 1, ic = index ? index.getX(t + 2) : t + 2;
+          if (high) { const ha = high(ia), hb = high(ib), hc = high(ic); if ((ha < yMin && hb < yMin && hc < yMin) || (ha > yMax && hb > yMax && hc > yMax)) continue; }
           a.fromBufferAttribute(p, ia).applyMatrix4(mtx); b.fromBufferAttribute(p, ib).applyMatrix4(mtx); c.fromBufferAttribute(p, ic).applyMatrix4(mtx);
           if (full) { this.triangle(a, b, c); continue; }
           this.solid(a, b, c, yMin, yMax);
@@ -143,7 +152,7 @@ export class Walker {
   eye = 1.62; radius = 0.24; tight = 0.2; floorY = 0; // tight: how far the body gives way in a doorway
   private keys = new Set<string>();
   private dragging = false;
-  private bob = 0; private steady = steadyView(); side = 1; private y = 0; // the eye follows the floor a little late: `y` is the smoothed floor height
+  private vx = 0; private vz = 0; private bob = 0; private steady = steadyView(); side = 1; private y = 0; // the eye follows the floor a little late: `y` is the smoothed floor height
   private touch = new Map<number, { x: number; y: number; dx: number; dy: number; walk: boolean }>();
   onLockChange: (locked: boolean) => void = () => {};
 
@@ -172,7 +181,7 @@ export class Walker {
 
   /** Starts at a point on the floor at height floorY; a plain grid stands for one flat floor. */
   start(x: number, z: number, lookX: number, lookZ: number, where: Levels | Grid | null, floorY = 0) {
-    this.levels = where instanceof Grid ? new Levels(where, []) : where; this.active = true; this.steady = steadyView(); this.keys.clear(); this.touch.clear();
+    this.levels = where instanceof Grid ? new Levels(where, []) : where; this.active = true; this.steady = steadyView(); this.keys.clear(); this.touch.clear(); this.vx = this.vz = 0;
     this.teleport(new THREE.Vector3(x, floorY, z), new THREE.Vector3(lookX, floorY + this.eye, lookZ)); this.pitch = -0.04; this.apply();
   }
   stop() {
@@ -212,13 +221,15 @@ export class Walker {
     if (k.has('ArrowLeft')) this.yaw += dt * 1.6;
     if (k.has('ArrowRight')) this.yaw -= dt * 1.6;
     let gain = 1; for (const t of this.touch.values()) if (t.walk) { const l = Math.hypot(t.dx, t.dy); if (l > 8) { f -= t.dy / l; s += t.dx / l; gain = Math.min(1, l / 50); hurry ||= l > 110; } }
-    const speed = (hurry ? 4.2 : 1.7) * gain;
-    if (f || s) {
-      const l = Math.hypot(f, s); f /= l; s /= l;
-      const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw), way = speed * Math.min(dt, 0.25), n = Math.max(1, Math.ceil(way / 0.08)), dx = (fx * f - fz * s) * way / n, dz = (fz * f + fx * s) * way / n, x0 = this.pos.x, z0 = this.pos.z;
+    const speed = (hurry ? 4.2 : 1.7) * gain, l = Math.hypot(f, s) || 1, fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw), go = f || s ? speed / l : 0;
+    // gets going and stops within about a sixth of a second instead of from one picture to the next
+    { const dx = (fx * f - fz * s) * go - this.vx, dz = (fz * f + fx * s) * go - this.vz, d = Math.hypot(dx, dz), most = (hurry ? 22 : 11) * dt, k = d > most ? most / d : 1; this.vx += dx * k; this.vz += dz * k; }
+    const v = Math.hypot(this.vx, this.vz);
+    if (v > 0.02) {
+      const way = v * Math.min(dt, 0.25), n = Math.max(1, Math.ceil(way / 0.08)), dx = this.vx / v * way / n, dz = this.vz / v * way / n, x0 = this.pos.x, z0 = this.pos.z;
       for (let i = 0; i < n; i++) if (!this.step(dx, dz)) break;
-      this.bob += dt * 4.2 * speed * Math.min(1, Math.hypot(this.pos.x - x0, this.pos.z - z0) / (way || 1));
-    } else this.bob *= 0.9;
+      this.bob += dt * 4.2 * v * Math.min(1, Math.hypot(this.pos.x - x0, this.pos.z - z0) / (way || 1));
+    } else { this.vx = this.vz = 0; this.bob *= 0.9; }
     this.y += (this.floorY - this.y) * (1 - Math.exp(-dt * 14)); if (Math.abs(this.y - this.floorY) > 0.6) this.y = this.floorY + Math.sign(this.y - this.floorY) * 0.6;
     this.pos.y = this.y + this.eye;
     this.apply();
