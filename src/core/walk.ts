@@ -229,7 +229,7 @@ export type Stander = { pos: THREE.Vector3; floorY: number; side: number };
 export function stepOn(L: Levels, who: Stander, dx: number, dz: number, radii: number[]): boolean {
   for (const r of radii) for (let i = 0; i < SLIDE.length; i++) for (const s of i ? [who.side, -who.side] : [1]) {
     const a = SLIDE[i] * s, c = Math.cos(a), n = Math.sin(a), k = i ? c : 1, x = who.pos.x + (dx * c - dz * n) * k, z = who.pos.z + (dx * n + dz * c) * k;
-    if (!L.free(x, who.floorY, z, r)) continue;
+    if (!L.free(x, who.floorY, z, r)) continue; if (L.shut && L.where(x, who.floorY + 0.1, z) && !L.where(who.pos.x, who.floorY + 0.1, who.pos.z)) { L.knocked = true; continue; }
     who.pos.x = x; who.pos.z = z; who.floorY = L.ground(x, z, who.floorY); if (i) who.side = s; return true;
   }
   return false;

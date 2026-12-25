@@ -34,7 +34,7 @@
 - 转头时教室家具会换一批，阴影图却留着：由 `kit.ts` 的 `cull()` 判断，视野里有房间不在阴影图里，或 16 米内的房间撤走了家具，才重画；重画时把周围暂时看不到的房间（`place()` 的 `more`，每类最多 24 间）也画进去。不要改成每次换房间都重画，那样转一圈要把整个校园画十几遍。
 - main.ts 的 warmRooms 在进入游戏的黑幕里先把各类房间画一遍，免得第一次看到教室时因编译着色器停顿。enter.ts 留着最近离开的 8 栋楼，回头不用重建。
 - 测画面时若屏蔽绘制，阴影会停留在旧的一次；要从开始前就真实绘制。
-- 加载：files.ts 的 ahead() 在搭建校园时依次提前下载后面要用的文件；下载过的存进浏览器 Cache（taihe-files），按 vite.config.ts 算出的内容指纹判断是否过期。
+- 加载：见文末“首次加载”。
 - public/interior.js 的几何先做差分和字节重排再压缩（scripts/pack-interior.mjs，interior.ts 的 unpackGlb 还原，逐位无损）。图片试过无损重排，省 1.6 MB 但每次解码慢约半秒，没有采用。
 - 改贴图生成（textures.ts、stone.ts、vehicles.ts 的 melted）时，要与旧版逐张比对数据，结果应完全相同。
 
@@ -140,11 +140,20 @@
 - 车身撞伤是 `traffic.ts` 的 `hurt`（前、后、左、右 0 到 1）；空格加转向是甩尾。
 - 检查：先跑 `check-plans.mjs`，再跑 `node scripts/physics/check.mjs`（约 6 秒，不开浏览器）：加速、刹车距离、停在人前、推车、碰倒电动车、满校园乱开不穿墙。
 
-
 ## 奶蛙（2026-12-25）
 
 - `src/world/naiwa.ts`：八只奶蛙在校园里走动，走近 5 米内会转过来大笑、憋笑或比划；游戏里第一次遇到会提示“n / 8”。位置是编的（`HOMES`），会自动避开行人的路、绿篱和灯柱。
 - 模型和动作是 lanlanyangyang 的“奶蛙 · 第九版”，CC BY-NC 4.0，**只能非商业使用**，署名在 `THIRD_PARTY.md` 和第一次遇到时的提示里，两处都不能删。
 - 奶蛙从“奶龙”衍生，权利方对非商业二创持开放态度，对商业使用会起诉。网站如果将来有收费、广告或宣传用途，必须先撤掉：`SHOW` 改成 `false`，删除 `public/naiwa.js`。
-- `public/naiwa.js` 由 `node scripts/naiwa/build.mjs 奶蛙.glb` 生成，在教室之后才下载，不拖慢进入；下载失败时只是没有奶蛙。三档网格：5 米内用原模型全部面数，16 米内 4 万面，再远 6 千面。
+- `public/naiwa.js` 由 `node scripts/naiwa/build.mjs 奶蛙.glb` 生成，在教室和实景图之后才下载，不拖慢进入，玩家可能已经在走动；下载失败时只是没有奶蛙。三档网格：5 米内用原模型全部面数，16 米内 4 万面，再远 6 千面。
 - 每只在 `people.list` 里占一个 `unseen` 的位置，所以车会停、路人和玩家会绕开；`people.ts` 不画它。换人物模型时保留这个判断。
+
+## 首次加载（2026-12-25）
+
+- 顺序写在 `main.ts` 的 `ahead(...)`：树木贴图、环境光照、第一眼那张实景图、人物、物理引擎，然后是教室和其余实景图。树木到了就显示画面；光照、人物、物理引擎到了就能点“开始游戏”，物理引擎最多等 10 秒，不到就用简单的开车方式（`engineWithin`）；教室最后到。
+- 下载在后台线程里进行（`files.ts` 的 `fetcher`，用 `toString()` 送进 Worker，所以它**不能引用外面的变量**）。以前搭建校园时页面忙，网络会空等。同时下两个文件；教室下载期间，另一条线下实景图，离人近的先下，到了再淡入。
+- 每个文件断线后最多重试 20 次。存在浏览器里的旧版本和已经不用的文件会清掉，按 `vite.config.ts` 算出的内容指纹判断。
+- 教室没到之前楼门是关着的（`Levels.shut`），走到门口会提示进度；要进教室又限时的任务会先拒绝。教室到了 `loadRooms` 会重新开门，并把任务目标对到真实家具上。
+- `public/` 里的数据由 `scripts/pack_fast.py` 无损重编码：光照、教室光照（`volumes.ts` 还原）、人物动作、JPEG。**重算 `light.js`、`room.js`、`people.js`、`photos.js` 或 `roompics.js` 之后要再跑一次**（`pip install numpy pillow mozjpeg-lossless-optimization`），否则页面读不了新文件；重复运行没有坏处。
+- EZ-Tree 自带的树叶树皮图从程序里拆成 `trees.js`、`trees_2.js`（`vite.config.ts` 的 `treePictures`）；升级 ez-tree 后要再跑 `pack_fast.py`。
+- `public/interior.js` 的几何先做差分和字节重排再压缩（`scripts/pack-interior.mjs`，`interior.ts` 的 `unpackGlb` 还原，逐位无损）。

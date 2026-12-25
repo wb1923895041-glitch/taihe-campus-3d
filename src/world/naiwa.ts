@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { file } from '../core/files';
+import { later } from '../core/files';
 import { LIVE_LIGHT, type LivePass } from '../core/live';
 import type { People, Someone } from './people';
 import { wx, wz } from './layout';
@@ -25,7 +25,7 @@ export class Naiwa {
 
   private people!: People;
   async load(live: LivePass, people: People, room: { free: (x: number, z: number, r: number) => boolean; ways: THREE.Vector3[] }) {
-    await file('naiwa'); this.people = people; const w = window as any, D = w.__NAIWA as Raw; delete w.__NAIWA; this.free = room.free; this.ways = room.ways;
+    await later('naiwa'); this.people = people; const w = window as any, D = w.__NAIWA as Raw; delete w.__NAIWA; this.free = room.free; this.ways = room.ways;
     const geo = new THREE.BufferGeometry(), N = D.nv, spread = (s: string, k: number) => Float32Array.from(new Int16Array(bytes(s)), v => v / 32767 * k);
     geo.setAttribute('position', new THREE.BufferAttribute(spread(D.p, D.top), 3)); geo.setAttribute('normal', new THREE.BufferAttribute(new Int8Array(bytes(D.n)), 3, true)); geo.setAttribute('paint', new THREE.BufferAttribute(new Uint8Array(bytes(D.c)), 4, true)); geo.setAttribute('skinIndex', new THREE.BufferAttribute(new Uint8Array(bytes(D.j)), 4)); geo.setAttribute('skinWeight', new THREE.BufferAttribute(new Uint8Array(bytes(D.w)), 4, true));
     const index = new Uint16Array(bytes(D.i)); geo.setIndex(new THREE.BufferAttribute(index, 1)); geo.morphTargetsRelative = true; const mp: THREE.BufferAttribute[] = [], mn: THREE.BufferAttribute[] = [];

@@ -1,7 +1,6 @@
 import * as THREE from 'three';
-import { HULLS, SIDES, cores, openHulls, type Hull } from './hulls';
-import { annexes } from './annex';
-import { makePlan, type Cell, type Gap, type Plan } from './plan';
+import { SIDES, cores, openHulls, type Hull } from './hulls';
+import { type Cell, type Gap, type Plan } from './plan';
 import { Shell, isWay, type Surf } from './shell';
 import { boardSheet, boardUV } from './boards';
 import { cardSheet, cardUV } from './suitelook';
@@ -36,7 +35,7 @@ export class Enter {
   rooms: Cell[] = []; here: { plan: Plan; cell: Cell | null } | null = null; changed = true; /** the rooms to be furnished are others, the walls are the same */ refit = false;
   onRooms: ((rooms: Cell[]) => void) | null = null;
   private key = '';
-  constructor(private kit: Kit) { this.plans = HULLS.map(h => makePlan(h)); annexes(this.plans); this.group.name = 'rooms'; this.group.add(kit.group); }
+  constructor(private kit: Kit, plans: Plan[]) { this.plans = plans; this.group.name = 'rooms'; this.group.add(kit.group); }
 
   static far(plan: Plan, p: THREE.Vector3) { _p.copy(p).applyMatrix4(plan.inv); return Math.hypot(Math.max(0, Math.abs(_p.x) - plan.hx), Math.max(0, Math.abs(_p.z) - plan.hz)); }
   /** in the passage through the 教学楼, lit like a room though no cell of a plan */
