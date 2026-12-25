@@ -1,7 +1,7 @@
 /* the mark in the middle when a gadget is held: a thin ring that fills while the cannon is charged and while the next shot is made ready */
 #g-dot::after { content: ''; position: absolute; left: 50%; top: 50%; width: 38px; height: 38px; margin: -19px; border-radius: 50%; opacity: var(--show, 0); background: conic-gradient(var(--ink, #fff) calc(var(--k, 0) * 1turn), rgba(255, 255, 255, .16) 0); -webkit-mask: radial-gradient(circle, transparent 15px, #000 16px); mask: radial-gradient(circle, transparent 15px, #000 16px); }
 #g-hint { position: absolute; left: 50%; top: calc(50% + 34px); transform: translateX(-50%); font-size: 12.5px; color: rgba(255, 255, 255, .9); text-shadow: 0 1px 4px rgba(0, 0, 0, .8); white-space: nowrap; transition: opacity .5s; opacity: 0; } #g-hint.on { opacity: 1; }
-#g-fair { position: absolute; left: 50%; top: 74px; transform: translateX(-50%); display: flex; align-items: baseline; gap: 16px; padding: 8px 18px; border-radius: 12px; background: rgba(12, 18, 30, .78); color: #fff; font-size: 15px; } #g-fair[hidden] { display: none; }
+#g-fair { position: absolute; left: 50%; top: 104px; transform: translateX(-50%); display: flex; align-items: baseline; gap: 16px; padding: 8px 18px; border-radius: 12px; background: rgba(12, 18, 30, .78); color: #fff; font-size: 15px; } #g-fair[hidden] { display: none; }
 #g-fair span { font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; } #g-fair i { font-style: normal; color: #7fe3ff; letter-spacing: 2px; }
 
 /* photo mode */
