@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { Batch, mat4 } from '../core/batch';
 import { pavers, patch, laidSlabs, weatherFloor } from './teachmats';
 import { castYard, townYard, castLane } from './aging';
@@ -80,9 +81,10 @@ export function buildSite(root: THREE.Group, season: () => string) {
   // city ground
   const cg = patch(std({ map: T.concrete().map, color: 0x9c968a, roughness: 0.95 }), 'towncast', townYard); // lanes and yards between the houses: the same cast concrete, not a picture
   (cg.map as THREE.Texture) = (cg.map as THREE.Texture).clone(); (cg.map as THREE.Texture).repeat.set(1, 1); (cg.map as THREE.Texture).needsUpdate = true;
-  const gs = new THREE.Shape(); gs.moveTo(-3000, -3000); gs.lineTo(3000, -3000); gs.lineTo(3000, 3000); gs.lineTo(-3000, 3000); gs.closePath();
-  gs.holes.push(lakeHole());
-  const gg = new THREE.ShapeGeometry(gs, 4).rotateX(-Math.PI / 2);
+  // four frames, one inside the other: triangles 3 km long, all ending at the lake, are placed so roughly that the ground now and then came through the paving 11 cm above it
+  const frame = (x: number, z: number, h: number) => [[x - h, -z - h], [x + h, -z - h], [x + h, -z + h], [x - h, -z + h]].map(([a, c]) => new THREE.Vector2(a, c));
+  const frames = [frame(0, 0, 3000), frame(0, 0, 700), frame(0, 0, 220), frame(-76, -6, 64)];
+  const gg = mergeGeometries(frames.map((f, i) => { const q = new THREE.Shape(f); q.holes.push(i + 1 < frames.length ? new THREE.Path(frames[i + 1]) : lakeHole()); return new THREE.ShapeGeometry(q, 4).rotateX(-Math.PI / 2); }));
   { const p = gg.attributes.position, u = gg.attributes.uv; for (let i = 0; i < p.count; i++) u.setXY(i, p.getX(i) / 4, p.getZ(i) / 4); }
   const cityGround = new THREE.Mesh(gg, cg);
   cityGround.position.y = -0.08; cityGround.receiveShadow = true; root.add(cityGround);
