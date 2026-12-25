@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { byPlace, byRange } from './ranges';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 /**
@@ -76,12 +77,13 @@ export class Batch {
     const group = new THREE.Group(); group.name = name;
     for (const [mat, e] of this.map) {
       if (!e.geos.length) continue;
+      const parts = (mat as THREE.Material).transparent ? [] : byPlace(e.geos, 40); // see-through parts keep their order: it decides how they cover one another
       const merged = mergeGeometries(e.geos, false);
       if (!merged) continue;
       merged.computeBoundingSphere();
       const mesh = new THREE.Mesh(merged, mat);
       mesh.castShadow = e.cast; mesh.receiveShadow = e.receive;
-      mesh.matrixAutoUpdate = false;
+      mesh.matrixAutoUpdate = false; if (merged.attributes.position.count > 1500) byRange(mesh, parts);
       group.add(mesh);
       e.geos.forEach(g => g.dispose());
     }

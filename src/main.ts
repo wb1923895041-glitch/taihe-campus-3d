@@ -67,7 +67,7 @@ const bakeWide = () => { wideDue = 0; R.photo.bakeShadows(R.renderer, scene, ent
 
 // architectural floodlights that come on after sunset (survey x, y, height, reach, strength, colour)
 const accents = ([[409, 256, 5, 34, 420, 0xffc98a], [26, 337, 6, 40, 460, 0xffe2b8], [206, 303, 5, 30, 320, 0xffe0b0], [131, 311, 5, 34, 300, 0xffc27a], [299, 266, 5, 30, 300, 0xffc27a], [300, 298, 7, 44, 520, 0xffe6c4]] as number[][]).map(([sx, sy, h, d, k, c]) => {
-  const l = new THREE.PointLight(c, 0, d, 1.8); l.position.set(sx - OX, h, sy - OY); l.userData.k = k; scene.add(l); return l;
+  const l = new THREE.PointLight(c, 0, d, 1.8); l.position.set(sx - OX, h, sy - OY); l.userData.k = k; l.visible = false; scene.add(l); return l;
 });
 
 const controls = new OrbitControls(camera, R.renderer.domElement);
@@ -195,7 +195,7 @@ const steps: [string, () => void][] = [
   ['正在种植垂柳、香樟与银杏…', () => {
     const O = { ox: OX, oy: OY };
     const plan = [...campusTreePlacements(footprints(), shorePoints(6.5, 2.6), O), ...cityTreePlacements(O), { sp: 'osmanthus' as const, x: 87 - OX, z: 325 - OY, s: 1.3 }, ...SHRUBS.map(([x, y, s]) => ({ sp: 'osmanthus' as const, x: x - OX, z: y - OY, s }))];
-    site.pits(plan); trees = new Trees(plan); ghosts = new GhostTrees(plan); ghosts.group.visible = false; trees.update(camera, true, true);
+    site.pits(plan); trees = new Trees(plan); ghosts = new GhostTrees(plan); ghosts.group.visible = false; trees.update(camera, true, null, true); trees.mirror = (lake.mirror as any).getReflectionCamera(camera);
     world.add(trees.group, ghosts.group);
   }],
   ['正在勾勒县城天际线…', () => buildCity(world)],
@@ -277,6 +277,7 @@ function orbitClamp(cam: [number, number, number], target: [number, number, numb
 function lakeTint(on: boolean) { ((lake.mirror.material as THREE.ShaderMaterial).uniforms.color.value as THREE.Color).set(on ? 0x5e5c3a : 0x2f4a30); }
 function setPhotoLook(on: boolean) {
   if (!R.photo.ready) return;
+  world.traverse(o => { if (o.userData.sunlit ??= o.receiveShadow) o.receiveShadow = !on; }); // the base picture under the relighting has no sun to speak of (0.0001): looking up its shadow for every pixel changed nothing
   photoLook = on; env.overcast = on; lakeTint(on); R.photo.enabled = on;
   applySeason(season);
   env.setTime(env.hour); env.resetShadows();
@@ -483,10 +484,10 @@ function frame(now = 0) {
     for (let i = 0; i < pos.count; i++) { const x = b0[i * 3]; pos.setZ(i, Math.sin(x * 1.3 - t * 3.2) * 0.12 * x + Math.sin(x * 2.7 - t * 4.1) * 0.04 * x); }
     pos.needsUpdate = true; flagMesh.geometry.computeVertexNormals();
   }
-  for (const l of accents) l.intensity = photoLook ? 0 : l.userData.k * Math.pow(globalUniforms.uNight.value, 1.6);
+  for (const l of accents) l.visible = drawing && !photoLook, l.intensity = l.userData.k * Math.pow(globalUniforms.uNight.value, 1.6);
   setGlow(photoLook ? 0 : env.night * 0.9 + Math.max(0, globalUniforms.uNight.value - env.night) * 0.4);
   updateTags();
-  if (trees) trees.update(camera, !R.plain);
+  if (trees) trees.update(camera, !R.plain, drawing ? env.sun : null);
   if (drawing) near.update(camera.position, mode === 'walk');
   if (site) site.grass.update(camera.position), props?.hedge.update(camera.position);
   people.update(dt, t, camera);

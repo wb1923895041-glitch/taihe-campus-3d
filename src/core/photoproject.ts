@@ -153,11 +153,11 @@ export class PhotoPass extends Pass {
     shot.depthTexture!.dispose(); shot.dispose(); renderer.setRenderTarget(prev);
 
     this.project = raw(/* glsl */ `precision highp float; precision highp sampler2DArray; layout(location = 1) out highp vec4 fineness;
-      uniform sampler2D tDepth, tShore, tScene; uniform sampler2DArray photos, depths; uniform mat4 inv, vp[N]; uniform vec3 pos[N], fw[N], eye; uniform float fl[N], focal, winter; varying vec2 vUv;
+      uniform sampler2D tDepth, tShore, tScene; uniform sampler2DArray photos, depths; uniform mat4 inv, vp[N]; uniform vec3 pos[N], fw[N], eye; uniform float fl[N], focal, winter; uniform bool shown; varying vec2 vUv;
       vec3 world(vec2 u, float d){ vec4 p = inv * vec4(vec3(u, d) * 2.0 - 1.0, 1.0); return p.xyz / p.w; }
       void main(){
         vec4 own = texture2D(tScene, vUv); if (own.a > 0.8 && own.a < 0.93) { gl_FragColor = vec4(own.rgb, 0.0); fineness = vec4(0.0, 0.0, own.a, 1.0); return; } // a room: no picture shows it
-        float d = texture2D(tDepth, vUv).r; bool sky = d >= 0.9999999;
+        float d = texture2D(tDepth, vUv).r; bool sky = d >= 0.9999999; if (sky && !shown) { gl_FragColor = vec4(0.0); fineness = vec4(0.0, 0.0, own.a, 1.0); return; } // the relighting draws its own sky: searching all the pictures for it was for nothing
         vec3 w = world(vUv, min(d, 0.9999)), ray = normalize(w - eye); if (sky) w = eye + ray * 4000.0;
         // surface direction from neighbouring depths, taking the side that lies on the same surface
         vec2 px = 1.0 / vec2(textureSize(tDepth, 0));
@@ -193,7 +193,7 @@ export class PhotoPass extends Pass {
           sum += textureLod(photos, vec3(u, float(i)), max(0.0, log2(sharp) - 0.35)).rgb * wt; tot += wt; best = max(best, ok); res += max(home, min(sharp, 1.5) / 1.5) * wt;
         }
         gl_FragColor = tot > 0.0 ? vec4(sum / tot, smoothstep(0.0, 0.6, best)) : vec4(0.0); fineness = vec4(tot > 0.0 ? res / tot : 0.0, texture2D(tShore, (w.xz - vec2(-102.0, -47.0)) / vec2(52.0, 81.0)).r, texture2D(tScene, vUv).a, 1.0); // what kind of surface it is travels along: the relighting has no texture unit to spare
-      }`, { tScene: { value: this.source.rt.texture }, tDepth: { value: this.source.rt.depthTexture }, tShore: waterUniforms.tShore, photos: { value: this.photos.texture }, depths: { value: this.depths.texture }, inv: { value: new THREE.Matrix4() }, vp: { value: vp }, pos: { value: pos }, fw: { value: fw }, fl: { value: fl }, eye: { value: new THREE.Vector3() }, focal: { value: 1 }, winter: { value: 0 } }, { N: n });
+      }`, { tScene: { value: this.source.rt.texture }, tDepth: { value: this.source.rt.depthTexture }, tShore: waterUniforms.tShore, photos: { value: this.photos.texture }, depths: { value: this.depths.texture }, inv: { value: new THREE.Matrix4() }, vp: { value: vp }, pos: { value: pos }, fw: { value: fw }, fl: { value: fl }, eye: { value: new THREE.Vector3() }, focal: { value: 1 }, winter: { value: 0 }, shown: { value: false } }, { N: n });
     this.measure = raw(/* glsl */ `uniform sampler2D tDiffuse, tPaint, tDepth; varying vec2 vUv; ${BACK_GLSL} void main(){
         vec4 p = texture2D(tPaint, vUv); float a = texture2D(tDepth, vUv).r >= 0.9999999 ? 0.0 : p.a * p.a;
         vec3 c = clamp(recovered(texture2D(tDiffuse, vUv).rgb), 0.04, 0.96), q = clamp(p.rgb, 0.04, 0.96);
@@ -212,7 +212,7 @@ export class PhotoPass extends Pass {
       vec3 skyAt(vec3 r){
         float up = max(r.y, 0.0), s = max(dot(r, dir), 0.0);
         vec3 c = mix(horizon, zenith, 1.0 - exp(-up * 3.2)); c += sunC * (0.05 * pow(s, 6.0) + 0.16 * pow(s, 60.0) + 2.5 * smoothstep(0.99985, 0.99995, s));
-        vec2 q = r.xz / (up + 0.16) * 1.15 + time * 0.0016; float n = fbm(q + 0.6 * fbm(q * 1.7)), n2 = fbm(q + dir.xz * 0.12 + 0.6 * fbm(q * 1.7));
+        vec2 q = r.xz / (up + 0.16) * 1.15 + time * 0.0016; float bend = 0.6 * fbm(q * 1.7), n = fbm(q + bend), n2 = fbm(q + dir.xz * 0.12 + bend);
         float cover = smoothstep(mix(0.50, 0.18, winter), mix(0.78, 0.62, winter), n) * smoothstep(0.02, 0.2, up); vec3 cl = skyC * 0.95 + sunC * (0.34 + 0.9 * clamp((n - n2) * 2.2 + 0.12, 0.0, 0.55));
         return mix(c, cl, cover * 0.85);
       }
@@ -246,12 +246,14 @@ export class PhotoPass extends Pass {
       float shade(vec3 w, vec3 n, float leaf){
         float turn = ign(gl_FragCoord.xy) * 6.2831853, lit = 0.0, wlit = 0.0, folk = 0.0;
         vec4 a = nearM * vec4(w + dir * mix(0.06, 0.7, leaf) + n * mix(0.10, 0.0, leaf), 1.0), b = wideM * vec4(w + dir * mix(0.5, 1.2, leaf) + n * mix(0.35, 0.0, leaf), 1.0);
+        // of the two maps only the one that counts here is read: the sharp one around the view, the wide one beyond, both where they meet
+        vec2 e = abs(a.xy - 0.5), f = abs(b.xy - 0.5); float edge = max(e.x, e.y), sharp = nearOn * (1.0 - smoothstep(0.44, 0.49, edge)); bool useNear = sharp > 0.0, useWide = sharp < 1.0, useFolk = folkOn > 0.5 && nearOn > 0.5 && edge < 0.499;
         for (int i = 0; i < 10; i++) {
           float t = float(i) * 2.3999632 + turn; vec2 o = vec2(cos(t), sin(t)) * sqrt((float(i) + 0.5) / 10.0);
-          lit += textureLod(tNear, vec3(a.xy + o * 1.8 / nearSize, a.z), 0.0); if (folkOn > 0.5) folk += a.z - 0.00006 <= texture2D(tFolk, a.xy + o * 1.3 / ${FOLK}.0).r ? 0.0 : 0.1; wlit += b.z - 0.0002 <= texture2D(tWide, b.xy + o * 1.5 / ${WIDE}.0).r ? 1.0 : 0.0;
+          if (useNear) lit += textureLod(tNear, vec3(a.xy + o * 1.8 / nearSize, a.z), 0.0); if (useFolk) folk += a.z - 0.00006 <= texture2D(tFolk, a.xy + o * 1.3 / ${FOLK}.0).r ? 0.0 : 0.1; if (useWide) wlit += b.z - 0.0002 <= texture2D(tWide, b.xy + o * 1.5 / ${WIDE}.0).r ? 1.0 : 0.0;
         }
-        vec2 e = abs(a.xy - 0.5), f = abs(b.xy - 0.5); wlit = mix(wlit * 0.1, 0.8, smoothstep(0.46, 0.5, max(f.x, f.y)));
-        return mix(wlit, lit * 0.1, nearOn * (1.0 - smoothstep(0.44, 0.49, max(e.x, e.y)))) * (1.0 - folk * nearOn * step(max(e.x, e.y), 0.499));
+        wlit = mix(wlit * 0.1, 0.8, smoothstep(0.46, 0.5, max(f.x, f.y)));
+        return mix(wlit, lit * 0.1, sharp) * (1.0 - folk);
       }
       /* where a ray from w meets something the screen shows: xy the spot, z 1 on a hit. thick: how deep things are taken to be */
       vec3 meet(vec3 w, vec3 r, float len, float thick, int n, float grow){
@@ -373,7 +375,7 @@ export class PhotoPass extends Pass {
     const u = this.project.uniforms, c = this.camera;
     u.inv.value.multiplyMatrices(c.matrixWorld, c.projectionMatrixInverse); u.eye.value.setFromMatrixPosition(c.matrixWorld);
     u.winter.value = this.season === 'winter' ? 1 : 0; u.focal.value = this.paint.height / 2 / Math.tan(THREE.MathUtils.degToRad(c.fov / 2));
-    this.before(renderer);
+    u.shown.value = this.debug === 1; this.before(renderer);
     const run = (m: THREE.ShaderMaterial, t: THREE.WebGLRenderTarget | null) => { this.quad.material = m; renderer.setRenderTarget(t); this.quad.render(renderer); };
     run(this.project, this.paint); /* also with the photo look off: it hands on the rooms and what kind of surface each pixel is */
     this.measure.uniforms.tDiffuse.value = this.mix.uniforms.tDiffuse.value = readBuffer.texture;
