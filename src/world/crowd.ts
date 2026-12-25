@@ -10,7 +10,7 @@ let lot = 3; const who1 = (k: number) => { lot = (lot * 31 + 17) % 97; return k 
 
 export function populate(P: People, world: THREE.Object3D) {
   // height of the ground under a spot, looking down on paving, lawn and bridge only
-  const solid: THREE.Object3D[] = []; for (const n of ['site', 'lake', 'sports', 'campus', 'props', 'westgate', 'teaching', 'city-near']) { const o = world.getObjectByName(n); if (o) solid.push(o); } world.updateMatrixWorld(true);
+  const solid: THREE.Object3D[] = []; for (const n of ['site', 'lake', 'sports', 'campus', 'props', 'westgate', 'teaching', 'city-near']) world.traverse(o => { if (o.name === n && !(o as THREE.Mesh).isMesh) solid.push(o); }); /* the water is called 'lake' as well */ world.updateMatrixWorld(true);
   const ray = new THREE.Raycaster(), down = new THREE.Vector3(0, -1, 0);
   const cut = new Map<string, { a: Float32Array; box: THREE.Box3; mw: THREE.Matrix4 }[]>(); void cut;
   // the merged meshes are big: collect once every triangle that could be a floor, in a coarse table

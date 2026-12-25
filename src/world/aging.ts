@@ -82,7 +82,7 @@ export const oldFelt: Patch = (sh) => after(sh, `
 export const oldTile: Patch = (sh) => after(sh, `
     { float n = agF(vSnowP.xz * 0.6 + vSnowP.y), f = agF(vSnowP.xz * vec2(5.0, 2.6) + vSnowP.y * 3.0), h = snowHash(floor(vec2(vSnowP.x * 2.94, vSnowP.y * 2.4 + vSnowP.z * 2.4)));
       diffuseColor.rgb *= (0.74 + 0.46 * h) * (0.72 + 0.56 * n); float l = dot(diffuseColor.rgb, vec3(0.3, 0.55, 0.15)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(l) * vec3(1.06, 1.02, 0.98) + 0.012, 0.22 + 0.45 * smoothstep(0.45, 0.75, f));
-      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.045, 0.042, 0.038), 0.62 * smoothstep(0.50, 0.78, n * 0.55 + f * 0.45)); }`);
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.045, 0.042, 0.038), 0.42 * smoothstep(0.50, 0.78, n * 0.55 + f * 0.45)); }`);
 /** Old grey clay and brick: black where the rain stands, dusty in between. */
 export const sooty: Patch = (sh) => after(sh, `
     { float n = agF(vSnowP.xz * 0.9 + vSnowP.y * 1.3), f = agF(vec2(vSnowP.x + vSnowP.z, vSnowP.y) * vec2(6.0, 3.0)); diffuseColor.rgb *= (0.60 + 0.80 * n) * (0.76 + 0.5 * f); }`);
