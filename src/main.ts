@@ -472,7 +472,7 @@ function frame(now = 0) {
     env.followTarget(controls.target, span);
   } else env.followTarget(play?.on ? play.ahead(enter?.here?.cell ? 4 : 8) : walker.lookPoint(enter?.here?.cell ? 6 : 8), 90, enter?.here?.cell ? 6 : 18);
 
-  if (enter && !flight) { enter.update(camera); if (enter.changed || enter.refit) { if (PHONE) slim(enter.group); if (enter.changed || enter.here?.cell) env.redrawShadows(); enter.changed = enter.refit = false; R.settle.still = 0; } }
+  if (enter && !flight) { enter.update(camera); if (enter.changed || enter.refit) { if (PHONE) slim(enter.group); if (enter.changed) env.redrawShadows(); /* other furniture: kit.cull() sees to it */ enter.changed = enter.refit = false; R.settle.still = 0; } }
   if (props) {
     const wn = (props.water.material as THREE.MeshPhysicalMaterial).normalMap!;
     wn.offset.set(t * 0.02, t * 0.013);
@@ -493,11 +493,12 @@ function frame(now = 0) {
   traffic?.update(dt, camera, env.night, play?.on ? play.pos : mode === 'walk' ? camera.position : null, play?.ride ?? null);
   if (mode === 'walk') { const d = Math.hypot(camera.position.x - lastStep.x, camera.position.z - lastStep.z); if (d < 1) walked += d; lastStep.copy(camera.position); }
   sound.update(dt, camera, { fountain: spring, hour: env.hour, season, inside: indoors(), walked: play?.on ? play.walked : walked, floor: enter?.here?.cell ? 'tile' : 'stone' });
+  if (drawing) kit?.cull(camera); // before the reflections: they draw a shadow map that is due, and it needs the furniture of every room
   // reflections catch up once the light has settled
   if (drawing && probes && probeDue && performance.now() > probeDue) { probeDue = 0; probes.update(); }
   if (drawing && wideDue && photoLook && performance.now() > wideDue) bakeWide();
   if (timeAnim) R.settle.still = 0;
-  if (!drawing) return; const was = R.photo.room.inside; kit?.cull(camera); R.photo.look(indoors() || !!enter?.under(camera.position), dt); if (Math.abs(was - R.photo.room.inside) > 0.002) R.settle.still = 0;
+  if (!drawing) return; const was = R.photo.room.inside; R.photo.look(indoors() || !!enter?.under(camera.position), dt); if (Math.abs(was - R.photo.room.inside) > 0.002) R.settle.still = 0;
   if (enter) R.pace(performance.now() - drawnAt); drawnAt = performance.now();
   R.render(dt);
 }
