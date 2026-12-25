@@ -235,13 +235,13 @@ export function buildCity(root: THREE.Group) {
   root.add(nearG, farG);
   void M; void building; void tower; void hipRoof; void roofs;
   // the green between the houses that every aerial photograph of the town shows: trees in yards and wherever a lane widens. Own numbers, so the houses keep their places
-  const green: { sp: 'camphor'; x: number; z: number; s: number; far: number }[] = []; let k = 7331; const own = () => (k = (k * 48271) % 2147483647) / 2147483647;
+  const green: { sp: 'camphor'; x: number; z: number; s: number; yard: true }[] = []; let k = 7331; const own = () => (k = (k * 48271) % 2147483647) / 2147483647;
   for (let n = 0; n < 40000 && green.length < 420; n++) {
     const sx = -190 + own() * 830, sy = -170 + own() * 830, s = 0.42 + own() * 0.42, r = 0.9 + s; if (Math.hypot(sx - 215, sy - 330) > 430) continue;
     if (hit([sx - r, sy - r, sx + r, sy + r], 0) || green.some(t => Math.hypot(t.x - wx(sx), t.z - wz(sy)) < 4.5)) continue;
     // a yard has a wall of a house near it; open ground stays open
     if (!placed.some(p => sx > p[0] - 14 && sx < p[2] + 14 && sy > p[1] - 14 && sy < p[3] + 14)) continue;
-    green.push({ sp: 'camphor', x: wx(sx), z: wz(sy), s, far: 1.8 });
+    green.push({ sp: 'camphor', x: wx(sx), z: wz(sy), s, yard: true });
   }
   return green;
 }

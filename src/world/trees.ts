@@ -11,7 +11,7 @@ import { PALETTES, limb, buildTree, windUniform, type Placement, type Season, ty
 
 type Leafy = 'ash' | 'aspen' | 'oak' | 'pine' | 'willow' | 'palm';
 type Part = { pos: number[]; nor: number[]; uv: number[]; col: number[]; idx: number[] };
-type Grown = { wood: THREE.BufferGeometry[]; leaf: THREE.BufferGeometry[] }; // near, middle, far
+type Grown = { wood: THREE.BufferGeometry[]; leaf: THREE.BufferGeometry[]; /** far shape of the many trees in the town's yards: trunk and a third of the sprigs */ yard?: [wood: THREE.BufferGeometry, leaf: THREE.BufferGeometry] }; // near, middle, far
 
 /** preset, height in metres, spread relative to the preset, tweaks */
 type Recipe = { preset: string; H: [number, number]; wide: number; leaf: Leafy; bark: string; set?: (o: any) => void };
@@ -125,7 +125,7 @@ function grow(sp: Species, v: number): Grown {
   const bv: number[] = t.branches.verts, lv: number[] = t.leaves.verts;
   let top = 0, side = 0; for (let i = 0; i < lv.length; i += 3) { top = Math.max(top, lv[i + 1]); side = Math.max(side, Math.hypot(lv[i], lv[i + 2])); }
   const H = rr(...R.H), s = H / top, w = s * R.wide;
-  const wood = [cut.length - 1, Math.min(2, cut.length - 1), Math.min(1, cut.length - 1)].map((lvl, k) => {
+  const wood = [cut.length - 1, Math.min(2, cut.length - 1), Math.min(1, cut.length - 1), 0].map((lvl, k) => {
     const p = empty(), low = ({ camphor: 2.4, plane: 2.4, ginkgo: 2.4, cedar: 2.1, metasequoia: 2 } as any)[sp] ?? -1, end = k === 2 && cut.length === 2 ? cut[0] : cut[lvl]; let m = 0; for (let i = 0; i < end; i++) m = Math.max(m, t.branches.indices[i] + 1);
     for (let i = 0; i < m; i++) p.pos.push(bv[i * 3] * w, bv[i * 3 + 1] * s - 0.15, bv[i * 3 + 2] * w);
     p.nor = t.branches.normals.slice(0, m * 3); p.uv = t.branches.uvs.slice(0, m * 2); p.idx = t.branches.indices.slice(0, end);
@@ -146,7 +146,7 @@ function grow(sp: Species, v: number): Grown {
   const c = new THREE.Vector3(0, (lo + H) / 2, 0), r = new THREE.Vector3(side * w * 0.9, (H - lo) / 2, side * w * 0.9);
   if (!barks[R.bark]) { t.options.bark.type = R.bark; t.options.bark.textureScale = { x: 1, y: R.bark === 'birch' ? 1 : 2 }; t.generate(); const m = t.branchesMesh.material; barks[R.bark] = { map: m.map, normalMap: m.normalMap, roughnessMap: m.roughnessMap }; }
   if (!maps[R.leaf]) { t.options.leaves.type = R.leaf; t.generate(); maps[R.leaf] = { map: { value: t.leavesMesh.material.map }, lum: { value: 0.15 } }; }
-  return { wood, leaf: THIN.map(k => leaves(cards, c, r, k)) };
+  return { wood: wood.slice(0, 3), leaf: THIN.map(k => leaves(cards, c, r, k)), yard: [wood[3], leaves(cards, c, r, [24, 3.7])] };
 }
 
 /** Old weeping willows as they stand round the lake in the photographs: some fourteen metres high, a broad dome from which long curtains
@@ -197,7 +197,7 @@ export const leafSnow = { value: 0 };
 export class Trees {
   group = new THREE.Group();
   /** the shapes the pictures were drawn from: only for telling which part of a picture a tree covers */
-  private sets: { sp: Species; at: THREE.Vector3[]; m: THREE.Matrix4[]; tint: THREE.Color[]; size: number[]; far: number[]; wood: THREE.InstancedMesh[]; leaf: THREE.InstancedMesh[]; lvl: Int8Array; /** middle and reach of the shape, and who stands where in the buffers */ mid: number; r: number; order: number[][] }[] = [];
+  private sets: { sp: Species; at: THREE.Vector3[]; m: THREE.Matrix4[]; tint: THREE.Color[]; size: number[]; wood: THREE.InstancedMesh[]; leaf: THREE.InstancedMesh[]; lvl: Int8Array; /** middle and reach of the shape, and who stands where in the buffers */ mid: number; r: number; order: number[][] }[] = [];
   private mats = new Map<string, THREE.MeshStandardMaterial>();
   private last = new THREE.Vector3(1e9, 0, 0); private lastK = 0;
   /** how many of each mesh, counted from the front, the view (0) and the shadow map (1) need; `count` itself always says how many stand there */
@@ -208,11 +208,12 @@ export class Trees {
 
   constructor(placements: Placement[]) {
     this.group.name = 'trees'; const by = new Map<string, Placement[]>();
-    for (const p of placements) { const k = p.sp + ':' + Math.floor(Math.abs(Math.sin(p.x * 12.9 + p.z * 78.2)) * 3); (by.get(k) ?? by.set(k, []).get(k)!).push(p); }
+    for (const p of placements) { const k = p.sp + ':' + Math.floor(Math.abs(Math.sin(p.x * 12.9 + p.z * 78.2)) * 3) + (p.yard ? ':yard' : ''); (by.get(k) ?? by.set(k, []).get(k)!).push(p); }
     maps.willow = { map: { value: null }, lum: { value: 0.2 } }; maps.palm = { map: { value: T.frond().map }, lum: { value: 0.12 } };
-    const q = new THREE.Quaternion(), sc = new THREE.Vector3(), woods = new Map<string, THREE.Material>();
+    const q = new THREE.Quaternion(), sc = new THREE.Vector3(), woods = new Map<string, THREE.Material>(), grown = new Map<string, Grown>();
     for (const [key, list] of by) {
-      const [sp, vs] = key.split(':') as [Species, string], v = +vs + 1, g = sp === 'willow' ? willow(v) : RECIPES[sp] ? grow(sp, v) : kept(sp, v);
+      const [sp, vs, yard] = key.split(':') as [Species, string, string?], v = +vs + 1; let g = grown.get(sp + v); if (!g) grown.set(sp + v, g = sp === 'willow' ? willow(v) : RECIPES[sp] ? grow(sp, v) : kept(sp, v));
+      if (yard && g.yard) g = { wood: [g.wood[0], g.wood[1], g.yard[0]], leaf: [g.leaf[0], g.leaf[1], g.yard[1]] };
       const bk = sp === 'willow' ? 'willow' : sp === 'palm' ? 'palm' : RECIPES[sp]?.bark ?? 'pine';
       if (!woods.has(bk)) {
         let set = barks[bk];
@@ -222,7 +223,7 @@ export class Trees {
       }
       const make = (geos: THREE.BufferGeometry[], m: THREE.Material) => geos.map(x => { const i = new THREE.InstancedMesh(x, m, list.length); i.count = 0; i.castShadow = i.receiveShadow = true; i.frustumCulled = false; this.sparing(i); this.group.add(i); return i; });
       let y0 = 1e9, y1 = -1e9, reach = 0; for (const x of [...g.wood, ...g.leaf]) { x.computeBoundingBox(); const b = x.boundingBox!; y0 = Math.min(y0, b.min.y); y1 = Math.max(y1, b.max.y); reach = Math.max(reach, -b.min.x, b.max.x, -b.min.z, b.max.z); }
-      const set = { mid: (y0 + y1) / 2, r: Math.hypot(reach * Math.SQRT2, (y1 - y0) / 2), order: [[], [], []] as number[][], sp, at: list.map(p => new THREE.Vector3(p.x, 5 * p.s, p.z)), size: list.map(p => p.s), far: list.map(p => p.far ?? 1), lvl: new Int8Array(list.length).fill(-1),
+      const set = { mid: (y0 + y1) / 2, r: Math.hypot(reach * Math.SQRT2, (y1 - y0) / 2), order: [[], [], []] as number[][], sp, at: list.map(p => new THREE.Vector3(p.x, 5 * p.s, p.z)), size: list.map(p => p.s), lvl: new Int8Array(list.length).fill(-1),
         m: list.map(p => new THREE.Matrix4().compose(new THREE.Vector3(p.x, 0, p.z), q.setFromAxisAngle(up, p.r ?? Math.abs(Math.sin(p.x * 3.1 + p.z * 1.7)) * Math.PI * 2), sc.setScalar(p.s))),
         tint: list.map(p => { const a = Math.abs(Math.sin(p.x * 0.7 + p.z * 1.3)), h = Math.sin(p.x * 2.3 - p.z * 1.9); return new THREE.Color(0.84 + a * 0.3 + h * 0.07, 0.86 + a * 0.28, 0.84 + a * 0.26 - h * 0.05); }),
         wood: make(g.wood, woods.get(bk)!), leaf: make(g.leaf, this.mat(sp, 'summer')) };
@@ -338,7 +339,7 @@ export class Trees {
     let any = false;
     for (const s of this.sets) {
       let changed = false;
-      for (let i = 0; i < s.at.length; i++) { const d = s.at[i].distanceTo(cam.position) * k * s.far[i] / Math.min(1, s.size[i] * 1.2), a = s.lvl[i], n = d < (a === 0 ? 66 : 58) ? 0 : d < (a === 2 ? 225 : 250) ? 1 : 2; if (n !== a) { s.lvl[i] = n; changed = true; } }
+      for (let i = 0; i < s.at.length; i++) { const d = s.at[i].distanceTo(cam.position) * k / Math.min(1, s.size[i] * 1.2), a = s.lvl[i], n = d < (a === 0 ? 66 : 58) ? 0 : d < (a === 2 ? 225 : 250) ? 1 : 2; if (n !== a) { s.lvl[i] = n; changed = true; } }
       if (!changed) continue; any = true; for (const o of s.order) o.length = 0;
       for (let l = 0; l < 3; l++) {
         let c = 0; for (let i = 0; i < s.at.length; i++) if (s.lvl[i] === l) { s.wood[l].setMatrixAt(c, s.m[i]); s.leaf[l].setMatrixAt(c, s.m[i]); s.leaf[l].setColorAt(c, s.tint[i]); c++; }
