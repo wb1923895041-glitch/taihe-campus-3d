@@ -9,7 +9,7 @@ import { carSpec, isCar } from '../world/vehicles';
 /* Driving: a simple model of a car or an e-bike on the walking grid. It cannot leave the ground, run through a wall or hit anybody:
    in front of people it brakes by itself. */
 /** m/s, without nitro */
-export const topSpeed = (kind: number) => kind === 5 ? 33 : kind === 6 ? 19 : isCar(kind) ? 23 : 9.8;
+export const topSpeed = (kind: number) => kind === 5 ? 33 : kind === 6 ? 19 : isCar(kind) ? [23, 22, 20.5][kind] ?? 23 : 9.8;
 export type Tuning = { turbo: number; tires: number; /** drift kit */ drift: number; /** keeps its balance in the air */ air: number };
 export type Pedals = { go: number; steer: number; stop: boolean; /** does not go faster than this by itself */ most?: number; /** nitro boost active */ boost?: boolean };
 const discs = (v: Vehicle, x = v.pos.x, z = v.pos.z, yaw = v.yaw): [number, number, number][] => { const car = isCar(v.kind), r = car ? (v.kind === 6 ? 1.15 : 0.98) : 0.3, o = v.kind === 6 ? [-2.6, 0, 2.6] : car ? [-1.4, 0, 1.4] : [-0.45, 0.45]; return o.map(k => [x + Math.sin(yaw) * k, z + Math.cos(yaw) * k, r]); };

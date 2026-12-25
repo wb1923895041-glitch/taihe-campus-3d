@@ -48,6 +48,17 @@ function* measured(g: THREE.BufferGeometry): Generator<void, Float32Array> {
 }
 function blocks(g: THREE.BufferGeometry) { const run = measured(g); for (;;) { const r = run.next(); if (r.done) return r.value; } }
 
+type Rolling = { b: { pos: THREE.Vector3; yaw: number }; v: number; half: number; wide: number };
+/** every car that broken pieces can get under */
+export function cars4(ph: Physics, ride: Drive | null): Rolling[] {
+  const cars: Rolling[] = [...ph.loose.values()].filter(l => isCar(l.v.kind)).map(l => { const c = carSpec(l.v.kind); return { b: l.v, v: 0, half: c.L / 2, wide: c.W / 2 }; }); if (ride?.car) cars.push({ b: ride.body, v: Math.abs(ride.v), half: ride.half, wide: ride.wide }); return cars;
+}
+/** does a piece at p, r across, lie against a car or already under it? */
+export function tuck(p: { x: number; y: number; z: number }, size: number, was: boolean, cars: Rolling[]) {
+  let under = false, close = false; for (const { b, v, half, wide } of cars) { const dx = p.x - b.pos.x, dz = p.z - b.pos.z; if (Math.abs(dx) > 7 || Math.abs(dz) > 7) continue; const s = Math.sin(b.yaw), k = Math.cos(b.yaw), along = Math.abs(dx * s + dz * k) - half, side = Math.abs(dx * k - dz * s) - wide, r = Math.min(size, 0.6); if (along > r + 0.3 + v * 0.05 || side > r + 0.3) continue; close = true; if (p.y - b.pos.y < (was ? 0.75 : 0.42) && along < r + v * 0.04 && side < r) under = true; }
+  return { under, close };
+}
+
 export class Wreck {
   /** hue of the nitro flame, see feats.ts */ flame = -1;
   private group = new THREE.Group(); private clear = new THREE.Group(); readonly marks: Marks; private stands = new Map<Piece, RigidBody>(); private down: Down[] = []; private chunks: Chunk[] = []; private due = 0; private solid: THREE.ShaderMaterial; private glass: THREE.ShaderMaterial; private panes: THREE.BufferGeometry[] = []; private lumps: THREE.BufferGeometry[] = [];
@@ -240,10 +251,9 @@ export class Wreck {
   }
   /** what gets under a car is run over; a real one would crush it, here it must not throw the car about */
   private wedge(ride: Drive | null) {
-    const cars = [...this.ph.loose.values()].filter(l => isCar(l.v.kind)).map(l => { const c = carSpec(l.v.kind); return { b: l.v, v: 0, half: c.L / 2, wide: c.W / 2 }; }); if (ride?.car) { cars.push({ b: ride.body, v: Math.abs(ride.v), half: ride.half, wide: ride.wide }); ride.littered = false; }
+    const cars = cars4(this.ph, ride); if (ride?.car) ride.littered = false;
     for (const c of this.chunks) {
-      const p = c.body.translation(); let under = false, close = false; for (const { b, v, half, wide } of cars) { const dx = p.x - b.pos.x, dz = p.z - b.pos.z; if (Math.abs(dx) > 7 || Math.abs(dz) > 7) continue; const s = Math.sin(b.yaw), k = Math.cos(b.yaw), along = Math.abs(dx * s + dz * k) - half, side = Math.abs(dx * k - dz * s) - wide, r = Math.min(c.r, 0.6); if (along > r + 0.3 + v * 0.05 || side > r + 0.3) continue; close = true; if (p.y - b.pos.y < (c.under ? 0.75 : 0.42) && along < r + v * 0.04 && side < r) under = true; }
-      if (close && ride?.car) ride.littered = true; if (c.tall > 2) continue; if (under !== !!c.under) { c.under = under; for (let i = 0; i < c.body.numColliders(); i++) c.body.collider(i).setCollisionGroups(under ? GROUP.under : GROUP.junk); }
+      const { under, close } = tuck(c.body.translation(), c.r, !!c.under, cars); if (close && ride?.car) ride.littered = true; if (c.tall > 2) continue; if (under !== !!c.under) { c.under = under; for (let i = 0; i < c.body.numColliders(); i++) c.body.collider(i).setCollisionGroups(under ? GROUP.under : GROUP.junk); }
     }
   }
   private move(c: Chunk, dt: number, x: number, z: number) {

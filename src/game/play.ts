@@ -663,7 +663,7 @@ export class Play {
 
     const activeDrive = this.ride instanceof Drive ? this.ride : null;
     this.wreck?.update(simDt, this.pos.x, this.pos.z, activeDrive);
-    this.sandbox?.update(simDt, this.pos.x, this.pos.z);
+    this.sandbox?.update(simDt, this.pos.x, this.pos.z, activeDrive, !this.ride);
     this.arena?.update(simDt, this.pos.x, this.pos.z, this.saved.feats, this.ride?.body ?? null, GLOWS[this.saved.flair.glow]?.hue ?? -1, activeDrive);
     if (this.gadgets) {
       const gres = this.gadgets.update(simDt, this.pos, activeDrive);

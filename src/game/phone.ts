@@ -268,7 +268,7 @@ export class CampusPhone {
   }
 
   private cars() {
-    const h = this.host, c = GARAGE_CARS.find(c => c.kind === this.car)!, up = h.upgrades(), paint = h.paint(), short = c.cost - h.credit(), top = topSpeed(c.kind) * (1.32 + up.turbo * 0.06) * 3.6, boost = 1.55 + up.turbo * 0.15, grip = c.grip * (1 + up.tires * 0.14);
+    const h = this.host, c = GARAGE_CARS.find(c => c.kind === this.car)!, up = h.upgrades(), paint = h.paint(), short = c.cost - h.credit(), top = topSpeed(c.kind) * (1 + up.turbo * 0.05) * (1.32 + up.turbo * 0.06) * 3.6, boost = 1.55 + up.turbo * 0.15, grip = c.grip * (1 + up.tires * 0.14);
     const figure = (name: string, k: number, v = '') => `<div><dt>${name}</dt><dd>${bar(k)}<b>${v}</b></dd></div>`, on = h.riding();
     return `<div class="ph-list">${GARAGE_CARS.map(q => btn('car:' + q.kind, `<canvas data-car="${q.kind}"></canvas><span>${q.name}</span><small>${q.cost ? q.cost + ' 学分' : '免费'}</small>`, { on: q === c })).join('')}</div>
       <div class="ph-stand"><canvas id="ph-car" title="按住拖动可以转"></canvas><h4>${c.name}</h4><p>${c.desc}</p>
