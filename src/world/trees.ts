@@ -157,7 +157,7 @@ function willow(v: number): Grown {
   { const f = empty(), g0 = V(0, -0.1, 0); flare(f, g0, mid, 0.352, 0.29, v, 2.88, 1.5); wood.push(geo(f)); }
   // big lobes make the outline uneven, like several crowns grown into one
   const lobes = [0, 1, 2, 3].map(i => ({ a: i * 1.571 + rr(-0.4, 0.4), k: rr(0.74, 1.08) })), dome = (a: number, r: number) => { let k = 0, w = 0; for (const l of lobes) { const q = Math.pow(Math.cos((a - l.a) / 2), 6); k += q * l.k; w += q; } return { reach: R * (0.55 + 0.45 * k / w) * r, y: H * (k / w * 0.35 + 0.65) * (1 - 0.40 * Math.pow(r, 2.4)) }; };
-  const cards: Parameters<typeof leaves>[0] = [], falls: { p: THREE.Vector3; r: number }[] = [], F = 50, arms: THREE.Vector3[] = [];
+  const cards: Parameters<typeof leaves>[0] = [], falls: { p: THREE.Vector3; r: number }[] = [], F = 44, arms: THREE.Vector3[] = [];
   for (let i = 0; i < 9; i++) { const a = i / 9 * Math.PI * 2 + rr(-0.25, 0.25), d = dome(a, rr(0.42, 0.62)), p1 = top.clone().add(V(Math.cos(a) * d.reach * 0.35, (d.y - top.y) * 0.52, Math.sin(a) * d.reach * 0.35)), p2 = V(lx + Math.cos(a) * d.reach, d.y - 0.35, lz + Math.sin(a) * d.reach); limb(wood, top, p1, 0.19, 0.11, 10); limb(wood, p1, p2, 0.11, 0.04, 7); arms.push(p1, p2); }
   for (let i = 0; i < F; i++) {
     const r = Math.sqrt((i + 0.5) / F), a = i * 2.39996 + rr(-0.2, 0.2), d = dome(a, r), p = V(lx + Math.cos(a) * d.reach, d.y + rr(-0.5, 0.35), lz + Math.sin(a) * d.reach); falls.push({ p, r });
@@ -165,14 +165,14 @@ function willow(v: number): Grown {
   }
   const hang = (x: number, y0: number, z: number, L: number, turn: number, shade: [number, number]) => {
     const g = new THREE.PlaneGeometry(rr(0.42, 0.66), L, 1, 5), pos = g.attributes.position, uv = g.attributes.uv, away = Math.atan2(x - lx, z - lz), span = Math.min(1, L / TWIG), off = rand() * (1 - span), out = rr(0.25, 0.65), flip = rand() < 0.5;
-    for (let j = 0; j < pos.count; j++) { const t0 = 0.5 - pos.getY(j) / L; pos.setY(j, 0.22 * Math.sin(Math.min(1, t0 * 5) * Math.PI) - t0 * L); pos.setZ(j, out * Math.sin(Math.min(1, t0 * 2.6) * Math.PI / 2)); uv.setY(j, span * (1 - t0) + (t0 > 0.99 ? 0 : off * (1 - t0))); if (flip) uv.setX(j, 1 - uv.getX(j)); }
+    for (let j = 0; j < pos.count; j++) { const t0 = 0.5 - pos.getY(j) / L; pos.setY(j, 0.22 * Math.sin(Math.min(1, t0 * 5) * Math.PI) - t0 * L); pos.setZ(j, out * Math.sin(Math.min(1, t0 * 2.6) * Math.PI / 2)); if (t0 < 0.01) pos.setX(j, pos.getX(j) * 0.2); /* twigs spring from one spot: a straight upper edge would show as a tile */ uv.setY(j, span * (1 - t0) + (t0 > 0.99 ? 0 : off * (1 - t0))); if (flip) uv.setX(j, 1 - uv.getX(j)); }
     g.rotateY(away + turn); g.translate(x, y0, z); cards.push({ v: pos.array as Float32Array, uv: uv.array as Float32Array, idx: Array.from(g.index!.array), stem: V(x, y0, z), shade });
   };
   for (const { p, r } of falls) {
-    const tone = rr(0.52, 1.18), low = r > 0.6 ? rr(1.0, 4.2) : rr(2.8, 5.4), n = r > 0.5 ? 17 : 12;
-    for (let i = 0; i < n; i++) { const a = rand() * Math.PI * 2, d = 0.72 * Math.sqrt(rand()), y0 = p.y + rr(-0.55, 0.3) - d * 0.35, L = Math.min(9, (y0 - low) * rr(0.62, 1)); if (L > 1) hang(p.x + Math.cos(a) * d, y0, p.z + Math.sin(a) * d, L, rr(-1.0, 1.0), [rr(0.78, 1.15) * tone, rr(-0.35, 0.35)]); }
+    const tone = rr(0.62, 1.12), low = r > 0.6 ? rr(1.0, 4.2) : rr(2.8, 5.4), n = r > 0.5 ? 17 : 12;
+    for (let i = 0; i < n; i++) { const a = rand() * Math.PI * 2, d = 0.72 * Math.sqrt(rand()), y0 = p.y + rr(-0.55, 0.3) - d * 0.35, L = Math.min(9, (y0 - low) * rr(0.62, 1)); if (L > 1) hang(p.x + Math.cos(a) * d, y0, p.z + Math.sin(a) * d, L, rr(-1.0, 1.0), [rr(0.90, 1.08) * tone, rr(-0.22, 0.22)]); }
     // tips reach on below the top of the fall, so that the dome is closed and no bare tops show
-    for (let i = 0; i < 3; i++) hang(p.x + rr(-0.7, 0.7), p.y + rr(0.05, 0.4), p.z + rr(-0.7, 0.7), rr(1.4, 2.6), rr(-1.6, 1.6), [rr(0.95, 1.2) * tone, rr(-0.3, 0.3)]);
+    for (let i = 0; i < 3; i++) hang(p.x + rr(-0.7, 0.7), p.y + rr(0.05, 0.4), p.z + rr(-0.7, 0.7), rr(1.4, 2.6), rr(-1.6, 1.6), [rr(0.98, 1.1) * tone, rr(-0.2, 0.2)]);
   }
   for (let i = cards.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [cards[i], cards[j]] = [cards[j], cards[i]]; }
   const c = V(lx, H * 0.55, lz), r = V(R, H * 0.46, R), w = joined(wood);
