@@ -351,7 +351,7 @@ export class PhotoPass extends Pass {
             } else lit = pond3(w, ray, dist, sh, alb, p.a * fine, amb);
           }
           if (winter < 0.5 && spring > 0.5 && abs(w.y - 0.45) < 0.012 + dist * 0.0003 && n.y > 0.9 && length(w.xz - fountainAt) > 3.3) lit = basin3(w, ray, dist, sh, amb);
-          vec3 far = mix(horizon, skyAt(normalize(vec3(ray.x, 0.03, ray.z))), 0.4); lit = mix(lit, far, (1.0 - exp(-max(dist - mix(260.0, 110.0, winter), 0.0) * mix(0.00042, 0.0011, winter) - max(dist - 60.0, 0.0) * 0.00065 * (1.0 - winter))) * 0.85); // air: a plain in Anhui is never quite clear
+          float high = smoothstep(30.0, 130.0, eye.y); vec3 far = mix(horizon, skyAt(normalize(vec3(ray.x, 0.03, ray.z))), 0.4); lit = mix(lit, far, (1.0 - exp(-max(dist - mix(260.0, 110.0, winter), 0.0) * mix(0.00042 * (1.0 - 0.4 * high), 0.0011, winter) - max(dist - 60.0, 0.0) * 0.00065 * (1.0 - 0.85 * high) * (1.0 - winter))) * 0.85); // air: a plain in Anhui is never quite clear, but the haze lies low: aerial photographs of the campus are crisp
         }
         lit = max(lit, 0.0) * room.z; vec3 hi = max(lit - 0.55, 0.0); lit = min(lit, 0.55) + 0.45 * (1.0 - exp(-hi / 0.45)); // soft shoulder
         { float lead = lit.r - max(lit.g, lit.b); float k = smoothstep(0.10, 0.42, lead) * smoothstep(0.45, 0.85, lead / max(lit.r, 1e-3)); lit = mix(lit, vec3(dot(lit, vec3(0.34, 0.5, 0.16))), 0.24 * k) * (1.0 - 0.24 * k); } // sunlit red paint and cloth fade towards what a camera sees
