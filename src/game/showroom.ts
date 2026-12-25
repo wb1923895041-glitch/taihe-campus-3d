@@ -25,7 +25,7 @@ export class Showroom {
   }
   /** yaw: how far it is turned; the canvas is filled in its own size */
   draw(c: HTMLCanvasElement, kind: Kind, paint: string, yaw: number) {
-    const dpr = Math.min(2, devicePixelRatio), w = Math.round(c.clientWidth * dpr), h = Math.round(c.clientHeight * dpr); if (!w || !h) return;
+    const dpr = Math.min(2, devicePixelRatio), box = c.getBoundingClientRect(), w = Math.round(box.width * dpr), h = Math.round(box.height * dpr); if (!w || !h) return;
     const me = this.mesh(kind), half = isCar(kind) ? carSpec(kind).L / 2 : 0.95, high = kind === 6 ? 2.8 : isCar(kind) ? carSpec(kind).top.reduce((a, p) => Math.max(a, p[1]), 0) : 1.15, wide = isCar(kind) ? carSpec(kind).W : 0.7;
     this.made.forEach(m => m.visible = m === me); const col = new THREE.Color(paint).convertLinearToSRGB(), at = me.geometry.attributes; (at.paint as THREE.BufferAttribute).setXYZW(0, col.r, col.g, col.b, kind === 5 ? 0.72 : 0.28).needsUpdate = true; (at.place as THREE.BufferAttribute).setW(0, yaw).needsUpdate = true;
     this.dark.scale.set(wide * 1.5, 1, half * 2 * 1.22); this.dark.rotation.y = yaw;

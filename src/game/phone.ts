@@ -19,10 +19,13 @@ export type CareerStats = {
   goals: number;
   photos: number;
   maxCombo: number;
+  /** most stars he got away from; jobs done unseen */
+  escaped: number;
+  ghost: number;
 };
 
 export const DEFAULT_UPGRADES = (): Upgrades => ({ turbo: 0, tires: 0, drift: 0, air: 0, cannon: 0, pad: 0 });
-export const DEFAULT_STATS = (): CareerStats => ({ bestJump: 0, bestDrift: 0, nearMiss: 0, destroyed: 0, goals: 0, photos: 0, maxCombo: 1 });
+export const DEFAULT_STATS = (): CareerStats => ({ bestJump: 0, bestDrift: 0, nearMiss: 0, destroyed: 0, goals: 0, photos: 0, maxCombo: 1, escaped: 0, ghost: 0 });
 
 export const PAINTS: { name: string; hex: string }[] = [
   { name: '烈焰红', hex: '#c81d25' },
@@ -89,6 +92,8 @@ export const ACHIEVEMENTS: Achievement[] = [
   { id: 'drift', icon: 'drift', name: '秋名山车神', desc: '一次连续漂移超过 35 米', at: s => [s.bestDrift, 35], unit: '米' },
   { id: 'miss', icon: 'miss', name: '刀尖舞者', desc: '极限擦车 8 次', at: s => [s.nearMiss, 8], unit: '次' },
   { id: 'wreck', icon: 'wreck', name: '拆迁大队长', desc: '拆掉 40 块构件', at: s => [s.destroyed, 40], unit: '块' },
+  { id: 'runner', icon: 'guard', name: '金蝉脱壳', desc: '被三星以上追赶时成功脱身', at: s => [s.escaped, 3], unit: '星' },
+  { id: 'ghost', icon: 'flag', name: '来无影去无踪', desc: '一次都没被发现，完成逃课大作战', at: s => [s.ghost, 1], unit: '次' },
   { id: 'photo', icon: 'camera', name: '校园摄影师', desc: '用拍照模式存下 1 张照片', at: s => [s.photos, 1], unit: '张' },
   { id: 'tune', icon: 'wrench', name: '满配极客', desc: '买下 4 级改装', at: (_s, u) => [levels(u), 4], unit: '级' },
 ];
@@ -101,17 +106,17 @@ export type PhoneHost = {
   credit(): number; score(): number; doneCount(): number; upgrades(): Upgrades; stats(): CareerStats; paint(): string; stars(): number;
   clock(): string; where(): string;
   jobs(): JobLine[]; /** what the line at the foot of the screen says */ now(): { name: string; text: string } | null; track(id: string): void; drop(): void;
-  /** draws the plan of the campus and tells where things lie on it */ map(c: HTMLCanvasElement): { at: (p: XZ) => XZ; spot: (x: number, y: number) => XZ }; place(s: Spot): XZ; away(p: XZ): number; guide(p: XZ, name: string): void; teleport(s: Spot, name: string): void;
+  /** draws the plan of the campus and tells where things lie on it */ map(c: HTMLCanvasElement): { at: (p: XZ) => XZ; spot: (x: number, y: number) => XZ }; place(s: Spot): XZ; me(): XZ; away(p: XZ): number; guide(p: XZ, name: string): void; teleport(s: Spot, name: string): void;
   riding(): number | null; summon(kind: CarKind, cost: number): void; setPaint(hex: string): void; preview(c: HTMLCanvasElement, kind: CarKind, paint: string, yaw: number): void;
   buyUpgrade(key: keyof Upgrades, cost: number): void;
-  hour(): number; setHour(h: number): void; season(): Season; setSeason(s: Season): void; rain(on?: boolean): boolean; radio(n?: number): number; sound(on?: boolean): boolean;
+  hour(): number; setHour(h: number): void; season(): Season; setSeason(s: Season): void; /** the kinds of weather on offer in this season, and the one there is */ weathers(): { id: string; name: string; off?: boolean }[]; weather(id?: string): string; radio(n?: number): number; sound(on?: boolean): boolean;
   repair(): void; photo(): void; apologize(): void; close(): void;
   /** frogs and their family met since the page was opened: how many, out of how many (0: nobody yet) */ met(): { frogs: [number, number]; family: [number, number] };
   album: Album;
   /** best results of the challenges; colours opened by their stars */ feats(): Record<string, number>; flair(): Flair; setFlair(part: keyof Flair, i: number): void;
 };
 
-const TABS = [['home', '总览', 'home'], ['map', '地图', 'map'], ['jobs', '任务', 'flag'], ['cars', '车库', 'car'], ['tune', '改装', 'wrench'], ['campus', '校园', 'sun'], ['album', '相册', 'camera'], ['career', '生涯', 'medal']] as const satisfies readonly (readonly [string, string, IconName])[];
+const TABS = [['home', '总览', 'home'], ['map', '地图', 'map'], ['jobs', '任务', 'flag'], ['cars', '车库', 'car'], ['tune', '改装', 'wrench'], ['campus', '环境', 'sun'], ['album', '相册', 'camera'], ['career', '生涯', 'medal']] as const satisfies readonly (readonly [string, string, IconName])[];
 export type Tab = typeof TABS[number][0];
 const HOURS: [string, number][] = [['清晨', 6.4], ['下午', 14], ['黄昏', 17.2], ['夜晚', 20.2]], SEASONS: [Season, string][] = [['summer', '盛夏'], ['autumn', '金秋'], ['winter', '瑞雪']];
 const safe = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
@@ -130,6 +135,7 @@ export class CampusPhone {
   private shots: Shot[] = []; private shot = 0; private urls: string[] = []; private sure = false; private noteT = 0;
 
   constructor(private host: PhoneHost) {
+    host.album.added = () => { this.shot = 0; if (this.open && this.tab === 'album') void this.load(); };
     const t = document.createElement('template');
     t.innerHTML = `<div id="g-phone" role="dialog" aria-label="校园终端" hidden><div class="ph-plate">
       <nav class="ph-rail"><h2>校园终端</h2>${TABS.map(([id, name, icon], i) => `<button type="button" data-tab="${id}">${ICON[icon]}<span>${name}</span><kbd>${i + 1}</kbd></button>`).join('')}<p class="ph-now"></p></nav>
@@ -206,7 +212,7 @@ export class CampusPhone {
       case 'up': { const u = UPGRADE_SPECS.find(u => u.key === arg)!; h.buyUpgrade(u.key, u.costs[h.upgrades()[u.key]]); break; }
       case 'hour': h.setHour(+arg); break;
       case 'season': h.setSeason(arg as Season); break;
-      case 'rain': h.rain(arg === '1'); break;
+      case 'weather': h.weather(arg); break;
       case 'radio': h.radio(+arg); break;
       case 'sound': h.sound(arg === '1'); break;
       case 'repair': h.repair(); break;
@@ -225,12 +231,11 @@ export class CampusPhone {
     const at = document.activeElement as HTMLElement | null, held = at && this.body.contains(at) ? at.dataset.do ?? '#' + at.id : '', top = this.body.scrollTop, inner = [...this.body.querySelectorAll('.ph-scroll')].map(e => e.scrollTop);
     this.root.querySelectorAll<HTMLElement>('[data-tab]').forEach(b => { const on = b.dataset.tab === this.tab; b.classList.toggle('on', on); on ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'); });
     this.root.querySelector('.ph-head h3')!.textContent = TABS.find(t => t[0] === this.tab)![1]; this.root.querySelector('.ph-credit b')!.textContent = String(this.host.credit());
-    this.root.querySelector('.ph-now')!.innerHTML = `<b>${this.host.clock()}</b>${SEASONS.find(s => s[0] === this.host.season())![1]}${this.wet() ? '，下雨' : ''}<br>${safe(this.host.where())}`;
+    this.root.querySelector('.ph-now')!.innerHTML = `<b>${this.host.clock()}</b>${SEASONS.find(s => s[0] === this.host.season())![1]}，${this.host.weathers().find(w => w.id === this.host.weather())?.name ?? ''}<br>${safe(this.host.where())}`;
     this.body.className = `ph-body ph-${this.tab}`; this.body.innerHTML = this[this.tab](); this.body.scrollTop = top; this.body.querySelectorAll('.ph-scroll').forEach((e, i) => { e.scrollTop = inner[i] ?? 0; });
     if (held) { const all = [...this.body.querySelectorAll<HTMLElement>('button, input')], b = all.find(b => (b.dataset.do ?? '#' + b.id) === held && !(b as HTMLButtonElement).disabled) ?? all.find(b => b.classList.contains('main') && !(b as HTMLButtonElement).disabled); (b ?? this.root.querySelector<HTMLElement>(`[data-tab=${this.tab}]`))!.focus({ preventScroll: true }); }
     if (this.tab === 'map') this.chart(); if (this.tab === 'cars') { this.small(); this.show3(); }
   }
-  private wet() { return this.host.rain() && this.host.season() !== 'winter'; }
   private rank() { return rankFor(this.host.credit(), this.host.doneCount(), this.host.upgrades(), this.host.score()); }
 
   private home() {
@@ -252,11 +257,11 @@ export class CampusPhone {
   }
   /** the plan with its pins. Drawn twice: the names on it keep clear of the pins, and those are only placed once the scale is known */
   private chart() {
-    const c = this.body.querySelector<HTMLCanvasElement>('#ph-map')!, box = c.parentElement!, h = this.host, put = (p: XZ, html: string) => { const [x, y] = this.plan!.at(p), e = document.createElement('div'); e.className = 'ph-pin'; e.style.cssText = `left:${x}px;top:${y}px`; e.innerHTML = html; box.append(e); };
+    const c = this.body.querySelector<HTMLCanvasElement>('#ph-map')!, box = c.parentElement!, h = this.host, taken: XZ[] = [], put = (p: XZ, html: string, aside = false) => { let [x, y] = this.plan!.at(p); if (aside) while (taken.some(q => Math.hypot(q[0] - x, q[1] - y) < 24)) { x += 15; y -= 15; } taken.push([x, y]); const e = document.createElement('div'); e.className = 'ph-pin'; e.style.cssText = `left:${x}px;top:${y}px`; e.innerHTML = html; box.append(e); };
     this.plan = h.map(c); TELEPORTS.forEach((t, i) => put(h.place(t.spot), btn('pick:' + i, ICON.pin, { on: this.pick?.spot === t.spot, label: t.name })));
-    if (!h.now()) for (const j of h.jobs()) if (j.state === 'open') put(j.at, btn('pickjob:' + j.id, '!', { cls: 'job', on: this.pick?.job === j.id, label: `任务：${j.name}` })); if (this.pick && !this.pick.spot) put(this.pick.p, '<i></i>'); this.plan = h.map(c);
+    if (!h.now()) for (const j of h.jobs()) if (j.state === 'open') put(j.at, btn('pickjob:' + j.id, '!', { cls: 'job', on: this.pick?.job === j.id, label: `任务：${j.name}` }), true); if (this.pick && !this.pick.spot) put(this.pick.p, '<i></i>'); put(h.me(), '<b>你在这里</b>'); this.plan = h.map(c);
   }
-  private spot(e: MouseEvent) { const b = (e.target as HTMLElement).getBoundingClientRect(); this.pick = { name: '图上选的位置', p: this.plan!.spot(e.clientX - b.left, e.clientY - b.top) }; this.render(); }
+  private spot(e: MouseEvent) { const b = (e.target as HTMLElement).getBoundingClientRect(), k = (e.target as HTMLElement).clientWidth / b.width; this.pick = { name: '图上选的位置', p: this.plan!.spot((e.clientX - b.left) * k, (e.clientY - b.top) * k) }; this.render(); }
 
   private jobs() {
     const all = this.host.jobs(), order = { on: 0, open: 1, done: 2, shut: 3 }, list = [...all].sort((a, b) => order[a.state] - order[b.state]), j = list.find(j => j.id === this.job) ?? list[0]; this.job = j.id; const busy = all.some(q => q.state === 'on');
@@ -301,11 +306,11 @@ export class CampusPhone {
   }
 
   private campus() {
-    const h = this.host, t = h.hour(), s = h.season(), rain = h.rain(), radio = h.radio(), sound = h.sound(), stars = h.stars();
+    const h = this.host, t = h.hour(), s = h.season(), sky = h.weather(), radio = h.radio(), sound = h.sound(), stars = h.stars();
     const group = (name: string, inner: string, hint = '') => `<section><h4>${name}</h4><div class="ph-seg">${inner}</div>${hint ? `<small>${hint}</small>` : ''}</section>`;
     return `<section class="ph-hour"><h4>时辰</h4><output>${oclock(t)}</output><input id="ph-hour" type="range" min="5.4" max="21" step="0.1" value="${t}" aria-label="时辰"><div class="ph-seg">${HOURS.map(([n, v]) => btn('hour:' + v, n, { on: Math.abs(v - t) < 0.35 })).join('')}</div></section>
       ${group('时节', SEASONS.map(([k, n]) => btn('season:' + k, n, { on: k === s })).join(''), '换季时画面会停一两秒。')}
-      ${group('天气', btn('rain:0', '晴朗', { on: !rain }) + btn('rain:1', '下雨', { on: rain, off: s === 'winter' && !rain }), s === 'winter' ? '瑞雪时节不下雨。' : '下雨时路面湿滑，更容易漂移。')}
+      ${group('天气', h.weathers().map(w => btn('weather:' + w.id, w.name, { on: w.id === sky, off: w.off })).join(''), s === 'winter' ? '瑞雪时节不下雨，路面有雪会打滑。' : '下雨时路面湿滑，更容易漂移。')}
       ${group('车载电台', RADIO_NAMES.map((n, i) => btn('radio:' + i, i ? n : '关闭', { on: i === radio })).join(''), '上车后播放，开车时按 C 换台。')}
       ${group('声音', btn('sound:1', '开', { on: sound }) + btn('sound:0', '关', { on: !sound }))}
       <section class="ph-serve">${ICON.broom}<p><b>复原校园</b>撞坏的墙、路灯、脚手架和砖屋全部恢复原样。</p>${btn('repair', '全部复原')}</section>
