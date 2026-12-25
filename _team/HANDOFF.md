@@ -140,6 +140,19 @@
 - 车身撞伤是 `traffic.ts` 的 `hurt`（前、后、左、右 0 到 1）；空格加转向是甩尾。
 - 检查：先跑 `check-plans.mjs`，再跑 `node scripts/physics/check.mjs`（约 6 秒，不开浏览器）：加速、刹车距离、停在人前、推车、碰倒电动车、满校园乱开不穿墙。
 
+## 人物（2026-12-25）
+
+- 学生和老师换成动漫风：头、脸、头发取自 VRoid 样本人物（CC0），校服、手、骨架和动作仍是原来的 Rocketbox（MIT）。来源和授权依据见 THIRD_PARTY.md。**校服样式是编的**，沿用原来的藏青配白，没有核对过。
+- `people.ts` 的编号：0、1 男生，2、3、4、7 女生，5 男老师，6 女老师。选学生用 `BOYS`、`GIRLS`、`pupil()`，不要再写“小于 5 是学生”。男生只有两张脸，近处容易看出重复。
+- 重做 `public/people.js`（要 numpy、PIL、scipy；第一步输入的旧文件不在工作区，用 `git show 791aac9:public/people.js` 取）：
+  1. `python3 scripts/people/anime.py <madjin/vrm-samples 目录> <旧 people.js> <临时目录>`
+  2. `node scripts/people/lods.mjs <临时目录>`
+  3. `python3 scripts/pack_fast.py`（见“首次加载”，不跑这步页面读不了新文件）
+- 三档细节，离镜头 4.2 米和 13 米换档（`GRADES`）；半透明的发梢、眉毛、睫毛只在前两档画。调面数改 `lods.mjs` 的 `GRADES`。
+- 表情和小动作在 `People.lively`：眨眼、说话张嘴、微笑、看同伴或看来人、换站姿、两人轮流说话、头发摆动。`crowd.ts` 的 `pair` 用 `mate` 登记谁和谁一起走或站着聊。
+- 物理引擎用到的 `startle`、`leap`、`tip`、`aside`、`hero` 都保留；改着色器时别丢掉实例上的倾斜。
+- `build.mjs`、`textures.py`、`view.html` 对应旧格式：前两个会生成旧人物，`view.html` 打不开新文件。`addclip.mjs` 只改动作，仍可用于新文件（未重新试过）。
+
 ## 首次加载（2026-12-25）
 
 - 顺序写在 `main.ts` 的 `ahead(...)`：树木贴图、环境光照、第一眼那张实景图、人物、物理引擎，然后是教室和其余实景图。树木到了就显示画面；光照、人物、物理引擎到了就能点“开始游戏”，物理引擎最多等 10 秒，不到就用简单的开车方式（`engineWithin`）；教室最后到。
