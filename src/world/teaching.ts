@@ -8,7 +8,7 @@ import { pictured } from './fittings';
 import { wx, wz } from './layout';
 import { addHull, core, noHoles, type Hole } from './hulls';
 import { DOME } from './annex';
-import { alu, chrome, cladding, curtainGlass, darkPane, goldBall, groove, pavers, plaster, redGranite, roomGlass, slabWhite, Zone } from './teachmats';
+import { alu, cladding, curtainGlass, darkPane, dullSteel, goldBall, groove, pavers, plaster, redGranite, roomGlass, slabWhite, Zone } from './teachmats';
 
 /*
  * The 教学楼 court, modelled from the ground-level frames in research/bili-teaching-dome.png:
@@ -313,27 +313,40 @@ function scienceEast(b: Batch) {
   for (const e of [-0.6, 0.6]) b.add(new THREE.TorusGeometry(4.78, 0.07, 6, 28, Math.PI * 0.62).rotateY(-Math.PI / 2).translate(e, 0, 0), M.steel, mat4(dx, y + 4.0, dz), { cast: false });
 }
 
-/** Stainless sculpture, traced from the 144 s frame (u = south, y = up; it faces the main block and 科技楼). */
-function sculpture(b: Batch) {
-  const cx = wx(293), cz = wz(C.sx + 0.3), ch = chrome(), F = mat4(cx, 0, cz);
-  b.add(new THREE.BoxGeometry(2.4, 0.95, 4.6), redGranite(), at(F, 0, 0.62, 0), { uv: 'box', uvScale: 1 }); b.add(new THREE.BoxGeometry(2.8, 0.16, 5.0), redGranite(), at(F, 0, 0.13, 0), { uv: 'box', uvScale: 1 }); b.add(new THREE.BoxGeometry(2.55, 0.1, 4.75), redGranite(), at(F, 0, 1.12, 0), { uv: 'box', uvScale: 1 });
-  const blade = (pts: number[][], wide: number, thick: number, a0 = 0.03, a1 = 0.02) => {
-    const c = new THREE.CatmullRomCurve3(pts.map(([u, y]) => new THREE.Vector3(0, y, u))), N = 64, Q = 20, pos: number[] = [], idx: number[] = [];
-    for (let i = 0; i <= N; i++) { const t = i / N, p = c.getPointAt(t), d = c.getTangentAt(t), s = Math.sin(Math.PI * (0.04 + 0.92 * t)), w = Math.max(i < N / 2 ? a0 : a1, wide * Math.pow(s, 0.85)), h = Math.max(0.02, thick * Math.pow(s, 0.7));
-      for (let j = 0; j < Q; j++) { const a = (j / Q) * Math.PI * 2, u = Math.cos(a), v = Math.sin(a); pos.push(v * h, p.y + d.z * u * w, p.z - d.y * u * w); } }
-    for (let i = 0; i < N; i++) for (let j = 0; j < Q; j++) { const j2 = (j + 1) % Q, A = i * Q + j, B = i * Q + j2, E = A + Q, G = B + Q; idx.push(A, E, B, B, E, G); }
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
-    const n = g.attributes.normal, p0 = g.attributes.position; const k = (N / 2) * Q; if (n.getX(k + 5) * p0.getX(k + 5) < 0) { for (let i = 0; i < idx.length; i += 3) { const q = idx[i]; idx[i] = idx[i + 1]; idx[i + 1] = q; } g.setIndex(idx); g.computeVertexNormals(); }
-    b.add(mergeVertices(g), ch, F);
+/**
+ * Dull steel sculpture in front of 科技楼, traced from two photographs (looking east and looking west; u = south, y = up).
+ * A leaning blade carries a cupped shell whose rim runs out into three horns; a spear with a small gilt ball passes between them.
+ * The size comes from the eye height and the storeys behind it: base 3.4 m long, 6.6 m to the tip of the spear.
+ */
+export function sculpture(b: Batch) {
+  const cx = wx(293), cz = wz(C.sx + 0.3), steel = dullSteel(), F = mat4(cx, 0, cz), V = (x: number, y: number, u: number) => new THREE.Vector3(x, y, u), box = { uv: 'box' as const, uvScale: 1 };
+  b.add(new THREE.BoxGeometry(1.7, 0.8, 3.36), redGranite(), at(F, 0, 0.44, 0), box); b.add(new THREE.BoxGeometry(1.78, 0.06, 3.44), redGranite(), at(F, 0, 0.85, 0), box);
+  /** grid of points to a surface; rows share their normals along the grid only, so edges between two sheets stay sharp */
+  const sheet = (nu: number, nv: number, p: (i: number, j: number) => THREE.Vector3, flip = false) => {
+    const pos: number[] = [], idx: number[] = []; for (let i = 0; i <= nu; i++) for (let j = 0; j <= nv; j++) { const q = p(i / nu, j / nv); pos.push(q.x, q.y, q.z); }
+    for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) { const A = i * (nv + 1) + j, B = A + 1, E = A + nv + 1, G = E + 1; flip ? idx.push(A, B, E, B, G, E) : idx.push(A, E, B, B, E, G); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals(); b.add(g, steel, F, box);
   };
-  blade([[-2.7, 2.3], [-1.2, 1.75], [0.4, 1.3], [1.9, 1.05]], 0.85, 0.8);
-  blade([[3.2, 5.9], [1.3, 5.3], [-0.4, 4.6], [-1.0, 3.9]], 0.52, 0.45);
-  blade([[-1.0, 4.0], [-0.75, 3.2], [0.4, 3.0], [2.1, 4.1]], 0.5, 0.42);
-  blade([[-0.6, 2.4], [0.7, 2.3], [1.8, 2.8], [2.8, 3.9]], 0.42, 0.36);
-  b.add(new THREE.SphereGeometry(1.05, 48, 32), ch, at(F, 0, 2.5, 0.35));
-  const a = new THREE.Vector3(0, 7.9, -2.6), e = new THREE.Vector3(0, 1.7, 3.2), dir = e.clone().sub(a), g = new THREE.CylinderGeometry(0.05, 0.15, dir.length(), 20);
-  g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, -1, 0), dir.clone().normalize())); const mid = a.clone().add(e).multiplyScalar(0.5); b.add(g, ch, at(F, 0.1, mid.y, mid.z));
-  b.add(new THREE.SphereGeometry(0.58, 48, 32), goldBall(), at(F, 0.1, 7.0, -1.75));
+  // the leaning blade: flat bright top with rounded ends, a hollow line along it, a deep belly below
+  const p0 = V(0, 0.80, 1.22), p1 = V(0, 2.44, -1.90), dir = p1.clone().sub(p0), up = V(0, -dir.z, dir.y).normalize(), wide = (t: number) => 0.52 * Math.pow(1 - Math.pow(Math.max(0, (t - 0.45) / 0.55), 2.4), 0.5) * (0.82 + 0.18 * Math.min(1, t * 2)), deep = (t: number) => 0.34 + 0.66 * Math.pow(1 - t, 0.8);
+  const on = (t: number, x: number, d: number) => p0.clone().addScaledVector(dir, t).add(V(x, 0, 0)).addScaledVector(up, d + 0.16 * Math.sin(Math.PI * t));
+  sheet(40, 16, (t, v) => { const k = v * 2 - 1; return on(t, k * wide(t), -0.07 * Math.exp(-Math.pow(k / 0.22, 2)) * Math.min(1, (1 - t) * 3)); }, true);
+  sheet(40, 24, (t, v) => { const a = Math.PI * v; return on(t, -Math.cos(a) * wide(t), -Math.sin(a) * deep(t) * Math.min(1, wide(t) / 0.2)); });
+  b.add(new THREE.SphereGeometry(1, 28, 18), steel, at(F, 0, 1.70, -0.30).multiply(new THREE.Matrix4().makeScale(0.20, 0.26, 0.42)), box); // where the shell rests on the blade
+  // the shell: s runs from its back out along the horns, each a third of the way round
+  const O = V(0, 2.56, -1.2), ax = V(0, 0.40, 0.916).normalize(), v1 = V(0, ax.z, -ax.y), v2 = V(1, 0, 0), S0 = 1.0, horns: [number, number, number][] = [[90, 4.05, 0.66], [207, 3.15, 0.34], [333, 3.2, 0.62]]; // direction round the axis, length, distance of the tip from the axis
+  const rad = Math.PI / 180, R = (s: number, tip: number, len: number) => s < 0.9 ? 0.98 * Math.sqrt(Math.max(0, 1 - Math.pow(1 - s / 0.9, 2))) : THREE.MathUtils.lerp(0.98, tip, THREE.MathUtils.smoothstep(s, 0.7, len));
+  for (const [deg, len, tip] of horns) {
+    const half = (s: number) => s <= S0 ? 60 : 60 * (1 - (0.72 * Math.pow((s - S0) / (len - S0), 0.42) + 0.28 * (s - S0) / (len - S0))), thick = (s: number) => Math.min(0.40, s * 0.6) * Math.pow(Math.max(0, 1 - Math.max(0, s - 0.9) / (len - 0.9)), 0.8) + 0.012;
+    const P = (t: number, v: number, inner: number) => { const s = 0.002 + (len - 0.002) * (t < 0.35 ? t / 0.35 * S0 : S0 + (len - S0) * Math.pow((t - 0.35) / 0.65, 1.6)) / len, a = (deg + (v * 2 - 1) * half(s)) * rad, r = Math.max(0.001, R(s, tip, len) - inner * thick(s)); return O.clone().addScaledVector(ax, s + (s < 0.9 ? inner * thick(s) * (1 - s / 0.9) : 0)).addScaledVector(v1, Math.sin(a) * r).addScaledVector(v2, Math.cos(a) * r); };
+    sheet(64, 20, (t, v) => P(t, v, 0)); sheet(64, 20, (t, v) => P(t, v, 1), true); // outside, inside
+    for (const e of [0, 1]) sheet(44, 3, (t, k) => P(0.35 + 0.65 * t, e, k), e === 1); // the wide cut edge that catches the light
+  }
+  // the spear: thin at both ends, a thicker middle, and the ball on a short stem beside it
+  const hi = V(-0.42, 6.6, -1.98), lo = V(0.3, 1.72, 2.32), l = hi.distanceTo(lo), q = new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), hi.clone().sub(lo).normalize()), prof: [number, number][] = [[0.012, 0], [0.035, 0.5], [0.05, 1.25], [0.085, 1.3], [0.1, l * 0.5], [0.085, l - 1.35], [0.05, l - 1.3], [0.03, l - 0.4], [0.008, l]];
+  const spear = new THREE.LatheGeometry(prof.map(([r, y]) => new THREE.Vector2(r, y)), 18); spear.applyQuaternion(q); spear.translate(lo.x, lo.y, lo.z); b.add(spear, steel, F, box);
+  const ball = V(-0.32, 5.92, -0.86), near = lo.clone().lerp(hi, 0.80), stem = ball.clone().sub(near), g = new THREE.CylinderGeometry(0.035, 0.05, stem.length(), 10); g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), stem.clone().normalize())); const mid = near.clone().add(ball).multiplyScalar(0.5); b.add(g, steel, at(F, mid.x, mid.y, mid.z));
+  b.add(new THREE.SphereGeometry(0.31, 40, 28), goldBall(), at(F, ball.x, ball.y, ball.z));
 }
 
 /** Court paving: pale slabs crossed by blue-grey bands that run along and across the court. */
@@ -343,6 +356,7 @@ function paving(b: Batch) {
   for (const dz of [-6, 0, 6]) slab(269, C.sx + dz - 0.45, 326.5, C.sx + dz + 0.45, 0.085, pavers('band'));
   for (let x = 277; x < 326; x += 8) slab(x - 0.45, 287.5, x + 0.45, 310.2, 0.087, pavers('band'));
   for (const [x, z, w, d] of [[93.4, -28.6, 4.4, 2.6], [94.4, -34.6, 6.6, 3.6]]) pictured.push({ x, z, w, h: 0.2, d }); // one picture leaves streaks of the sculpture on the paving in front of it
+  pictured.push({ x: wx(293), z: wz(C.sx + 0.3), w: 2.6, h: 8.4, d: 6.6 }); // the pictures show the earlier, larger sculpture: without this its outline is painted on the paving behind it
 }
 
 /** Low shrubs in the strip at the foot of the south hall (survey x, y, scale). */
