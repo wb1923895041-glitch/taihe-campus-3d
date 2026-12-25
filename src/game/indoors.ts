@@ -19,9 +19,12 @@ export class Indoors {
     for (const [dx, dz] of [[S, 0], [-S, 0], [0, S], [0, -S]]) { const x = a.x + dx, z = a.z + dz; if (L.free(x, a.y, z, BODY)) this.add(x, z, L.ground(x, z, a.y), a); }
     return true;
   }
+  /** the nearest known spot, one that can be walked to straight on if there is any: not the flight of stairs behind the handrail */
   private at(x: number, z: number, y: number): Node | null {
-    for (let r = 0; r < 4; r++) for (let b = -r; b <= r; b++) for (let a = -r; a <= r; a++) { if (Math.max(Math.abs(a), Math.abs(b)) !== r) continue; const n = this.known.get(this.key(x + a * S, z + b * S, y)); if (n && Math.abs(n.y - y) < 0.7) return n; } return null;
+    let any: Node | null = null;
+    for (let r = 0; r < 4; r++) for (let b = -r; b <= r; b++) for (let a = -r; a <= r; a++) { if (Math.max(Math.abs(a), Math.abs(b)) !== r) continue; const n = this.known.get(this.key(x + a * S, z + b * S, y)); if (!n || Math.abs(n.y - y) >= 0.7) continue; if (this.straight(x, z, y, n)) return n; any ??= n; } return any;
   }
+  private straight(x: number, z: number, y: number, n: Node) { const L = this.levels, k = Math.ceil(Math.hypot(n.x - x, n.z - z) / 0.1); for (let i = 1; i <= k; i++) { const u = x + (n.x - x) * i / k, v = z + (n.z - z) * i / k; if (!L.free(u, y, v, BODY - 0.02)) return false; y = L.ground(u, v, y); } return true; }
   /** the way is known from here: also on the steps and under the porch before the door, which count as outdoors */
   knows(x: number, z: number, y: number) { return !!this.at(x, z, y); }
   /** from somewhere in the house to the room; null when there is no way */
