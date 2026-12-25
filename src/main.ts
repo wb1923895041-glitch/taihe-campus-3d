@@ -157,10 +157,12 @@ function warmRooms() {
   }
   camera.position.copy(at); camera.quaternion.copy(turn); camera.updateMatrixWorld();
 }
+/** The physics engine, or null when it does not come in time: a line that drops must not keep anybody from playing, driving works in the simple way without it. */
+const engineWithin = (ms: number) => Promise.race([loadEngine().catch(e => { console.warn('physics not available', e); return null; }), new Promise<null>(r => setTimeout(r, ms, null))]);
 async function startPlay() {
   if (busy || play?.on || !people.ready || !roofs) return;
   busy = true; setTour(false); flight = null; dodge.set(0, 0, 0); await fade(true, '正在进入校园…'); await nextFrame();
-  const engine = play ? null : await loadEngine().catch(e => { console.warn('physics not available', e); return null; });
+  const engine = play ? null : await engineWithin(2000);
   walkLevels(); if (mode === 'walk') walker.stop(); setMode('walk');
   play ??= new Play({ camera, dom: R.renderer.domElement, live: R.live, people, traffic: traffic!, levels: levels!, grid: ground(), roofs, enter: { find: findCell, coming: () => enter ? null : arrived(...ROOM_FILES) }, hour: () => env.hour, setTime: h => { timeAnim = null; setTime(h); }, season: s => { applySeason(s); env.setTime(env.hour); }, leave: stopPlay, engine, scene: world, changed: () => { env.redrawShadows(); R.settle.still = 0; }, look: p => { if (p) R.setPlay(p); return R.play; } });
   if (PHONE) setTimeout(() => lighten(world), 2500); R.setBrisk(true); reflection.every = 3; if (enter) enter.rest = 5;
@@ -240,7 +242,7 @@ async function build() {
   // the campus can already be looked at; its people and the insides of its buildings follow
   const pause = (ms: number) => new Promise(r => setTimeout(r, ms));
   await pause(400); const b = $('#play') as HTMLButtonElement, seen = tell(k => { b.textContent = k < 1 ? `正在请同学们就位… ${Math.floor(k * 100)}%` : '同学们马上就位…'; }, 'light', 'light_2', 'people', 'people_2', 'physics');
-  await people.load(R.live).then(() => { slim(people.group); populate(people, world); return warm(R, people.group, false); }).catch(e => console.warn('people not available', e)); took('people'); await light; took('light'); await loadEngine().catch(e => console.warn('physics not available', e)); took('physics'); seen();
+  await people.load(R.live).then(() => { slim(people.group); populate(people, world); return warm(R, people.group, false); }).catch(e => console.warn('people not available', e)); took('people'); await light; took('light'); await engineWithin(10_000); took('physics'); seen();
   if (people.ready) { b.disabled = false; b.textContent = '开始游戏'; if (location.hash === '#play') void startPlay(); } else b.remove();
   // the game can begin; the insides of the buildings and the rest of the pictures follow
   await pause(200); await loadRooms().catch(e => console.warn('rooms not available', e)); took('rooms');
