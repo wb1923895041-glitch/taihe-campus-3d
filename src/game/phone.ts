@@ -1,15 +1,17 @@
 import type { Album, Shot } from './album';
 import { RADIO_NAMES } from './fx';
 import { ICON, type IconName } from './icons';
+import { FEATS, FLAMES, GLOWS, starRow, starsFor, type Flair } from './feats';
 import type { Spot } from './missions';
 import type { XZ } from './nav';
 import { topSpeed } from './ride';
+import { rigOf } from './rigs';
 
 /* The campus terminal (B): a big enamel plate like the ones beside the school's doors, blue rim, white face. Eight pages: overview, map,
    jobs, garage, tuning, campus (time, season, weather, radio), album, career. It only shows and asks; everything that happens is done by play.ts.
    The world stands still while it is open. Mouse, or keys alone: Q/E or 1-8 pages, arrows or WASD from button to button, Enter to press, B to close. */
 
-export type Upgrades = { turbo: number; tires: number; cannon: number; pad: number };
+export type Upgrades = { turbo: number; tires: number; drift: number; air: number; cannon: number; pad: number };
 export type CareerStats = {
   bestJump: number;
   bestDrift: number;
@@ -20,7 +22,7 @@ export type CareerStats = {
   maxCombo: number;
 };
 
-export const DEFAULT_UPGRADES = (): Upgrades => ({ turbo: 0, tires: 0, cannon: 0, pad: 0 });
+export const DEFAULT_UPGRADES = (): Upgrades => ({ turbo: 0, tires: 0, drift: 0, air: 0, cannon: 0, pad: 0 });
 export const DEFAULT_STATS = (): CareerStats => ({ bestJump: 0, bestDrift: 0, nearMiss: 0, destroyed: 0, goals: 0, photos: 0, maxCombo: 1 });
 
 export const PAINTS: { name: string; hex: string }[] = [
@@ -34,18 +36,20 @@ export const PAINTS: { name: string; hex: string }[] = [
 
 export type CarKind = 5 | 6 | 1 | 0 | 4;
 /** pull, grip: as in drive.ts, for the bars */
-export const GARAGE_CARS: { kind: CarKind; name: string; desc: string; cost: number; pull: number; grip: number }[] = [
-  { kind: 5, name: 'GT 跑车', desc: '最快的一辆，冲飞坡就靠它', cost: 15, pull: 8.2, grip: 1.28 },
-  { kind: 6, name: '校园巴士', desc: '又重又长，撞得开，转弯要提前', cost: 15, pull: 4.2, grip: 0.95 },
-  { kind: 1, name: '越野 SUV', desc: '和轿车一样快，车身更高更大', cost: 10, pull: 5.2, grip: 1.05 },
-  { kind: 0, name: '家用轿车', desc: '不起眼，但校内外都好开', cost: 0, pull: 5.2, grip: 1.05 },
-  { kind: 4, name: '校园电驴', desc: '小路、桥上都能走，上课不迟到', cost: 0, pull: 3.6, grip: 0.95 },
+export const GARAGE_CARS: { kind: CarKind; name: string; desc: string; cost: number }[] = [
+  { kind: 5, name: 'GT 跑车', desc: '最快的一辆，冲飞坡就靠它', cost: 15 },
+  { kind: 6, name: '校园巴士', desc: '又重又长，撞得开，转弯要提前', cost: 15 },
+  { kind: 1, name: '越野 SUV', desc: '车身又高又软，比轿车稍慢，转弯会侧倾', cost: 10 },
+  { kind: 0, name: '家用轿车', desc: '不起眼，但校内外都好开', cost: 0 },
+  { kind: 4, name: '校园电驴', desc: '小路、桥上都能走，上课不迟到', cost: 0 },
 ];
 
 /** at: what a level is worth, from the numbers in drive.ts, gadgets.ts */
 export const UPGRADE_SPECS: { key: keyof Upgrades; name: string; icon: IconName; desc: string; costs: [number, number]; at: [string, (lv: number) => string][] }[] = [
-  { key: 'turbo', name: '涡轮增压', icon: 'turbo', desc: '氮气喷得更久，推力更足，回充也更快。', costs: [40, 80], at: [['满罐能喷', lv => `${((1 + lv * 0.35) / 0.34).toFixed(1)} 秒`], ['氮气推力', lv => `${Math.round((3.2 + lv * 0.9) / 3.2 * 100)}%`]] },
+  { key: 'turbo', name: '涡轮增压', icon: 'turbo', desc: '平时加速和极速都提高，氮气喷得更久、推力更足。', costs: [40, 80], at: [['极速', lv => `${100 + lv * 5}%`], ['满罐能喷', lv => `${((1 + lv * 0.35) / 0.34).toFixed(1)} 秒`], ['氮气推力', lv => `${Math.round((3.2 + lv * 0.9) / 3.2 * 100)}%`]] },
   { key: 'tires', name: '赛事轮胎', icon: 'tyre', desc: '过弯更稳，雨天和雪天也抓得住路面。', costs: [35, 70], at: [['干地抓地', lv => `${100 + lv * 14}%`], ['雨天抓地', lv => `${Math.round((0.72 + lv * 0.10) * (1 + lv * 0.14) * 100)}%`]] },
+  { key: 'drift', name: '漂移套件', icon: 'drift', desc: '甩尾时掉速更少，弯划得更紧。点一下空格甩尾，松开后按住油门一直漂。', costs: [35, 70], at: [['漂移掉速', lv => `${100 - lv * 22}%`], ['转弯力', lv => `${100 + lv * 8}%`]] },
+  { key: 'air', name: '空中姿态', icon: 'jump', desc: '腾空时翻得更快，松手后更快摆正。空中按住空格，W S 空翻，A D 侧滚。', costs: [35, 70], at: [['空翻一圈', lv => `${(6.283 / (6.4 + lv * 1.1)).toFixed(2)} 秒`], ['摆正速度', lv => `${100 + lv * 50}%`]] },
   { key: 'cannon', name: '空气炮超频', icon: 'cannon', desc: '气浪更宽更猛，对应道具栏的 2 号。', costs: [45, 90], at: [['气浪半径', lv => `${13.5 + lv * 5} 米`], ['推力', lv => `${100 + lv * 40}%`]] },
   { key: 'pad', name: '弹射板强化', icon: 'pad', desc: '人和车都弹得更高，对应道具栏的 5 号。', costs: [40, 80], at: [['弹起速度', lv => `${100 + lv * 28}%`]] },
 ];
@@ -68,7 +72,7 @@ export const RANKS = [
   { name: '太和传奇', need: 700 },
 ] as const;
 
-const levels = (u: Upgrades) => u.turbo + u.tires + u.cannon + u.pad;
+const levels = (u: Upgrades) => u.turbo + u.tires + u.drift + u.air + u.cannon + u.pad;
 /** best: the highest it has ever been. Spending credits on a car never costs a rank */
 export const scoreOf = (credit: number, doneCount: number, up: Upgrades, best = 0) => Math.max(best, credit + doneCount * 35 + levels(up) * 45);
 export function rankFor(credit: number, doneCount: number, up: Upgrades, best = 0) {
@@ -105,6 +109,7 @@ export type PhoneHost = {
   repair(): void; photo(): void; apologize(): void; close(): void;
   /** frogs and their family met since the page was opened: how many, out of how many (0: nobody yet) */ met(): { frogs: [number, number]; family: [number, number] };
   album: Album;
+  /** best results of the challenges; colours opened by their stars */ feats(): Record<string, number>; flair(): Flair; setFlair(part: keyof Flair, i: number): void;
 };
 
 const TABS = [['home', '总览', 'home'], ['map', '地图', 'map'], ['jobs', '任务', 'flag'], ['cars', '车库', 'car'], ['tune', '改装', 'wrench'], ['campus', '环境', 'sun'], ['album', '相册', 'camera'], ['career', '生涯', 'medal']] as const satisfies readonly (readonly [string, string, IconName])[];
@@ -198,6 +203,7 @@ export class CampusPhone {
       case 'teleport': if (this.pick?.spot) h.teleport(this.pick.spot, this.pick.name); return;
       case 'car': this.car = +arg as CarKind; this.render(); return this.swing();
       case 'paint': h.setPaint(arg); break;
+      case 'flame': case 'glow': h.setFlair(act, +arg); break;
       case 'summon': h.summon(this.car, GARAGE_CARS.find(c => c.kind === this.car)!.cost); if (!this.open) return; break;
       case 'up': { const u = UPGRADE_SPECS.find(u => u.key === arg)!; h.buyUpgrade(u.key, u.costs[h.upgrades()[u.key]]); break; }
       case 'hour': h.setHour(+arg); break;
@@ -263,13 +269,20 @@ export class CampusPhone {
   }
 
   private cars() {
-    const h = this.host, c = GARAGE_CARS.find(c => c.kind === this.car)!, up = h.upgrades(), paint = h.paint(), short = c.cost - h.credit(), top = topSpeed(c.kind) * (1.32 + up.turbo * 0.06) * 3.6, boost = 1.55 + up.turbo * 0.15, grip = c.grip * (1 + up.tires * 0.14);
+    const h = this.host, c = GARAGE_CARS.find(c => c.kind === this.car)!, up = h.upgrades(), paint = h.paint(), short = c.cost - h.credit(), top = topSpeed(c.kind) * (1 + up.turbo * 0.05) * (1.32 + up.turbo * 0.06) * 3.6, rig = rigOf(c.kind, c.kind !== 4), pull = rig.pull * (1 + up.turbo * 0.12) * (1.55 + up.turbo * 0.15), grip = rig.mu * (1 + up.tires * 0.14);
     const figure = (name: string, k: number, v = '') => `<div><dt>${name}</dt><dd>${bar(k)}<b>${v}</b></dd></div>`, on = h.riding();
     return `<div class="ph-list">${GARAGE_CARS.map(q => btn('car:' + q.kind, `<canvas data-car="${q.kind}"></canvas><span>${q.name}</span><small>${q.cost ? q.cost + ' 学分' : '免费'}</small>`, { on: q === c })).join('')}</div>
       <div class="ph-stand"><canvas id="ph-car" title="按住拖动可以转"></canvas><h4>${c.name}</h4><p>${c.desc}</p>
-      <dl>${figure('氮气极速', top / 170, Math.round(top) + ' km/h')}${figure('加速', c.pull * boost / 15.5)}${figure('抓地', grip / 1.65)}</dl>
+      <dl>${figure('氮气极速', top / 170, Math.round(top) + ' km/h')}${figure('加速', pull / 19.5)}${figure('抓地', grip / 1.65)}</dl>
       <div class="ph-paints"><span>车漆</span>${PAINTS.map(p => btn('paint:' + p.hex, `<i style="background:${p.hex}"></i>`, { on: p.hex === paint, label: p.name })).join('')}<small>${PAINTS.find(p => p.hex === paint)?.name ?? ''}${on !== null ? '，正在开的车会立刻换上' : ''}</small></div>
+      ${this.flair()}
       <div class="ph-row">${btn('summon', short > 0 ? `学分不够，还差 ${short}` : `叫到身边${c.cost ? `，${c.cost} 学分` : ''}`, { cls: 'main', off: short > 0 })}<small>停在你前方的空地上，走近按 F 上车。</small></div></div>`;
+  }
+  private stars3() { const f = this.host.feats(); return FEATS.reduce((n, q) => n + starsFor(q, f[q.id]), 0); }
+  /** colours of the nitro flame and of the light underneath */
+  private flair() {
+    const n = this.stars3(), now = this.host.flair(), row = (part: keyof Flair, name: string, list: typeof FLAMES) => `<div class="ph-seg ph-flair"><span>${name}</span>${list.map((q, i) => btn(`${part}:${i}`, `<i style="background:${q.hue < 0 ? (part === 'flame' ? 'linear-gradient(90deg,#4aa8ff,#ff8a2a)' : '#9aa5b5') : q.hue > 1 ? 'conic-gradient(red,yellow,lime,cyan,blue,magenta,red)' : `hsl(${q.hue * 360} 90% 55%)`}"></i>${q.need > n ? `${q.need} 星` : q.name}`, { on: now[part] === i, off: q.need > n, label: q.need > n ? `${q.name}，要 ${q.need} 颗挑战星` : q.name })).join('')}</div>`;
+    return row('flame', '氮气', FLAMES) + row('glow', '底灯', GLOWS);
   }
   private show3() { const c = this.body.querySelector<HTMLCanvasElement>('#ph-car'); if (c) this.host.preview(c, this.car, this.host.paint(), this.yaw); }
   private small() {
@@ -316,6 +329,7 @@ export class CampusPhone {
     const facts = [['完成任务', `${h.doneCount()} / ${h.jobs().length}`], ['最高飞跃', `${st.bestJump.toFixed(1)} 米`], ['最长漂移', `${Math.round(st.bestDrift)} 米`], ['极限擦车', `${st.nearMiss} 次`], ['拆毁构件', `${st.destroyed} 块`], ['最高连击', `${st.maxCombo} 连`], ['足球进球', `${st.goals} 个`], ['拍下照片', `${st.photos} 张`], ['遇到奶蛙', pets(met.frogs)], ['遇到奶家人', pets(met.family)]];
     return `<section class="ph-ranks"><ol>${RANKS.map((q, i) => `<li class="${i < at ? 'past' : i === at ? 'on' : ''}"><i></i><b>${q.name}</b><small>${q.need} 分</small></li>`).join('')}</ol><p>${r.next ? `现在 ${Math.floor(r.score)} 分，再得 ${Math.ceil(r.next.need - r.score)} 分升级。` : `现在 ${Math.floor(r.score)} 分，已经是最高等级。`}学分、完成的任务和改装都算分，花掉学分不会降级。</p></section>
       <dl class="ph-facts">${facts.map(([a, b]) => `<div><dt>${a}</dt><dd>${b}</dd></div>`).join('')}</dl>
+      <section class="ph-feats"><h4>特技挑战<small>${this.stars3()} / ${FEATS.length * 3} 星，每颗新星 15 学分，星数在车库里解锁火焰和底灯</small></h4>${FEATS.map(q => { const v = h.feats()[q.id], s = starsFor(q, v), next = q.goals[s]; return `<div title="${q.tip}"><b>${q.name}</b><i>${starRow(s)}</i><small>${v === undefined ? '还没试过' : `最好 ${v} ${q.unit}`}${next ? `，${s + 1} 星要 ${next} ${q.unit}` : ''}</small></div>`; }).join('')}</section>
       <section class="ph-badges"><h4>徽章<small>每枚奖励 25 学分</small></h4>${ACHIEVEMENTS.map(a => { const [n, all] = a.at(st, up), got = n >= all; return `<div class="${got ? 'on' : ''}">${ICON[a.icon]}<p><b>${a.name}</b>${a.desc}</p>${got ? '<small>已获得</small>' : `${bar(n / all)}<small>${n % 1 ? n.toFixed(1) : n} / ${all} ${a.unit}</small>`}</div>`; }).join('')}</section>`;
   }
 }
