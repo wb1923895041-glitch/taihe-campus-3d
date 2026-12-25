@@ -20,7 +20,7 @@ const _m = new THREE.Matrix4(), _p = new THREE.Vector3(), _q = new THREE.Quatern
 
 type Sign = { feat: Feat; mesh: THREE.Mesh; g: CanvasRenderingContext2D; tex: THREE.CanvasTexture; said: string; ring: Beacon | null };
 export class Arena {
-  private group = new THREE.Group(); private signs: Sign[] = []; private pins: THREE.InstancedMesh; private stand: THREE.Vector3[] = []; private bodies: RigidBody[] = []; private hit = 0; private wait = 0; private due = 0; private down = 0; private on = false;
+  private group = new THREE.Group(); private signs: Sign[] = []; private pins: THREE.InstancedMesh; private stand: THREE.Vector3[] = []; private bodies: RigidBody[] = []; private hit = 0; private wait = 0; private due = 0; private down = 0; private fair = false; private on = false;
   private under: THREE.Mesh; private hue = { value: 0 }; private t = 0;
   /** the pins have come to rest after a throw: how many fell */ onBowl: ((n: number) => void) | null = null;
 
@@ -63,8 +63,9 @@ export class Arena {
       if (1 - 2 * (r.x * r.x + r.z * r.z) < 0.75 || Math.hypot(p.x - s.x, p.z - s.z) > 1.2) { n++; if (d4 && Math.hypot(p.x - x, p.z - z) < d4.half + 1.4) d4.littered = true; } // run over it must not throw the car up
     });
     if (moved) this.pins.instanceMatrix.needsUpdate = true;
+    if (n && !this.down) this.fair = d < (d4 ? 16 : 60); // rubble rolling into them is nobody's throw
     if (n > this.down) { this.noise.crash('wood', Math.min(1, 0.35 + (n - this.down) * 0.15)); this.down = n; }
-    if (n && !this.wait) { this.hit += dt; if (this.hit > 3) { this.wait = 1e-3; if (n === 10) for (let k = 0; k < 6; k++) this.marks.puff(6, c.x + (k - 2.5) * 0.9, c.y + 3, c.z, 14, 5, 0.09, 1.7, 0, 0, k / 6, 5); this.onBowl?.(n); } }
+    if (n && !this.wait) { this.hit += dt; if (this.hit > 3) { this.wait = 1e-3; if (!this.fair) return; if (n === 10) for (let k = 0; k < 6; k++) this.marks.puff(6, c.x + (k - 2.5) * 0.9, c.y + 3, c.z, 14, 5, 0.09, 1.7, 0, 0, k / 6, 5); this.onBowl?.(n); } }
     else if (this.wait) { this.wait += dt; if (this.wait > 3 && d > 11) this.tidy(); }
   }
 

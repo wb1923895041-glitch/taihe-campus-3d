@@ -38,8 +38,9 @@ const SNAP: Record<MatKind, number> = { wood: 5.2, brick: 4.6, metal: 1e9, domin
 export type RampSpec = { sx: number; sy: number; yaw: number; w: number; h: number; l: number; name: string };
 export const RAMPS: RampSpec[] = [
   { sx: -12, sy: 344, yaw: Math.PI, w: 4.8, h: 1.85, l: 7.5, name: '西门空地飞坡' },
-  { sx: 349, sy: 96, yaw: Math.PI, w: 5.4, h: 2.05, l: 8.2, name: '北操场南飞坡' },
-  { sx: 349, sy: 56, yaw: 0, w: 5.4, h: 2.05, l: 8.2, name: '北操场北飞坡' },
+  // side by side, not face to face: who flies off one passes beside the other
+  { sx: 352.4, sy: 96, yaw: Math.PI, w: 5.4, h: 2.05, l: 8.2, name: '北操场南飞坡' },
+  { sx: 345.6, sy: 56, yaw: 0, w: 5.4, h: 2.05, l: 8.2, name: '北操场北飞坡' },
   { sx: 304, sy: 337, yaw: -Math.PI / 2, w: 4.6, h: 1.55, l: 6.8, name: '集会广场飞坡' },
 ];
 
