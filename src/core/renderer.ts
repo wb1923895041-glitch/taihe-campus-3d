@@ -155,7 +155,7 @@ export class Renderer {
     this.occlusion();
     this.gtao.blendIntensity = this.photo.enabled && this.photo.strength > 0 ? 0 : 0.85; // the relighting puts the contact shadows in itself: taken off the base picture as well, eaves and corners went black
     (this.grade.uniforms as any).uTime.value += dt;
-    this.photo.time += dt; this.photo.frame++;
+    if (!this.live.hold) this.photo.time += dt; this.photo.frame++;
     this.settle.begin();
     // the scene is drawn several times over (shadows, reflection, picture): its places are worked out once
     this.scene.updateMatrixWorld(); this.scene.matrixWorldAutoUpdate = false; this.composer.render(dt); this.scene.matrixWorldAutoUpdate = true; this.settle.end();

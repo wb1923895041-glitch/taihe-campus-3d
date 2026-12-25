@@ -214,6 +214,12 @@ export class Noises {
     if (what === 'wood') { this.bump(3 + k * 5); for (let i = 0; i < 4; i++) burst('bandpass', 700 + Math.random() * 900, 2.5, 0.7, i * 0.035 + Math.random() * 0.02, 0.07); }
     if (what === 'stone') { this.bump(4 + k * 8); burst('lowpass', 420, 0.7, 1.1, 0, 0.55); for (let i = 0; i < 9; i++) burst('bandpass', 380 + Math.random() * 900, 1.6, 0.4, 0.08 + Math.random() * 0.8 * k, 0.09); }
   }
+  /** a clap, then a long roll; k: how near */
+  thunder(k: number) {
+    const c = this.c; if (!c || !this.on) return; const t = c.currentTime, s = c.createBufferSource(), f = c.createBiquadFilter(), a = c.createGain(); s.buffer = this.static(c); s.loop = true; f.type = 'lowpass'; f.Q.value = 0.6; f.frequency.setValueAtTime(260 + 900 * k, t); f.frequency.exponentialRampToValueAtTime(75, t + 1.6);
+    a.gain.setValueAtTime(0.0001, t); a.gain.exponentialRampToValueAtTime(1.3 * k, t + 0.05 + 0.25 * (1 - k)); let at = t + 0.3; for (let i = 0; i < 7; i++) { at += 0.22 + Math.random() * 0.3; a.gain.linearRampToValueAtTime(k * (0.25 + Math.random() * 0.6) * (1 - i / 8), at); } a.gain.exponentialRampToValueAtTime(0.0005, at + 1.4);
+    s.connect(f).connect(a).connect(this.out); s.start(t, Math.random() * 0.8); s.stop(at + 1.5);
+  }
   /** tyres sliding, 0 to 1 */
   skid(k: number) {
     const c = this.c; if (!c) return; if (!this.rub) { if (k <= 0) return; const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(); s.buffer = this.static(c); s.loop = true; f.type = 'bandpass'; f.frequency.value = 950; f.Q.value = 7; g.gain.value = 0; s.connect(f).connect(g).connect(this.out); s.start(); this.rub = { g, f }; }

@@ -26,7 +26,7 @@ import { G, type Engine, Physics } from './physics';
 import { Ride } from './ride';
 import { RAMPS, Sandbox } from './sandbox';
 import { Toys } from './toys';
-import { Weather } from './weather';
+import { WEATHERS, Weather, type Air, type WeatherId } from './weather';
 import { Wreck } from './wreck';
 
 /* The campus as an open world: a pupil seen from behind, e-bikes, sedans, sports cars and a campus bus to drive,
@@ -38,7 +38,7 @@ export type World = {
   /** the rooms as planned; `coming` is how much of them has arrived, null once they stand */ enter: Pick<Enter, 'find'> & { coming(): number | null };
   hour: () => number; setTime: (h: number) => void;
   getSeason: () => 'summer' | 'autumn' | 'winter'; season: (s: 'summer' | 'autumn' | 'winter') => void;
-  rain: (on?: boolean) => boolean;
+  /** clouds, lightning and snow, see weather.ts */ air: (a: Air) => void; sun: THREE.Vector3; night: () => number;
   capture: () => HTMLCanvasElement;
   sound: (on?: boolean) => boolean; leave: () => void;
   /** weight and collisions; without them driving falls back to the simple model in ride.ts */ engine: Engine | null;
@@ -112,7 +112,7 @@ export class Play {
       top: raw.top ?? 0,
     };
     this.nav = new Nav(w.grid); this.patrol = new Patrol(w.people, w.levels, w.grid, this.nav); this.map = new CityMap(w.roofs); this.beacon = new Beacon(w.live); this.starts = MISSIONS.map(() => new Beacon(w.live)); this.things = new Things(w.live);
-    this.weather = new Weather(w.live);
+    this.weather = new Weather(w.live, w.roofs, (x, z) => w.people.ground(x, z, 0.4), this.noise, w.air);
     if (w.engine) {
       this.phys = new Physics(w.engine, w.grid, w.levels, w.people, w.traffic);
       this.toys = new Toys(w.live, this.phys, w.levels, w.people);
@@ -133,7 +133,7 @@ export class Play {
       riding: () => this.ride?.body.kind ?? null, summon: (kind, cost) => this.summonCar(kind, cost), setPaint: hex => this.applyPaint(hex),
       preview: (c, kind, paint, yaw) => (this.stand ??= new Showroom(this.w.gl, this.w.live, this.w.traffic)).draw(c, kind, paint, yaw),
       buyUpgrade: (key, cost) => this.buyUpgrade(key, cost),
-      hour: () => this.w.hour(), setHour: h => this.w.setTime(h), season: () => this.w.getSeason(), setSeason: s => this.w.season(s), weathers: () => [{ id: 'clear', name: '晴朗' }, { id: 'rain', name: '下雨', off: this.w.getSeason() === 'winter' }], weather: id => { if (id) this.w.rain(id === 'rain'); return this.w.rain() && this.w.getSeason() !== 'winter' ? 'rain' : 'clear'; },
+      hour: () => this.w.hour(), setHour: h => this.w.setTime(h), season: () => this.w.getSeason(), setSeason: s => this.w.season(s), weathers: () => WEATHERS(this.w.getSeason() === 'winter'), weather: id => { if (id) this.setWeather(id as WeatherId); return this.weather.kind; },
       radio: n => n === undefined ? this.noise.radio : this.noise.setRadio(n), sound: on => { if (on !== undefined) { this.noise.on = on; this.w.sound(on); } return this.noise.on && this.w.sound(); },
       repair: () => { this.wreck?.tidy(); this.sandbox?.tidy(); this.gadgets?.clear(); this.noise.repair(); this.toast('撞坏的东西都复原了', 2.6); },
       photo: () => { this.setPhone(false); this.setPhotoMode(true); }, apologize: () => this.apologizeClear(), close: () => this.closePhone(),
@@ -520,6 +520,8 @@ export class Play {
     this.syncGadgetUI();
   }
 
+  private setWeather(id: WeatherId) { this.weather.set(id); const w = WEATHERS(this.w.getSeason() === 'winter').find(w => w.id === id)!; this.toast(`${w.icon} <b>${w.name}</b>　${w.desc}`, 3); }
+
   /* ---- freeze-time photo mode ---- */
   private setPhotoMode(on: boolean) {
     if (on === this.photoMode) return;
@@ -606,7 +608,7 @@ export class Play {
     this.simTime += simDt;
 
     this.things.update(t);
-    this.weather.update(simDt || dt * 0.1, this.w.camera.position, this.w.rain() && this.w.getSeason() !== 'winter', this.indoors());
+    this.weather.update(this.paused || this.phone.open ? dt : simDt, this.w.camera, this.w.getSeason() === 'winter', this.w.sun, this.w.night(), this.steady);
     if (this.paused || this.phone.open) { this.gadgets?.aimPreview(this.pos, this.pos, false); this.steer(dt); return; }
 
     // Combo decay
@@ -619,11 +621,12 @@ export class Play {
     let f = (has('KeyW', 'ArrowUp') ? 1 : 0) - (has('KeyS', 'ArrowDown') ? 1 : 0), s = (has('KeyD', 'ArrowRight') ? 1 : 0) - (has('KeyA', 'ArrowLeft') ? 1 : 0), fast = has('ShiftLeft', 'ShiftRight') || this.rush, gain = 1;
     const boost = has('KeyN') || (fast && (this.rush || !this.onCampus() || !!this.job?.open));
     for (const q of this.touch.values()) if (q.walk) { const l = Math.hypot(q.dx, q.dy); if (l > 7) { const k = Math.min(1, l / RING) / l; if (this.ride) { const w = q.dx * k; s += Math.sign(w) * Math.max(0, Math.abs(w) - 0.12) / 0.88; f += q.dy > l * 0.5 ? -q.dy * k : l * k; } else { f -= q.dy * k; s += q.dx * k; gain = Math.min(1, l / RING); } fast ||= l > RING * 1.7; } }
-    if (this.phys) { this.phys.slippery = this.w.live.uniforms.winter.value > 0; this.phys.wetRoad = this.w.rain() && this.w.getSeason() !== 'winter'; }
+    if (this.phys) { this.phys.slippery = this.w.live.uniforms.winter.value > 0; this.phys.wetRoad = this.weather.slick; }
     const x0 = this.pos.x, z0 = this.pos.z;
     if (this.ride) {
       this.drive(simDt, THREE.MathUtils.clamp(f, -1, 1), THREE.MathUtils.clamp(s, -1, 1), has('Space') || this.brake, fast, boost);
       this.nearMissCheck(this.ride);
+      if (this.wreck && this.weather.spray(simDt, this.ride.v)) { const b = this.ride.body, back = -this.ride.half * Math.sign(this.ride.v) * 0.8, sn = Math.sin(b.yaw), c = Math.cos(b.yaw); this.wreck.marks.puff(0, b.pos.x + sn * back, b.pos.y + 0.25, b.pos.z + c * back, this.ride.car ? 2 : 1, 1.1, 0.4, 0.7); }
     } else this.run(simDt, f, s, fast, gain);
 
     const activeDrive = this.ride instanceof Drive ? this.ride : null;
@@ -917,7 +920,7 @@ export class Play {
         <button data-a="go" class="main">继续</button><button data-a="phone">校园终端 (B)</button><button data-a="map">地图</button><button data-a="photo">📸 拍照模式 (K)</button><button data-a="repair">🔧 复原破坏场景与建筑</button><button data-a="drop">放弃当前任务</button><button data-a="gate">回到西大门</button><button data-a="quit">退出游戏</button>
         <div class="g-set"><span>时辰</span><button data-t="6.4">清晨</button><button data-t="14">下午</button><button data-t="17.2">黄昏</button><button data-t="20.2">夜晚</button></div>
         <div class="g-set"><span>时节</span><button data-s="summer">盛夏</button><button data-s="autumn">金秋</button><button data-s="winter">瑞雪</button></div>
-        <div class="g-set"><span>天气</span><button data-r="0">晴朗</button><button data-r="1">雨天</button></div>
+        <div class="g-set"><span>天气</span>${WEATHERS(false).map(w => `<button data-r="${w.id}">${w.name}</button>`).join('')}</div>
         <div class="g-set"><span>电台</span>${radioBtns}</div>
         <div class="g-set"><span>人物</span><button data-w="${BOY}">男生</button><button data-w="${GIRL}">女生</button></div>
         <div class="g-set"><span>画质</span><button data-q="auto">自动</button><button data-q="smooth">流畅</button><button data-q="fine">精细</button></div>
@@ -926,17 +929,17 @@ export class Play {
         <div class="g-set"><span>小地图</span><button data-n="0">跟着转</button><button data-n="1">固定朝北</button></div>
         <div class="g-set"><span>声音</span><button data-a="mute">开</button>${document.documentElement.requestFullscreen ? '<button data-a="full">全屏</button>' : ''}</div>
         <dl class="touch"><dt>终端</dt><dd>右上角打开：地图传送、任务、叫车喷漆、改装、相册</dd><dt>专注</dt><dd>点击专注条开启焦点慢动作</dd><dt>道具栏</dt><dd>点选趣味道具，按黄色“发射”使用</dd><dt>小地图</dt><dd>点开大地图定位飞坡与挑战</dd></dl>
-        <dl class="keys"><dt>W A S D</dt><dd>移动、驾驶</dd><dt>B / X</dt><dd>校园终端(地图/任务/车库/改装) / 焦点慢动作</dd><dt>N / Shift</dt><dd>氮气加速 / 冲刺</dd><dt>空格</dt><dd>跳跃 / 手刹甩尾</dd><dt>1-6 / Tab</dt><dd>切换趣味道具 / 轮盘</dd><dt>左键 / Q</dt><dd>使用当前道具</dd><dt>F / G / L</dt><dd>上下车 / 瞬修 / 远光灯</dd><dt>C / H / V</dt><dd>电台 / 喇叭 / 视角(含车内)</dd><dt>K / U / M</dt><dd>拍照模式 / 雨天 / 地图</dd></dl>
+        <dl class="keys"><dt>W A S D</dt><dd>移动、驾驶</dd><dt>B / X</dt><dd>校园终端(地图/任务/车库/改装) / 焦点慢动作</dd><dt>N / Shift</dt><dd>氮气加速 / 冲刺</dd><dt>空格</dt><dd>跳跃 / 手刹甩尾</dd><dt>1-6 / Tab</dt><dd>切换趣味道具 / 轮盘</dd><dt>左键 / Q</dt><dd>使用当前道具</dd><dt>F / G / L</dt><dd>上下车 / 瞬修 / 远光灯</dd><dt>C / H / V</dt><dd>电台 / 喇叭 / 视角(含车内)</dd><dt>K / U / M</dt><dd>拍照模式 / 换天气 / 地图</dd></dl>
         </section></div></div>`);
     for (const id of ['stars', 'time', 'ask', 'task', 'toast', 'speed']) u.querySelector('#g-' + id)!.classList.add('empty');
     document.body.append(u); return u;
   }
   private looks() {
-    const now = this.w.look(), h = this.w.hour(), s = this.w.getSeason(), rain = this.w.rain();
+    const now = this.w.look(), h = this.w.hour(), s = this.w.getSeason(), sky = WEATHERS(s === 'winter');
     this.ui.querySelectorAll<HTMLElement>('[data-q]').forEach(b => b.classList.toggle('on', b.dataset.q === now));
     this.ui.querySelectorAll<HTMLElement>('[data-t]').forEach(b => b.classList.toggle('on', Math.abs(+b.dataset.t! - h) < 0.35));
     this.ui.querySelectorAll<HTMLElement>('[data-s]').forEach(b => b.classList.toggle('on', b.dataset.s === s));
-    this.ui.querySelectorAll<HTMLElement>('[data-r]').forEach(b => b.classList.toggle('on', (b.dataset.r === '1') === rain));
+    this.ui.querySelectorAll<HTMLElement>('[data-r]').forEach(b => { b.classList.toggle('on', b.dataset.r === this.weather.kind); b.textContent = sky.find(w => w.id === b.dataset.r)!.name; });
     this.ui.querySelectorAll<HTMLElement>('[data-rad]').forEach(b => b.classList.toggle('on', +b.dataset.rad! === this.noise.radio));
     this.ui.querySelectorAll<HTMLElement>('[data-w]').forEach(b => b.classList.toggle('on', +b.dataset.w! === this.saved.who));
     this.ui.querySelectorAll<HTMLElement>('[data-c]').forEach(b => b.classList.toggle('on', (b.dataset.c === '1') === this.steady)); this.ui.querySelectorAll<HTMLElement>('[data-n]').forEach(b => b.classList.toggle('on', (b.dataset.n === '1') === this.north));
@@ -1005,7 +1008,7 @@ export class Play {
       if (e.code === 'KeyL' && this.ride) { this.ride.body.flags ^= 4; this.noise.ping(); this.toast(this.ride.body.flags & 4 ? '💡 车灯：远光已开启' : '💡 车灯：自动模式', 1.8); }
       if (e.code === 'KeyG' && this.ride) { this.ride.repair(); this.noise.repair(); this.wreck?.marks.puff(2, this.pos.x, this.pos.y + 1, this.pos.z, 16, 3.5, 0.02, 0.5); this.toast('🔧 车辆已修复，氮气补充！', 2); }
       if (e.code === 'KeyC' && this.ride?.car) { this.noise.cycleRadio(); this.noise.ping(); this.toast(`📻 车载电台：<b>${this.noise.radioName}</b>`, 2.4); }
-      if (e.code === 'KeyU') { const next = !this.w.rain(); this.w.rain(next); this.toast(next ? '🌧️ 动态雨天已开启（路面湿滑，漂移更带感）' : '☀️ 天气转晴', 2.8); }
+      if (e.code === 'KeyU') { this.setWeather(this.weather.cycle()); }
       if (/^Digit[1-6]$/.test(e.code)) { const idx = +e.code[5] - 1; if (GADGETS[idx]) this.selectGadget(GADGETS[idx].id); }
     });
     addEventListener('keyup', e => {
@@ -1101,7 +1104,7 @@ export class Play {
       if (q) { this.w.look(q as PlayLook); this.looks(); }
       if (t) { this.w.setTime(+t); this.looks(); }
       if (s) { this.w.season(s as 'summer'); this.looks(); }
-      if (r !== undefined) { this.w.rain(r === '1'); this.looks(); }
+      if (r !== undefined) { this.setWeather(r as WeatherId); this.looks(); }
       if (rad !== undefined) { this.noise.setRadio(+rad); this.looks(); }
       if (w && +w !== this.saved.who) { this.saved.who = +w; this.save(); this.hero = this.w.people.make(+w, { pose: 'idle', clip: 'idle', size: SIZE, glasses: false, tint: 0.5 }, 77); this.hero.pos.copy(this.pos); this.hero.yaw = this.yaw; if (this.ride) this.hero.clip = 'ride'; if (this.w.people.hero) this.w.people.hero = this.hero; this.looks(); }
       if (a === 'mute') { const on = !(this.noise.on && this.w.sound()); this.noise.on = on; this.w.sound(on); this.looks(); }

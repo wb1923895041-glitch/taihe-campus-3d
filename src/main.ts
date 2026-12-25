@@ -44,6 +44,8 @@ import type { Cell } from './world/plan';
 import { furnish } from './world/furn';
 import { KIT } from './world/shell';
 import { Play } from './game/play';
+import type { Air } from './game/weather';
+import { waterUniforms } from './core/water';
 import { loadEngine } from './game/physics';
 import { MISSIONS } from './game/missions';
 import './game/game.css';
@@ -68,7 +70,8 @@ env.onChange.push(() => {
 // the painted campus is lit by the same sun; the town-wide shadow map follows a moment after the slider rests
 R.photo.sun = env.sun;
 let wideDue = 0;
-env.onChange.push(() => { const l = R.photo.light, p = env.painted; l.dir.copy(p.dir); leafSun.value.copy(p.dir); l.sun.copy(p.sun); l.sky.copy(p.sky); l.horizon.copy(p.horizon); l.zenith.copy(p.zenith); l.lamps = p.lamps; l.dim = p.dim; l.lift = R.renderer.toneMappingExposure; R.flakes.bright = THREE.MathUtils.lerp(1, 0.4, env.night); R.photo.bounce.setHour(env.hour); wideDue = performance.now() + 150; });
+const fogLook = () => (waterUniforms.fogC.value as THREE.Color).copy(R.photo.light.horizon).lerp(R.photo.light.sky, 0.45);
+env.onChange.push(() => { const l = R.photo.light, p = env.painted; l.dir.copy(p.dir); leafSun.value.copy(p.dir); l.sun.copy(p.sun); l.sky.copy(p.sky); l.horizon.copy(p.horizon); l.zenith.copy(p.zenith); l.lamps = p.lamps; fogLook(); l.dim = p.dim; l.lift = R.renderer.toneMappingExposure; R.flakes.bright = THREE.MathUtils.lerp(1, 0.4, env.night); R.photo.bounce.setHour(env.hour); wideDue = performance.now() + 150; });
 const bakeWide = () => { wideDue = 0; R.photo.bakeShadows(R.renderer, scene, enter ? [env.sky, enter.group] : [env.sky]); R.settle.still = 0; };
 
 // architectural floodlights that come on after sunset (survey x, y, height, reach, strength, colour)
@@ -163,13 +166,20 @@ function warmRooms() {
 }
 /** The physics engine, or null when it does not come in time: a line that drops must not keep anybody from playing, driving works in the simple way without it. */
 const engineWithin = (ms: number) => Promise.race([loadEngine().catch(e => { console.warn('physics not available', e); return null; }), new Promise<null>(r => setTimeout(r, ms, null))]);
+/** the clouds of the game's weather, a stroke of lightning, how thick the snow falls */
+function skyDoes({ gloom, flash, snow }: Air) {
+  if (gloom !== undefined) { env.rain = gloom > 0; env.gloom = gloom; env.setTime(env.hour); }
+  if (flash !== undefined) { const l = R.photo.light, p = env.painted; for (const [c, was, k] of [[l.sky, p.sky, 1], [l.horizon, p.horizon, 0.7], [l.zenith, p.zenith, 0.7]] as const) c.setRGB(was.r + flash * k * 0.85, was.g + flash * k * 0.9, was.b + flash * k); fogLook(); }
+  if (snow !== undefined) { R.flakes.much = snow; R.flakes.enabled = season === 'winter' && snow > 0; }
+  R.settle.still = 0;
+}
 async function startPlay() {
   if (busy || play?.on || !people.ready || !roofs) return;
   busy = true; setTour(false); flight = null; dodge.set(0, 0, 0); await fade(true, '正在进入校园…'); await nextFrame();
   const engine = play ? null : await engineWithin(2000);
   walkLevels(); if (mode === 'walk') walker.stop(); setMode('walk');
-  play ??= new Play({ camera, gl: R.renderer, dom: R.renderer.domElement, live: R.live, people, traffic: traffic!, levels: levels!, grid: ground(), roofs, enter: { find: findCell, coming: () => enter ? null : arrived(...ROOM_FILES) }, hour: () => env.hour, setTime: h => { timeAnim = null; setTime(h); }, getSeason: () => season, season: s => { applySeason(s); env.setTime(env.hour); }, rain: on => { if (on !== undefined) { env.rain = on; env.setTime(env.hour); R.settle.still = 0; } return env.rain; }, capture: () => { R.render(0.016); return R.renderer.domElement; }, sound: on => { if (on !== undefined) $('#sound').classList.toggle('on', sound.set(on)); return sound.on; }, leave: stopPlay, engine, scene: world, changed: () => { env.redrawShadows(); R.settle.still = 0; }, look: p => { if (p) R.setPlay(p); return R.play; } });
-  if (PHONE) setTimeout(() => lighten(world), 2500); R.setBrisk(true); reflection.every = 3;
+  play ??= new Play({ camera, gl: R.renderer, dom: R.renderer.domElement, live: R.live, people, traffic: traffic!, levels: levels!, grid: ground(), roofs, enter: { find: findCell, coming: () => enter ? null : arrived(...ROOM_FILES) }, hour: () => env.hour, setTime: h => { timeAnim = null; setTime(h); }, getSeason: () => season, season: s => { applySeason(s); env.setTime(env.hour); }, air: skyDoes, sun: env.sunDir, night: () => env.night, capture: () => { R.render(0.016); return R.renderer.domElement; }, sound: on => { if (on !== undefined) $('#sound').classList.toggle('on', sound.set(on)); return sound.on; }, leave: stopPlay, engine, scene: world, changed: () => { env.redrawShadows(); R.settle.still = 0; }, look: p => { if (p) R.setPlay(p); return R.play; } });
+  begin(R); if (PHONE) setTimeout(() => lighten(world), 2500); R.setBrisk(true); reflection.every = 3;
   naiwa.met = (n, all) => play!.meet(n, all); family.met = (...a) => play!.greet(...a); naiwa.laughs = () => { if (play!.on) play!.noise.giggle(); }; play.start(); warmRooms(); camera.updateMatrixWorld(); enter?.update(camera, true); if (play.noise.on && !sound.on) $('#sound').classList.toggle('on', sound.set(true)); busy = false; await fade(false);
 }
 function stopPlay() {
@@ -509,7 +519,7 @@ function frame(now = 0) {
   } else env.followTarget(play?.on ? play.ahead(enter?.here?.cell ? 4 : 8) : walker.lookPoint(enter?.here?.cell ? 6 : 8), 90, enter?.here?.cell ? 6 : 18);
 
   if (enter && !flight) { enter.update(camera); if (enter.changed || enter.refit) { if (PHONE) slim(enter.group); if (enter.changed) env.redrawShadows(); /* other furniture: kit.cull() sees to it */ enter.changed = enter.refit = false; R.settle.still = 0; } }
-  const frozen = !!play?.photoMode;
+  const frozen = !!play?.photoMode; R.live.hold = R.flakes.hold = frozen;
   const simDt = frozen ? 0 : dt * (play?.on ? play.timeScale : 1);
   if (props && !frozen) {
     const wn = (props.water.material as THREE.MeshPhysicalMaterial).normalMap!;
@@ -532,7 +542,7 @@ function frame(now = 0) {
     traffic?.update(simDt, camera, env.night, guest, play?.ride ?? null);
   }
   if (mode === 'walk' && !frozen) { const d = Math.hypot(camera.position.x - lastStep.x, camera.position.z - lastStep.z); if (d < 1) walked += d; lastStep.copy(camera.position); }
-  sound.update(dt, camera, { fountain: spring, hour: env.hour, season, inside: indoors(), walked: play?.on ? play.walked : walked, floor: enter?.here?.cell ? 'tile' : 'stone', rain: env.rain });
+  sound.update(dt, camera, { fountain: spring, hour: env.hour, season, inside: indoors(), walked: play?.on ? play.walked : walked, floor: enter?.here?.cell ? 'tile' : 'stone', rain: play?.on ? play.weather.falls : 0 });
   if (drawing) kit?.cull(camera); // before the reflections: they draw a shadow map that is due, and it needs the furniture of every room
   // reflections catch up once the light has settled
   if (drawing && probes && probeDue && performance.now() > probeDue) { probeDue = 0; probes.update(); }
