@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { LIVE_LIGHT, type LivePass } from '../core/live';
+import { waterUniforms } from '../core/water';
 
 /* Dynamic 3D angled rainfall rendered in LivePass around the camera, hidden indoors or behind campus geometry. */
 const DROPS = 850, SPAN = 38, HEIGHT = 22;
@@ -78,7 +79,9 @@ export class Weather {
     this.active = raining && !indoor;
     const target = this.active ? 1 : 0;
     this.strength.value += (target - this.strength.value) * (1 - Math.exp(-dt * 4));
-    this.mesh.visible = this.strength.value > 0.01;
+    this.mesh.visible = this.strength.value > 0.01; waterUniforms.rain.value += ((raining ? 1 : 0) - waterUniforms.rain.value) * (1 - Math.exp(-dt * 2));
     if (this.mesh.visible) this.center.value.copy(camPos);
   }
+  /** the game is left: the rain goes with it */
+  stop() { this.active = false; this.strength.value = 0; this.mesh.visible = false; waterUniforms.rain.value = 0; }
 }
