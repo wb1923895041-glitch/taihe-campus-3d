@@ -112,8 +112,8 @@ walker.onLockChange = l => $('#walk-hud').classList.toggle('locked', l);
 
 /** the ground outside (made from what stands there) and the storeys inside every building */
 function ground() {
-  if (!campusGrid) { campusGrid = new Grid(-470, -470, 470, 470, 0.25); // from 0.38 up: kerbs and the 0.35 m platforms of gate and corridor are stepped onto; leaves are walked through, trunks not
-    campusGrid.add(world, 0.38, 1.9, m => m.name === 'lake', m => m.name === 'grass' || m.name === 'closeup' || m.name === 'core' || /^leaf_/.test((m.material as THREE.Material).name ?? '')); for (const p of pieces) campusGrid.piece(p); campusGrid.fill(LAKE); }
+  if (!campusGrid) { campusGrid = new Grid(-470, -470, 470, 470, 0.25); // from 0.38 up: kerbs and the 0.35 m platforms of gate and corridor are stepped onto; leaves and corner flags are gone through, trunks not
+    campusGrid.add(world, 0.38, 1.9, m => m.name === 'lake', m => m.name === 'grass' || m.name === 'closeup' || m.name === 'core' || /^(leaf|bendy)_/.test((m.material as THREE.Material).name ?? '')); for (const p of pieces) campusGrid.piece(p); campusGrid.fill(LAKE); }
   return campusGrid;
 }
 function walkLevels() {
