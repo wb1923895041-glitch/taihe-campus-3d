@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { FocusPass } from '../core/focus';
 import type { LivePass } from '../core/live';
 import type { Levels } from '../core/levels';
 import type { PlayLook } from '../core/renderer';
@@ -26,6 +27,8 @@ import { G, type Engine, Physics } from './physics';
 import { Ride } from './ride';
 import { RAMPS, Sandbox } from './sandbox';
 import { Toys } from './toys';
+import { Fair } from './fair';
+import { PhotoMode } from './photo';
 import { WEATHERS, Weather, type Air, type WeatherId } from './weather';
 import { Wreck } from './wreck';
 
@@ -38,7 +41,7 @@ export type World = {
   /** the rooms as planned; `coming` is how much of them has arrived, null once they stand */ enter: Pick<Enter, 'find'> & { coming(): number | null };
   hour: () => number; setTime: (h: number) => void;
   getSeason: () => 'summer' | 'autumn' | 'winter'; season: (s: 'summer' | 'autumn' | 'winter') => void;
-  /** clouds, lightning and snow, see weather.ts */ air: (a: Air) => void; sun: THREE.Vector3; night: () => number;
+  /** the lens of photo mode */ focus: FocusPass; /** clouds, lightning and snow, see weather.ts */ air: (a: Air) => void; sun: THREE.Vector3; night: () => number;
   capture: () => HTMLCanvasElement;
   sound: (on?: boolean) => boolean; leave: () => void;
   /** weight and collisions; without them driving falls back to the simple model in ride.ts */ engine: Engine | null;
@@ -53,12 +56,6 @@ const BOY = 0, GIRL = 2, SIZE = 0.965, KEY = 'taihe-game', FLOORS = ['一', '二
 const kept = (k: string) => { try { return localStorage.getItem(k); } catch { return null; } }, keep = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* private window */ } };
 const RING = 54; // how far the stick on the screen goes, in CSS pixels
 const LIMIT = 6.4; // m/s inside the campus before the guards take notice (23 km/h)
-const FILTERS = [
-  { name: '原色', css: '' },
-  { name: '暖阳胶片', css: 'contrast(1.08) saturate(1.22) sepia(0.18) brightness(1.03)' },
-  { name: '赛博霓虹', css: 'contrast(1.18) saturate(1.45) hue-rotate(-14deg) brightness(0.98)' },
-  { name: '经典黑白', css: 'grayscale(1) contrast(1.22) brightness(1.02)' },
-] as const;
 const vehicleLabel = (kind: number) => kind === 5 ? '跑车' : kind === 6 ? '校巴' : kind === 1 ? '越野车' : kind === 2 ? '面包车' : isCar(kind) ? '轿车' : '电动车';
 
 const _p = new THREE.Vector3(), _v = new THREE.Vector3(), _b = new THREE.Vector3(), _e = new THREE.Euler();
@@ -94,7 +91,7 @@ export class Play {
   /** gadget wheel */
   private wheelOpen = false;
   /** photo mode state */
-  private photoPos = new THREE.Vector3(); private photoYaw = 0; private photoPitch = 0; private photoFov = 50; private photoFilter = 0; private photoClean = false; private savedCamFov = 54;
+  private photo!: PhotoMode; private fair: Fair | null = null;
   private free = new Map<string, XZ>(); private mapOpen = false; private saved: Saved; private homes: { v: Vehicle; x: number; z: number; yaw: number }[] = []; private next: Mission | null = null;
   private again: Mission | null = null; private againT = 0; private ready: XZ | null = null; private toastT = 0; private bigT = 0; private frame = 0; private running = false;
 
@@ -118,7 +115,11 @@ export class Play {
       this.toys = new Toys(w.live, this.phys, w.levels, w.people);
       this.wreck = new Wreck(w.live, this.phys, w.grid, w.levels, w.people, w.traffic, w.scene, this.noise, w.changed);
       this.sandbox = new Sandbox(w.live, this.phys, this.wreck.marks, this.noise);
-      this.gadgets = new Gadgets(w.live, this.phys, this.wreck, this.sandbox, w.people, w.levels, this.wreck.marks, this.noise);
+      this.gadgets = new Gadgets(w.live, this.phys, this.wreck, this.sandbox, w.people, w.levels, this.wreck.marks, this.noise, w.roofs);
+      this.fair = new Fair(w.live, this.sandbox, this.gadgets, this.wreck.marks, this.noise, (x, z) => this.phys!.floor(x, z), {
+        pay: (n, text) => { this.saved.credit += n; this.save(); this.phone.tell(`${text}，学分 +${n}`); this.checkAchievements(); }, say: (t, s) => this.toast(t, s), title: (a, b) => this.title(a, b), select: id => { this.gadgets!.select(id); this.syncGadgetUI(); },
+        face: (x, z) => { this.look = Math.atan2(this.pos.x - x, this.pos.z - z); this.tilt = -0.05; this.idleLook = 0; }, put: (x, z) => { const [a, b] = this.w.levels.nearestFree(x, 0, z, 0.3); this.pos.set(a, 0, b); this.floorY = 0; this.halt(); },
+      });
       this.wreck.onBreak = (kind, weight) => this.onVandal(kind, weight, true);
       this.sandbox.onBreak = (name, weight) => this.onVandal(name, weight, false);
     }
@@ -140,6 +141,12 @@ export class Play {
       met: () => ({ frogs: this.frogs, family: this.family }), album: this.album,
     });
     this.ui.append(this.phone.root);
+    this.photo = new PhotoMode({
+      camera: w.camera, focus: w.focus, roofs: w.roofs, noise: this.noise, capture: w.capture, hour: w.hour, setHour: w.setTime, weathers: () => WEATHERS(w.getSeason() === 'winter'), weather: id => { if (id) this.weather.set(id as WeatherId); return this.weather.kind; },
+      sky: () => ({ ...this.weather.shows, fire: this.gadgets?.sky.glow ?? 0, kind: this.weather.kind, winter: w.getSeason() === 'winter', night: w.night() }), hero: () => this.hero, riding: () => !!this.ride, feet: () => this.ride ? this.pos : this.hero.pos, exit: () => this.setPhotoMode(false),
+      taken: (c, tags, fresh) => { const at = this.where(); void this.album.add(c, at, { hour: w.hour(), weather: WEATHERS(w.getSeason() === 'winter').find(k => k.id === this.weather.kind)!.name, tags }); this.saved.stats.photos++; if (fresh.length) { this.saved.credit += fresh.length * 10; this.phone.tell(`摄影清单：拍到${fresh.join('、')}，学分 +${fresh.length * 10}`); this.noise.unlock(); } else this.phone.tell(`在${at}拍了一张照片`); this.save(); this.checkAchievements(); },
+    });
+    this.ui.append(this.photo.root);
     this.applyUpgrades();
     this.listen();
     for (const [kind, sx, sy, deg, color] of READY) this.park(kind, sx, sy, deg / 180 * Math.PI, color);
@@ -188,7 +195,7 @@ export class Play {
     if (!this.hero || this.hero.body !== who) this.hero = this.w.people.make(who, { pose: 'idle', clip: 'idle', size: SIZE, glasses: false, tint: 0.5 }, 77); this.w.people.hero = this.hero;
     const [x, z] = this.w.levels.nearestFree(wx(at[0]), 0, wz(at[1]), 0.3); this.pos.set(x, 0, z); this.floorY = 0; this.halt();
     this.clearWanted(); this.applyUpgrades();
-    this.phys?.settle(x, z); this.phys?.tidy(); this.toys?.show(true); this.wreck?.tidy(); this.wreck?.show(true); this.sandbox?.tidy(); this.sandbox?.show(true); this.gadgets?.clear(); this.gadgets?.show(true);
+    this.phys?.settle(x, z); this.phys?.tidy(); this.toys?.show(true); this.wreck?.tidy(); this.wreck?.show(true); this.sandbox?.tidy(); this.sandbox?.show(true); this.gadgets?.clear(); this.gadgets?.show(true); this.fair?.show(true);
     this.yaw = Math.PI / 2; this.look = -Math.PI / 2; this.tilt = -0.14; this.idleLook = 0; this.head.set(0, 0, 0); this.marks(); this.syncGadgetUI(); this.steer(0.001); this.lead(8);
     this.title('太和中学', !this.saved.done.first ? '按 B 打开校园终端叫车改装；西门外与北操场还有物理爆破与飞车挑战！' : this.next ? '跟着黄线去下一件事，按 B 打开校园终端改装与传送' : '任务都做完了！试试焦点慢动作 (X)、极限擦车连击与满级物理改装');
     this.toast(this.fingers ? '点右上角<b>终端</b>叫车/改装/传送　点<b>专注</b>开慢动作　底部切<b>趣味道具</b>' : '<b>B</b> 校园终端(叫车/改装/传送)　<b>X</b> 焦点慢动作　<b>1-6/Tab</b> 物理道具　<b>F</b> 上车　<b>K</b> 拍照', 9);
@@ -197,7 +204,7 @@ export class Play {
     this.weather.stop();
     if (this.ride) this.leaveRide(this.ride);
     this.setPhotoMode(false); this.setPhone(false); this.setSlowMo(false, true); this.timeScale = 1; this.clearWanted(); this.cancel(); this.on = false;
-    this.toys?.show(false); this.wreck?.tidy(); this.wreck?.show(false); this.sandbox?.tidy(); this.sandbox?.show(false); this.gadgets?.clear(); this.gadgets?.show(false);
+    this.toys?.show(false); this.wreck?.tidy(); this.wreck?.show(false); this.sandbox?.tidy(); this.sandbox?.show(false); this.gadgets?.clear(); this.gadgets?.show(false); this.fair?.show(false);
     this.w.people.hero = null; this.w.people.keep.r = 0; this.beacon.off(); this.starts.forEach(b => b.off()); this.showMap(false); this.menu(false); this.setWheel(false);
     this.ui.hidden = true; document.body.classList.remove('playing', 'slowmo'); this.noise.stop(); if (document.pointerLockElement) document.exitPointerLock();
   }
@@ -396,7 +403,7 @@ export class Play {
   /* ---- 1-5 star campus security chase ---- */
   private onVandal(label: string, weight: number, campusProp: boolean) {
     if (!this.on || this.job?.sneak) return;
-    this.saved.stats.destroyed += weight;
+    this.saved.stats.destroyed += weight; if (this.fair?.now) return; // a contest: that is what it is there for
     this.focus = Math.min(1, this.focus + 0.08 * weight);
     if (weight >= 3) {
       this.hitStopT = 0.11;
@@ -486,21 +493,20 @@ export class Play {
       : new THREE.Vector3(this.pos.x, this.hero.pos.y + 1.42, this.pos.z).addScaledVector(dir, 0.4);
     return { origin, dir };
   }
-  private fireGadget() {
-    if (!this.gadgets || this.gadgets.active === 'none') return;
-    const { origin, dir } = this.aimOriginDir();
-    const res = this.gadgets.fire(origin, dir, this.w.getSeason() === 'winter');
-    if (res.fired) {
-      this.shake = Math.max(this.shake, res.kick * 0.65);
-      if (res.note) this.toast(res.note, 2.5);
-    }
+  /** the button of the gadget: down (1), held (0), up (-1); the right one (2) */
+  private trigger(how: 1 | 0 | -1 | 2) {
+    const g = this.gadgets; if (!g || g.active === 'none') return; const { origin, dir } = this.aimOriginDir(), winter = this.w.getSeason() === 'winter';
+    if (how === 2 ? !!this.fair?.now : how >= 0 && g.ready >= 1 && g.active !== 'cannon' && (how || g.repeats) && this.fair && !this.fair.shot(g.active)) return;
+    const res = how === 1 ? g.press(origin, dir, winter) : how === 0 ? g.hold(origin, dir, winter) : how === 2 ? g.alt(origin, dir) : g.release(origin, dir, winter); if (!res) return;
+    if (res.fired) this.shake = Math.max(this.shake, res.kick * 0.65); if (res.note) this.toast(res.note, 2.5);
+    if (res.hop && !this.ride && this.hero.pos.y - this.floorY < 2.2 && !this.indoors()) { this.air = true; this.vy = Math.max(this.vy, res.hop); this.hop = 0; }
   }
   private selectGadget(id: GadgetId) {
     if (!this.gadgets) return;
     this.gadgets.select(id);
     this.syncGadgetUI();
     const spec = GADGETS.find(g => g.id === id);
-    if (spec && id !== 'none') this.toast(`${spec.icon} <b>${spec.name}</b>：${spec.desc}（左键或按 <b>Q</b> 发射）`, 3);
+    if (spec && id !== 'none') this.toast(`${spec.icon} <b>${spec.name}</b>：${spec.desc}<br><small>左键或 <b>Q</b> 使用　右键或 <b>T</b> ${spec.alt}</small>`, 4);
   }
   private syncGadgetUI() {
     const cur = this.gadgets?.active ?? 'none';
@@ -522,78 +528,21 @@ export class Play {
 
   private setWeather(id: WeatherId) { this.weather.set(id); const w = WEATHERS(this.w.getSeason() === 'winter').find(w => w.id === id)!; this.toast(`${w.icon} <b>${w.name}</b>　${w.desc}`, 3); }
 
-  /* ---- freeze-time photo mode ---- */
+  /* ---- freeze-time photo mode, see photo.ts ---- */
   private setPhotoMode(on: boolean) {
-    if (on === this.photoMode) return;
-    this.photoMode = on;
-    document.body.classList.toggle('photo-mode', on);
-    if (!on) {
-      this.photoClean = false;
-      document.body.classList.remove('photo-clean', 'pf-1', 'pf-2', 'pf-3');
-      this.w.camera.fov = this.savedCamFov;
-      this.w.camera.updateProjectionMatrix();
-      this.$('#g-photo').hidden = true;
-      this.syncGadgetUI();
-      return;
-    }
-    this.menu(false); this.showMap(false); this.setWheel(false); this.setPhone(false); this.setSlowMo(false, true); this.calm();
-    this.noise.drive(null, 0, 0); this.noise.nitro(false); this.noise.skid(0);
-    const cam = this.w.camera;
-    this.savedCamFov = cam.fov;
-    this.photoPos.copy(cam.position);
-    const e = new THREE.Euler().setFromQuaternion(cam.quaternion, 'YXZ');
-    this.photoYaw = e.y; this.photoPitch = e.x; this.photoFov = cam.fov;
-    this.applyPhotoFilter();
-    this.$('#g-photo').hidden = false;
-    this.syncGadgetUI();
-  }
-  private applyPhotoFilter() {
-    document.body.classList.remove('pf-1', 'pf-2', 'pf-3');
-    if (this.photoFilter > 0) document.body.classList.add('pf-' + this.photoFilter);
-    const btn = this.$('[data-p=filter]');
-    if (btn) btn.textContent = `滤镜：${FILTERS[this.photoFilter].name}`;
-  }
-  private updatePhoto(dt: number) {
-    const k = this.keys, has = (...c: string[]) => c.some(x => k.has(x));
-    const f = (has('KeyW', 'ArrowUp') ? 1 : 0) - (has('KeyS', 'ArrowDown') ? 1 : 0);
-    const s = (has('KeyD', 'ArrowRight') ? 1 : 0) - (has('KeyA', 'ArrowLeft') ? 1 : 0);
-    const u = (has('KeyE') ? 1 : 0) - (has('KeyQ') ? 1 : 0);
-    const spd = (has('ShiftLeft', 'ShiftRight') ? 18 : 7.5) * dt;
-    const q = new THREE.Euler(this.photoPitch, this.photoYaw, 0, 'YXZ');
-    const fwd = new THREE.Vector3(0, 0, -1).applyEuler(q), right = new THREE.Vector3(1, 0, 0).applyEuler(q);
-    this.photoPos.addScaledVector(fwd, f * spd).addScaledVector(right, s * spd);
-    this.photoPos.y += u * spd;
-    const off = this.photoPos.clone().sub(this.pos);
-    if (off.length() > 95) { off.setLength(95); this.photoPos.copy(this.pos).add(off); }
-    this.photoPos.y = Math.max(0.35, Math.min(110, this.photoPos.y));
-    const cam = this.w.camera;
-    cam.position.copy(this.photoPos);
-    cam.quaternion.setFromEuler(q);
-    if (Math.abs(cam.fov - this.photoFov) > 0.05) { cam.fov = this.photoFov; cam.updateProjectionMatrix(); }
-    cam.updateMatrixWorld();
-  }
-  private snapPhoto() {
-    try {
-      const src = this.w.capture();
-      const out = document.createElement('canvas');
-      out.width = src.width; out.height = src.height;
-      const g = out.getContext('2d')!;
-      if (FILTERS[this.photoFilter].css) g.filter = FILTERS[this.photoFilter].css;
-      g.drawImage(src, 0, 0);
-      const a = document.createElement('a');
-      a.href = out.toDataURL('image/png');
-      a.download = `taihe-campus-${Date.now()}.png`;
-      a.click(); void this.album.add(out, this.where()); this.phone.tell(`在${this.where()}拍了一张照片`);
-      this.saved.stats.photos++; this.save(); this.checkAchievements();
-      this.noise.ping();
-    } catch { /* ignore */ }
+    if (on === this.photoMode) return; if (on && this.fair?.now) { this.toast('先把这个挑战做完', 2); return; }
+    this.photoMode = on; document.body.classList.toggle('photo-mode', on);
+    if (!on) { this.photo.leave(); this.keys.clear(); this.syncGadgetUI(); if (this.relock) { this.relock = false; void (this.w.dom.requestPointerLock?.() as unknown as Promise<void> | undefined)?.catch?.(() => {}); } return; }
+    this.menu(false); this.showMap(false); this.setWheel(false); this.setPhone(false); this.setSlowMo(false, true); this.calm(); this.gadgets?.aimPreview(this.pos, this.pos, false);
+    this.noise.drive(null, 0, 0); this.noise.nitro(false); this.noise.skid(0); this.relock = !!document.pointerLockElement; if (this.relock) { this.locked = false; document.exitPointerLock(); }
+    this.photo.enter(); this.syncGadgetUI();
   }
 
   /* ---- each picture ---- */
   update(dt: number, t: number) {
     if (!this.on) return;
     dt = Math.min(dt, 0.1); this.frame++;
-    if (this.photoMode) { this.updatePhoto(dt); return; }
+    if (this.photoMode) { this.photo.update(dt, (...c) => c.some(x => this.keys.has(x))); this.weather.update(dt, this.w.camera, this.w.getSeason() === 'winter', this.w.sun, this.w.night(), this.steady, true); return; }
     // Focus Slow-Motion & Hit-Stop timeScale calculation (real-time dt)
     if (this.hitStopT > 0) this.hitStopT = Math.max(0, this.hitStopT - dt);
     if (this.slowMoOn) {
@@ -633,7 +582,7 @@ export class Play {
     this.wreck?.update(simDt, this.pos.x, this.pos.z, activeDrive);
     this.sandbox?.update(simDt, this.pos.x, this.pos.z);
     if (this.gadgets) {
-      const gres = this.gadgets.update(simDt, this.pos, activeDrive);
+      const gres = this.gadgets.update(simDt, this.ride ? this.pos : this.hero.pos, activeDrive); this.trigger(0); this.skyGlow(); this.fair?.update(simDt, t, this.pos); this.aimRing();
       if (gres.jumpVy > 0 && !this.ride) { this.air = true; this.vy = gres.jumpVy; }
     }
     this.noise.updateRadio(dt, !!this.ride?.car);
@@ -657,6 +606,10 @@ export class Play {
     }
     this.draw(dt);
   }
+  /** fireworks throw their light on the campus at night */
+  private skyGlow() { const s = this.gadgets!.sky, k = s.glow * 0.16 * Math.min(1, this.w.night() * 1.5) * (this.steady ? 0.6 : 1); if (this.weather.shows.bolt || (!k && !this.glowed)) return; this.glowed = k > 0; this.w.air({ flash: k, tint: s.tint }); } private glowed = false;
+  /** the ring round the mark in the middle: how full the cannon is, or how soon the next shot is ready */
+  private aimRing() { const g = this.gadgets!, d = this.$('#g-dot'); if (d.hidden) return; const c = g.charge, k = c >= 0.05 ? c : g.ready, show = c >= 0.05 ? 1 : g.ready < 1 ? 0.6 : 0, q = `${k.toFixed(2)}|${show}|${c >= 1}`; if (q === this.ringWas) return; this.ringWas = q; d.style.setProperty('--k', String(k)); d.style.setProperty('--show', String(show)); d.style.setProperty('--ink', c >= 1 ? '#ffcf3f' : c >= 0.05 ? '#7fe3ff' : '#fff'); } private ringWas = '';
   private run(dt: number, f: number, s: number, fast: boolean, gain: number) {
     const inside = !!this.w.levels.where(this.pos.x, this.floorY + 0.1, this.pos.z), l = Math.hypot(f, s), want = l > 0.05 ? (inside ? (fast ? 3.3 : 1.75) : fast ? 5.0 : 3.1) * gain : 0, a = Math.atan2(-Math.sin(this.look) * f + Math.cos(this.look) * s, -Math.cos(this.look) * f - Math.sin(this.look) * s);
     { const dx = Math.sin(a) * want - this.vx, dz = Math.cos(a) * want - this.vz, d = Math.hypot(dx, dz), against = want && this.rub <= 0 ? Math.min(1, Math.max(0, 1 - (Math.sin(a) * this.vx + Math.cos(a) * this.vz) / (this.speed || 1)) * 1.4) * Math.min(1, this.speed) : 0, /* turning about one digs one's feet in, but not against a wall */ most = (this.air ? 2.5 : (want ? 13 + 11 * against : 16) * (!inside && this.phys?.slippery ? 0.55 : 1)) * dt, k = d > most ? most / d : 1; this.vx += dx * k; this.vz += dz * k; } this.speed = Math.hypot(this.vx, this.vz);
@@ -861,7 +814,7 @@ export class Play {
     fw.classList.toggle('on', this.slowMoOn);
     (this.$('#g-focus-bar i') as HTMLElement).style.width = `${Math.round(this.focus * 100)}%`;
     if (this.frame % 4) return;
-    this.say(); const r = this.ride, a = this.again, m = this.near(), v = r ? null : this.nearest(), ball = !r && !v && !m ? this.toys?.near(this.hero.pos) : null;
+    this.say(); const r = this.ride, a = this.again, m = this.near(), v = r ? null : this.nearest(), game = !r && !m && !this.job ? this.fair?.near(this.pos) ?? null : null, ball = !r && !v && !m && !game ? this.toys?.near(this.hero.pos) : null;
     this.put('#g-place', this.where()); this.put('#g-credit', String(this.saved.credit));
     this.put('#g-rank-tag', this.rank().name); this.put('#g-clock', this.clockText());
     // 1-5 star wanted or sneak alert display
@@ -891,7 +844,7 @@ export class Play {
     } else {
       this.put('#g-speed', '');
     }
-    this.put('#g-ask', a ? `<kbd>R</kbd> 马上重来：${a.name}` : m && !r ? `<kbd>E</kbd> ${m.id in this.saved.done ? '再做一次' : '开始任务'}：${m.name}` : v ? `<kbd>F</kbd> 驾驶${vehicleLabel(v.kind)}` : ball ? '<kbd>E</kbd> 踢球' : '');
+    this.put('#g-ask', a ? `<kbd>R</kbd> 马上重来：${a.name}` : m && !r ? `<kbd>E</kbd> ${m.id in this.saved.done ? '再做一次' : '开始任务'}：${m.name}` : game ? `<kbd>E</kbd> ${this.fair!.label(game)}` : v ? `<kbd>F</kbd> 驾驶${vehicleLabel(v.kind)}` : ball ? '<kbd>E</kbd> 踢球' : '');
     this.$('#g-use').textContent = a ? '重来' : r ? '下车' : m ? '接任务' : v ? '上车' : ball ? '踢球' : '';
     if (this.fingers) { this.$('#g-run').textContent = r ? '氮气' : '冲刺'; this.$('#g-run').classList.toggle('on', this.rush); this.$('#g-stop').hidden = this.$('#g-horn').hidden = !r; this.$('#g-jump').hidden = !!r; }
   }
@@ -909,7 +862,7 @@ export class Play {
       <div id="g-top"><div class="g-row"><span id="g-stars"></span><span id="g-clock"></span></div><div class="g-credit"><span id="g-rank-tag"></span>学分 <b id="g-credit">0</b></div><div><span id="g-focus-wrap" title="按 X 开启焦点慢动作">⏱ 专注 <span id="g-focus-bar"><i style="width:100%"></i></span></span></div><div id="g-time"></div></div>
       <button id="g-call" type="button" title="打开校园终端 (B)">${ICON.home}<span>终端</span><kbd class="keys">B</kbd></button>
       <div id="g-bar">${barBtns}</div>
-      <div id="g-dot" hidden></div>
+      <div id="g-dot" hidden></div><div id="g-fair" hidden></div>
       <div id="g-combo"></div>
       <div id="g-stunt"></div>
       <div id="g-big"><b></b><span></span></div><div id="g-fact"><b></b><span></span></div>
@@ -917,7 +870,6 @@ export class Play {
       <button id="g-use" type="button"></button><button id="g-more" type="button">菜单</button><button id="g-run" type="button">冲刺</button><button id="g-stop" type="button" hidden>刹车</button><button id="g-jump" type="button">跳</button><button id="g-horn" type="button" hidden>喇叭</button><button id="g-eye" type="button">远近</button><button id="g-fire" type="button" hidden>发射</button>
       <div id="g-stick"><i></i></div>
       <div id="g-wheel" hidden><div class="w-ring"><div class="w-mid"></div>${wheelBtns}</div></div>
-      <div id="g-photo" hidden><span class="p-tip"><b>拍照模式</b>（时间已冻结）· WASD/QE 飞行 · 滚轮变焦</span><button type="button" data-p="filter">滤镜：原色</button><button type="button" data-p="clean">隐藏界面 (H)</button><button type="button" class="main" data-p="snap">📸 拍照保存 (空格)</button><button type="button" data-p="exit">退出 (K)</button></div>
       <div id="g-chart" hidden><canvas></canvas><p>点地图定一个目的地，黄线会带你过去（橙三角=飞坡，红车=跑车，金车=校巴，菱形=爆破场）<span class="keys">。按 M 关闭</span></p><button id="g-shut" type="button">关闭地图</button></div>
       <div id="g-menu" hidden><section><h2>暂停</h2><div id="g-now"></div>
         <button data-a="go" class="main">继续</button><button data-a="phone">校园终端 (B)</button><button data-a="map">地图</button><button data-a="photo">📸 拍照模式 (K)</button><button data-a="repair">🔧 复原破坏场景与建筑</button><button data-a="drop">放弃当前任务</button><button data-a="gate">回到西大门</button><button data-a="quit">退出游戏</button>
@@ -932,7 +884,7 @@ export class Play {
         <div class="g-set"><span>小地图</span><button data-n="0">跟着转</button><button data-n="1">固定朝北</button></div>
         <div class="g-set"><span>声音</span><button data-a="mute">开</button>${document.documentElement.requestFullscreen ? '<button data-a="full">全屏</button>' : ''}</div>
         <dl class="touch"><dt>终端</dt><dd>右上角打开：地图传送、任务、叫车喷漆、改装、相册</dd><dt>专注</dt><dd>点击专注条开启焦点慢动作</dd><dt>道具栏</dt><dd>点选趣味道具，按黄色“发射”使用</dd><dt>小地图</dt><dd>点开大地图定位飞坡与挑战</dd></dl>
-        <dl class="keys"><dt>W A S D</dt><dd>移动、驾驶</dd><dt>B / X</dt><dd>校园终端(地图/任务/车库/改装) / 焦点慢动作</dd><dt>N / Shift</dt><dd>氮气加速 / 冲刺</dd><dt>空格</dt><dd>跳跃 / 手刹甩尾</dd><dt>1-6 / Tab</dt><dd>切换趣味道具 / 轮盘</dd><dt>左键 / Q</dt><dd>使用当前道具</dd><dt>F / G / L</dt><dd>上下车 / 瞬修 / 远光灯</dd><dt>C / H / V</dt><dd>电台 / 喇叭 / 视角(含车内)</dd><dt>K / U / M</dt><dd>拍照模式 / 换天气 / 地图</dd></dl>
+        <dl class="keys"><dt>W A S D</dt><dd>移动、驾驶</dd><dt>B / X</dt><dd>校园终端(地图/任务/车库/改装) / 焦点慢动作</dd><dt>N / Shift</dt><dd>氮气加速 / 冲刺</dd><dt>空格</dt><dd>跳跃 / 手刹甩尾</dd><dt>1-6 / Tab</dt><dd>切换趣味道具 / 轮盘</dd><dt>左键 / Q</dt><dd>使用道具（空气炮可按住蓄力）</dd><dt>右键 / T</dt><dd>道具的第二种用法</dd><dt>F / G / L</dt><dd>上下车 / 瞬修 / 远光灯</dd><dt>C / H / V</dt><dd>电台 / 喇叭 / 视角(含车内)</dd><dt>K / U / M</dt><dd>拍照模式 / 换天气 / 地图</dd></dl>
         </section></div></div>`);
     for (const id of ['stars', 'time', 'ask', 'task', 'toast', 'speed']) u.querySelector('#g-' + id)!.classList.add('empty');
     document.body.append(u); return u;
@@ -964,7 +916,7 @@ export class Play {
   }
   private showMap(on: boolean) { this.mapOpen = on; this.calm(); this.$('#g-chart').hidden = !on; if (on) { this.setWheel(false); this.setPhone(false); if (document.pointerLockElement) { this.locked = false; document.exitPointerLock(); } this.map.big(this.$('#g-chart canvas') as HTMLCanvasElement, this.pos.x, this.pos.z, this.yaw + Math.PI, this.way, this.blips()); } }
   /** nothing pressed, no finger down */
-  private calm() { this.keys.clear(); this.touch.clear(); this.drag = this.brake = false; this.knob(); }
+  private calm() { this.keys.clear(); this.touch.clear(); this.drag = this.brake = false; this.gadgets?.letGo(); this.knob(); }
   private touching() { if (this.fingers) return; this.fingers = true; document.body.classList.add('fingers'); }
   /** the stick appears under the thumb; at rest it waits in its corner */
   private knob() { const e = this.$('#g-stick'); if (!e) return; const q = [...this.touch.values()].find(q => q.walk); e.classList.toggle('held', !!q); if (!q) { e.style.cssText = ''; (e.firstElementChild as HTMLElement).style.transform = ''; return; } const l = Math.hypot(q.dx, q.dy), k = Math.min(1, RING / (l || 1)); e.style.cssText = `left:${q.x}px;top:${q.y}px`; e.classList.toggle('far', l > RING * 1.7); (e.firstElementChild as HTMLElement).style.transform = `translate(${q.dx * k}px, ${q.dy * k}px)`; }
@@ -978,13 +930,7 @@ export class Play {
       // Photo mode controls
       if (this.photoMode) {
         if (e.code === 'KeyK' || e.code === 'Escape') { e.preventDefault(); this.setPhotoMode(false); return; }
-        this.keys.add(e.code);
-        if (/^Arrow|Space/.test(e.code)) e.preventDefault();
-        if (!e.repeat) {
-          if (e.code === 'Space') this.snapPhoto();
-          if (e.code === 'KeyC') { this.photoFilter = (this.photoFilter + 1) % FILTERS.length; this.applyPhotoFilter(); }
-          if (e.code === 'KeyH') { this.photoClean = !this.photoClean; document.body.classList.toggle('photo-clean', this.photoClean); }
-        }
+        this.keys.add(e.code); if (/^Arrow|Space/.test(e.code)) e.preventDefault(); if (!e.repeat) this.photo.key(e.code);
         return;
       }
       if (e.code === 'KeyB' && !this.paused && !this.mapOpen && !e.repeat) { this.setPhone(!this.phone.open); return; }
@@ -1003,8 +949,8 @@ export class Play {
       if (e.code === 'KeyX') this.setSlowMo(!this.slowMoOn);
       if (e.code === 'KeyF') this.use();
       if (e.code === 'KeyR') this.retry();
-      if (e.code === 'KeyE') { const m = this.near(); if (m && !this.ride) this.begin(m); else this.kick(); }
-      if (e.code === 'KeyQ') this.fireGadget();
+      if (e.code === 'KeyE') { const m = this.near(); const g = !m && !this.ride && !this.job ? this.fair?.near(this.pos) : null; if (m && !this.ride) this.begin(m); else if (g) this.fair!.begin(g, this.$('#g-fair')); else this.kick(); }
+      if (e.code === 'KeyQ') this.trigger(1); if (e.code === 'KeyT') this.trigger(2);
       if (e.code === 'Space') this.jump();
       if (e.code === 'KeyV') { this.away = (this.away + 1) % 3; this.toast(['视角：第一人称', '视角：近距第三人称', '视角：广角第三人称'][this.away], 1.6); }
       if (e.code === 'KeyH' && this.ride) { this.noise.horn(this.ride.car, this.ride.body.kind === 6); this.w.traffic.honk(this.ride.body.pos.x, this.ride.body.pos.z, this.ride.body.yaw); }
@@ -1015,13 +961,13 @@ export class Play {
       if (/^Digit[1-6]$/.test(e.code)) { const idx = +e.code[5] - 1; if (GADGETS[idx]) this.selectGadget(GADGETS[idx].id); }
     });
     addEventListener('keyup', e => {
-      this.keys.delete(e.code);
+      this.keys.delete(e.code); if (e.code === 'KeyQ') this.trigger(-1);
       if (e.code === 'Tab' && this.wheelOpen) this.setWheel(false);
     });
     addEventListener('wheel', e => {
       if (!this.on || this.paused || this.mapOpen || this.phone.open) return;
       if (this.photoMode) {
-        this.photoFov = THREE.MathUtils.clamp(this.photoFov + Math.sign(e.deltaY) * 3, 22, 85);
+        if (!(e.target as HTMLElement).closest?.('.pm-side')) this.photo.zoom(Math.sign(e.deltaY));
         return;
       }
       if (!live() || !this.gadgets) return;
@@ -1034,17 +980,14 @@ export class Play {
     addEventListener('resize', () => { if (this.on) { this.calm(); if (this.mapOpen) this.showMap(true); } });
     document.addEventListener('visibilitychange', () => { if (document.hidden && live()) this.menu(true); });
     d.addEventListener('click', e => {
-      if (this.photoMode) { if (document.pointerLockElement !== d) void (d.requestPointerLock?.() as unknown as Promise<void> | undefined)?.catch?.(() => {}); return; }
+      if (this.photoMode) return;
       if (!live() || (e as PointerEvent).pointerType === 'touch') return;
-      if (document.pointerLockElement === d) {
-        if (this.gadgets && this.gadgets.active !== 'none') this.fireGadget();
-      } else {
-        void (d.requestPointerLock?.() as unknown as Promise<void> | undefined)?.catch?.(() => {});
-      }
+      if (document.pointerLockElement !== d) void (d.requestPointerLock?.() as unknown as Promise<void> | undefined)?.catch?.(() => {});
     });
+    addEventListener('mousedown', e => { if (live() && document.pointerLockElement === d && (e.button === 0 || e.button === 2)) this.trigger(e.button ? 2 : 1); }); addEventListener('mouseup', e => { if (!e.button) { if (live()) this.trigger(-1); else this.gadgets?.letGo(); } }); d.addEventListener('contextmenu', e => { if (this.on) e.preventDefault(); });
     document.addEventListener('pointerlockchange', () => { const on = document.pointerLockElement === d; if (!on && this.locked && live()) this.menu(true); this.locked = on; });
     const turn = (dx: number, dy: number, k: number) => {
-      if (this.photoMode) { this.photoYaw -= dx * k; this.photoPitch = THREE.MathUtils.clamp(this.photoPitch - dy * k, -1.45, 1.45); return; }
+      if (this.photoMode) { this.photo.look(dx * k, dy * k); return; }
       this.look -= dx * k; this.tilt = THREE.MathUtils.clamp(this.tilt - dy * k, -1.15, 0.75); this.idleLook = 0;
     };
     addEventListener('mousemove', e => { if (!live() && !this.photoMode) return; const l = document.pointerLockElement === d; if (l || this.drag) { const c = (v: number) => THREE.MathUtils.clamp(v, -160, 160); turn(c(e.movementX), c(e.movementY), (l ? 0.0012 : 0.0028) * this.feel); } });
@@ -1078,19 +1021,9 @@ export class Play {
         if (spec) this.$('#g-wheel .w-mid').innerHTML = `<b>${spec.icon} ${spec.name}</b><span>${spec.desc}</span>`;
       }
     });
-    // Photo mode toolbar clicks
-    this.$('#g-photo').addEventListener('click', e => {
-      const b = (e.target as HTMLElement).closest<HTMLElement>('button[data-p]');
-      if (!b) return;
-      if (b.dataset.p === 'filter') { this.photoFilter = (this.photoFilter + 1) % FILTERS.length; this.applyPhotoFilter(); }
-      if (b.dataset.p === 'clean') { this.photoClean = !this.photoClean; document.body.classList.toggle('photo-clean', this.photoClean); }
-      if (b.dataset.p === 'snap') this.snapPhoto();
-      if (b.dataset.p === 'exit') this.setPhotoMode(false);
-    });
-
     this.$('#g-use').onclick = () => { const m = this.near(); if (this.again) this.retry(); else if (m && !this.ride) this.begin(m); else if (this.ride || this.nearest() || !this.kick()) this.use(); };
     this.$('#g-jump').onclick = () => { if (live()) this.jump(); };
-    this.$('#g-fire').onclick = () => { if (live()) this.fireGadget(); };
+    this.$('#g-fire').onclick = () => { if (live()) { this.trigger(1); this.trigger(-1); } };
     this.$('#g-more').onclick = () => this.menu(true);
     this.$('#g-map').onclick = () => { if (live()) this.showMap(true); };
     this.$('#g-shut').onclick = () => this.showMap(false);

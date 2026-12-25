@@ -184,7 +184,7 @@ export class Gadgets {
 
   show(on: boolean) { this.group.visible = on; this.sky.show(on); }
 
-  select(id: GadgetId) { this.active = id; }
+  select(id: GadgetId) { this.active = id; this.letGo(); }
   cycle(dir: number) {
     const i = GADGETS.findIndex(g => g.id === this.active);
     this.active = GADGETS[(i + dir + GADGETS.length) % GADGETS.length].id;
@@ -203,6 +203,11 @@ export class Gadgets {
   release(origin: THREE.Vector3, dir: THREE.Vector3, winter: boolean): Note { const k = this.charge; this.held = false; this.charge = -1; return this.active === 'cannon' && k >= 0 ? this.fire(origin, dir, winter, k < 0.18 ? 0 : k) : { fired: false, kick: 0 }; }
   /** nothing is held any more, and nothing goes off */
   letGo() { this.held = false; this.charge = -1; }
+  /** goes on by itself while the button is held */ get repeats() { return this.held && (this.active === 'bouncy' || this.active === 'paint'); }
+  /** where the balls and the paint in the air are */
+  flying() { return [...this.balls.map(b => b.pos), ...this.paints.map(p => p.pos)]; }
+  /** takes away what still flies or rolls about, not what is on the walls */
+  wipe() { for (const b of [...this.balls]) this.dropBall(b); for (const p of this.paints) { this.group.remove(p.mesh); (p.mesh.material as THREE.Material).dispose(); } this.paints = []; this.cd = 0; this.letGo(); }
   /** 0…1: ready again */
   get ready() { const c = GADGETS.find(g => g.id === this.active)!.cd; return c ? 1 - Math.min(1, this.cd / c) : 1; }
 
@@ -294,12 +299,10 @@ export class Gadgets {
   clear() {
     for (const r of this.rings) { this.group.remove(r.mesh); (r.mesh.material as THREE.Material).dispose(); }
     this.rings = [];
-    for (const b of [...this.balls]) this.dropBall(b);
-    for (const p of this.paints) { this.group.remove(p.mesh); (p.mesh.material as THREE.Material).dispose(); }
-    this.paints = [];
+    this.wipe();
     for (const p of this.pads) { this.group.remove(p.mesh); (p.mesh.material as THREE.Material).dispose(); }
     this.pads = [];
-    this.sky.clear(); this.splats.clear(); for (const [v, c] of this.painted) v.paint.copy(c); this.painted.clear(); this.letGo(); this.cd = 0;
+    this.sky.clear(); this.splats.clear(); for (const [v, c] of this.painted) v.paint.copy(c); this.painted.clear();
   }
 
   /** step active projectiles & jump pads; feet: where the player's feet are. Returns jumpVy if he stepped on a pad */

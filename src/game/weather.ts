@@ -17,7 +17,7 @@ const KINDS: Kind[] = [
 ];
 export const WEATHERS = (winter: boolean) => KINDS.map(k => ({ id: k.id, name: winter ? k.cold : k.name, icon: winter && k.id === 'drizzle' ? '🌨️' : winter && k.id === 'storm' ? '❄️' : k.icon, desc: winter ? k.frost : k.desc }));
 /** what the weather does to the sky; main.ts passes it on */
-export type Air = { gloom?: number; flash?: number; snow?: number };
+export type Air = { gloom?: number; flash?: number; /** its colour, white if none is given */ tint?: THREE.Color; snow?: number };
 
 const DROPS = 1500, SPAN = 38, HEIGHT = 22, SPLASHES = 130, ROOF = 32;
 const VEIL = { transparent: true, depthWrite: false, toneMapped: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor } as const;
@@ -81,6 +81,7 @@ export class Weather {
 
   /** it is wet underfoot: tyres hold less */
   get slick() { return !this.winter && waterUniforms.soaked.value > 0.35; }
+  /** what of it stands in the sky right now */ get shows() { return { bow: this.bowK.value, bolt: this.boltK.value }; }
   private get now() { return KINDS.find(k => k.id === this.kind)!; }
   set(id: WeatherId) {
     if (id === this.kind) return; const was = this.now; this.kind = id;

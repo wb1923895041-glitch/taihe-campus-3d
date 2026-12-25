@@ -214,6 +214,10 @@ export class Noises {
     if (what === 'wood') { this.bump(3 + k * 5); for (let i = 0; i < 4; i++) burst('bandpass', 700 + Math.random() * 900, 2.5, 0.7, i * 0.035 + Math.random() * 0.02, 0.07); }
     if (what === 'stone') { this.bump(4 + k * 8); burst('lowpass', 420, 0.7, 1.1, 0, 0.55); for (let i = 0; i < 9; i++) burst('bandpass', 380 + Math.random() * 900, 1.6, 0.4, 0.08 + Math.random() * 0.8 * k, 0.09); }
   }
+  /** a camera */
+  shutter() { const c = this.c; if (!c || !this.on) return; for (const [at, f] of [[0, 3200], [0.07, 2100]]) { const t = c.currentTime + at, s = c.createBufferSource(), b = c.createBiquadFilter(), a = c.createGain(); s.buffer = this.static(c); b.type = 'bandpass'; b.frequency.value = f; b.Q.value = 1.2; a.gain.setValueAtTime(0.5, t); a.gain.exponentialRampToValueAtTime(0.001, t + 0.045); s.connect(b).connect(a).connect(this.out); s.start(t, Math.random() * 0.5); s.stop(t + 0.06); } }
+  /** a balloon */
+  pop() { this.splat(); this.note(720, 0, 0.05, 0.2, 'square'); this.note(1180 + Math.random() * 300, 0.03, 0.12, 0.10); }
   /** a clap, then a long roll; k: how near */
   thunder(k: number) {
     const c = this.c; if (!c || !this.on) return; const t = c.currentTime, s = c.createBufferSource(), f = c.createBiquadFilter(), a = c.createGain(); s.buffer = this.static(c); s.loop = true; f.type = 'lowpass'; f.Q.value = 0.6; f.frequency.setValueAtTime(260 + 900 * k, t); f.frequency.exponentialRampToValueAtTime(75, t + 1.6);
