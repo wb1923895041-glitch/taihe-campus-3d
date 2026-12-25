@@ -19,10 +19,11 @@ import { Drive } from './drive';
 import { G, type Engine, Physics } from './physics';
 import { Ride } from './ride';
 import { Toys } from './toys';
+import { Wreck } from './wreck';
 
 /* The campus as an open world: a pupil seen from behind, e-bikes and cars to borrow, a map with the way drawn in, and jobs to do.
-   There is no fighting in it and nobody can be run over. */
-export type World = { camera: THREE.PerspectiveCamera; dom: HTMLElement; live: LivePass; people: People; traffic: Traffic; levels: Levels; grid: Grid; roofs: Roofs; enter: Enter; hour: () => number; setTime: (h: number) => void; season: (s: 'summer' | 'autumn' | 'winter') => void; leave: () => void; /** weight and collisions; without them driving falls back to the simple model in ride.ts */ engine: Engine | null; /** how the picture is drawn: asks, or sets it */ look: (p?: PlayLook) => PlayLook };
+   There is no fighting in it and nobody can be run over: people jump aside. */
+export type World = { camera: THREE.PerspectiveCamera; dom: HTMLElement; live: LivePass; people: People; traffic: Traffic; levels: Levels; grid: Grid; roofs: Roofs; enter: Enter; hour: () => number; setTime: (h: number) => void; season: (s: 'summer' | 'autumn' | 'winter') => void; leave: () => void; /** weight and collisions; without them driving falls back to the simple model in ride.ts */ engine: Engine | null; /** all that stands on the campus, and what to do when some of it was broken off */ scene: THREE.Object3D; changed: () => void; /** how the picture is drawn: asks, or sets it */ look: (p?: PlayLook) => PlayLook };
 type Saved = { credit: number; done: Record<string, number>; who: number };
 const el = (html: string) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild as HTMLElement; };
 const clock = (s: number) => `${Math.floor(Math.max(0, s) / 60)}:${String(Math.floor(Math.max(0, s) % 60)).padStart(2, '0')}`;
@@ -36,7 +37,7 @@ export class Play {
   /** feet of the figure; floorY and side as for the walker */
   readonly pos = new THREE.Vector3(); floorY = 0; side = 1; walked = 0;
   ride: Ride | null = null; job: Mission | null = null; step = 0; time = 0;
-  private yaw = 0; private look = 0; private tilt = -0.16; private away = 1; private arm = 3.4; private idleLook = 9; private hero!: Someone; private head = new THREE.Vector3(); private speed = 0; /** on foot: speed over the ground, height of the feet, how fast they rise */ private vx = 0; private vz = 0; private vy = 0; private air = false; private dip = 0; readonly phys: Physics | null = null; readonly toys: Toys | null = null;
+  private yaw = 0; private look = 0; private tilt = -0.16; private away = 1; private arm = 3.4; private idleLook = 9; private hero!: Someone; private head = new THREE.Vector3(); private speed = 0; /** on foot: speed over the ground, height of the feet, how fast they rise */ private vx = 0; private vz = 0; private vy = 0; private air = false; private dip = 0; readonly phys: Physics | null = null; readonly toys: Toys | null = null; readonly wreck: Wreck | null = null; private shake = 0;
   /** how far the view turns with the mouse or a finger */
   private feel = mouseFeel();
   private keys = new Set<string>(); private touch = new Map<number, { x: number; y: number; dx: number; dy: number; walk: boolean }>(); private drag = false; private locked = false;
@@ -48,7 +49,7 @@ export class Play {
   constructor(private w: World) {
     try { this.saved = { credit: 0, done: {}, who: BOY, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') }; } catch { this.saved = { credit: 0, done: {}, who: BOY }; }
     this.nav = new Nav(w.grid); this.patrol = new Patrol(w.people, w.levels, w.grid, this.nav); this.map = new CityMap(w.roofs); this.beacon = new Beacon(w.live); this.starts = MISSIONS.map(() => new Beacon(w.live)); this.things = new Things(w.live);
-    if (w.engine) { this.phys = new Physics(w.engine, w.grid, w.levels, w.people, w.traffic); this.toys = new Toys(w.live, this.phys, w.levels, w.people); }
+    if (w.engine) { this.phys = new Physics(w.engine, w.grid, w.levels, w.people, w.traffic); this.toys = new Toys(w.live, this.phys, w.levels, w.people); this.wreck = new Wreck(w.live, this.phys, w.grid, w.levels, w.people, w.traffic, w.scene, this.noise, w.changed); }
     this.ui = this.build(); this.listen(); for (const [kind, sx, sy, deg, color] of READY) this.park(kind, sx, sy, deg / 180 * Math.PI, color);
   }
 
@@ -60,10 +61,10 @@ export class Play {
   }
   private nearest(reach = 2.4): Vehicle | null { let best: Vehicle | null = null, bd = reach; for (const v of this.w.traffic.all) { if (v.flags & 1 || v.kind === 3) continue; const dx = this.pos.x - v.pos.x, dz = this.pos.z - v.pos.z, s = Math.sin(v.yaw), c = Math.cos(v.yaw), a = Math.max(0, Math.abs(dx * s + dz * c) - v.half), b = Math.max(0, Math.abs(dx * c - dz * s) - (v.kind < 3 ? 0.9 : 0.3)), d = Math.hypot(a, b); if (d < bd) { bd = d; best = v; } } return this.floorY < 0.6 ? best : null; }
   /** whatever stood by a starting ring and was ridden off is put back when the job is taken up again */
-  private restock(m: Mission) { const [x, z] = this.place(m.start); for (const h of this.homes) if (!(h.v.flags & 1) && Math.hypot(h.x - x, h.z - z) < 16 && Math.hypot(h.v.pos.x - x, h.v.pos.z - z) > 16) { h.v.pos.set(h.x, Math.max(0.012, this.w.people.ground(h.x, h.z, 0.4)), h.z); h.v.yaw = h.yaw; h.v.v = 0; h.v.lie?.set(0, 0, 0, 0); h.v.astray = false; this.phys?.moved(h.v); } }
+  private restock(m: Mission) { const [x, z] = this.place(m.start); for (const h of this.homes) if (!(h.v.flags & 1) && Math.hypot(h.x - x, h.z - z) < 16 && Math.hypot(h.v.pos.x - x, h.v.pos.z - z) > 16) { h.v.pos.set(h.x, Math.max(0.012, this.w.people.ground(h.x, h.z, 0.4)), h.z); h.v.yaw = h.yaw; h.v.v = 0; h.v.lie?.set(0, 0, 0, 0); h.v.hurt = undefined; h.v.astray = false; this.phys?.moved(h.v); } }
   private mount() {
     const v = this.nearest(); if (!v) return; if (this.job?.sneak) { this.toast('骑车太显眼了，走着溜出去', 2.5); return; } v.astray = false; this.ride = this.phys ? new Drive(v, this.w.grid, this.w.levels, this.w.people, this.w.traffic, this.phys) : new Ride(v, this.w.grid, this.w.levels, this.w.people, this.w.traffic); v.flags |= 1; this.rush = this.brake = false; this.away = Math.max(this.away, 1); this.idleLook = 9; this.noise.ping(); this.route();
-    this.toast(this.fingers ? '摇杆<b>向上</b>前进　<b>向下</b>刹车、倒车　左右转向' : this.ride.car ? '<b>W S</b> 油门 刹车　<b>A D</b> 转向　<b>Shift</b> 加速　<b>空格</b> 急刹　<b>H</b> 喇叭　<b>F</b> 下车' : '<b>W S</b> 加速 刹车　<b>A D</b> 转向　<b>Shift</b> 加速　<b>H</b> 车铃　<b>F</b> 下车', 6);
+    this.toast(this.fingers ? '摇杆<b>向上</b>前进　<b>向下</b>刹车、倒车　左右转向' : this.ride.car ? '<b>W S</b> 油门 刹车　<b>A D</b> 转向　<b>Shift</b> 加速　<b>空格</b> 急刹，加转向甩尾　<b>H</b> 喇叭　<b>F</b> 下车' : '<b>W S</b> 加速 刹车　<b>A D</b> 转向　<b>Shift</b> 加速　<b>H</b> 车铃　<b>F</b> 下车', 6);
   }
   private dismount(force = false) {
     const r = this.ride; if (!r || (!force && Math.abs(r.v) > 2.2)) { if (r) this.toast('先停稳再下车', 2); return false; } const b = r.body, L = this.w.levels, s = Math.sin(b.yaw), c = Math.cos(b.yaw);
@@ -79,11 +80,11 @@ export class Play {
   start(at: Spot = [58, 335.5], who = this.saved.who) {
     this.saved.who = who; this.save(); this.on = true; this.paused = false; this.calm(); if (PHONE) this.touching(); document.body.classList.add('playing'); this.ui.hidden = false; this.noise.start();
     if (!this.hero || this.hero.body !== who) this.hero = this.w.people.make(who, { pose: 'idle', clip: 'idle', size: SIZE, glasses: false, tint: 0.5 }, 77); this.w.people.hero = this.hero;
-    const [x, z] = this.w.levels.nearestFree(wx(at[0]), 0, wz(at[1]), 0.3); this.pos.set(x, 0, z); this.floorY = 0; this.halt(); this.phys?.settle(x, z); this.phys?.tidy(); this.toys?.show(true); this.yaw = Math.PI / 2; this.look = -Math.PI / 2; this.tilt = -0.14; this.idleLook = 0; this.head.set(0, 0, 0); this.marks(); this.steer(0.001); this.lead(8);
+    const [x, z] = this.w.levels.nearestFree(wx(at[0]), 0, wz(at[1]), 0.3); this.pos.set(x, 0, z); this.floorY = 0; this.halt(); this.phys?.settle(x, z); this.phys?.tidy(); this.toys?.show(true); this.wreck?.tidy(); this.wreck?.show(true); this.yaw = Math.PI / 2; this.look = -Math.PI / 2; this.tilt = -0.14; this.idleLook = 0; this.head.set(0, 0, 0); this.marks(); this.steer(0.001); this.lead(8);
     this.title('太和中学', !this.saved.done.first ? '走进前面的光圈，开始第一件事' : this.next ? '跟着黄线去下一件事，也可以随便逛' : '任务都做完了。随便逛，也可以去蓝色光圈再做一次');
     this.toast(this.fingers ? '左边<b>摇杆</b>走路，推到底就跑　右边<b>滑动</b>转视角　点小地图看<b>大地图</b>' : '<b>W A S D</b> 移动　<b>鼠标</b> 转视角　<b>Shift</b> 冲刺　<b>空格</b> 跳　<b>F</b> 上车　<b>M</b> 地图　<b>P</b> 菜单', 9);
   }
-  stop() { if (this.ride) this.leaveRide(this.ride); this.cancel(); this.on = false; this.toys?.show(false); this.w.people.hero = null; this.w.people.keep.r = 0; this.beacon.off(); this.starts.forEach(b => b.off()); this.showMap(false); this.menu(false); this.ui.hidden = true; document.body.classList.remove('playing'); this.noise.stop(); if (document.pointerLockElement) document.exitPointerLock(); }
+  stop() { if (this.ride) this.leaveRide(this.ride); this.cancel(); this.on = false; this.toys?.show(false); this.wreck?.tidy(); this.wreck?.show(false); this.w.people.hero = null; this.w.people.keep.r = 0; this.beacon.off(); this.starts.forEach(b => b.off()); this.showMap(false); this.menu(false); this.ui.hidden = true; document.body.classList.remove('playing'); this.noise.stop(); if (document.pointerLockElement) document.exitPointerLock(); }
   private save() { try { localStorage.setItem(KEY, JSON.stringify(this.saved)); } catch { /* private window */ } }
 
   /* ---- jobs ---- */
@@ -147,7 +148,7 @@ export class Play {
     for (const q of this.touch.values()) if (q.walk) { const l = Math.hypot(q.dx, q.dy); if (l > 7) { const k = Math.min(1, l / RING) / l; if (this.ride) { const w = q.dx * k; s += Math.sign(w) * Math.max(0, Math.abs(w) - 0.12) / 0.88; f += q.dy > l * 0.5 ? -q.dy * k : l * k; /* held sideways it keeps going */ } else { f -= q.dy * k; s += q.dx * k; gain = Math.min(1, l / RING); } fast ||= l > RING * 1.7; } }
     if (this.phys) this.phys.slippery = this.w.live.uniforms.winter.value > 0;
     const x0 = this.pos.x, z0 = this.pos.z; if (this.ride) this.drive(dt, THREE.MathUtils.clamp(f, -1, 1), THREE.MathUtils.clamp(s, -1, 1), has('Space') || this.brake, fast); else this.run(dt, f, s, fast, gain);
-    this.walked += this.ride ? 0 : Math.hypot(this.pos.x - x0, this.pos.z - z0); if (this.toys) { this.toys.update(dt, this.pos.x, this.pos.z); if (this.toys.scored) { this.toys.scored = false; this.noise.pass(); this.toast('<b>进球！</b>', 3); } } this.guards(dt); if (this.job?.sneak) this.sneak(dt); this.jobUpdate(dt); this.follow(dt); this.steer(dt); this.draw(dt);
+    this.wreck?.update(dt, this.pos.x, this.pos.z, this.ride instanceof Drive ? this.ride : null); this.walked += this.ride ? 0 : Math.hypot(this.pos.x - x0, this.pos.z - z0); if (this.toys) { this.toys.update(dt, this.pos.x, this.pos.z); if (this.toys.scored) { this.toys.scored = false; this.noise.pass(); this.toast('<b>进球！</b>', 3); } } this.guards(dt); if (this.job?.sneak) this.sneak(dt); this.jobUpdate(dt); this.follow(dt); this.steer(dt); this.draw(dt);
   }
   private run(dt: number, f: number, s: number, fast: boolean, gain: number) {
     const inside = !!this.w.levels.where(this.pos.x, this.floorY + 0.1, this.pos.z), l = Math.hypot(f, s), want = l > 0.05 ? (inside ? (fast ? 3.3 : 1.75) : fast ? 5.0 : 3.1) * gain : 0, a = Math.atan2(-Math.sin(this.look) * f + Math.cos(this.look) * s, -Math.cos(this.look) * f - Math.sin(this.look) * s);
@@ -157,7 +158,7 @@ export class Play {
     const x0 = this.pos.x, z0 = this.pos.z; if (this.speed > 0.05) { const way = this.speed * dt, n = Math.max(1, Math.ceil(way / 0.08)); for (let i = 0; i < n; i++) if (!stepOn(this.w.levels, this, this.vx * dt / n, this.vz * dt / n, [0.24, 0.2])) break; }
     // people and vehicles are solid too; whoever walks straight into one is led round it
     const L = this.w.levels, slip = Math.hypot(this.pos.x - x0, this.pos.z - z0) * 0.8, shove = (dx: number, dz: number) => { const x = this.pos.x + dx, z = this.pos.z + dz; if (L.free(x, this.floorY, z, 0.2)) { this.pos.x = x; this.pos.z = z; this.floorY = L.ground(x, z, this.floorY); } };
-    for (const g of [this.w.people.list, this.w.people.guests]) for (const q of g) { const dx = this.pos.x - q.pos.x, dz = this.pos.z - q.pos.z, d = Math.hypot(dx, dz); if (d < 0.46 && d > 1e-3 && Math.abs(q.pos.y - this.floorY) < 1 && q.pose !== 'sit') { const u = dx / d, v = dz / d, into = -(u * Math.sin(this.yaw) + v * Math.cos(this.yaw)), k = into > 0.85 ? slip : 0; if (into > 0.3 && slip > 0) this.w.people.aside(q, Math.sign(v * Math.sin(this.yaw) - u * Math.cos(this.yaw)) || 1, this.yaw, dt); /* people walking abreast would shut the path: they let him through */ shove(u * (0.46 - d) - v * k, v * (0.46 - d) + u * k); } }
+    for (const g of [this.w.people.list, this.w.people.guests]) for (const q of g) { const dx = this.pos.x - q.pos.x, dz = this.pos.z - q.pos.z, d = Math.hypot(dx, dz); if (d < 0.46 && d > 1e-3 && Math.abs(q.pos.y - this.floorY) < 1 && q.pose !== 'sit') { const u = dx / d, v = dz / d, into = -(u * Math.sin(this.yaw) + v * Math.cos(this.yaw)), k = into > 0.85 ? slip : 0; if (into > 0.3 && slip > 0) this.w.people.aside(q, Math.sign(v * Math.sin(this.yaw) - u * Math.cos(this.yaw)) || 1, this.yaw, dt); if (into > 0.7 && this.speed > 4) this.w.people.startle(q, Math.sign(v * Math.sin(this.yaw) - u * Math.cos(this.yaw)) || 1, this.yaw, (x, z) => L.free(x, L.ground(x, z, q.pos.y), z, 0.25), 0.55); /* run into: thrown off balance, two steps aside */ /* people walking abreast would shut the path: they let him through */ shove(u * (0.46 - d) - v * k, v * (0.46 - d) + u * k); } }
     if (this.floorY < 1) for (const v of this.w.traffic.all) { const dx = this.pos.x - v.pos.x, dz = this.pos.z - v.pos.z; if (Math.abs(dx) > 4 || Math.abs(dz) > 4) continue; const sn = Math.sin(v.yaw), c = Math.cos(v.yaw), a = dx * sn + dz * c, b = dx * c - dz * sn, A = v.half + 0.22 - Math.abs(a), B = (v.kind < 3 ? 0.92 : Math.abs(v.lie?.y ?? 0) > 0.6 ? 0.5 : 0.28) + 0.22 - Math.abs(b); if (A <= 0 || B <= 0) continue; if (A < B) { const m = Math.sign(a) * A, k = (b < 0 ? -1 : 1) * slip; shove(sn * m + c * k, c * m - sn * k); } else { const m = Math.sign(b) * B, k = (a < 0 ? -1 : 1) * slip * (Math.abs(Math.sin(this.yaw) * c - Math.cos(this.yaw) * sn) > 0.8 ? 1 : 0); shove(c * m + sn * k, -sn * m + c * k); } }
     const real = Math.hypot(this.pos.x - x0, this.pos.z - z0) / Math.max(dt, 1e-3); if (real < this.speed * 0.98) { this.vx = (this.pos.x - x0) / Math.max(dt, 1e-3); this.vz = (this.pos.z - z0) / Math.max(dt, 1e-3); } // what stops him takes his speed
     const h = this.hero, clips = (this.w.people as any).bodies[h.body].clips, clip = this.air ? 'run' : real < 0.25 ? 'idle' : real < 2.3 ? 'walk' : 'run';
@@ -174,7 +175,7 @@ export class Play {
   private kick() { const t = this.ride ? null : this.toys?.near(this.hero.pos); if (!t) return false; const v = this.toys!.kick(t, -Math.sin(this.look), -Math.cos(this.look), this.speed); this.noise.bump(v * 0.12); return true; }
   /** inside the school it keeps to the limit by itself unless Shift is held */
   private drive(dt: number, go: number, turn: number, stop: boolean, fast: boolean) {
-    const r = this.ride!; r.update(dt, { go, steer: -turn, stop, most: fast || this.job?.open || !this.onCampus() ? undefined : LIMIT - 0.5 }); if (r.bump > 1.5) this.noise.bump(r.bump); if (r.yielding && r.v < 1 && this.toastT <= 0) this.toast('前面有人，等一等或者绕过去', 1.5);
+    const r = this.ride!, d = r instanceof Drive ? r : null; if (d) this.wreck?.ahead(dt, d); r.update(dt, { go, steer: -turn, stop, most: fast || this.job?.open || !this.onCampus() ? undefined : LIMIT - 0.5 }); if (r.bump > 1.5) this.noise.bump(r.bump); if (d) { this.shake = Math.max(this.shake, d.jolt); d.jolt = 0; } if (r.yielding && r.v < 1 && this.toastT <= 0) this.toast('前面有人，等一等或者绕过去', 1.5);
     this.pos.copy(r.body.pos); this.floorY = r.body.pos.y > 0.3 ? r.body.pos.y : 0; this.yaw = r.body.yaw; this.speed = Math.abs(r.v); const h = this.hero; h.clip = 'ride'; h.rate = 0; h.phase = 0; h.yaw = r.body.yaw; h.pos.copy(r.body.pos); h.tip = r.body.lie; if (r.car) h.pos.y = -50;
     const kp = this.w.people.keep; kp.x = this.pos.x; kp.z = this.pos.z; kp.r = r.car ? 2.5 : 1; this.noise.drive(r.car ? 'car' : 'bike', r.v, Math.max(0, go));
   }
@@ -207,6 +208,7 @@ export class Play {
       const up = Math.max(0, 0.75 - far / reach) * (r.car ? 2.4 : 1.1); this.lift += (up - this.lift) * (1 - Math.exp(-dt * 6)); if (this.lift > 0.02 && this.clear(p.copy(from).setY(from.y + this.lift + 0.2))) from.y += this.lift; } else this.lift = 0;
     this.arm = far < this.arm ? far : /* never through a wall, not even for a moment */ this.arm + (far - this.arm) * (1 - Math.exp(-dt * 4)); if (first) this.arm = 0;
     cam.position.copy(from).addScaledVector(back, this.arm); if (first) cam.position.add(new THREE.Vector3(-Math.sin(this.look), 0, -Math.cos(this.look)).multiplyScalar(0.12)); cam.quaternion.setFromEuler(q);
+    if (this.shake > 0.01) { const k = this.shake, n = (f: number) => Math.sin(this.frame * f) * Math.cos(this.frame * f * 0.37 + 1); cam.rotateX(n(1.9) * 0.022 * k); cam.rotateZ(n(2.3) * 0.028 * k); cam.position.y += n(2.9) * 0.05 * k; this.shake *= Math.exp(-dt * 6); }
     let fov = (r ? 56 + Math.min(12, Math.abs(r.v) * 0.6) : 54) + (!r && this.speed > 4 ? 3 : 0); if (cam.aspect < 1) fov = Math.max(fov, Math.min(82, THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(fov * 0.4)) / cam.aspect)))); /* a telephone held upright would look through a slit */ if (Math.abs(cam.fov - fov) > 0.05) { cam.fov += (fov - cam.fov) * (1 - Math.exp(-dt * 5)); cam.updateProjectionMatrix(); } cam.updateMatrixWorld();
     this.gone = this.arm < (this.gone ? 0.85 : 0.7); this.w.people.hero = first || (this.gone && !r) || r?.car ? null : this.hero;
   }
@@ -256,7 +258,7 @@ export class Play {
         <div class="g-set"><span>灵敏度</span><input id="g-feel" type="range" min="0.2" max="2" step="0.1" aria-label="视角灵敏度"><output></output></div>
         <div class="g-set"><span>声音</span><button data-a="mute">开</button>${document.documentElement.requestFullscreen ? '<button data-a="full">全屏</button>' : ''}</div>
         <dl class="touch"><dt>摇杆</dt><dd>按住左边任何地方：走路、驾驶，推远就跑</dd><dt>右边</dt><dd>滑动转视角</dd><dt>远近</dt><dd>切换远近和第一人称</dd><dt>小地图</dt><dd>点开大地图</dd></dl>
-        <dl class="keys"><dt>W A S D</dt><dd>移动、驾驶</dd><dt>Shift</dt><dd>冲刺</dd><dt>空格</dt><dd>跳、急刹</dd><dt>F</dt><dd>上车、下车</dd><dt>E</dt><dd>接任务、踢球</dd><dt>V</dt><dd>切换远近和第一人称</dd><dt>H</dt><dd>喇叭、车铃</dd><dt>M</dt><dd>地图</dd></dl>
+        <dl class="keys"><dt>W A S D</dt><dd>移动、驾驶</dd><dt>Shift</dt><dd>冲刺</dd><dt>空格</dt><dd>跳、急刹（加转向甩尾）</dd><dt>F</dt><dd>上车、下车</dd><dt>E</dt><dd>接任务、踢球</dd><dt>V</dt><dd>切换远近和第一人称</dd><dt>H</dt><dd>喇叭、车铃</dd><dt>M</dt><dd>地图</dd></dl>
         </section></div></div>`);
     for (const id of ['stars', 'time', 'ask', 'task', 'toast', 'speed']) u.querySelector('#g-' + id)!.classList.add('empty'); document.body.append(u); return u;
   }

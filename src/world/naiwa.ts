@@ -84,7 +84,7 @@ export class Naiwa {
     dt = Math.min(dt, 0.1); this.t += dt;
     for (const f of this.list) {
       const p = f.me.pos, far = p.distanceTo(cam.position), near = who && Math.abs(who.y - p.y) < 3 ? Math.hypot(who.x - p.x, who.z - p.z) : 1e9; f.root.visible = f.dark.visible = far < SEEN; f.level = far < FINE[0] ? 0 : far < FINE[1] ? 1 : 2; if (far > LIVELY) continue;
-      f.busy -= dt; f.rest -= dt; f.wait -= dt; let turn: number | null = null;
+      f.busy -= dt; f.rest -= dt; f.wait -= dt; let turn: number | null = null; if (f.me.leap) f.to = null; // jumping out of the way of a vehicle, see people.ts
       if (f.busy <= 0 && near < 5 && f.rest <= 0) { const g = GREET[(f.greeted++ + this.list.indexOf(f)) % GREET.length]; f.to = null; this.act(f, g); f.busy = f.acts[g].getClip().duration; f.rest = f.busy + 12; if (g === 'laugh') this.laughs?.(); if (!f.met) { f.met = true; this.met?.(this.list.filter(q => q.met).length, this.list.length); } }
       if (f.busy > 0) { if (near < 9) turn = Math.atan2(who!.x - p.x, who!.z - p.z); }
       else if (f.to) {
@@ -97,6 +97,6 @@ export class Naiwa {
       if (turn !== null) f.me.yaw += THREE.MathUtils.clamp(bend(f.me.yaw, turn), -dt * 2.4, dt * 2.4);
       const y = this.people.ground(p.x, p.z); p.y += (y - p.y) * (1 - Math.exp(-dt * 12)); f.mixer.update(dt);
     }
-    for (const f of this.list) { f.root.position.copy(f.me.pos); f.root.rotation.y = f.me.yaw; f.dark.position.copy(f.me.pos).y += 0.015; }
+    for (const f of this.list) { const l = f.me.leap; f.root.position.copy(f.me.pos); if (l && l.t < 0.42) f.root.position.y += Math.sin(l.t / 0.42 * Math.PI) * 0.26; f.root.rotation.y = f.me.yaw; f.dark.position.copy(f.me.pos).y += 0.015; }
   }
 }

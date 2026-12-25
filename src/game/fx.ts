@@ -62,5 +62,20 @@ export class Noises {
   giggle() { for (let i = 0; i < 9; i++) { const f = 300 - i * 9 + (i % 3) * 26; this.note(f, 0.5 + i * 0.17, 0.12, 0.05, 'sawtooth'); this.note(f * 2.02, 0.5 + i * 0.17, 0.09, 0.05, 'triangle'); } }
   horn(car: boolean) { for (const f of car ? [415, 523] : [1900, 2210]) this.note(f, 0, car ? 0.4 : 0.22, car ? 0.12 : 0.07, car ? 'sawtooth' : 'sine'); }
   bump(k: number) { const c = this.c; if (!c || !this.on) return; const o = c.createOscillator(), a = c.createGain(), t = c.currentTime; o.frequency.setValueAtTime(110, t); o.frequency.exponentialRampToValueAtTime(38, t + 0.18); a.gain.setValueAtTime(Math.min(0.6, 0.12 + k * 0.05), t); a.gain.exponentialRampToValueAtTime(0.001, t + 0.24); o.connect(a).connect(this.out); o.start(t); o.stop(t + 0.3); }
-  stop() { this.drive(null, 0, 0); }
+  private hiss: AudioBuffer | null = null; private rub: { g: GainNode; f: BiquadFilterNode } | null = null;
+  private static(c: AudioContext) { if (!this.hiss) { const n = c.sampleRate, b = this.hiss = c.createBuffer(1, n, n), d = b.getChannelData(0); for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1; } return this.hiss; }
+  /** something breaks; k: how hard, 0 to 1 */
+  crash(what: 'metal' | 'glass' | 'wood' | 'stone', k: number) {
+    const c = this.c; if (!c || !this.on) return; const t = c.currentTime, burst = (type: BiquadFilterType, f: number, q: number, g: number, at: number, len: number) => { const s = c.createBufferSource(), b = c.createBiquadFilter(), a = c.createGain(); s.buffer = this.static(c); s.loop = true; b.type = type; b.frequency.value = f; b.Q.value = q; a.gain.setValueAtTime(0.0001, t + at); a.gain.exponentialRampToValueAtTime(Math.max(0.001, g * k), t + at + 0.004); a.gain.exponentialRampToValueAtTime(0.0005, t + at + len); s.connect(b).connect(a).connect(this.out); s.start(t + at, Math.random() * 0.8); s.stop(t + at + len + 0.03); };
+    if (what === 'glass') { burst('highpass', 3800, 0.7, 0.4, 0, 0.2); for (let i = 0; i < 12; i++) { const at = 0.03 + Math.random() * 0.55; this.note(2600 + Math.random() * 4200, at, 0.09 + Math.random() * 0.12, 0.045 * k, 'sine'); burst('bandpass', 5200 + Math.random() * 3000, 5, 0.16, at, 0.05); } }
+    if (what === 'metal') { this.bump(3 + k * 9); burst('lowpass', 900, 0.8, 0.8, 0, 0.3); burst('bandpass', 2300, 1.2, 0.35, 0, 0.2); for (const f of [311, 743, 1187]) this.note(f * (0.92 + Math.random() * 0.16), 0, 0.32 + k * 0.25, 0.05 * k, 'square'); }
+    if (what === 'wood') { this.bump(3 + k * 5); for (let i = 0; i < 4; i++) burst('bandpass', 700 + Math.random() * 900, 2.5, 0.7, i * 0.035 + Math.random() * 0.02, 0.07); }
+    if (what === 'stone') { this.bump(4 + k * 8); burst('lowpass', 420, 0.7, 1.1, 0, 0.55); for (let i = 0; i < 9; i++) burst('bandpass', 380 + Math.random() * 900, 1.6, 0.4, 0.08 + Math.random() * 0.8 * k, 0.09); }
+  }
+  /** tyres sliding, 0 to 1 */
+  skid(k: number) {
+    const c = this.c; if (!c) return; if (!this.rub) { if (k <= 0) return; const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(); s.buffer = this.static(c); s.loop = true; f.type = 'bandpass'; f.frequency.value = 950; f.Q.value = 7; g.gain.value = 0; s.connect(f).connect(g).connect(this.out); s.start(); this.rub = { g, f }; }
+    this.rub.g.gain.setTargetAtTime(this.on ? k * 0.7 : 0, c.currentTime, 0.05); this.rub.f.frequency.setTargetAtTime(820 + k * 420, c.currentTime, 0.08);
+  }
+  stop() { this.drive(null, 0, 0); this.skid(0); }
 }

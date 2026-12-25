@@ -27,6 +27,7 @@ import { exportGLB } from './core/exportglb';
 import { Sound } from './core/sound';
 import { warm } from './core/warm';
 import { Roofs } from './core/roofs';
+import { pieces } from './core/batch';
 import { Grid, Walker } from './core/walk';
 import { Levels } from './core/levels';
 import { Enter } from './world/enter';
@@ -106,7 +107,7 @@ walker.onLockChange = l => $('#walk-hud').classList.toggle('locked', l);
 /** the ground outside (made from what stands there) and the storeys inside every building */
 function ground() {
   if (!campusGrid) { campusGrid = new Grid(-470, -470, 470, 470, 0.25); // from 0.38 up: kerbs and the 0.35 m platforms of gate and corridor are stepped onto; leaves are walked through, trunks not
-    campusGrid.add(world, 0.38, 1.9, m => m.name === 'lake', m => m.name === 'grass' || m.name === 'closeup' || m.name === 'core' || /^leaf_/.test((m.material as THREE.Material).name ?? '')); campusGrid.fill(LAKE); }
+    campusGrid.add(world, 0.38, 1.9, m => m.name === 'lake', m => m.name === 'grass' || m.name === 'closeup' || m.name === 'core' || /^leaf_/.test((m.material as THREE.Material).name ?? '')); for (const p of pieces) campusGrid.piece(p); campusGrid.fill(LAKE); }
   return campusGrid;
 }
 function walkLevels() {
@@ -157,7 +158,7 @@ async function startPlay() {
   busy = true; setTour(false); flight = null; dodge.set(0, 0, 0); await fade(true, '正在进入校园…'); while (!enter) await nextFrame(); await nextFrame();
   const engine = play ? null : await loadEngine().catch(e => { console.warn('physics not available', e); return null; });
   walkLevels(); if (mode === 'walk') walker.stop(); setMode('walk');
-  play ??= new Play({ camera, dom: R.renderer.domElement, live: R.live, people, traffic: traffic!, levels: levels!, grid: ground(), roofs, enter, hour: () => env.hour, setTime: h => { timeAnim = null; setTime(h); }, season: s => { applySeason(s); env.setTime(env.hour); }, leave: stopPlay, engine, look: p => { if (p) R.setPlay(p); return R.play; } });
+  play ??= new Play({ camera, dom: R.renderer.domElement, live: R.live, people, traffic: traffic!, levels: levels!, grid: ground(), roofs, enter, hour: () => env.hour, setTime: h => { timeAnim = null; setTime(h); }, season: s => { applySeason(s); env.setTime(env.hour); }, leave: stopPlay, engine, scene: world, changed: () => { env.redrawShadows(); R.settle.still = 0; }, look: p => { if (p) R.setPlay(p); return R.play; } });
   if (PHONE) setTimeout(() => lighten(world), 2500); R.setBrisk(true); reflection.every = 3; enter.rest = 5;
   naiwa.met = (n, all) => play!.meet(n, all); naiwa.laughs = () => { if (play!.on) play!.noise.giggle(); }; play.start(); warmRooms(); camera.updateMatrixWorld(); enter.update(camera, true); if (!sound.on) $('#sound').classList.toggle('on', sound.toggle()); busy = false; await fade(false);
 }

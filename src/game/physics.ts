@@ -18,18 +18,25 @@ export type Engine = typeof RAPIER;
 export const G = 9.81;
 const TILE = 32, STEP = 0.5, CELL = 0.25, NEAR = 44, FAR = 80, MAX_H = 1 / 60;
 /** what a body is, and what it meets */
-export const IS = { floor: 1, wall: 2, shore: 4, span: 8, car: 16, bike: 32, toy: 64, person: 128, hero: 256 } as const;
+export const IS = { floor: 1, wall: 2, shore: 4, span: 8, car: 16, bike: 32, toy: 64, person: 128, hero: 256, junk: 512 } as const;
 const meets = (is: number, what: number) => ((is << 16) | what) >>> 0;
 export const GROUP = {
   floor: meets(IS.floor, 0xffff), wall: meets(IS.wall, 0xffff), shore: meets(IS.shore, 0xffff), span: meets(IS.span, 0xffff),
-  car: meets(IS.car, IS.floor | IS.wall | IS.shore | IS.span | IS.car | IS.bike | IS.toy), bike: meets(IS.bike, IS.floor | IS.wall | IS.shore | IS.car | IS.bike | IS.toy),
+  car: meets(IS.car, IS.floor | IS.wall | IS.shore | IS.span | IS.car | IS.bike | IS.toy | IS.junk), bike: meets(IS.bike, IS.floor | IS.wall | IS.shore | IS.car | IS.bike | IS.toy | IS.junk),
   toy: meets(IS.toy, 0xffff & ~(IS.shore | IS.span)), person: meets(IS.person, IS.toy), hero: meets(IS.hero, IS.toy), wheel: meets(IS.car, IS.floor),
+  /** pieces of what was knocked down (wreck.ts): never touch anybody */ junk: meets(IS.junk, IS.floor | IS.wall | IS.car | IS.bike | IS.toy | IS.junk), /** the same, run over: rolls under the car without lifting it */ under: meets(IS.junk, IS.floor | IS.wall | IS.junk), /** and what still stands */ post: meets(IS.wall, IS.car | IS.bike | IS.toy | IS.junk),
 };
 export const MASS = [1400, 1650, 1500, 120, 60]; // by kind of vehicle; a ridden e-bike with its rider
 
 let engine: Promise<Engine> | null = null;
 /** the engine is a file of its own, fetched after everything one can already look at */
 export const loadEngine = () => (engine ??= file('physics').then(async () => { const E = ((window as any).__PHYSICS?.default ?? (window as any).__PHYSICS) as Engine; await E.init(); return E; }).catch(e => { engine = null; throw e; }));
+
+/** Sheet metal gives way where it was hit; (dx, dz): the speed it lost in the blow. */
+export function dent(v: Vehicle, dx: number, dz: number) {
+  const s = Math.sin(v.yaw), c = Math.cos(v.yaw), a = dx * s + dz * c, b = dx * c - dz * s, k = Math.min(0.6, Math.max(0, Math.hypot(a, b) - 1.2) / 13), h = (v.hurt ??= new THREE.Vector4()); if (k <= 0) return;
+  if (Math.abs(a) > Math.abs(b) * 0.7) { if (a > 0) h.x = Math.min(1, h.x + k); else h.y = Math.min(1, h.y + k); } if (Math.abs(b) > Math.abs(a) * 0.7) { if (b > 0) h.z = Math.min(1, h.z + k); else h.w = Math.min(1, h.w + k); }
+}
 
 /** something light lying about: a ball or a traffic cone */
 export type Toy = { kind: 'ball' | 'cone'; body: RigidBody; r: number; home: THREE.Vector3; rest: number; wet: boolean };
@@ -40,7 +47,7 @@ const Y = new THREE.Vector3(0, 1, 0), _q = new THREE.Quaternion(), _e = new THRE
 
 export class Physics {
   readonly world: World; readonly toys: Toy[] = []; /** nets of goals: no higher than they look */ net: (x: number, z: number) => boolean = () => false; /** snow on the ground */ slippery = false; /** the vehicle the player drives, moved by drive.ts */ own: Vehicle | null = null; /** runs before every small step */ before: ((h: number) => void) | null = null;
-  private tiles = new Map<string, Collider[]>(); private loose = new Map<Vehicle, Loose>(); private flow = new Map<Vehicle, Rider>(); private folk = new Map<Someone, RigidBody>(); private hero: RigidBody; private heroOn = false; private due = 0; private lake: Grid;
+  private tiles = new Map<string, Collider[]>(); readonly loose = new Map<Vehicle, Loose>(); private flow = new Map<Vehicle, Rider>(); private folk = new Map<Someone, RigidBody>(); private hero: RigidBody; private heroOn = false; private speeds = new WeakMap<Vehicle, { x: number; z: number }>(); private due = 0; private lake: Grid;
 
   constructor(readonly E: Engine, private grid: Grid, private levels: Levels, private people: People, private traffic: Traffic) {
     this.world = new E.World({ x: 0, y: -G, z: 0 });
@@ -73,6 +80,7 @@ export class Physics {
     const m = TILE / CELL + 1, low = new Uint8Array(m * m), shore = new Uint8Array(m * m), span = new Uint8Array(m * m), high = new Uint8Array(m * m), nets = new Uint8Array(m * m);
     for (let b = 0; b < m; b++) for (let a = 0; a < m; a++) {
       const x = x0 + (a + 0.5) * CELL, z = z0 + (b + 0.5) * CELL, k = b * m + a;
+      if (this.grid.light(x, z)) continue; // lamps, benches and bins have bodies of their own, see wreck.ts
       if (!this.grid.blocked(x, z)) { if (this.levels.open(x, 0, z) !== 'out') low[k] = high[k] = 1; continue; }
       if (this.net(x, z)) nets[k] = 1; else if (bridgeDeck(x, z) !== null) span[k] = 1; else if (this.wet(x, z) && !this.grid.tall(x, z)) shore[k] = 1; else { low[k] = 1; if (this.grid.tall(x, z)) high[k] = 1; }
     }
@@ -166,6 +174,7 @@ export class Physics {
   }
   /** a vehicle that was knocked away stops before it reaches anybody */
   private spare() {
+    for (const { v, body } of this.loose.values()) if (v.kind < 3 && !body.isSleeping()) { const s = body.linvel(), w = this.speeds.get(v), dx = w ? w.x - s.x : 0, dz = w ? w.z - s.z : 0; if (Math.hypot(dx, dz) > 1.2) dent(v, dx, dz); if (w) { w.x = s.x; w.z = s.z; } else this.speeds.set(v, { x: s.x, z: s.z }); }
     for (const { v, body } of this.loose.values()) { if (body.isSleeping()) continue; const s = body.linvel(); if (Math.hypot(s.x, s.z) < 0.3) continue; const p = body.translation(), r = v.half + 0.9; if (this.people.list.some(q => { const dx = q.pos.x - p.x, dz = q.pos.z - p.z; return Math.abs(dx) < r && Math.abs(dz) < r && Math.hypot(dx, dz) < r && dx * s.x + dz * s.z > 0; })) { body.setLinvel({ x: 0, y: Math.min(0, s.y), z: 0 }, true); body.setAngvel({ x: 0, y: 0, z: 0 }, true); } }
   }
   /** everything the player may have pushed about goes back */
