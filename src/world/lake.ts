@@ -112,9 +112,10 @@ export function buildLake(root: THREE.Group) {
   root.add(mirror);
   const paintMirror = mirror.onBeforeRender, clear = new THREE.Color(), inv = new THREE.Matrix4();
   let last = -1, n = 0;
+  let seen = [1e9, 0, 0, 0, 0, 0];
   mirror.onBeforeRender = function (this: any, r: THREE.WebGLRenderer, sc: THREE.Scene, ...rest: any[]) {
     // once per picture at most, in the game every third: the matrix kept with it puts the older reflection in the right place
-    const now = globalUniforms.uTime.value; if (now === last) return; last = now; if (n++ % reflection.every && waterUniforms.tMirror.value) return;
+    const now = globalUniforms.uTime.value; if (now === last) return; last = now; const cam = rest[0] as THREE.Camera, e = cam.matrixWorld.elements, jumped = Math.hypot(e[12] - seen[0], e[13] - seen[1], e[14] - seen[2]) > 3 || e[8] * seen[3] + e[9] * seen[4] + e[10] * seen[5] < 0.9; if (n++ % reflection.every && waterUniforms.tMirror.value && !jumped) return; seen = [e[12], e[13], e[14], e[8], e[9], e[10]]; // after a jump or a quick turn an old picture would smear the red pavilion over the water
     // the sky is left out: where nothing stands behind the lake the water shows the painted sky
     const hide: THREE.Object3D[] = sc.children.filter(o => o.visible && (o as any).isObject3D && (o.type === 'Points' || (o as THREE.Mesh).isMesh)); if (reflection.every > 1) for (const k of ['rooms', 'closeup', 'grass', 'hedge', 'props', 'city-near']) { const o = sc.getObjectByName(k); if (o?.visible) hide.push(o); } hide.forEach(o => (o.visible = false)); r.getClearColor(clear); const a = r.getClearAlpha(); r.setClearColor(0x8fa4b8, 0);
     (paintMirror as any).call(this, r, sc, ...rest); r.setClearColor(clear, a); hide.forEach(o => (o.visible = true));

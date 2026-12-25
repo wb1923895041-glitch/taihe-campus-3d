@@ -14,7 +14,7 @@ import { loadBrush } from './core/textures';
 import { buildProps, buildWestGate, buildGlowPools } from './world/props';
 import { Trees, leafSun, leafSnow } from './world/trees';
 import { pictureBlocks, rebuilt } from './world/fittings';
-import { GhostTrees, campusTreePlacements, cityTreePlacements, windUniform, Season } from './world/vegetation';
+import { GhostTrees, campusTreePlacements, cityTreePlacements, windUniform, Season, type Placement } from './world/vegetation';
 import { POIS, POI, OX, OY } from './world/layout';
 import { buildSpray } from './world/fountain';
 import { People } from './world/people';
@@ -182,6 +182,7 @@ function goTo(c: Cell) { // just inside the back door, looking across the room
 
 let probes: Probes | null = null, probeDue = 0;
 let season: Season = 'summer';
+let townGreen: Placement[] = [];
 let trees: Trees, ghosts: GhostTrees | null = null;
 let site: ReturnType<typeof buildSite>;
 let props: ReturnType<typeof buildProps>;
@@ -200,13 +201,13 @@ const steps: [string, () => void][] = [
   ['正在营造教学楼、科技楼与东大门…', () => { buildCampus(world); buildTeaching(world); for (const c of cores) world.add(c.mesh); flagMesh = world.getObjectByName('flag') as THREE.Mesh; }],
   ['正在修建西大门…', () => buildWestGate(world)],
   ['正在布置广场、喷泉与灯具…', () => { props = buildProps(world); spray = buildSpray(R.live, ...props.fountain); traffic = new Traffic(R.live, R.photo.light); }],
+  ['正在勾勒县城天际线…', () => { townGreen = buildCity(world); }],
   ['正在种植垂柳、香樟与银杏…', () => {
     const O = { ox: OX, oy: OY };
     const plan = [...campusTreePlacements(footprints(), shorePoints(6.5, 2.6), O), ...cityTreePlacements(O), { sp: 'osmanthus' as const, x: 87 - OX, z: 325 - OY, s: 1.3 }, ...SHRUBS.map(([x, y, s]) => ({ sp: 'osmanthus' as const, x: x - OX, z: y - OY, s }))];
-    site.pits(plan); trees = new Trees(plan); ghosts = new GhostTrees(plan); ghosts.group.visible = false; trees.update(camera, true, null, true); trees.mirror = (lake.mirror as any).getReflectionCamera(camera);
+    site.pits(plan); trees = new Trees([...plan, ...townGreen]); ghosts = new GhostTrees(plan); ghosts.group.visible = false; trees.update(camera, true, null, true); trees.mirror = (lake.mirror as any).getReflectionCamera(camera);
     world.add(trees.group, ghosts.group);
   }],
-  ['正在勾勒县城天际线…', () => buildCity(world)],
   ['正在刻画近处的细节…', () => { world.add(near.build()); }],
   ['正在点亮灯火…', () => { setGlow = buildGlowPools(world); }],
   ['正在计算天光与阴影…', () => { applySeason(season); env.setTime(+($('#time') as HTMLInputElement).value); env.resetShadows(); }],

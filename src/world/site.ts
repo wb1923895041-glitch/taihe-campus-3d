@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { Batch, mat4 } from '../core/batch';
 import { pavers, patch, laidSlabs, weatherFloor } from './teachmats';
-import { castYard, castLane } from './aging';
+import { castYard, townYard, castLane } from './aging';
 import { std, globalUniforms } from '../core/materials';
 import { T } from '../core/textures';
 import { CAMPUS_POLY, OX, OY, wx, wz } from './layout';
@@ -78,7 +78,7 @@ export function buildSite(root: THREE.Group, season: () => string) {
   const soil = std({ color: 0x5a4a38, roughness: 1 });
 
   // city ground
-  const cg = std({ map: T.concrete().map, color: 0x8e8b84, roughness: 0.95 });
+  const cg = patch(std({ map: T.concrete().map, color: 0x9c968a, roughness: 0.95 }), 'towncast', townYard); // lanes and yards between the houses: the same cast concrete, not a picture
   (cg.map as THREE.Texture) = (cg.map as THREE.Texture).clone(); (cg.map as THREE.Texture).repeat.set(1, 1); (cg.map as THREE.Texture).needsUpdate = true;
   const gs = new THREE.Shape(); gs.moveTo(-3000, -3000); gs.lineTo(3000, -3000); gs.lineTo(3000, 3000); gs.lineTo(-3000, 3000); gs.closePath();
   gs.holes.push(lakeHole());
@@ -91,7 +91,7 @@ export function buildSite(root: THREE.Group, season: () => string) {
   // 国泰路: wide N–S arterial with planted median
   b.add(new THREE.BoxGeometry(22, 0.1, 1400), asphalt, mat4(wx(14), -0.04, wz(230)), { uv: 'box', uvScale: 4, cast: false });
   b.add(new THREE.BoxGeometry(1.6, 0.25, 1400), curb, mat4(wx(14), 0.0, wz(230)), { uv: 'box', uvScale: 2, cast: false });
-  b.add(new THREE.BoxGeometry(1.2, 0.24, 1400), std({ map: g0.map, normalMap: g0.normal, color: 0xb4ab94, roughness: 0.95, envMapIntensity: 0.4 }), mat4(wx(14), 0.01, wz(230)), { uv: 'box', uvScale: 6, cast: false }); // dusty turf between the median's trees, a hair above the kerb
+  b.add(new THREE.BoxGeometry(1.2, 0.24, 1400), std({ map: g0.map, normalMap: g0.normal, color: 0xb4ab94, roughness: 0.95, envMapIntensity: 0.4 }), mat4(wx(14), 0.035, wz(230)), { uv: 'box', uvScale: 6, cast: false }); // dusty turf between the median's trees, 3 cm above the kerb: with less the kerb won in places, both being 1.4 km long
   for (const lx of [8.5, 19.5]) for (let y = -460; y < 920; y += 9) b.add(new THREE.BoxGeometry(0.15, 0.02, 4.5), paint, mat4(wx(lx), 0.015, wz(y)), { cast: false });
   for (const lx of [3.6, 24.4]) b.add(new THREE.BoxGeometry(0.15, 0.02, 1400), paint, mat4(wx(lx), 0.015, wz(230)), { cast: false });
   for (const [x0, x1] of [[-6, 3], [25, 30]]) b.add(new THREE.BoxGeometry(x1 - x0, 0.2, 1400), sidewalk, mat4(wx((x0 + x1) / 2), 0.0, wz(230)), { uv: 'box', uvScale: 2.4, cast: false });
