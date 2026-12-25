@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { SWEPT } from './ways';
 import { Tree, TreePreset } from '@dgreenheck/ez-tree';
 import { std } from '../core/materials';
+import { file } from '../core/files';
 import { T, seed, rand, rr, canvas, toTex } from '../core/textures';
 import { PALETTES, limb, buildTree, windUniform, type Placement, type Season, type Species } from './vegetation';
 
@@ -163,15 +164,19 @@ function kept(sp: Species, v: number): Grown {
   leaf.setAttribute('color', new THREE.BufferAttribute(col, 3)); return { wood: [wood, wood, wood], leaf: [leaf, leaf, leaf] };
 }
 
-const up = new THREE.Vector3(0, 1, 0);
+const up = new THREE.Vector3(0, 1, 0), _c = new THREE.Vector3(), _ball = new THREE.Sphere(), _fr = new THREE.Frustum(), _mx = new THREE.Matrix4(), MIRROR_Y = -0.57;
 /** snow on the needles and evergreen leaves (kept apart from the ground's, which the relighting lays itself) */
 export const leafSnow = { value: 0 };
 export class Trees {
   group = new THREE.Group();
   /** the shapes the pictures were drawn from: only for telling which part of a picture a tree covers */
-  private sets: { sp: Species; at: THREE.Vector3[]; m: THREE.Matrix4[]; tint: THREE.Color[]; size: number[]; wood: THREE.InstancedMesh[]; leaf: THREE.InstancedMesh[]; lvl: Int8Array }[] = [];
+  private sets: { sp: Species; at: THREE.Vector3[]; m: THREE.Matrix4[]; tint: THREE.Color[]; size: number[]; wood: THREE.InstancedMesh[]; leaf: THREE.InstancedMesh[]; lvl: Int8Array; /** middle and reach of the shape, and who stands where in the buffers */ mid: number; r: number; order: number[][] }[] = [];
   private mats = new Map<string, THREE.MeshStandardMaterial>();
   private last = new THREE.Vector3(1e9, 0, 0); private lastK = 0;
+  /** how many of each mesh, counted from the front, the view (0) and the shadow map (1) need; `count` itself always says how many stand there */
+  private need = new WeakMap<THREE.InstancedMesh, [number, number]>(); private wide = new THREE.PerspectiveCamera(); private eye: THREE.Camera | null = null; private at = new THREE.Vector3(); private turn = new THREE.Quaternion(); private lens = new THREE.Matrix4(); private sunAt = new THREE.Vector3(1e9, 0, 0); private sunTo = new THREE.Vector3(1e9, 0, 0); private sunR = 0;
+  /** the camera the lake is mirrored with, see lake.ts */
+  mirror: THREE.Camera | null = null;
   season: Season = 'summer'; ready: Promise<void>;
 
   constructor(placements: Placement[]) {
@@ -188,17 +193,22 @@ export class Trees {
         if (!set) { const t = T.bark('light'); set = { map: t.map, normalMap: t.normal }; }
         const m = std({ ...set, roughness: 0.95, color: ({ birch: 0xb9b3a4, oak: 0x848c8b, willow: 0x939693, pine: 0x767f80 } as Record<string, number>)[bk] ?? 0xffffff }); m.name = 'bark_' + bk; woods.set(bk, m);
       }
-      const make = (geos: THREE.BufferGeometry[], m: THREE.Material) => geos.map(x => { const i = new THREE.InstancedMesh(x, m, list.length); i.count = 0; i.castShadow = i.receiveShadow = true; i.frustumCulled = false; this.group.add(i); return i; });
-      const set = { sp, at: list.map(p => new THREE.Vector3(p.x, 5 * p.s, p.z)), size: list.map(p => p.s), lvl: new Int8Array(list.length).fill(-1),
+      const make = (geos: THREE.BufferGeometry[], m: THREE.Material) => geos.map(x => { const i = new THREE.InstancedMesh(x, m, list.length); i.count = 0; i.castShadow = i.receiveShadow = true; i.frustumCulled = false; this.sparing(i); this.group.add(i); return i; });
+      let y0 = 1e9, y1 = -1e9, reach = 0; for (const x of [...g.wood, ...g.leaf]) { x.computeBoundingBox(); const b = x.boundingBox!; y0 = Math.min(y0, b.min.y); y1 = Math.max(y1, b.max.y); reach = Math.max(reach, -b.min.x, b.max.x, -b.min.z, b.max.z); }
+      const set = { mid: (y0 + y1) / 2, r: Math.hypot(reach * Math.SQRT2, (y1 - y0) / 2), order: [[], [], []] as number[][], sp, at: list.map(p => new THREE.Vector3(p.x, 5 * p.s, p.z)), size: list.map(p => p.s), lvl: new Int8Array(list.length).fill(-1),
         m: list.map(p => new THREE.Matrix4().compose(new THREE.Vector3(p.x, 0, p.z), q.setFromAxisAngle(up, p.r ?? Math.abs(Math.sin(p.x * 3.1 + p.z * 1.7)) * Math.PI * 2), sc.setScalar(p.s))),
         tint: list.map(p => { const a = Math.abs(Math.sin(p.x * 0.7 + p.z * 1.3)), h = Math.sin(p.x * 2.3 - p.z * 1.9); return new THREE.Color(0.84 + a * 0.3 + h * 0.07, 0.86 + a * 0.28, 0.84 + a * 0.26 - h * 0.05); }),
         wood: make(g.wood, woods.get(bk)!), leaf: make(g.leaf, this.mat(sp, 'summer')) };
+      for (const x of set.leaf) x.renderOrder = 1; // after the buildings: leaves hidden behind them are not coloured in
       this.sets.push(set);
     }
     this.ready = this.load();
   }
 
   private async load() {
+    // in the built page EZ-Tree's pictures come from files of their own, see vite.config.ts
+    const g = globalThis as any, waits = g.__treeWaits as [THREE.Texture, string][] | undefined;
+    if (waits) { await file('trees', 'trees_2'); await Promise.all(waits.map(async ([t, key]) => { const src = g.__TREES[key.slice(5)]; if (!src) return; const im = new Image(); im.src = src; await im.decode().catch(() => new Promise(r => (im.onload = r))); t.image = im; t.needsUpdate = true; })); delete g.__treeWaits; delete g.__TREES; }
     const wait = async (t: THREE.Texture) => { for (let i = 0; i < 400 && !((t.image as any)?.width); i++) await new Promise(r => setTimeout(r, 15)); };
     for (const b of Object.values(barks)) for (const t of Object.values(b) as THREE.Texture[]) await wait(t);
     for (const [k, m] of Object.entries(maps)) {
@@ -260,19 +270,56 @@ export class Trees {
   }
 
   /** Full trees near the camera, thinned ones further away. */
-  update(cam: THREE.PerspectiveCamera, high: boolean, force = false) {
+  update(cam: THREE.PerspectiveCamera, high: boolean, sun: THREE.DirectionalLight | null = null, force = false) {
+    const moved = this.levels(cam, high, force); if (sun) this.cull(cam, sun, moved);
+  }
+
+  /** Draws only the trees that `cull` put in front; any other camera, or one that has moved since, gets all of them. */
+  private sparing(i: THREE.InstancedMesh) {
+    let all = 0; const back = () => { i.count = all; };
+    i.onBeforeRender = (_r, _s, cam) => { all = i.count; const n = this.need.get(i); if (n && this.eye && (cam === this.eye || cam === this.mirror) && this.held(this.eye as THREE.PerspectiveCamera)) i.count = Math.min(all, n[0]); }; i.onAfterRender = back;
+    i.onBeforeShadow = (_r, _o, _c, cam) => { all = i.count; const n = this.need.get(i), c = cam as THREE.OrthographicCamera; if (n && c.right <= this.sunR && this.tmp.setFromMatrixPosition(c.matrixWorld).distanceToSquared(this.sunAt) < 1e-4) i.count = Math.min(all, n[1]); }; i.onAfterShadow = back;
+  }
+  private tmp = new THREE.Vector3();
+  /** is the view still inside the widened one the trees were picked for? (3 degrees and 2 metres) */
+  private held(cam: THREE.PerspectiveCamera) { return this.at.distanceToSquared(this.tmp.setFromMatrixPosition(cam.matrixWorld)) < 4 && Math.abs(this.turn.dot(cam.quaternion)) > 0.99966 && this.lens.elements[0] <= cam.projectionMatrix.elements[0] * 1.0001 && this.lens.elements[5] <= cam.projectionMatrix.elements[5] * 1.0001; }
+
+  /** Sorts the trees: first those in view (or mirrored in the lake), then those that throw a shadow into the shadow map, then the rest. */
+  private cull(cam: THREE.PerspectiveCamera, sun: THREE.DirectionalLight, moved: boolean) {
+    const sc = sun.shadow.camera as THREE.OrthographicCamera, lit = moved || this.sunR !== sc.right || sun.position.distanceToSquared(this.sunAt) > 1e-6 || sun.target.position.distanceToSquared(this.sunTo) > 1e-6;
+    if (!lit && this.eye === cam && this.held(cam)) return;
+    this.eye = cam; this.at.setFromMatrixPosition(cam.matrixWorld); this.turn.copy(cam.quaternion); this.lens.copy(cam.projectionMatrix); this.sunAt.copy(sun.position); this.sunTo.copy(sun.target.position); this.sunR = sc.right;
+    // five degrees more on every side than the picture shows
+    const w = this.wide, up = Math.atan(1 / cam.projectionMatrix.elements[5]) + 0.09, side = Math.atan(1 / cam.projectionMatrix.elements[0]) + 0.09; w.position.copy(cam.position); w.quaternion.copy(cam.quaternion); w.fov = THREE.MathUtils.radToDeg(up) * 2; w.aspect = Math.tan(side) / Math.tan(up); w.near = 0.05; w.far = 1e5; w.updateMatrixWorld(); w.updateProjectionMatrix();
+    const f = _fr.setFromProjectionMatrix(_mx.multiplyMatrices(w.projectionMatrix, w.matrixWorldInverse)), lake = f.intersectsSphere(_ball.set(_c.set(-76, -0.5, -6), 60)), dir = this.tmp.copy(sun.position).sub(sun.target.position).normalize(), r2 = Math.SQRT2 * sc.right;
+    for (const s of this.sets) for (let l = 0; l < 3; l++) {
+      const wood = s.wood[l], leaf = s.leaf[l]; if (!wood.count) { s.order[l].length = 0; continue; }
+      const seen: number[] = [], shade: number[] = [], rest: number[] = [];
+      for (let i = 0; i < s.at.length; i++) { if (s.lvl[i] !== l) continue;
+        const e = s.m[i].elements, k = s.size[i], r = s.r * k + 2.5; _c.set(e[12], e[13] + s.mid * k, e[14]); let see = f.intersectsSphere(_ball.set(_c, r)); if (!see && lake) { _ball.center.y = 2 * MIRROR_Y - _c.y; see = f.intersectsSphere(_ball); }
+        if (see) { seen.push(i); continue; } _c.sub(sun.target.position); const along = _c.dot(dir); (_c.lengthSq() - along * along < (r2 + r) ** 2 ? shade : rest).push(i); }
+      const n = this.need.get(leaf); if (!n) { const v: [number, number] = [0, 0]; this.need.set(wood, v); this.need.set(leaf, v); } const v = this.need.get(leaf)!; v[0] = seen.length; v[1] = seen.length + shade.length;
+      const now = seen.concat(shade, rest), was = s.order[l]; if (now.length === was.length && now.every((x, i) => x === was[i])) continue; s.order[l] = now;
+      now.forEach((i, c) => { wood.setMatrixAt(c, s.m[i]); leaf.setMatrixAt(c, s.m[i]); leaf.setColorAt(c, s.tint[i]); }); for (const x of [wood, leaf]) { x.instanceMatrix.needsUpdate = true; if (x.instanceColor) x.instanceColor.needsUpdate = true; }
+    }
+  }
+
+  /** returns whether any tree has changed its fineness */
+  private levels(cam: THREE.PerspectiveCamera, high: boolean, force: boolean) {
     const k = Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)) / 0.384 * (high ? 1 : 1.8);
-    if (!force && this.last.distanceToSquared(cam.position) < 9 && Math.abs(k - this.lastK) < 0.03) return; this.last.copy(cam.position); this.lastK = k;
+    if (!force && this.last.distanceToSquared(cam.position) < 9 && Math.abs(k - this.lastK) < 0.03) return false; this.last.copy(cam.position); this.lastK = k;
+    let any = false;
     for (const s of this.sets) {
       let changed = false;
       for (let i = 0; i < s.at.length; i++) { const d = s.at[i].distanceTo(cam.position) * k / Math.min(1, s.size[i] * 1.2), a = s.lvl[i], n = d < (a === 0 ? 66 : 58) ? 0 : d < (a === 2 ? 225 : 250) ? 1 : 2; if (n !== a) { s.lvl[i] = n; changed = true; } }
-      if (!changed) continue;
+      if (!changed) continue; any = true; for (const o of s.order) o.length = 0;
       for (let l = 0; l < 3; l++) {
         let c = 0; for (let i = 0; i < s.at.length; i++) if (s.lvl[i] === l) { s.wood[l].setMatrixAt(c, s.m[i]); s.leaf[l].setMatrixAt(c, s.m[i]); s.leaf[l].setColorAt(c, s.tint[i]); c++; }
         for (const x of [s.wood[l], s.leaf[l]]) { x.count = c; x.visible = c > 0; x.instanceMatrix.needsUpdate = true; if (x.instanceColor) x.instanceColor.needsUpdate = true; }
-        s.leaf[l].visible &&= PALETTES[s.sp][this.season] !== null;
+        s.leaf[l].visible &&= PALETTES[s.sp][this.season] !== null; this.need.delete(s.wood[l]); this.need.delete(s.leaf[l]);
       }
     }
+    return any;
   }
   setSeason(season: Season) { this.season = season; for (const s of this.sets) { const on = PALETTES[s.sp][season] !== null; for (const l of s.leaf) { l.visible = on && l.count > 0; if (on) l.material = this.mat(s.sp, season); } } }
 }

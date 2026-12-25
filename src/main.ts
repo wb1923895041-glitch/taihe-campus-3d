@@ -1,4 +1,4 @@
-import { ahead, arrived, file } from './core/files';
+import { ROOM_FILES, ahead, arrived, exists, file, later } from './core/files';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { Renderer } from './core/renderer';
@@ -30,6 +30,8 @@ import { pieces } from './core/batch';
 import { Grid, Walker } from './core/walk';
 import { Levels } from './core/levels';
 import { Enter } from './world/enter';
+import { makePlan, type Plan } from './world/plan';
+import { annexes } from './world/annex';
 import { Kit } from './world/kit';
 import { near } from './world/closeup';
 import { fill } from './world/pupils';
@@ -68,7 +70,7 @@ const bakeWide = () => { wideDue = 0; R.photo.bakeShadows(R.renderer, scene, ent
 
 // architectural floodlights that come on after sunset (survey x, y, height, reach, strength, colour)
 const accents = ([[409, 256, 5, 34, 420, 0xffc98a], [26, 337, 6, 40, 460, 0xffe2b8], [206, 303, 5, 30, 320, 0xffe0b0], [131, 311, 5, 34, 300, 0xffc27a], [299, 266, 5, 30, 300, 0xffc27a], [300, 298, 7, 44, 520, 0xffe6c4]] as number[][]).map(([sx, sy, h, d, k, c]) => {
-  const l = new THREE.PointLight(c, 0, d, 1.8); l.position.set(sx - OX, h, sy - OY); l.userData.k = k; scene.add(l); return l;
+  const l = new THREE.PointLight(c, 0, d, 1.8); l.position.set(sx - OX, h, sy - OY); l.userData.k = k; l.visible = false; scene.add(l); return l;
 });
 
 const controls = new OrbitControls(camera, R.renderer.domElement);
@@ -88,8 +90,10 @@ scene.add(world);
 const walker = new Walker(camera, R.renderer.domElement);
 type Mode = 'orbit' | 'walk';
 let mode: Mode = 'orbit';
-let campusGrid: Grid | null = null, levels: Levels | null = null, furnished = false, enter: Enter | null = null, kit: Kit | null = null;
-let busy = false;
+let campusGrid: Grid | null = null, levels: Levels | null = null, furnished = false, enter: Enter | null = null, kit: Kit | null = null, plans: Plan[] | null = null;
+/** the inside of every building on paper: known long before the rooms themselves arrive */
+const housePlans = () => { if (!plans) { plans = HULLS.map(h => makePlan(h)); annexes(plans); } return plans; }, findCell: Enter['find'] = (id, kind, f = 0) => housePlans().find(p => p.hull.id === id)?.floors[f]?.find(c => c.kind === kind);
+let busy = false, shutAt = -9;
 const fadeEl = () => $('#fade');
 const fade = (on: boolean, msg = '') => new Promise<void>(r => { $('#fade-msg').textContent = msg; fadeEl().classList.toggle('on', on); setTimeout(r, on ? 480 : 0); });
 const nextFrame = () => new Promise(r => requestAnimationFrame(() => setTimeout(r, 0)));
@@ -111,14 +115,15 @@ function ground() {
 }
 function walkLevels() {
   ground();
-  if (!levels) { for (const p of enter!.plans) for (const c of p.floors.flat()) if (!c.solid && !KIT[c.kind]) furnish(c); levels = new Levels(campusGrid, enter!.plans); }
+  if (!levels) { for (const p of housePlans()) for (const c of p.floors.flat()) if (!c.solid && !KIT[c.kind]) furnish(c); levels = new Levels(campusGrid, housePlans()); }
+  levels.shut = !enter;
   if (kit && !furnished) { furnished = true; for (const k of ['class', 'lab', 'office'] as const) levels.furniture(k, kit.solids(k)); }
   return levels;
 }
 async function startWalk(at?: Cell) {
   if (busy || mode !== 'orbit' && !at) return;
   busy = true; setTour(false); flight = null; dodge.set(0, 0, 0);
-  await fade(true, levels ? '' : '正在打开各栋楼的门…'); while (!enter) await nextFrame();
+  await fade(true, levels ? '' : '正在打开各栋楼的门…'); while (at && !enter) { $('#fade-msg').textContent = `正在布置教室… ${Math.floor(arrived(...ROOM_FILES) * 100)}%`; await nextFrame(); }
   await nextFrame();
   walkLevels();
   const t = controls.target.clone(), d = t.clone().sub(camera.position);
@@ -152,14 +157,16 @@ function warmRooms() {
   }
   camera.position.copy(at); camera.quaternion.copy(turn); camera.updateMatrixWorld();
 }
+/** The physics engine, or null when it does not come in time: a line that drops must not keep anybody from playing, driving works in the simple way without it. */
+const engineWithin = (ms: number) => Promise.race([loadEngine().catch(e => { console.warn('physics not available', e); return null; }), new Promise<null>(r => setTimeout(r, ms, null))]);
 async function startPlay() {
   if (busy || play?.on || !people.ready || !roofs) return;
-  busy = true; setTour(false); flight = null; dodge.set(0, 0, 0); await fade(true, '正在进入校园…'); while (!enter) await nextFrame(); await nextFrame();
-  const engine = play ? null : await loadEngine().catch(e => { console.warn('physics not available', e); return null; });
+  busy = true; setTour(false); flight = null; dodge.set(0, 0, 0); await fade(true, '正在进入校园…'); await nextFrame();
+  const engine = play ? null : await engineWithin(2000);
   walkLevels(); if (mode === 'walk') walker.stop(); setMode('walk');
-  play ??= new Play({ camera, dom: R.renderer.domElement, live: R.live, people, traffic: traffic!, levels: levels!, grid: ground(), roofs, enter, hour: () => env.hour, setTime: h => { timeAnim = null; setTime(h); }, season: s => { applySeason(s); env.setTime(env.hour); }, leave: stopPlay, engine, scene: world, changed: () => { env.redrawShadows(); R.settle.still = 0; }, look: p => { if (p) R.setPlay(p); return R.play; } });
-  if (PHONE) setTimeout(() => lighten(world), 2500); R.setBrisk(true); reflection.every = 3; enter.rest = 5;
-  play.start(); warmRooms(); camera.updateMatrixWorld(); enter.update(camera, true); if (!sound.on) $('#sound').classList.toggle('on', sound.toggle()); busy = false; await fade(false);
+  play ??= new Play({ camera, dom: R.renderer.domElement, live: R.live, people, traffic: traffic!, levels: levels!, grid: ground(), roofs, enter: { find: findCell, coming: () => enter ? null : arrived(...ROOM_FILES) }, hour: () => env.hour, setTime: h => { timeAnim = null; setTime(h); }, season: s => { applySeason(s); env.setTime(env.hour); }, leave: stopPlay, engine, scene: world, changed: () => { env.redrawShadows(); R.settle.still = 0; }, look: p => { if (p) R.setPlay(p); return R.play; } });
+  if (PHONE) setTimeout(() => lighten(world), 2500); R.setBrisk(true); reflection.every = 3; if (enter) enter.rest = 5;
+  play.start(); warmRooms(); camera.updateMatrixWorld(); enter?.update(camera, true); if (!sound.on) $('#sound').classList.toggle('on', sound.toggle()); busy = false; await fade(false);
 }
 function stopPlay() {
   if (!play?.on) return; const p = play.pos.clone(); play.stop(); R.setBrisk(false); reflection.every = 1; if (enter) enter.rest = 1; setMode('orbit'); camera.fov = 42; camera.near = 0.5; camera.updateProjectionMatrix(); controls.target.set(p.x, 0, p.z); camera.position.set(p.x + 40, 70, p.z + 80); controls.update();
@@ -167,7 +174,7 @@ function stopPlay() {
 
 /* the menu jumps to a room in its real building; walking there works just as well */
 const roomsNav = $('#rooms'), JUMPS: [string, string, Cell['kind'], number][] = [['教室', 'wing', 'class', 1], ['实验室', 'kejiE', 'lab', 1], ['办公室', 'zonghe', 'office', 1], ['走廊', 'new1', 'corr', 2], ['楼梯间', 'new1', 'stair', 1]];
-for (const [name, id, kind, f] of JUMPS) { const b = document.createElement('button'); b.textContent = name; b.onclick = () => { const c = enter?.find(id, kind, f); if (c) startWalk(c); }; roomsNav.appendChild(b); }
+for (const [name, id, kind, f] of JUMPS) { const b = document.createElement('button'); b.textContent = name; b.onclick = () => { const c = findCell(id, kind, f); if (c) startWalk(c); }; roomsNav.appendChild(b); }
 function goTo(c: Cell) { // just inside the back door, looking across the room
   const way = c.kind === 'corr' || c.kind === 'stair', from = new THREE.Vector3(way && c.kind === 'corr' ? 1.2 : c.L - 0.9, 0, way ? (c.kind === 'corr' ? -c.D / 2 : -c.D + 0.7) : -c.D + 0.9).applyMatrix4(c.m), to = new THREE.Vector3(c.kind === 'corr' ? c.L : 0.6, 0, c.kind === 'corr' ? -c.D / 2 : -c.D * 0.45).applyMatrix4(c.m);
   walker.start(from.x, from.z, to.x, to.z, walkLevels(), c.y); camera.updateMatrixWorld(); enter?.update(camera, true);
@@ -196,7 +203,7 @@ const steps: [string, () => void][] = [
   ['正在种植垂柳、香樟与银杏…', () => {
     const O = { ox: OX, oy: OY };
     const plan = [...campusTreePlacements(footprints(), shorePoints(6.5, 2.6), O), ...cityTreePlacements(O), { sp: 'osmanthus' as const, x: 87 - OX, z: 325 - OY, s: 1.3 }, ...SHRUBS.map(([x, y, s]) => ({ sp: 'osmanthus' as const, x: x - OX, z: y - OY, s }))];
-    site.pits(plan); trees = new Trees(plan); ghosts = new GhostTrees(plan); ghosts.group.visible = false; trees.update(camera, true, true);
+    site.pits(plan); trees = new Trees(plan); ghosts = new GhostTrees(plan); ghosts.group.visible = false; trees.update(camera, true, null, true); trees.mirror = (lake.mirror as any).getReflectionCamera(camera);
     world.add(trees.group, ghosts.group);
   }],
   ['正在勾勒县城天际线…', () => buildCity(world)],
@@ -206,8 +213,11 @@ const steps: [string, () => void][] = [
   ['正在映照玻璃与不锈钢…', () => { probes = new Probes(R.renderer, scene, { court: [292 - OX, 5, 303.5 - OY], plaza: [270 - OX, 6, 342 - OY] }); env.followTarget(new THREE.Vector3(300 - OX, 0, 305 - OY), 120); env.onChange.push(() => { probeDue = performance.now() + 350; }); }],
 ];
 
+const AERIALS: Record<string, [number, number, number]> = { aerial_sw: [-130, 170, 190], aerial_se: [190, 170, 185], aerial_ne: [205, 170, -205], aerial_nw: [-140, 170, -205] };
+/** the picture of what is seen first; the game begins at the west gate */
+const opening = () => { const id = location.hash.slice(1); return exists('photo_' + id) ? id : 'aerial_sw'; };
 async function build() {
-  void Promise.allSettled([file('photos'), file('light')]).then(() => ahead('people', 'interior', 'room', 'roompics')); // fetched while the campus is being put together
+  ahead('trees', 'trees_2', 'light', 'light_2', 'photo_' + opening(), 'people', 'people_2', 'physics', 'photo_westgate', ...ROOM_FILES, ...[...POIS.map(p => p.id), ...Object.keys(AERIALS)].map(id => 'photo_' + id).filter(exists)); // fetched while the campus is being put together, in the order it is needed
   const fill = $('#ld-fill'), label = $('#ld-step'); await loadBrush();
   for (let i = 0; i < steps.length; i++) {
     label.textContent = steps[i][0];
@@ -217,14 +227,11 @@ async function build() {
   }
   slim(scene, 1024, true); label.textContent = '正在把实景图铺到校园上…'; await new Promise(r => setTimeout(r, 30));
   const t0 = performance.now(), took = (n: string) => ((window as any).__load ??= []).push([n, Math.round(performance.now() - t0), (R.renderer.info.programs ?? []).length]);
-  await trees.ready; took('trees'); R.photo.fallen = trees.fallen();
+  const web = location.protocol !== 'file:', tell = (say: (k: number) => void, ...names: string[]) => { if (!web) return () => {}; const f = () => say(arrived(...names)), t = setInterval(f, 200); f(); return () => clearInterval(t); }; // from the web things take a while: say how far they are
+  const told = tell(k => { label.textContent = `正在下载花草树木… ${Math.floor(k * 100)}%`; fill.style.width = `${k * 100}%`; }, 'trees', 'trees_2'); await trees.ready; told(); took('trees'); R.photo.fallen = trees.fallen();
   roofs = new Roofs(R.renderer, scene, [trees.group, env.sky]);
   took('roofs'); label.textContent = '正在准备画面…'; await warm(R); took('scene shaders');
-  if (location.protocol !== 'file:') { // from the web the pictures take a while: say how far they are
-    const show = () => { const k = arrived('photos', 'light'); label.textContent = `正在下载实景图… ${Math.floor(k * 100)}%`; fill.style.width = `${k * 100}%`; };
-    show(); const tick = setInterval(show, 200); await Promise.allSettled([file('photos'), file('light')]); clearInterval(tick);
-  }
-  label.textContent = '正在把实景图铺到校园上…'; await loadPhotos(); took('photos'); await loadLight(); took('light');
+  label.textContent = '正在把实景图铺到校园上…'; await loadPhotos(); took('photos'); const light = loadLight(); if (!web) await light; R.photo.fade(9);
   fill.style.width = '100%';
   label.textContent = '正在准备画面…'; await warm(R); took('shaders'); probes!.update(); probeDue = 0; if (wideDue) bakeWide(); took('reflections'); await warm(R, scene, false); drawing = true; await nextFrame(); await nextFrame(); took('first picture');
   $('#loader').classList.add('done');
@@ -234,13 +241,18 @@ async function build() {
   flyTo(first, first === POIS[0] ? 5.5 : 2.5); took('shown');
   // the campus can already be looked at; its people and the insides of its buildings follow
   const pause = (ms: number) => new Promise(r => setTimeout(r, ms));
-  await pause(400); await people.load(R.live).then(() => { slim(people.group); populate(people, world); return warm(R, people.group, false); }).catch(e => console.warn('people not available', e)); took('people');
-  ($('#play') as HTMLButtonElement).textContent = '正在准备教室…'; await pause(200); await loadRooms().catch(e => console.warn('rooms not available', e)); took('rooms'); void loadEngine().then(() => took('physics')).catch(() => {});
-  const b = $('#play') as HTMLButtonElement; if (people.ready && enter) { b.disabled = false; b.textContent = '开始游戏'; if (location.hash === '#play') void startPlay(); } else b.remove();
+  await pause(400); const b = $('#play') as HTMLButtonElement, seen = tell(k => { b.textContent = k < 1 ? `正在请同学们就位… ${Math.floor(k * 100)}%` : '同学们马上就位…'; }, 'light', 'light_2', 'people', 'people_2', 'physics');
+  await people.load(R.live).then(() => { slim(people.group); populate(people, world); return warm(R, people.group, false); }).catch(e => console.warn('people not available', e)); took('people'); await light; took('light'); await engineWithin(10_000); took('physics'); seen();
+  if (people.ready) { b.disabled = false; b.textContent = '开始游戏'; if (location.hash === '#play') void startPlay(); } else b.remove();
+  // the game can begin; the insides of the buildings and the rest of the pictures follow
+  await pause(200); await loadRooms().catch(e => console.warn('rooms not available', e)); took('rooms');
 }
 async function loadRooms() {
-  const k = kit = await Kit.load(R.renderer, () => {}), e = new Enter(k), seat = () => { if (people.ready) fill(people, e.rooms, k); };
-  k.light(env); env.onChange.push(() => { k.light(); seat(); }); e.onRooms = seat; scene.add(e.group); enter = e;
+  await file(...ROOM_FILES); // all of them or none: a room without its light would stay like that
+  const k = await Kit.load(R.renderer, () => {}), e = new Enter(k, housePlans()), seat = () => { if (people.ready) fill(people, e.rooms, k); };
+  // the shaders of walls, floors and furniture are made beside the page before anything of it is shown
+  const g = new THREE.Group(), box = new THREE.BoxGeometry(); for (const n of ['floor', 'corridorFloor', 'wall', 'corridorWall', 'ceiling', 'door', 'stair', 'frame', 'rail', 'plain', 'lamp', 'wc', 'glass'] as const) { const m = new THREE.Mesh(box, k.surface(n)); m.receiveShadow = true; g.add(m); } e.group.add(g); k.light(env); await warm(R, e.group, false); e.group.remove(g); box.dispose();
+  kit = k; env.onChange.push(() => { k.light(); seat(); }); e.onRooms = seat; scene.add(e.group); if (play?.on) e.rest = 5; enter = e; if (levels) { walkLevels(); play?.opened(); }
 }
 const indoors = () => { const c = enter?.here?.cell; return !!c && c.kind !== 'gallery'; };
 
@@ -249,26 +261,23 @@ let roofs: Roofs | null = null;
 async function loadLight() {
   const w = window as any;
   try {
-    await file('light'); const q0 = performance.now();
+    await file('light', 'light_2'); const q0 = performance.now();
     await R.photo.bounce.load(w.__LIGHT); const q1 = performance.now(); R.photo.bounce.setHour(env.hour); (window as any).__q = [q1 - q0, performance.now() - q1];
   } catch (e) { console.warn('traced light not available', e); }
   delete w.__LIGHT;
 }
 let photoLook = false;
-const AERIALS: Record<string, [number, number, number]> = { aerial_sw: [-130, 170, 190], aerial_se: [190, 170, 185], aerial_ne: [205, 170, -205], aerial_nw: [-140, 170, -205] };
 const PHOTO_EXTRAS: Record<string, PhotoView['mask']> = { westgate: [[0.51, 0.89, 0.1, 0.085]], teaching: [[0.605, 0.69, 0.045, 0.06]], park: [[0.51, 0.47, 0.2, 0.14]] };
 async function loadPhotos() {
-  const w = window as any;
-  try {
-    await file('photos');
-  } catch { $('#photo').remove(); return; }
-  const views: PhotoView[] = POIS.map(p => ({ id: p.id, pos: orbitClamp(p.cam, p.target), target: new THREE.Vector3(...p.target), fov: p.fov ?? 42, mask: PHOTO_EXTRAS[p.id] }));
+  const views: PhotoView[] = POIS.filter(p => exists('photo_' + p.id)).map(p => ({ id: p.id, pos: orbitClamp(p.cam, p.target), target: new THREE.Vector3(...p.target), fov: p.fov ?? 42, mask: PHOTO_EXTRAS[p.id] }));
   for (const [id, cam] of Object.entries(AERIALS)) views.push({ id, pos: orbitClamp(cam, [10, 0, -10]), target: new THREE.Vector3(10, 0, -10), fov: 42 });
   trees.group.visible = false; ghosts!.group.visible = true; const blocks = pictureBlocks(); scene.add(blocks);
-  await R.photo.load(R.renderer, scene, views, w.__PHOTOS, rebuilt);
+  await R.photo.load(R.renderer, scene, views, rebuilt);
   scene.remove(blocks); trees.group.visible = true; world.remove(ghosts!.group); ghosts!.group.traverse(o => (o as THREE.Mesh).geometry?.dispose()); ghosts = null;
-  delete w.__PHOTOS;
   setPhotoLook(true);
+  // the pictures arrive one after the other, those around the visitor first, and fade in
+  const begun = new Set<string>(), w = window as any, one = async (id: string) => { begun.add(id); const n = 'photo_' + id; try { await later(n); await R.photo.add(R.renderer, id, w.__PHOTOS[id]); } catch (e) { console.warn('picture not available', id, e); } if (w.__PHOTOS) delete w.__PHOTOS[id]; };
+  const more = async (id: string | null) => { while (id) { await one(id); id = R.photo.nearest(play?.on ? play.pos : camera.position, q => !begun.has(q)); } }; const all = Promise.all([more(opening()), more(opening() === 'westgate' ? 'plaza' : 'westgate')]).then(() => { w.__photos = begun.size; }); if (location.protocol === 'file:') await all;
 }
 /** The orbit controls never look up from below the target; the pictures were taken with that limit applied. */
 function orbitClamp(cam: [number, number, number], target: [number, number, number]) {
@@ -278,6 +287,7 @@ function orbitClamp(cam: [number, number, number], target: [number, number, numb
 function lakeTint(on: boolean) { ((lake.mirror.material as THREE.ShaderMaterial).uniforms.color.value as THREE.Color).set(on ? 0x5e5c3a : 0x2f4a30); }
 function setPhotoLook(on: boolean) {
   if (!R.photo.ready) return;
+  world.traverse(o => { if (o.userData.sunlit ??= o.receiveShadow) o.receiveShadow = !on; }); // the base picture under the relighting has no sun to speak of (0.0001): looking up its shadow for every pixel changed nothing
   photoLook = on; env.overcast = on; lakeTint(on); R.photo.enabled = on;
   applySeason(season);
   env.setTime(env.hour); env.resetShadows();
@@ -367,7 +377,7 @@ $('#photo').onclick = () => setPhotoLook(!photoLook);
 $('#tour').onclick = () => setTour(!touring);
 $('#play').onclick = () => void startPlay();
 $('#walk').onclick = () => (mode === 'walk' ? stopWalk() : startWalk());
-$('#enter').onclick = () => { const c = enter?.find('wing', 'class', 1); if (c) startWalk(c); };
+$('#enter').onclick = () => { const c = findCell('wing', 'class', 1); if (c) startWalk(c); };
 $('#walk-exit').onclick = () => stopWalk();
 if (PHONE) R.renderer.domElement.addEventListener('webglcontextrestored', () => location.reload()); // shapes and pictures are no longer kept twice there (lite.ts)
 if (PHONE) $('#walk-lock').textContent = '左半边按住走路，右半边滑动转头';
@@ -454,7 +464,7 @@ function frame(now = 0) {
     if (!flight && tourTimer > 10) { tourTimer = 0; tourIdx = (tourIdx + 1) % POIS.length; flyTo(POIS[tourIdx]); }
   }
   updateFlight(dt);
-  if (play?.on) play.update(dt, t); else walker.update(dt);
+  if (play?.on) play.update(dt, t); else { walker.update(dt); if (levels?.knocked) { levels.knocked = false; shutAt = t; } const say = levels?.shut && t - shutAt < 2 ? `教室还在布置（${Math.floor(arrived(...ROOM_FILES) * 100)}%），稍等一下再进` : ''; if ($('#walk-wait').textContent !== say) $('#walk-wait').textContent = say; }
   // slow cinematic drift when idle or touring
   if (mode === 'orbit' && !flight && (touring || idle > 25)) {
     const off = camera.position.clone().sub(controls.target);
@@ -484,10 +494,10 @@ function frame(now = 0) {
     for (let i = 0; i < pos.count; i++) { const x = b0[i * 3]; pos.setZ(i, Math.sin(x * 1.3 - t * 3.2) * 0.12 * x + Math.sin(x * 2.7 - t * 4.1) * 0.04 * x); }
     pos.needsUpdate = true; flagMesh.geometry.computeVertexNormals();
   }
-  for (const l of accents) l.intensity = photoLook ? 0 : l.userData.k * Math.pow(globalUniforms.uNight.value, 1.6);
+  for (const l of accents) l.visible = drawing && !photoLook, l.intensity = l.userData.k * Math.pow(globalUniforms.uNight.value, 1.6);
   setGlow(photoLook ? 0 : env.night * 0.9 + Math.max(0, globalUniforms.uNight.value - env.night) * 0.4);
   updateTags();
-  if (trees) trees.update(camera, !R.plain);
+  if (trees) trees.update(camera, !R.plain, drawing ? env.sun : null);
   if (drawing) near.update(camera.position, mode === 'walk');
   if (site) site.grass.update(camera.position), props?.hedge.update(camera.position);
   people.update(dt, t, camera);
@@ -499,7 +509,7 @@ function frame(now = 0) {
   if (drawing && probes && probeDue && performance.now() > probeDue) { probeDue = 0; probes.update(); }
   if (drawing && wideDue && photoLook && performance.now() > wideDue) bakeWide();
   if (timeAnim) R.settle.still = 0;
-  if (!drawing) return; const was = R.photo.room.inside; R.photo.look(indoors() || !!enter?.under(camera.position), dt); if (Math.abs(was - R.photo.room.inside) > 0.002) R.settle.still = 0;
+  if (!drawing) return; if (R.photo.fade(dt)) R.settle.still = 0; const was = R.photo.room.inside; R.photo.look(indoors() || !!enter?.under(camera.position), dt); if (Math.abs(was - R.photo.room.inside) > 0.002) R.settle.still = 0;
   if (enter) R.pace(performance.now() - drawnAt); drawnAt = performance.now();
   R.render(dt);
 }
