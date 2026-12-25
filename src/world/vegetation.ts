@@ -306,7 +306,7 @@ export function hedgeMaterial() {
 
 /* ---------------------------- placement ---------------------------- */
 
-export type Placement = { sp: Species; x: number; z: number; s: number; r?: number };
+export type Placement = { sp: Species; x: number; z: number; s: number; r?: number; /** how much further away it counts as when its fineness is chosen */ far?: number };
 type Rect = [number, number, number, number];
 
 /**

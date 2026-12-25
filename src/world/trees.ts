@@ -196,7 +196,7 @@ export const leafSnow = { value: 0 };
 export class Trees {
   group = new THREE.Group();
   /** the shapes the pictures were drawn from: only for telling which part of a picture a tree covers */
-  private sets: { sp: Species; at: THREE.Vector3[]; m: THREE.Matrix4[]; tint: THREE.Color[]; size: number[]; wood: THREE.InstancedMesh[]; leaf: THREE.InstancedMesh[]; lvl: Int8Array; /** middle and reach of the shape, and who stands where in the buffers */ mid: number; r: number; order: number[][] }[] = [];
+  private sets: { sp: Species; at: THREE.Vector3[]; m: THREE.Matrix4[]; tint: THREE.Color[]; size: number[]; far: number[]; wood: THREE.InstancedMesh[]; leaf: THREE.InstancedMesh[]; lvl: Int8Array; /** middle and reach of the shape, and who stands where in the buffers */ mid: number; r: number; order: number[][] }[] = [];
   private mats = new Map<string, THREE.MeshStandardMaterial>();
   private last = new THREE.Vector3(1e9, 0, 0); private lastK = 0;
   /** how many of each mesh, counted from the front, the view (0) and the shadow map (1) need; `count` itself always says how many stand there */
@@ -221,7 +221,7 @@ export class Trees {
       }
       const make = (geos: THREE.BufferGeometry[], m: THREE.Material) => geos.map(x => { const i = new THREE.InstancedMesh(x, m, list.length); i.count = 0; i.castShadow = i.receiveShadow = true; i.frustumCulled = false; this.sparing(i); this.group.add(i); return i; });
       let y0 = 1e9, y1 = -1e9, reach = 0; for (const x of [...g.wood, ...g.leaf]) { x.computeBoundingBox(); const b = x.boundingBox!; y0 = Math.min(y0, b.min.y); y1 = Math.max(y1, b.max.y); reach = Math.max(reach, -b.min.x, b.max.x, -b.min.z, b.max.z); }
-      const set = { mid: (y0 + y1) / 2, r: Math.hypot(reach * Math.SQRT2, (y1 - y0) / 2), order: [[], [], []] as number[][], sp, at: list.map(p => new THREE.Vector3(p.x, 5 * p.s, p.z)), size: list.map(p => p.s), lvl: new Int8Array(list.length).fill(-1),
+      const set = { mid: (y0 + y1) / 2, r: Math.hypot(reach * Math.SQRT2, (y1 - y0) / 2), order: [[], [], []] as number[][], sp, at: list.map(p => new THREE.Vector3(p.x, 5 * p.s, p.z)), size: list.map(p => p.s), far: list.map(p => p.far ?? 1), lvl: new Int8Array(list.length).fill(-1),
         m: list.map(p => new THREE.Matrix4().compose(new THREE.Vector3(p.x, 0, p.z), q.setFromAxisAngle(up, p.r ?? Math.abs(Math.sin(p.x * 3.1 + p.z * 1.7)) * Math.PI * 2), sc.setScalar(p.s))),
         tint: list.map(p => { const a = Math.abs(Math.sin(p.x * 0.7 + p.z * 1.3)), h = Math.sin(p.x * 2.3 - p.z * 1.9); return new THREE.Color(0.84 + a * 0.3 + h * 0.07, 0.86 + a * 0.28, 0.84 + a * 0.26 - h * 0.05); }),
         wood: make(g.wood, woods.get(bk)!), leaf: make(g.leaf, this.mat(sp, 'summer')) };
@@ -334,7 +334,7 @@ export class Trees {
     let any = false;
     for (const s of this.sets) {
       let changed = false;
-      for (let i = 0; i < s.at.length; i++) { const d = s.at[i].distanceTo(cam.position) * k / Math.min(1, s.size[i] * 1.2), a = s.lvl[i], n = d < (a === 0 ? 66 : 58) ? 0 : d < (a === 2 ? 225 : 250) ? 1 : 2; if (n !== a) { s.lvl[i] = n; changed = true; } }
+      for (let i = 0; i < s.at.length; i++) { const d = s.at[i].distanceTo(cam.position) * k * s.far[i] / Math.min(1, s.size[i] * 1.2), a = s.lvl[i], n = d < (a === 0 ? 66 : 58) ? 0 : d < (a === 2 ? 225 : 250) ? 1 : 2; if (n !== a) { s.lvl[i] = n; changed = true; } }
       if (!changed) continue; any = true; for (const o of s.order) o.length = 0;
       for (let l = 0; l < 3; l++) {
         let c = 0; for (let i = 0; i < s.at.length; i++) if (s.lvl[i] === l) { s.wood[l].setMatrixAt(c, s.m[i]); s.leaf[l].setMatrixAt(c, s.m[i]); s.leaf[l].setColorAt(c, s.tint[i]); c++; }
