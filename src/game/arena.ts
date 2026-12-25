@@ -73,7 +73,7 @@ export class Arena {
     const f = s.feat, n = starsFor(f, best), text = `${f.name}|${best ?? ''}|${n}`; if (text === s.said) return; s.said = text; const g = s.g; g.clearRect(0, 0, 512, 176);
     g.fillStyle = 'rgba(14, 22, 40, .84)'; g.beginPath(); g.roundRect(4, 4, 504, 168, 18); g.fill(); g.lineWidth = 6; g.strokeStyle = COLOR[f.kind]; g.stroke(); g.textAlign = 'center'; g.textBaseline = 'middle';
     g.fillStyle = '#fff'; g.font = '700 42px "Microsoft YaHei", sans-serif'; g.fillText(f.name, 256, 44, 470); g.fillStyle = '#ffcf3f'; g.font = '46px sans-serif'; g.fillText(starRow(n), 256, 94);
-    const next = f.goals[n]; g.fillStyle = '#dbe6f5'; g.font = '600 27px "Microsoft YaHei", sans-serif'; g.fillText(`${best === undefined ? '还没有成绩' : `最好 ${best} ${f.unit}`}${next ? `，${n + 1} 星要 ${next}` : ''}`, 256, 142, 480); s.tex.needsUpdate = true;
+    const next = f.goals[n]; g.fillStyle = '#dbe6f5'; g.font = '600 27px "Microsoft YaHei", sans-serif'; g.fillText(`${best === undefined ? '还没有成绩' : `最好 ${best} ${f.unit}`}${next ? `，${n + 1} 星要 ${next} ${f.unit}` : ''}`, 256, 142, 480); s.tex.needsUpdate = true;
   }
 
   /** best: results so far; car: the vehicle he sits in and the hue of its light (-1: none) */

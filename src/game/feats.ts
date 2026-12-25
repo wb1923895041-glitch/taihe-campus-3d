@@ -8,7 +8,7 @@ const at = (sx: number, sy: number) => ({ x: wx(sx), z: wz(sy) });
 /** from the end of the lane, looking north, to the pins */
 export const LANE = { sx: 326, from: 128, pins: 74 };
 export const FEATS: Feat[] = [
-  ...RAMPS.map((r, i): Feat => ({ id: 'jump' + i, kind: 'jump', name: r.name, unit: '米', ...at(r.sx, r.sy), r: 9, goals: r.name.startsWith('北操场') ? [15, 30, 50] : [6, 11, 17], tip: '看谁飞得远：助跑越长、氮气越足越远' })),
+  ...RAMPS.map((r, i): Feat => ({ id: 'jump' + i, kind: 'jump', name: r.name, unit: '米', ...at(r.sx, r.sy), r: 9, goals: r.name.startsWith('北操场') ? [15, 38, 62] : [6, 11, 17], tip: '看谁飞得远：助跑越长、氮气越足越远' })),
   { id: 'speed0', kind: 'speed', name: '国泰路南测速点', unit: 'km/h', ...at(14, 470), r: 12, goals: [85, 115, 150], tip: '全速冲过去' },
   { id: 'speed1', kind: 'speed', name: '国泰路北测速点', unit: 'km/h', ...at(14, 170), r: 12, goals: [85, 115, 150], tip: '全速冲过去' },
   { id: 'drift0', kind: 'drift', name: '操场漂移圈', unit: '米', ...at(366, 112), r: 17, goals: [20, 45, 80], tip: '进圈后点空格甩尾，松开后按住油门一直漂' },

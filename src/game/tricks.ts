@@ -34,7 +34,7 @@ export class Tricks {
       return null;
     }
     // a slide: short gaps between two bends still count as the same one
-    if (d.drifting || d.slide[1] > 1.3) { this.still = 0; this.slid = d.driftDist; } else this.still += dt;
+    if (d.driftDist > this.slid) { this.still = 0; this.slid = d.driftDist; } else this.still += dt;
     if (this.slid > 6) this.live = `💨 漂移 ${Math.round(this.slid)} 米`;
     if (this.still > 0.55 && d.driftDist) {
       const far = this.slid; this.slid = 0; d.driftDist = 0; this.live = '';

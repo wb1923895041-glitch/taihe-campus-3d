@@ -47,7 +47,8 @@ export class Drive extends Ride {
     else this.nitro = Math.min(1, this.nitro + dt * (this.slide[1] > 1.4 ? 0.45 : Math.abs(this.v) > 2 ? 0.11 : 0.05) * (1 + tb * 0.3));
     this.stuck(dt, p); this.yielding = false; if (this.out.length && this.people.list.some(q => Math.hypot(q.pos.x - b.pos.x, q.pos.z - b.pos.z) < this.half + 1.2)) this.out = []; if (this.out.length) { this.wriggle(dt); const s = Math.sin(b.yaw) * this.v, c = Math.cos(b.yaw) * this.v; this.rigid.setTranslation({ x: b.pos.x, y: this.ph.floor(b.pos.x, b.pos.z) + TIP, z: b.pos.z }, true); this.rigid.setRotation(_q.setFromEuler(_e.set(0, b.yaw, 0)), true); this.rigid.setLinvel({ x: s, y: 0, z: c }, true); this.rigid.setAngvel({ x: 0, y: 0, z: 0 }, true); this.ph.before = null; this.ph.step(dt, b.pos.x, b.pos.z, null); this.dress(dt); if (!this.out.length) this.halt(); return; }
     this.ph.before = h => this.push(h); this.ph.step(dt, b.pos.x, b.pos.z, null); this.read(dt); this.bump = this.hit; if (this.blow.hard > 2) this.jolt = Math.max(this.jolt, Math.min(1, this.blow.hard / 10));
-    if (this.slide[1] > 1.3 && !this.airborne) { this.driftDist += Math.abs(this.v) * dt; this.nitro = Math.min(1, this.nitro + dt * 0.28 * (1 + tb * 0.3)); }
+    const u = this.rigid.linvel(), aside = Math.abs(u.x * Math.cos(b.yaw) - u.z * Math.sin(b.yaw)); // wheels locked straight on is braking, not a slide
+    if (this.slide[1] > 1.3 && aside > 1.2 && !this.airborne) { this.driftDist += Math.abs(this.v) * dt; this.nitro = Math.min(1, this.nitro + dt * 0.28 * (1 + tb * 0.3)); }
   }
   /** forces for one small step */
   private push(h: number) {
