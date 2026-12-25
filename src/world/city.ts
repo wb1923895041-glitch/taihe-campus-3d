@@ -62,9 +62,9 @@ export function buildCity(root: THREE.Group) {
   const M = bmats();
   seed(2026);
   const roofs = {
-    blue: patch(std({ color: 0x3a6c9c, roughness: 0.55, metalness: 0.1 }), 'sheet', fadedSheet),
-    red: patch(std({ color: 0xa4462e, roughness: 0.75, map: T.roofTiles('grey').map, normalMap: T.roofTiles('grey').normal }), 'glaze', agedGlaze),
-    grey: patch(std({ map: T.roofTiles('grey').map, normalMap: T.roofTiles('grey').normal, color: 0xb0b0b0, roughness: 0.85 }), 'glaze', agedGlaze),
+    blue: patch(std({ color: 0x356390, roughness: 0.55, metalness: 0.1 }), 'sheet', fadedSheet),
+    red: patch(std({ color: 0x8c4535, roughness: 0.75, normalMap: T.roofTiles('grey').normal }), 'glaze', agedGlaze),
+    grey: patch(std({ color: 0x6b6e6e, normalMap: T.roofTiles('grey').normal, roughness: 0.85 }), 'glaze', agedGlaze),
   };
   roofs.blue.name = 'cityroof_blue'; roofs.red.name = 'cityroof_red'; roofs.grey.name = 'cityroof_grey';
   const placed: Box[] = [];
@@ -78,7 +78,7 @@ export function buildCity(root: THREE.Group) {
     sh.fragmentShader = sh.fragmentShader.replace('#include <fog_fragment>', '#include <fog_fragment>\n#ifdef USE_FOG\n gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, 0.3);\n#endif');
   };
   sil.customProgramCacheKey = () => 'silhouette';
-  const PAL = [0xc9bfaa, 0xbfa27c, 0xa3a8a8, 0xd2cbb9, 0xa56f55, 0xb7afa0, 0xcdb084, 0x8f9795, 0xc6c7c5].map((hex, i) => {
+  const PAL = [0xc9bfaa, 0xbfa27c, 0xa3a8a8, 0xd2cbb9, 0x9a8272, 0xb7afa0, 0xcdb084, 0x8f9795, 0xc6c7c5].map((hex, i) => {
     const m = new THREE.MeshStandardMaterial({ color: hex, roughness: 0.92, envMapIntensity: 1 });
     m.name = 'city_' + i;
     m.onBeforeCompile = (sh) => {
@@ -143,7 +143,7 @@ export function buildCity(root: THREE.Group) {
   });
   const silTop = sil.clone(); silTop.color.set(0x9aa1a7); silTop.onBeforeCompile = sil.onBeforeCompile; silTop.customProgramCacheKey = () => 'silhouette';
   const TOWN = PAL.slice(0, 8); // the ninth is the white of the flats beside the north lane
-  const fronts = new StreetFronts(near), houses: [Box, number, number][] = [], ledge = patch(std({ color: 0x8f8c85, roughness: 0.92 }), 'felt', oldFelt);
+  const fronts = new StreetFronts(near), houses: [Box, number, number][] = [], ledge = patch(std({ color: 0x6f6c66, roughness: 0.92 }), 'felt', oldFelt);
   const put = (bx: Box, floors: number, style: string, _roofKind?: 'blue' | 'red' | 'grey' | 'flat', resi = style !== 'shop') => {
     placed.push(bx);
     const [sx0, sy0, sx1, sy1] = bx;
@@ -234,4 +234,14 @@ export function buildCity(root: THREE.Group) {
   farG.traverse(o => { (o as THREE.Mesh).castShadow = false; });
   root.add(nearG, farG);
   void M; void building; void tower; void hipRoof; void roofs;
+  // the green between the houses that every aerial photograph of the town shows: trees in yards and wherever a lane widens. Own numbers, so the houses keep their places
+  const green: { sp: 'camphor'; x: number; z: number; s: number }[] = []; let k = 7331; const own = () => (k = (k * 48271) % 2147483647) / 2147483647;
+  for (let n = 0; n < 40000 && green.length < 420; n++) {
+    const sx = -190 + own() * 830, sy = -170 + own() * 830, s = 0.42 + own() * 0.42, r = 0.9 + s; if (Math.hypot(sx - 215, sy - 330) > 430) continue;
+    if (hit([sx - r, sy - r, sx + r, sy + r], 0) || green.some(t => Math.hypot(t.x - wx(sx), t.z - wz(sy)) < 4.5)) continue;
+    // a yard has a wall of a house near it; open ground stays open
+    if (!placed.some(p => sx > p[0] - 14 && sx < p[2] + 14 && sy > p[1] - 14 && sy < p[3] + 14)) continue;
+    green.push({ sp: 'camphor', x: wx(sx), z: wz(sy), s });
+  }
+  return green;
 }

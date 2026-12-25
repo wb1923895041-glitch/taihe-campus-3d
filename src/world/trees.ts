@@ -45,7 +45,7 @@ function prepare(im: CanvasImageSource & { width: number; height: number }) {
 }
 
 /** Hanging willow twigs with long narrow leaves, drawn in metres: 0.56 m across, `TWIG` metres long. */
-const TWIG = 7;
+const TWIG = 8.5;
 function willowTexture() {
   const W = 1024, H = 2048, { c, g } = canvas(W, H); g.clearRect(0, 0, W, H); seed(77); g.scale(W / 0.56, H / TWIG);
   for (let s = 0; s < 11; s++) {
@@ -148,16 +148,16 @@ function grow(sp: Species, v: number): Grown {
   return { wood, leaf: THIN.map(k => leaves(cards, c, r, k)) };
 }
 
-/** Old weeping willows as they stand round the lake in the photographs: some twelve metres high, a broad dome from which long curtains
+/** Old weeping willows as they stand round the lake in the photographs: some fourteen metres high, a broad dome from which long curtains
     of twigs hang in separate falls, bright where they catch the sun and nearly black between and behind them. */
 function willow(v: number): Grown {
   seed(v * 409 + 5); const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z), wood: THREE.BufferGeometry[] = [];
-  const H = rr(10.6, 12.4), R = rr(4.6, 5.4), lx = rr(-0.7, 0.7), lz = rr(-0.7, 0.7), top = V(lx, rr(3.0, 3.8), lz), mid = V(lx * 0.35 + rr(-0.15, 0.15), top.y * 0.55, lz * 0.35);
+  const H = rr(13.2, 15.2), R = rr(5.0, 6.0), lx = rr(-0.7, 0.7), lz = rr(-0.7, 0.7), top = V(lx, rr(3.0, 3.8), lz), mid = V(lx * 0.35 + rr(-0.15, 0.15), top.y * 0.55, lz * 0.35);
   limb(wood, V(0, -0.3, 0), mid, 0.36, 0.29, 20); limb(wood, mid, top, 0.29, 0.25, 20);
   { const f = empty(), g0 = V(0, -0.1, 0); flare(f, g0, mid, 0.352, 0.29, v, 2.88, 1.5); wood.push(geo(f)); }
   // big lobes make the outline uneven, like several crowns grown into one
-  const lobes = [0, 1, 2, 3].map(i => ({ a: i * 1.571 + rr(-0.4, 0.4), k: rr(0.74, 1.08) })), dome = (a: number, r: number) => { let k = 0, w = 0; for (const l of lobes) { const q = Math.pow(Math.max(0, Math.cos((a - l.a) / 2)), 6); k += q * l.k; w += q; } return { reach: R * (0.55 + 0.45 * k / w) * r, y: H * (k / w * 0.35 + 0.65) * (1 - 0.40 * Math.pow(r, 2.4)) }; };
-  const cards: Parameters<typeof leaves>[0] = [], falls: { p: THREE.Vector3; r: number }[] = [], F = 54, arms: THREE.Vector3[] = [];
+  const lobes = [0, 1, 2, 3].map(i => ({ a: i * 1.571 + rr(-0.4, 0.4), k: rr(0.74, 1.08) })), dome = (a: number, r: number) => { let k = 0, w = 0; for (const l of lobes) { const q = Math.pow(Math.cos((a - l.a) / 2), 6); k += q * l.k; w += q; } return { reach: R * (0.55 + 0.45 * k / w) * r, y: H * (k / w * 0.35 + 0.65) * (1 - 0.40 * Math.pow(r, 2.4)) }; };
+  const cards: Parameters<typeof leaves>[0] = [], falls: { p: THREE.Vector3; r: number }[] = [], F = 50, arms: THREE.Vector3[] = [];
   for (let i = 0; i < 9; i++) { const a = i / 9 * Math.PI * 2 + rr(-0.25, 0.25), d = dome(a, rr(0.42, 0.62)), p1 = top.clone().add(V(Math.cos(a) * d.reach * 0.35, (d.y - top.y) * 0.52, Math.sin(a) * d.reach * 0.35)), p2 = V(lx + Math.cos(a) * d.reach, d.y - 0.35, lz + Math.sin(a) * d.reach); limb(wood, top, p1, 0.19, 0.11, 10); limb(wood, p1, p2, 0.11, 0.04, 7); arms.push(p1, p2); }
   for (let i = 0; i < F; i++) {
     const r = Math.sqrt((i + 0.5) / F), a = i * 2.39996 + rr(-0.2, 0.2), d = dome(a, r), p = V(lx + Math.cos(a) * d.reach, d.y + rr(-0.5, 0.35), lz + Math.sin(a) * d.reach); falls.push({ p, r });
@@ -169,8 +169,8 @@ function willow(v: number): Grown {
     g.rotateY(away + turn); g.translate(x, y0, z); cards.push({ v: pos.array as Float32Array, uv: uv.array as Float32Array, idx: Array.from(g.index!.array), stem: V(x, y0, z), shade });
   };
   for (const { p, r } of falls) {
-    const tone = rr(0.52, 1.18), low = r > 0.6 ? rr(0.9, 3.4) : rr(2.6, 4.6), n = r > 0.5 ? 17 : 12;
-    for (let i = 0; i < n; i++) { const a = rand() * Math.PI * 2, d = 0.72 * Math.sqrt(rand()), y0 = p.y + rr(-0.55, 0.3) - d * 0.35, L = Math.min(7.6, (y0 - low) * rr(0.62, 1)); if (L > 1) hang(p.x + Math.cos(a) * d, y0, p.z + Math.sin(a) * d, L, rr(-1.0, 1.0), [rr(0.78, 1.15) * tone, rr(-0.35, 0.35)]); }
+    const tone = rr(0.52, 1.18), low = r > 0.6 ? rr(1.0, 4.2) : rr(2.8, 5.4), n = r > 0.5 ? 17 : 12;
+    for (let i = 0; i < n; i++) { const a = rand() * Math.PI * 2, d = 0.72 * Math.sqrt(rand()), y0 = p.y + rr(-0.55, 0.3) - d * 0.35, L = Math.min(9, (y0 - low) * rr(0.62, 1)); if (L > 1) hang(p.x + Math.cos(a) * d, y0, p.z + Math.sin(a) * d, L, rr(-1.0, 1.0), [rr(0.78, 1.15) * tone, rr(-0.35, 0.35)]); }
     // tips reach on below the top of the fall, so that the dome is closed and no bare tops show
     for (let i = 0; i < 3; i++) hang(p.x + rr(-0.7, 0.7), p.y + rr(0.05, 0.4), p.z + rr(-0.7, 0.7), rr(1.4, 2.6), rr(-1.6, 1.6), [rr(0.95, 1.2) * tone, rr(-0.3, 0.3)]);
   }
@@ -244,7 +244,7 @@ export class Trees {
   private mat(sp: Species, season: Season) {
     const key = sp + '|' + season; let m = this.mats.get(key); if (m) return m;
     const kind = LEAF[sp], src = maps[kind], pal = PALETTES[sp][season] ?? PALETTES[sp].summer!, tint = new THREE.Color(0, 0, 0);
-    for (const c of pal) tint.add(new THREE.Color(c)); tint.multiplyScalar(({ camphor: 0.56, plane: 0.62, osmanthus: 0.85, cedar: 0.62, metasequoia: 0.75, ginkgo: 0.8, willow: 0.72, pine: 0.8 } as Partial<Record<Species, number>>)[sp]! / pal.length || 1 / pal.length);
+    for (const c of pal) tint.add(new THREE.Color(c)); tint.multiplyScalar(({ camphor: 0.56, plane: 0.62, osmanthus: 0.85, cedar: 0.62, metasequoia: 0.75, ginkgo: 0.8, willow: 0.62, pine: 0.8 } as Partial<Record<Species, number>>)[sp]! / pal.length || 1 / pal.length);
     { const l = tint.r * 0.2126 + tint.g * 0.7152 + tint.b * 0.0722; tint.lerp(new THREE.Color(l * 1.04, l, l * 0.92), 0.32); }
     m = std({ map: src.map.value, alphaTest: 0.4, side: THREE.DoubleSide, roughness: 0.85, envMapIntensity: 0.7, snow: 0.75, vertexColors: true });
     const prev = (m as any).onBeforeCompile;
