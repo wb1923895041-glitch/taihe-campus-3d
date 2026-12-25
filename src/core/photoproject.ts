@@ -167,7 +167,7 @@ export class PhotoPass extends Pass {
         if (dot(nor, ray) > 0.0) nor = -nor; // toward the viewer: a picture of the other side of a thin wall must not show through
         float dist = length(w - eye);
         // walls and roofs of the school wear their own materials, set after photographs: the painted pictures show tiles, windows and colours that are not there. The ground keeps them
-        bool town = w.x < -181.0 || w.x > 192.0 || w.z > 112.0 || (w.z < -85.0 && w.z > -172.0), bridge = w.x > -112.0 && w.x < -52.0 && w.z > -16.0 && w.z < -4.0 && w.y < 5.0, leafy = own.a > 0.35 && own.a < 0.75;
+        bool town = (w.x < -181.0 && !(w.x > -190.2 && w.z > -18.0 && w.z < 33.0 && w.y < 0.2)) || w.x > 192.0 || w.z > 112.0 || (w.z < -85.0 && w.z > -172.0), bridge = w.x > -112.0 && w.x < -52.0 && w.z > -16.0 && w.z < -4.0 && w.y < 5.0, leafy = own.a > 0.35 && own.a < 0.75;
         bool yard = (w.x > -13.0 && w.x < 157.0 && w.z > -4.0) || (w.x > 150.0 && w.x < 192.0 && w.z > -59.0) || (w.x > -87.0 && w.z > 62.0) || (w.x > -63.0 && w.x < 157.0 && w.z > -74.0 && w.z < -59.0); // cast concrete, as the aerial photographs show
         if (!sky && !town && !leafy && (yard ? w.y > -0.02 : w.y > (bridge ? -0.5 : nor.y > 0.8 ? (own.g > max(own.r * 1.06, own.b * 1.25) ? 0.55 : -0.02) : 0.16))) { gl_FragColor = vec4(0.0); fineness = vec4(0.0, 0.0, own.a, 0.0); return; }
         vec3 sum = vec3(0.0); float tot = 0.0, best = 0.0, res = 0.0;
@@ -239,7 +239,7 @@ export class PhotoPass extends Pass {
       float grit(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); ivec2 k = ivec2(i); vec4 h; for (int n = 0; n < 4; n++) { uvec2 v = uvec2(k + ivec2(n & 1, n >> 1)) * uvec2(1664525u, 1013904223u); v.x += v.y * 1664525u; v.y += v.x * 1013904223u; v ^= v >> 16u; v.x += v.y * 1664525u; h[n] = float((v.x ^ (v.x >> 16u)) & 65535u) / 65535.0; } return mix(mix(h.x, h.y, f.x), mix(h.z, h.w, f.x), f.y); }
       vec2 worn(inout vec3 c, vec3 w, float dist, float open, float tiled){
         vec2 q = w.xz; float px = dist * 0.0011, l = dot(c, vec3(0.3, 0.55, 0.15)), sat = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b)), plain = 1.0 - smoothstep(0.22, 0.34, sat);
-        c *= mix(1.0, (min(l, 0.40) + max(l - 0.40, 0.0) * 0.46) / max(l, 0.01), plain) * (tiled > 0.0 ? 1.0 : 1.10); float calm = 1.0 - 0.55 * smoothstep(70.0, 220.0, dist) - 0.2 * step(tiled, 0.0); c = mix(c, vec3(dot(c, vec3(0.3, 0.55, 0.15))), 0.30 * plain); /* photographs show the paving hardly lighter than the grey walls */
+        c *= mix(1.0, (min(l, 0.40) + max(l - 0.40, 0.0) * 0.46) / max(l, 0.01), plain) * (tiled > 0.0 ? 1.0 : mix(1.0, 1.32, plain)); if (w.x > -190.2 && w.x < -169.0 && w.z > -18.0 && w.z < 33.0) c *= mix(1.0, 0.56, plain); /* under the yellow grid the ground is nearly black on the drone film */ float calm = 1.0 - 0.55 * smoothstep(70.0, 220.0, dist) - 0.2 * step(tiled, 0.0); c = mix(c, vec3(dot(c, vec3(0.3, 0.55, 0.15))), 0.30 * plain); /* photographs show the paving hardly lighter than the grey walls */
         float big = vn(q * 0.11) * 0.5 + vn(q * 0.37 + 7.0) * 0.3 + vn(q * 1.3 + 3.0) * 0.2, mid = vn(q * 2.7 + 5.0), edge = 1.0 - smoothstep(0.30, 0.72, open + (big - 0.5) * 0.3), walked = swept(w);
         c *= mix(1.0, 0.80 + 0.38 * big, calm); c *= mix(vec3(1.0), vec3(0.74, 0.72, 0.66), edge * (0.55 + 0.45 * mid) * (1.0 - 0.5 * walked)); c *= 1.0 + 0.05 * walked;
         if (tiled > 0.0 && px < 0.12) { vec2 s = q / 0.6, id = floor(s), f = abs(fract(s) - 0.5); float r1 = h2(id + 3.0), r2 = h2(id * 1.7 + 11.0), near = tiled * (1.0 - smoothstep(0.03, 0.12, px));
@@ -312,7 +312,7 @@ export class PhotoPass extends Pass {
             float v = leaf > 0.5 ? 1.0 : veg(c), l = dot(c, vec3(0.3, 0.55, 0.15)), a1 = vn(w.xz * 0.23 + 2.0) * 0.55 + vn(w.xz * 0.9 + 8.0) * 0.3 + vn(w.xz * 3.7) * 0.15;
             c = mix(c, l * mix(vec3(0.93, 1.09, 0.62), vec3(1.20, 1.12, 0.72), smoothstep(0.35, 0.72, a1)) * mix(0.74, 1.04, smoothstep(0.2, 0.7, a1)), 0.86 * v); }
           if (leaf > 0.5 && w.y > 0.36) { float l = dot(c, vec3(0.3, 0.55, 0.15)); c = mix(c, l * vec3(0.98, 1.10, 0.62), 0.42 * (1.0 - max(autumn, winter)) * step(c.r, c.g)); } // crowns and hedges: olive rather than emerald
-          vec2 water = vec2(0.0); bool ours = w.x > -181.0 && w.x < 192.0 && w.z < 112.0 && w.z > -85.0;
+          vec2 water = vec2(0.0); bool gate = w.x > -190.2 && w.x < -169.0 && w.z > -18.0 && w.z < 33.0; bool ours = (gate || w.x > -181.0) && w.x < 192.0 && w.z < 112.0 && w.z > -85.0;
           if (ours && glass < 0.5 && leaf < 0.5 && pond < 0.5 && flatN.y > 0.93 && w.y < 0.36 && w.y > -0.03 && c.g < max(c.r * 1.05, c.b * 1.2)) {
             bool castG = (w.x > -13.0 && w.x < 157.0 && w.z > -4.0) || (w.x > 150.0 && w.x < 192.0 && w.z > -59.0) || (w.x > -87.0 && w.z > 62.0) || (w.x > -63.0 && w.x < 157.0 && w.z > -74.0 && w.z < -59.0);
             water = worn(c, w, dist, open, castG ? 0.0 : smoothstep(0.42, 0.56, dot(c, vec3(0.3, 0.55, 0.15)))); if (winter > 0.5) water = vec2(0.0);
