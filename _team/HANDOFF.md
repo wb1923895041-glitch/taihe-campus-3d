@@ -149,3 +149,4 @@
 - 重打光开着时，基础画面不查太阳阴影（那里的太阳强度只有 0.0001），夜景泛光灯关掉（`main.ts` 的 `accents`，原来亮度是 0 仍逐像素计算）。
 - `photoproject.ts` 的 `shade()` 只读用得到的那张阴影图；天空像素不再逐张查实景图；天空最后画。
 - 量每帧代价：在页面加载前包住 `WebGL2RenderingContext.prototype` 的 draw 函数和 `multiDrawArraysWEBGL`，数调用次数和三角形；云端没有显卡，耗时只能新旧对照着看，每段后面用 `readPixels` 等它画完（`gl.finish()` 不会等）。
+- 天空现在最后画。湖面倒影在别人的画面中途画自己那张图，画完交还画布时没说是立方体的哪一面，之后画的东西全落到第一面上，教学楼的蓝玻璃会变灰。`teachmats.ts` 的 `Probes.update` 已补上“哪一面”，以后再加立方体拍摄（CubeCamera）也要这样做。

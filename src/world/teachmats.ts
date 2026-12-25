@@ -139,12 +139,15 @@ export class Probes {
   update(hide: THREE.Object3D[] = []) {
     const vis = hide.map(o => o.visible); hide.forEach(o => (o.visible = false));
     const tm = this.r.toneMapping; this.r.toneMapping = THREE.NoToneMapping;
+    // the lake draws its mirror picture in the middle of ours and then hands back the target without saying which face of the cube it was: everything drawn after it (the sky, leaves, water) would land on the first face
+    const r = this.r, set = r.setRenderTarget; let face = 0, level = 0;
+    r.setRenderTarget = (t: any, f?: number, l?: number) => { if (t?.isWebGLCubeRenderTarget) { if (f === undefined) { f = face; l = level; } else { face = f; level = l ?? 0; } } set.call(r, t, f, l); };
     for (const [z, c] of this.cams) {
       for (const e of reflective) if (e.zone === z) e.m.envMap = null;
       c.update(this.r, this.scene);
       const rt = this.pm.fromCubemap(c.renderTarget.texture); this.out.get(z)?.dispose(); this.out.set(z, rt);
       for (const e of reflective) if (e.zone === z) { e.m.envMap = rt.texture; e.m.needsUpdate = true; }
     }
-    this.r.toneMapping = tm; hide.forEach((o, i) => (o.visible = vis[i]));
+    r.setRenderTarget = set; r.toneMapping = tm; hide.forEach((o, i) => (o.visible = vis[i]));
   }
 }
