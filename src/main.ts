@@ -13,7 +13,7 @@ import { buildCity } from './world/city';
 import { loadBrush } from './core/textures';
 import { buildProps, buildWestGate, buildGlowPools } from './world/props';
 import { Trees, leafSun, leafSnow } from './world/trees';
-import { pictureBlocks } from './world/fittings';
+import { pictureBlocks, rebuilt } from './world/fittings';
 import { GhostTrees, campusTreePlacements, cityTreePlacements, windUniform, Season } from './world/vegetation';
 import { POIS, POI, OX, OY } from './world/layout';
 import { buildSpray } from './world/fountain';
@@ -33,7 +33,7 @@ import { Kit } from './world/kit';
 import { near } from './world/closeup';
 import { fill } from './world/pupils';
 import { cores, HULLS } from './world/hulls';
-import { PHONE, slim } from './core/lite';
+import { PHONE, lighten, slim } from './core/lite';
 import type { Cell } from './world/plan';
 import { furnish } from './world/furn';
 import { KIT } from './world/shell';
@@ -155,7 +155,7 @@ async function startPlay() {
   busy = true; setTour(false); flight = null; dodge.set(0, 0, 0); await fade(true, '正在进入校园…'); while (!enter) await nextFrame(); await nextFrame();
   walkLevels(); if (mode === 'walk') walker.stop(); setMode('walk');
   play ??= new Play({ camera, dom: R.renderer.domElement, live: R.live, people, traffic: traffic!, levels: levels!, grid: ground(), roofs, enter, hour: () => env.hour, setTime: h => { timeAnim = null; setTime(h); }, season: s => { applySeason(s); env.setTime(env.hour); }, leave: stopPlay, look: p => { if (p) R.setPlay(p); return R.play; } });
-  R.setBrisk(true); reflection.every = 3; enter.rest = 5;
+  if (PHONE) setTimeout(() => lighten(world), 2500); R.setBrisk(true); reflection.every = 3; enter.rest = 5;
   play.start(); warmRooms(); camera.updateMatrixWorld(); enter.update(camera, true); if (!sound.on) $('#sound').classList.toggle('on', sound.toggle()); busy = false; await fade(false);
 }
 function stopPlay() {
@@ -212,7 +212,7 @@ async function build() {
     await new Promise(r => setTimeout(r, 30));
     steps[i][1]();
   }
-  slim(scene); label.textContent = '正在把实景图铺到校园上…'; await new Promise(r => setTimeout(r, 30));
+  slim(scene, 1024, true); label.textContent = '正在把实景图铺到校园上…'; await new Promise(r => setTimeout(r, 30));
   const t0 = performance.now(), took = (n: string) => ((window as any).__load ??= []).push([n, Math.round(performance.now() - t0), (R.renderer.info.programs ?? []).length]);
   await trees.ready; took('trees'); R.photo.fallen = trees.fallen();
   roofs = new Roofs(R.renderer, scene, [trees.group, env.sky]);
@@ -227,11 +227,11 @@ async function build() {
   $('#loader').classList.add('done');
   document.querySelectorAll('.ui').forEach(e => e.classList.remove('hidden'));
   const first = POIS.find(p => '#' + p.id === location.hash) ?? POIS[0]; // the website links straight to a place
-  if (first !== POIS[0]) { camera.position.set(...first.cam).multiplyScalar(1.15); controls.target.set(...first.target); }
+  if (first !== POIS[0]) { const v = first.view ?? first; camera.position.set(...v.cam); if (!first.view) camera.position.multiplyScalar(1.15); controls.target.set(...v.target); }
   flyTo(first, first === POIS[0] ? 5.5 : 2.5); took('shown');
   // the campus can already be looked at; its people and the insides of its buildings follow
   const pause = (ms: number) => new Promise(r => setTimeout(r, ms));
-  await pause(400); await people.load(R.live).then(() => { populate(people, world); return warm(R, people.group, false); }).catch(e => console.warn('people not available', e)); took('people');
+  await pause(400); await people.load(R.live).then(() => { slim(people.group); populate(people, world); return warm(R, people.group, false); }).catch(e => console.warn('people not available', e)); took('people');
   ($('#play') as HTMLButtonElement).textContent = '正在准备教室…'; await pause(200); await loadRooms().catch(e => console.warn('rooms not available', e)); took('rooms');
   const b = $('#play') as HTMLButtonElement; if (people.ready && enter) { b.disabled = false; b.textContent = '开始游戏'; if (location.hash === '#play') void startPlay(); } else b.remove();
 }
@@ -262,7 +262,7 @@ async function loadPhotos() {
   const views: PhotoView[] = POIS.map(p => ({ id: p.id, pos: orbitClamp(p.cam, p.target), target: new THREE.Vector3(...p.target), fov: p.fov ?? 42, mask: PHOTO_EXTRAS[p.id] }));
   for (const [id, cam] of Object.entries(AERIALS)) views.push({ id, pos: orbitClamp(cam, [10, 0, -10]), target: new THREE.Vector3(10, 0, -10), fov: 42 });
   trees.group.visible = false; ghosts!.group.visible = true; const blocks = pictureBlocks(); scene.add(blocks);
-  await R.photo.load(R.renderer, scene, views, w.__PHOTOS);
+  await R.photo.load(R.renderer, scene, views, w.__PHOTOS, rebuilt);
   scene.remove(blocks); trees.group.visible = true; world.remove(ghosts!.group); ghosts!.group.traverse(o => (o as THREE.Mesh).geometry?.dispose()); ghosts = null;
   delete w.__PHOTOS;
   setPhotoLook(true);
@@ -305,9 +305,9 @@ let current: POI = POIS[0];
 
 function flyTo(poi: POI, dur = 3.2) {
   current = poi; dodge.set(0, 0, 0);
-  const p1 = orbitClamp(poi.cam, poi.target), t1 = new THREE.Vector3(...poi.target);
+  const v = poi.view ?? poi, p1 = orbitClamp(v.cam, v.target), t1 = new THREE.Vector3(...v.target);
   const d = camera.position.distanceTo(p1);
-  flight = { t: 0, dur: dur * THREE.MathUtils.clamp(d / 250, 0.7, 1.4), p0: camera.position.clone(), p1, t0: controls.target.clone(), t1, lift: Math.min(90, d * 0.25), f0: camera.fov, f1: poi.fov ?? 42 };
+  flight = { t: 0, dur: dur * THREE.MathUtils.clamp(d / 250, 0.7, 1.4), p0: camera.position.clone(), p1, t0: controls.target.clone(), t1, lift: Math.min(90, d * 0.25), f0: camera.fov, f1: v.fov ?? 42 };
   document.querySelectorAll('#spots button').forEach(b => b.classList.toggle('on', (b as HTMLElement).dataset.id === poi.id));
   showCard(poi);
 }
@@ -366,6 +366,7 @@ $('#play').onclick = () => void startPlay();
 $('#walk').onclick = () => (mode === 'walk' ? stopWalk() : startWalk());
 $('#enter').onclick = () => { const c = enter?.find('wing', 'class', 1); if (c) startWalk(c); };
 $('#walk-exit').onclick = () => stopWalk();
+if (PHONE) R.renderer.domElement.addEventListener('webglcontextrestored', () => location.reload()); // shapes and pictures are no longer kept twice there (lite.ts)
 if (PHONE) $('#walk-lock').textContent = '左半边按住走路，右半边滑动转头';
 const sound = new Sound(); let walked = 0; const lastStep = new THREE.Vector3(), spring = new THREE.Vector3(206 - OX, 1, 303 - OY);
 $('#sound').onclick = () => $('#sound').classList.toggle('on', sound.toggle());
@@ -421,7 +422,7 @@ addEventListener('keydown', e => {
 });
 
 /* ------------------------------ loop ------------------------------ */
-const homes = POIS.map(p => orbitClamp(p.cam, p.target)); // chosen viewpoints stay as they are
+const homes = POIS.map(p => { const v = p.view ?? p; return orbitClamp(v.cam, v.target); }); // chosen viewpoints stay as they are
 const dodge = new THREE.Vector3(); // how far the camera currently stands aside for a building
 const clock = new THREE.Clock();
 let idle = 0, drawing = false; // nothing is drawn behind the loading screen
@@ -494,7 +495,7 @@ function frame(now = 0) {
   if (drawing && probes && probeDue && performance.now() > probeDue) { probeDue = 0; probes.update(); }
   if (drawing && wideDue && photoLook && performance.now() > wideDue) bakeWide();
   if (timeAnim) R.settle.still = 0;
-  if (!drawing) return; const was = R.photo.room.inside; kit?.cull(camera); R.photo.look(indoors(), dt); if (Math.abs(was - R.photo.room.inside) > 0.002) R.settle.still = 0;
+  if (!drawing) return; const was = R.photo.room.inside; kit?.cull(camera); R.photo.look(indoors() || !!enter?.under(camera.position), dt); if (Math.abs(was - R.photo.room.inside) > 0.002) R.settle.still = 0;
   if (enter) R.pace(performance.now() - drawnAt); drawnAt = performance.now();
   R.render(dt);
 }

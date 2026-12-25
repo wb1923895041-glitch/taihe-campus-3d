@@ -1,6 +1,7 @@
 import type { Grid } from './walk';
 import { deck } from '../world/lake';
 import { stairOf, type Cell, type Gap, type Kind, type Plan } from '../world/plan';
+import type { Annex } from '../world/annex';
 
 /* Where a visitor can stand. Outdoors that is the occupancy grid of the campus, indoors the floor plans: walls are the plan's
    lines, stairs are ramps, doorways are short passages through the thickness of the wall. Heights are floor heights (feet). */
@@ -24,16 +25,16 @@ export class Levels {
   // result of the last look: what is underfoot
   private h = 0; private on: Foot = 'out'; private house: House | null = null; private f = 0; private area: Area | null = null; private px = 0; private pz = 0;
 
-  constructor(private outdoor: Grid | null, plans: Plan[]) { this.houses = plans.map(p => this.build(p)); this.fill(); }
+  constructor(private outdoor: Grid | null, plans: Plan[]) { this.houses = plans.flatMap(p => p.annexes ?? []).concat(plans as Annex[]).map(p => this.build(p)); this.fill(); }
 
   private build(plan: Plan): House {
     const e = plan.frame.elements, far = Math.max(1, ...plan.porches.map(p => p.end)) + 0.5, nx = Math.ceil((2 * plan.hx + 2) / BIN), nz = Math.ceil((2 * plan.hz + 2) / BIN);
     const H: House = { plan, c: e[0], s: e[8], x: e[12], z: e[14], ox: plan.hx + 1, oz: plan.hz + 1, reach: Math.hypot(plan.hx, plan.hz) + far, nx, nz, storeys: [] };
-    const bins = <T>() => Array.from({ length: nx * nz }, () => [] as T[]);
+    const rim = (plan as Annex).within ? 1e-6 : 0, bins = <T>() => Array.from({ length: nx * nz }, () => [] as T[]);
     for (const cells of plan.floors) {
       const S: Storey = { areas: [], segs: [], low: [], solids: [], at: bins(), walls: bins(), goods: bins() }; H.storeys.push(S);
       for (const c of cells) {
-        S.areas.push({ x0: c.x0, z0: c.z0, x1: c.x1, z1: c.z1, cell: c }); S.segs.push(...c.segs);
+        S.areas.push({ x0: c.x0 - rim, z0: c.z0 - rim, x1: c.x1 + rim, z1: c.z1 + rim, cell: c }); S.segs.push(...c.segs); if (c.low) S.low.push(...c.low);
         const P = (x: number, z: number) => c.turn ? [c.x1 - x, c.z0 - z] : [c.x0 + x, c.z1 + z];
         // doorways: the passage through the wall and its two jambs
         const way = (g: Gap, end: (v: number, out: number) => number[]) => { if (g.k !== 'door' && g.k !== 'open') return; const t = g.outer ? plan.hull.t + 0.06 : 0.21, [a, b, p, q] = [end(g.a, -0.01), end(g.b, t), end(g.a, t), end(g.b, -0.01)];
@@ -66,14 +67,14 @@ export class Levels {
     for (const H of this.houses) H.plan.floors.forEach((cells, f) => { const S = H.storeys[f]; S.goods.forEach(b => (b.length = 0)); S.solids = [];
       for (const c of cells) {
         const kit = KIT[c.kind], list = (this.rects[c.kind] ?? []).map(([a, b, d, e]) => kit ? [fitX(kit, c.L, a), b / 8 * c.D, fitX(kit, c.L, d), e / 8 * c.D] : [a, b, d, e]);
-        for (const [a, b, d, e] of [...list, ...(c.solid ?? [])]) { const X = c.turn ? [c.x1 - a, c.x1 - d] : [c.x0 + a, c.x0 + d], Z = c.turn ? [c.z0 - b, c.z0 - e] : [c.z1 + b, c.z1 + e], r = [Math.min(...X), Math.min(...Z), Math.max(...X), Math.max(...Z)];
+        for (const [a, b, d, e, top = 0] of [...list, ...(c.solid ?? [])]) { const X = c.turn ? [c.x1 - a, c.x1 - d] : [c.x0 + a, c.x0 + d], Z = c.turn ? [c.z0 - b, c.z0 - e] : [c.z1 + b, c.z1 + e], r = [Math.min(...X), Math.min(...Z), Math.max(...X), Math.max(...Z), top];
           S.solids.push(r); this.each(H, r[0] - REACH, r[1] - REACH, r[2] + REACH, r[3] + REACH, k => S.goods[k].push(r)); }
       } });
   }
 
   /** Highest floor of a storey at a point that can be reached from height y; -1e9 when there is none. */
   private tread(H: House, a: Area, f: number, y: number): number {
-    const c = a.cell, lv = H.plan.levels[f], x = c.turn ? c.x1 - this.px : this.px - c.x0, z = c.turn ? c.z0 - this.pz : this.pz - c.z1;
+    const c = a.cell; if (c.tread) return c.tread(this.px, this.pz, y); const lv = H.plan.levels[f], x = c.turn ? c.x1 - this.px : this.px - c.x0, z = c.turn ? c.z0 - this.pz : this.pz - c.z1;
     if (c.kind !== 'stair') return lv; const s = stairOf(H.plan, c); if (z <= s.foot || (c.top && !f)) return lv;
     let best = !f && x <= s.mid ? lv : -1e9;
     if (!c.top) { const t = Math.max(0, Math.min(1, (z - s.foot) / (s.land - s.foot))) * c.rise / 2, h = lv + (x < s.mid || t >= c.rise / 2 ? t : c.rise - t); if (h <= y + UP) best = Math.max(best, h); }
@@ -88,7 +89,7 @@ export class Levels {
     this.on = 'out'; this.h = 0; this.house = null; this.area = null;
     for (const H of this.houses) {
       const dx = x - H.x, dz = z - H.z; if (Math.abs(dx) > H.reach || Math.abs(dz) > H.reach) continue;
-      const P = H.plan, px = H.c * dx - H.s * dz, pz = H.s * dx + H.c * dz, inside = Math.abs(px) < P.hx && Math.abs(pz) < P.hz;
+      const P = H.plan, px = H.c * dx - H.s * dz, pz = H.s * dx + H.c * dz, annex = (P as Annex).within, rim = annex ? 1e-6 : 0, inside = Math.abs(px) < P.hx + rim && Math.abs(pz) < P.hz + rim && (!annex || annex(px, pz, y)); // no gap on the line between a part and its house
       this.px = px; this.pz = pz;
       if (inside) {
         let f = P.floors.length - 1; while (f > 0 && P.levels[f] > y + UP) f--; const k = this.bin(H, px, pz); let best = -1e9;
@@ -134,7 +135,7 @@ export class Levels {
 
   /** The room, corridor or stair somebody is in; y is a floor or an eye height. */
   where(x: number, y: number, z: number): { plan: Plan; cell: Cell } | null {
-    for (const H of this.houses) { const dx = x - H.x, dz = z - H.z, px = H.c * dx - H.s * dz, pz = H.s * dx + H.c * dz; if (Math.abs(px) >= H.plan.hx || Math.abs(pz) >= H.plan.hz) continue;
+    for (const H of this.houses) { const dx = x - H.x, dz = z - H.z, px = H.c * dx - H.s * dz, pz = H.s * dx + H.c * dz; if (Math.abs(px) >= H.plan.hx || Math.abs(pz) >= H.plan.hz || (H.plan as Annex).within?.(px, pz, y) === false) continue;
       const P = H.plan; let f = P.floors.length - 1; while (f > 0 && P.levels[f] > y + 0.3) f--; const a = this.find(H, f, this.bin(H, px, pz), px, pz); if (a) return { plan: P, cell: a.cell }; }
     return null;
   }
@@ -143,6 +144,13 @@ export class Levels {
     const on = this.look(x, z, y); if (on === 'none') return null; const H = this.house; if (!H) return 'out';
     const k = this.bin(H, this.px, this.pz); if (k >= 0) for (const g of H.storeys[this.f].walls[k]) if (near(this.px, this.pz, g) < 0.0225) return null;
     return on === 'in' ? 'in' : 'out';
+  }
+  /** Indoors only: may the camera be here, `up` metres above the storey at height y? Not in a cupboard, not above the ceiling or in the flight of stairs overhead. */
+  view(x: number, y: number, z: number, up: number): boolean {
+    if (this.look(x, z, y) !== 'in' || !this.house || !this.area) return false; const c = this.area.cell, H = this.house, rel = y + up - this.h; if (rel < 0.2) return false;
+    if (c.kind === 'stair') return rel < 2.05; if (rel > Math.min(2.75, c.H - 0.14)) return false;
+    const k = this.bin(H, this.px, this.pz); if (k >= 0) for (const g of H.storeys[this.f].goods[k]) if (rel < g[4] + 0.08 && this.px > g[0] - 0.1 && this.px < g[2] + 0.1 && this.pz > g[1] - 0.1 && this.pz < g[3] + 0.1) return false;
+    return true;
   }
   /** Nearest place to stand around a point, on the same floor. */
   nearestFree(x: number, y: number, z: number, r: number): [number, number] {

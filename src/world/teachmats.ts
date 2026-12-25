@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { std, globalUniforms } from '../core/materials';
 import { roomPatch } from './rooms';
+import { wallWear } from './aging';
 import { T, canvas, toTex, heightToNormal, noiseFill, speckle, seed, rand, rr } from '../core/textures';
 
 /* Close-range materials for the 教学楼 court and the assembly plaza. Weathering is computed in world
@@ -15,18 +16,7 @@ export function patch<M extends THREE.Material>(m: M, key: string, fn: Patch): M
 }
 
 /** Large-scale tone drift, rain runs below each string course and splash-back at the foot of the wall. */
-export const weatherWall: Patch = (sh) => {
-  sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
-    if (abs(vSnowN.y) < 0.5) {
-      float al = abs(vSnowN.x) > abs(vSnowN.z) ? vSnowP.z : vSnowP.x;
-      float big = snowNoise(vec2(al, vSnowP.y) * 0.13) * 0.6 + snowNoise(vec2(al, vSnowP.y) * 0.47 + 9.0) * 0.4;
-      diffuseColor.rgb *= 0.9 + 0.2 * big;
-      float below = 1.0 - fract(vSnowP.y / 3.6);
-      float run = snowNoise(vec2(al * 2.6, vSnowP.y * 0.16)) * snowNoise(vec2(al * 7.0, vSnowP.y * 0.3) + 4.0);
-      diffuseColor.rgb *= 1.0 - 0.26 * smoothstep(0.22, 0.75, run) * (1.0 - 0.65 * below);
-      diffuseColor.rgb *= mix(vec3(0.72, 0.7, 0.66), vec3(1.0), smoothstep(0.0, 0.9, vSnowP.y + big * 0.5 - 0.2));
-    }`);
-};
+export const weatherWall: Patch = wallWear(3.6);
 /** Tyre and foot traffic, damp patches and dust on paving. */
 export const weatherFloor: Patch = (sh) => {
   sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
@@ -61,9 +51,9 @@ function paintTex() {
   noiseFill(h.g, S, S, [70, 70, 70], [190, 190, 190], 64, 3, 57, 1.3);
   return (_pl = { map: toTex(c), normal: toTex(heightToNormal(h.c, 0.7), { srgb: false }) });
 }
-export const plaster = (hex: number) => memo('plaster_' + hex.toString(16), () => {
+export const plaster = (hex: number, storey = 3.6) => memo('plaster_' + hex.toString(16), () => {
   const t = paintTex();
-  return patch(std({ map: t.map, normalMap: t.normal, normalScale: new THREE.Vector2(0.35, 0.35), color: hex, roughness: 0.88, envMapIntensity: 0.8, snow: 0.5 }), 'wall', weatherWall);
+  return patch(std({ map: t.map, normalMap: t.normal, normalScale: new THREE.Vector2(0.35, 0.35), color: hex, roughness: 0.88, envMapIntensity: 0.8, snow: 0.5 }), 'wall' + storey, wallWear(storey));
 });
 
 /** Honed granite cladding, 1.2 × 0.6 m panels with open joints; tile = 2.4 m. */
@@ -126,7 +116,7 @@ export const alu = () => memo('alu_white', () => std({ color: 0xe9ebea, roughnes
 export const chrome = () => memo('chrome', () => refl(std({ color: 0xd6d8da, roughness: 0.2, metalness: 1, envMapIntensity: 1, snow: 0.3 }), 'court'));
 export const goldBall = () => memo('goldball', () => refl(std({ color: 0xe0a53a, roughness: 0.16, metalness: 1, envMapIntensity: 1.1, snow: 0 }), 'court'));
 export const redGranite = () => memo('redgranite', () => {
-  const S = 256, { c, g } = canvas(S); noiseFill(g, S, S, [84, 34, 28], [112, 48, 40], 16, 4, 3, 1.2); seed(8); speckle(g, S, S, 5000, ['#2a100c', '#b98a7c', '#6b2a22'], 0.4, 1.2, 0.7);
+  const S = 256, { c, g } = canvas(S); noiseFill(g, S, S, [56, 30, 27], [80, 42, 37], 16, 4, 3, 1.2); seed(8); speckle(g, S, S, 5000, ['#2a100c', '#b98a7c', '#6b2a22'], 0.4, 1.2, 0.7);
   return std({ map: toTex(c), roughness: 0.42, envMapIntensity: 1, snow: 0.8 });
 });
 export const groove = () => memo('groove', () => std({ color: 0x3c3b3a, roughness: 0.95, envMapIntensity: 0.5, snow: 0 }));

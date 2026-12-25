@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { Batch, mat4 } from '../core/batch';
+import { patch } from './teachmats';
+import { oldFelt } from './aging';
 import { std, globalUniforms } from '../core/materials';
 import { seed, rand, rr, pick, T } from '../core/textures';
 import { tower, bmats, building, hipRoof, towerDetail } from './buildings';
@@ -23,7 +25,7 @@ const HIGH: [number, number, number, number, number][] = [
 ];
 const MID: [number, number, number, number, number, string][] = [
   [156, 176, 186, 220, 6, 'cityC'], [196, 187, 220, 206, 1, 'cityA'], [226, 214, 262, 230, 4, 'cityD'], [224, 240, 262, 254, 4, 'cityB'], [226, 162, 262, 182, 3, 'cityB'],
-  [226, 186, 262, 206, 4, 'cityD'], [268, 234, 321, 245.5, 6, 'cityA'], [326, 232, 348, 245, 3, 'cityB'], [350, 224, 395, 237, 6, 'cityA'], [326, 200, 392, 212, 5, 'cityC'],
+  [226, 186, 262, 206, 4, 'cityD'], [268, 234, 321, 245.5, 6, 'dorm'], [326, 232, 348, 245, 3, 'cityB'], [350, 224, 395, 237, 6, 'dorm'], [326, 200, 392, 212, 5, 'cityC'],
   [340, 170, 378, 181, 3, 'cityB'], [382, 166, 398, 176, 2, 'cityD'], [82, 246, 110, 259, 3, 'cityD'], [52, 245, 78, 257, 3, 'cityD'],
 ];
 
@@ -76,7 +78,7 @@ export function buildCity(root: THREE.Group) {
     sh.fragmentShader = sh.fragmentShader.replace('#include <fog_fragment>', '#include <fog_fragment>\n#ifdef USE_FOG\n gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, 0.3);\n#endif');
   };
   sil.customProgramCacheKey = () => 'silhouette';
-  const PAL = [0xc9bfaa, 0xbfa27c, 0xa3a8a8, 0xd2cbb9, 0xa56f55, 0xb7afa0, 0xcdb084, 0x8f9795].map((hex, i) => {
+  const PAL = [0xc9bfaa, 0xbfa27c, 0xa3a8a8, 0xd2cbb9, 0xa56f55, 0xb7afa0, 0xcdb084, 0x8f9795, 0xc6c7c5].map((hex, i) => {
     const m = new THREE.MeshStandardMaterial({ color: hex, roughness: 0.92, envMapIntensity: 1 });
     m.name = 'city_' + i;
     m.onBeforeCompile = (sh) => {
@@ -132,14 +134,15 @@ export function buildCity(root: THREE.Group) {
     return m;
   });
   const silTop = sil.clone(); silTop.color.set(0x9aa1a7); silTop.onBeforeCompile = sil.onBeforeCompile; silTop.customProgramCacheKey = () => 'silhouette';
-  const fronts = new StreetFronts(near), houses: [Box, number, number][] = [], ledge = std({ color: 0xa39e94, roughness: 0.9 });
+  const TOWN = PAL.slice(0, 8); // the ninth is the white of the flats beside the north lane
+  const fronts = new StreetFronts(near), houses: [Box, number, number][] = [], ledge = patch(std({ color: 0x8f8c85, roughness: 0.92 }), 'felt', oldFelt);
   const put = (bx: Box, floors: number, style: string, _roofKind?: 'blue' | 'red' | 'grey' | 'flat', resi = style !== 'shop') => {
     placed.push(bx);
     const [sx0, sy0, sx1, sy1] = bx;
     const x = wx((sx0 + sx1) / 2), z = wz((sy0 + sy1) / 2), w = sx1 - sx0, d = sy1 - sy0;
     const H = floors * (style === 'shop' ? 4 : 3);
     const target = Math.hypot(x, z) > 560 ? far : near;
-    target.add(new THREE.BoxGeometry(w, H, d), pick(PAL), mat4(x, H / 2, z));
+    target.add(new THREE.BoxGeometry(w, H, d), style === 'dorm' ? PAL[8] : pick(TOWN), mat4(x, H / 2, z));
     if (target === near) houses.push([bx, floors, H]);
     target.add(new THREE.BoxGeometry(w + 0.4, 0.8, d + 0.4), target === near ? ledge : silTop, mat4(x, H + 0.4, z), { cast: false });
     if (floors > 10) target.add(new THREE.BoxGeometry(w * 0.4, 3.6, d * 0.45), silTop, mat4(x, H + 1.8, z), { cast: false });

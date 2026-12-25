@@ -10,6 +10,7 @@ import type { Enter } from '../world/enter';
 import type { People, Someone } from '../world/people';
 import type { Traffic, Vehicle } from '../world/traffic';
 import { Beacon, Noises, Things } from './fx';
+import { Indoors } from './indoors';
 import { CityMap, type Blip } from './map';
 import { MISSIONS, READY, type Mission, type Spot, type Step } from './missions';
 import { Nav, type XZ } from './nav';
@@ -38,8 +39,8 @@ export class Play {
   private keys = new Set<string>(); private touch = new Map<number, { x: number; y: number; dx: number; dy: number; walk: boolean }>(); private drag = false; private locked = false;
   private fingers = false; private rush = false; private brake = false; private beside = 0; private lift = 0; private gone = false; // on a touch screen; its two buttons; the camera beside and above the figure; the figure is too close to be drawn
   private ui: HTMLElement; private $ = <T extends HTMLElement>(s: string) => this.ui.querySelector(s) as T; private text = new Map<string, string>();
-  readonly noise = new Noises(); private beacon: Beacon; private starts: Beacon[]; private things: Things; private map: CityMap; readonly nav: Nav; readonly patrol: Patrol; private way: XZ[] = []; private wayAt = 0; private goal: { x: number; z: number; y: number; r: number } | null = null; private pin: XZ | null = null; private left: { x: number; z: number; mesh: THREE.Mesh }[] = [];
-  private heat = 0; private free = new Map<string, XZ>(); private mapOpen = false; private saved: Saved; private toastT = 0; private bigT = 0; private frame = 0; private running = false;
+  readonly noise = new Noises(); private beacon: Beacon; private starts: Beacon[]; private things: Things; private map: CityMap; readonly nav: Nav; readonly patrol: Patrol; private way: XZ[] = []; private wayAt = 0; private goal: { x: number; z: number; y: number; r: number } | null = null; private pin: XZ | null = null; private inner: Indoors | null = null; private innerAt = 0; private left: { x: number; z: number; mesh: THREE.Mesh }[] = [];
+  private heat = 0; private free = new Map<string, XZ>(); private mapOpen = false; private saved: Saved; private homes: { v: Vehicle; x: number; z: number; yaw: number }[] = []; private next: Mission | null = null; /** just failed: can be tried again at once */ private again: Mission | null = null; private againT = 0; /** the clock waits while the brief is read, until the player moves */ private ready: XZ | null = null; private toastT = 0; private bigT = 0; private frame = 0; private running = false;
 
   constructor(private w: World) {
     try { this.saved = { credit: 0, done: {}, who: BOY, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') }; } catch { this.saved = { credit: 0, done: {}, who: BOY }; }
@@ -51,8 +52,11 @@ export class Play {
   private park(kind: 4 | 1 | 0, sx: number, sy: number, yaw: number, color: string) {
     const v = this.w.traffic.park(kind, wx(sx), wz(sy), yaw, color), r = new Ride(v, this.w.grid, this.w.levels, this.w.people, this.w.traffic), others = this.w.traffic.all.filter(o => o !== v);
     for (let k = 0; k < 400; k++) { const a = k * 2.39996, d = Math.sqrt(k) * 0.4, x = wx(sx) + Math.cos(a) * d, z = wz(sy) + Math.sin(a) * d; if (!r.fits(x, z, yaw) || others.some(o => Math.hypot(o.pos.x - x, o.pos.z - z) < (kind < 3 ? 3.2 : 0.8))) continue; v.pos.set(x, Math.max(0.012, this.w.people.ground(x, z, 0.4)), z); break; }
+    this.homes.push({ v, x: v.pos.x, z: v.pos.z, yaw });
   }
   private nearest(reach = 2.4): Vehicle | null { let best: Vehicle | null = null, bd = reach; for (const v of this.w.traffic.all) { if (v.flags & 1 || v.kind === 3) continue; const dx = this.pos.x - v.pos.x, dz = this.pos.z - v.pos.z, s = Math.sin(v.yaw), c = Math.cos(v.yaw), a = Math.max(0, Math.abs(dx * s + dz * c) - v.half), b = Math.max(0, Math.abs(dx * c - dz * s) - (v.kind < 3 ? 0.9 : 0.3)), d = Math.hypot(a, b); if (d < bd) { bd = d; best = v; } } return this.floorY < 0.6 ? best : null; }
+  /** whatever stood by a starting ring and was ridden off is put back when the job is taken up again */
+  private restock(m: Mission) { const [x, z] = this.place(m.start); for (const h of this.homes) if (!(h.v.flags & 1) && Math.hypot(h.x - x, h.z - z) < 16 && Math.hypot(h.v.pos.x - x, h.v.pos.z - z) > 16) { h.v.pos.set(h.x, Math.max(0.012, this.w.people.ground(h.x, h.z, 0.4)), h.z); h.v.yaw = h.yaw; h.v.v = 0; } }
   private mount() {
     const v = this.nearest(); if (!v) return; if (this.job?.sneak) { this.toast('骑车太显眼了，走着溜出去', 2.5); return; } this.ride = new Ride(v, this.w.grid, this.w.levels, this.w.people, this.w.traffic); v.flags |= 1; this.rush = this.brake = false; this.away = Math.max(this.away, 1); this.idleLook = 9; this.noise.ping(); this.route();
     this.toast(this.fingers ? '摇杆<b>向上</b>前进　<b>向下</b>刹车、倒车　左右转向' : this.ride.car ? '<b>W S</b> 油门 刹车　<b>A D</b> 转向　<b>Shift</b> 加速　<b>空格</b> 急刹　<b>H</b> 喇叭　<b>F</b> 下车' : '<b>W S</b> 加速 刹车　<b>A D</b> 转向　<b>Shift</b> 加速　<b>H</b> 车铃　<b>F</b> 下车', 6);
@@ -68,8 +72,8 @@ export class Play {
   start(at: Spot = [58, 335.5], who = this.saved.who) {
     this.saved.who = who; this.save(); this.on = true; this.paused = false; this.calm(); if (PHONE) this.touching(); document.body.classList.add('playing'); this.ui.hidden = false; this.noise.start();
     if (!this.hero || this.hero.body !== who) this.hero = this.w.people.make(who, { pose: 'idle', clip: 'idle', size: SIZE, glasses: false, tint: 0.5 }, 77); this.w.people.hero = this.hero;
-    const [x, z] = this.w.levels.nearestFree(wx(at[0]), 0, wz(at[1]), 0.3); this.pos.set(x, 0, z); this.floorY = 0; this.yaw = Math.PI / 2; this.look = -Math.PI / 2; this.tilt = -0.14; this.idleLook = 0; this.head.set(0, 0, 0); this.marks(); this.steer(0.001);
-    this.title('太和中学', this.saved.done.first ? '去找地图上的黄色感叹号' : '走进前面的光圈，开始第一件事');
+    const [x, z] = this.w.levels.nearestFree(wx(at[0]), 0, wz(at[1]), 0.3); this.pos.set(x, 0, z); this.floorY = 0; this.yaw = Math.PI / 2; this.look = -Math.PI / 2; this.tilt = -0.14; this.idleLook = 0; this.head.set(0, 0, 0); this.marks(); this.steer(0.001); this.lead(8);
+    this.title('太和中学', !this.saved.done.first ? '走进前面的光圈，开始第一件事' : this.next ? '跟着黄线去下一件事，也可以随便逛' : '任务都做完了。随便逛，也可以去蓝色光圈再做一次');
     this.toast(this.fingers ? '左边<b>摇杆</b>走路，推到底就跑　右边<b>滑动</b>转视角　点小地图看<b>大地图</b>' : '<b>W A S D</b> 移动　<b>鼠标</b> 转视角　<b>Shift</b> 冲刺　<b>F</b> 上车　<b>M</b> 地图　<b>P</b> 菜单', 9);
   }
   stop() { if (this.ride) this.leaveRide(this.ride); this.cancel(); this.on = false; this.w.people.hero = null; this.w.people.keep.r = 0; this.beacon.off(); this.starts.forEach(b => b.off()); this.showMap(false); this.menu(false); this.ui.hidden = true; document.body.classList.remove('playing'); this.noise.stop(); if (document.pointerLockElement) document.exitPointerLock(); }
@@ -80,20 +84,32 @@ export class Play {
   private place(s: Spot): XZ { const k = s.join(); let p = this.free.get(k); if (!p) this.free.set(k, p = this.w.levels.nearestFree(wx(s[0]), this.w.levels.ground(wx(s[0]), wz(s[1]), 3), wz(s[1]), 0.3)); return p; }
   private marks() { MISSIONS.forEach((m, i) => { const [x, z] = this.place(m.start); if (this.job || !this.open(m)) this.starts[i].off(); else this.starts[i].at(x, this.w.people.ground(x, z), z, 1.3, 1.7, m.id in this.saved.done ? '#8fd3ff' : '#ffcf3f'); }); }
   private near(): Mission | null { if (this.job) return null; for (const m of MISSIONS) if (this.open(m)) { const [x, z] = this.place(m.start); if (Math.hypot(x - this.pos.x, z - this.pos.z) < 1.8 && this.floorY < 1) return m; } return null; }
-  begin(m: Mission) { this.job = m; this.time = 0; this.running = !!m.limit; this.pin = null; this.marks(); this.title(m.name, m.brief); this.noise.ping(); if (m.sneak) { this.patrol.begin(); this.noise.bell(); } this.aim(0); }
+  /** the yellow line leads to the nearest job not done yet, unless it is nearer than that */
+  private lead(least = 0) {
+    this.next = null; if (this.job) return; let bd = 1e9; for (const m of MISSIONS) if (this.open(m) && !(m.id in this.saved.done)) { const [x, z] = this.place(m.start), d = Math.hypot(x - this.pos.x, z - this.pos.z); if (d < bd) { bd = d; this.next = m; } }
+    if (this.next && bd < least) this.next = null; this.pin = this.next ? this.place(this.next.start) : null; this.route();
+  }
+  /** not done in time, or caught */
+  private failed(a: string, b: string) { const m = this.job; this.title(a, b); this.cancel(); this.again = m; this.againT = 20; }
+  private retry() { const m = this.again; if (!m || this.job) return; if (this.ride) this.leaveRide(this.ride); const [x, z] = this.place(m.start); this.pos.set(x, 0, z); this.floorY = 0; this.head.set(0, 0, 0); this.begin(m); }
+  begin(m: Mission) { this.job = m; this.time = 0; this.running = !!m.limit; this.pin = this.next = this.again = null; this.ready = [this.pos.x, this.pos.z]; this.restock(m); this.marks(); this.title(m.name, m.brief); this.noise.ping(); if (m.sneak) { this.patrol.begin(); this.noise.bell(); } this.aim(0); }
   private aim(i: number) {
-    this.step = i; this.things.clear(); this.left = []; this.goal = null; this.beacon.off(); const s = this.job!.steps[i]; if (!s) return this.finish();
+    this.step = i; this.things.clear(); this.left = []; this.goal = null; this.inner = null; this.beacon.off(); const s = this.job!.steps[i]; if (!s) return this.finish();
     if (s.do === 'fact') { this.fact(s.title, s.text); return this.aim(i + 1); }
     if (s.do === 'go') { const [x, z] = this.place(s.to), y = this.w.levels.ground(x, z, 3); this.goal = { x, z, y, r: s.r ?? 1.5 }; const race = !!this.job!.medals; this.beacon.at(x, Math.max(y, this.w.people.ground(x, z)), z, this.goal.r, race ? 5 : 2.4); }
-    if (s.do === 'room') { const c = this.w.enter.find(s.id, s.kind, s.f); if (c) { const p = new THREE.Vector3(c.L - 1.0, 0, -c.D + 1.0).applyMatrix4(c.m), [x, z] = this.w.levels.nearestFree(p.x, c.y, p.z, 0.26); this.goal = { x, z, y: c.y, r: 1.0 }; this.beacon.at(x, c.y, z, 1.0, 1.9); } }
+    if (s.do === 'ride') { let bd = 1e9; for (const v of this.w.traffic.all) if (!(v.flags & 1) && v.kind !== 3 && (s.what === 'any' || (s.what === 'car') === v.kind < 3)) { const d = Math.hypot(v.pos.x - this.pos.x, v.pos.z - this.pos.z); if (d < bd) { bd = d; this.goal = { x: v.pos.x, z: v.pos.z, y: 0, r: 1.3 }; } } if (this.goal) this.beacon.at(this.goal.x, this.w.people.ground(this.goal.x, this.goal.z), this.goal.z, 1.3, 2); }
+    if (s.do === 'room') { const c = this.w.enter.find(s.id, s.kind, s.f); if (c) { const p = new THREE.Vector3(c.L - 1.0, 0, -c.D + 1.0).applyMatrix4(c.m), [x, z] = this.w.levels.nearestFree(p.x, c.y, p.z, 0.26); this.goal = { x, z, y: c.y, r: 1.0 }; this.inner = new Indoors(this.w.levels, this.goal); this.beacon.at(x, c.y, z, 1.0, 1.9); } }
     if (s.do === 'collect') for (const at of s.at) { const [x, z] = this.place(at), y = Math.max(this.w.levels.ground(x, z, 3), this.w.people.ground(x, z)); this.left.push({ x, z, mesh: this.things.put(x, y, z) }); }
     this.route(); this.say();
   }
-  private say() { const s = this.job?.steps[this.step]; this.put('#g-task', !s || s.do === 'fact' ? '' : s.do === 'collect' ? `${s.say}　${s.at.length - this.left.length} / ${s.at.length}` : s.say); }
+  private say() {
+    const s = this.job?.steps[this.step], t = this.target(), up = this.inner && this.goal ? this.goal.y - this.floorY : 0, stairs = Math.abs(up) > 1.6 && this.indoors(), d = t && !stairs ? Math.hypot(t[0] - this.pos.x, t[1] - this.pos.z) : 0, far = d > 6 ? `　<small>${Math.round(d)} 米</small>` : ''; if (!this.job) { this.put('#g-task', this.next ? `下一件：${this.next.name}${far}` : ''); return; }
+    this.put('#g-task', !s || s.do === 'fact' ? '' : stairs && s.do === 'room' ? `${s.say}　<b>沿黄线${up > 0 ? '上' : '下'}楼</b>` : (s.do === 'collect' ? `${s.say}　${s.at.length - this.left.length} / ${s.at.length}` : this.fingers ? s.say.replace('按 F', '点“上车”') : s.say) + far);
+  }
   private jobUpdate(dt: number) {
-    const m = this.job; if (!m) return; const s = m.steps[this.step]; if (this.running || m.limit) this.time += dt;
-    if (m.limit && this.time > m.limit) { this.noise.fail(); if (m.id === 'bell') this.noise.bell(); this.title('时间到', `“${m.name}”没有完成，回到光圈可以再来一次`); this.cancel(); return; }
-    if (s.do === 'ride') { if (this.ride && (s.what === 'any' || (s.what === 'car') === this.ride.car)) { if (m.medals) { this.running = true; this.time = 0; } this.aim(this.step + 1); } return; }
+    const m = this.job; if (!m) return; const s = m.steps[this.step]; if (this.ready && (this.bigT <= 0 || Math.hypot(this.pos.x - this.ready[0], this.pos.z - this.ready[1]) > 1)) this.ready = null; if (!this.ready && (this.running || m.limit)) this.time += dt;
+    if (m.limit && this.time > m.limit) { this.noise.fail(); if (m.id === 'bell') this.noise.bell(); this.failed('时间到', `“${m.name}”没有完成，可以马上重来`); return; }
+    if (s.do === 'ride') { if (this.ride && (s.what === 'any' || (s.what === 'car') === this.ride.car)) { if (m.medals) { this.running = true; this.time = 0; } this.aim(this.step + 1); } else if (this.ride && this.toastT <= 0) this.toast(s.what === 'car' ? '这一件要开车' : '这一件要骑电动车', 2); return; }
     if (s.do === 'collect') { for (const c of [...this.left]) if (Math.hypot(c.x - this.pos.x, c.z - this.pos.z) < 1.3) { this.things.take(c.mesh); this.left.splice(this.left.indexOf(c), 1); this.noise.ping(); this.route(); this.say(); } if (!this.left.length) this.aim(this.step + 1); return; }
     const g = this.goal; if (!g || Math.hypot(g.x - this.pos.x, g.z - this.pos.z) > g.r || Math.abs(g.y - this.floorY) > 1.6) return;
     if (s.do === 'go' && s.ride && !this.ride) { this.toast('要骑车或开车过来', 2); return; } this.noise.ping(); this.aim(this.step + 1);
@@ -102,16 +118,19 @@ export class Play {
     const m = this.job!, t = this.time, best = this.saved.done[m.id], first = best === undefined; let medal = '', pay = first ? m.credit : Math.round(m.credit / 4);
     if (m.medals) { const k = m.medals.findIndex(q => t <= q); medal = k < 0 ? '跑完全程' : ['金牌', '银牌', '铜牌'][k]; if (k >= 0) pay += [30, 15, 5][k]; }
     this.saved.done[m.id] = first ? t : Math.min(best, t); this.saved.credit += pay; this.save(); this.noise.pass(); const timed = m.medals || m.limit;
-    this.title('任务完成', `${medal ? medal + '　' : ''}${timed ? '用时 ' + clock(t) + '　' : ''}学分 +${pay}`); this.job = null; this.goal = null; this.way = []; this.beacon.off(); this.put('#g-task', ''); this.patrol.end(); this.marks();
-    const fresh = MISSIONS.filter(q => q.needs === m.id); if (first && fresh.length) setTimeout(() => this.on && this.toast(`新任务：${fresh.map(q => q.name).join('、')}　${this.fingers ? '点小地图' : '按 <b>M</b> '}看地图`, 6), 4200);
+    this.title('任务完成', `${medal ? medal + '　' : ''}${timed ? '用时 ' + clock(t) + '　' : ''}学分 +${pay}`); this.job = null; this.goal = null; this.inner = this.ready = null; this.way = []; this.beacon.off(); this.put('#g-task', ''); this.patrol.end(); this.marks(); this.lead();
+    const fresh = MISSIONS.filter(q => q.needs === m.id); if (first && fresh.length) setTimeout(() => this.on && this.toast(`新任务：${fresh.map(q => q.name).join('、')}　${this.fingers ? '点小地图' : '按 <b>M</b> '}看地图`, 6), 4200); else if (first && MISSIONS.every(q => q.id in this.saved.done)) setTimeout(() => this.on && this.toast('所有任务都完成了！蓝色光圈可以再做一次，争取更快', 8), 4200);
   }
-  cancel() { this.job = null; this.goal = null; this.way = []; this.running = false; this.things.clear(); this.left = []; this.beacon.off(); this.put('#g-task', ''); this.patrol.end(); if (this.on) this.marks(); }
+  cancel() { this.job = this.next = this.again = null; this.goal = this.pin = null; this.inner = this.ready = null; this.way = []; this.running = false; this.things.clear(); this.left = []; this.beacon.off(); this.put('#g-task', ''); this.patrol.end(); if (this.on) this.marks(); }
   private target(): XZ | null { if (this.goal) return [this.goal.x, this.goal.z]; if (this.left.length) { const c = this.left.reduce((a, b) => Math.hypot(a.x - this.pos.x, a.z - this.pos.z) < Math.hypot(b.x - this.pos.x, b.z - this.pos.z) ? a : b); return [c.x, c.z]; } return this.pin; }
-  private route() { const t = this.target(); this.wayAt = 0; this.way = t ? this.nav.route(this.pos.x, this.pos.z, t[0], t[1], !!this.ride) : []; }
+  private indoors() { return !this.ride && !!this.w.levels.where(this.pos.x, this.floorY + 0.1, this.pos.z); }
+  private route() {
+    const t = this.inner?.door ?? this.target(); this.wayAt = 0; if (this.inner && this.indoors()) { this.way = this.inner.way(this.pos.x, this.pos.z, this.floorY) ?? []; return; }
+    this.way = t ? this.nav.route(this.pos.x, this.pos.z, t[0], t[1], !!this.ride) : []; }
   /** what has been walked already goes from the line; far off it a new one is looked for */
   private follow(dt: number) {
-    if (this.way.length < 2) return; let k = 0, bd = 1e9; for (let i = 0; i < Math.min(this.way.length, 40); i++) { const d = Math.hypot(this.way[i][0] - this.pos.x, this.way[i][1] - this.pos.z); if (d < bd) { bd = d; k = i; } } if (k) this.way.splice(0, k);
-    this.wayAt += dt; if (bd > 14 && this.wayAt > 1.5 && this.floorY < 1) this.route(); if (this.pin && !this.job && Math.hypot(this.pin[0] - this.pos.x, this.pin[1] - this.pos.z) < 5) { this.pin = null; this.way = []; this.toast('到了', 2); }
+    if (this.inner && (this.innerAt += dt) > 0.4) { this.innerAt = 0; if (this.indoors()) { this.route(); return; } } if (this.way.length < 2) return; let k = 0, bd = 1e9; for (let i = 0; i < Math.min(this.way.length, 60); i++) { const d = Math.hypot(this.way[i][0] - this.pos.x, this.way[i][1] - this.pos.z); if (d < bd) { bd = d; k = i; } } if (k) this.way.splice(0, k);
+    this.wayAt += dt; if (bd > 14 && this.wayAt > 1.5 && this.floorY < 1) this.route(); if (this.pin && !this.job && Math.hypot(this.pin[0] - this.pos.x, this.pin[1] - this.pos.z) < 5) { if (!this.next) this.toast('到了', 2); this.pin = this.next = null; this.way = []; }
   }
 
   /* ---- each picture ---- */
@@ -126,10 +145,10 @@ export class Play {
     const inside = !!this.w.levels.where(this.pos.x, this.floorY + 0.1, this.pos.z), l = Math.hypot(f, s), want = l > 0.05 ? (inside ? (fast ? 3.3 : 1.75) : fast ? 5.0 : 3.1) * gain : 0; this.speed += (want - this.speed) * (1 - Math.exp(-dt * (want > this.speed ? 7 : 11)));
     if (l > 0.05) { const a = Math.atan2(-Math.sin(this.look) * f + Math.cos(this.look) * s, -Math.cos(this.look) * f - Math.sin(this.look) * s); this.yaw += turnTo(this.yaw, a) * (1 - Math.exp(-dt * 11)); }
     const x0 = this.pos.x, z0 = this.pos.z; if (this.speed > 0.05) { const way = this.speed * dt, n = Math.max(1, Math.ceil(way / 0.08)); for (let i = 0; i < n; i++) if (!stepOn(this.w.levels, this, Math.sin(this.yaw) * way / n, Math.cos(this.yaw) * way / n, [0.24, 0.2])) break; }
-    // people and vehicles are solid too
-    const L = this.w.levels, shove = (dx: number, dz: number) => { const x = this.pos.x + dx, z = this.pos.z + dz; if (L.free(x, this.floorY, z, 0.2)) { this.pos.x = x; this.pos.z = z; this.floorY = L.ground(x, z, this.floorY); } };
-    for (const g of [this.w.people.list, this.w.people.guests]) for (const q of g) { const dx = this.pos.x - q.pos.x, dz = this.pos.z - q.pos.z, d = Math.hypot(dx, dz); if (d < 0.46 && d > 1e-3 && Math.abs(q.pos.y - this.floorY) < 1 && q.pose !== 'sit') shove(dx / d * (0.46 - d), dz / d * (0.46 - d)); }
-    if (this.floorY < 1) for (const v of this.w.traffic.all) { const dx = this.pos.x - v.pos.x, dz = this.pos.z - v.pos.z; if (Math.abs(dx) > 4 || Math.abs(dz) > 4) continue; const sn = Math.sin(v.yaw), c = Math.cos(v.yaw), a = dx * sn + dz * c, b = dx * c - dz * sn, A = v.half + 0.22 - Math.abs(a), B = (v.kind < 3 ? 0.92 : 0.28) + 0.22 - Math.abs(b); if (A <= 0 || B <= 0) continue; if (A < B) { const m = Math.sign(a) * A; shove(sn * m, c * m); } else { const m = Math.sign(b) * B; shove(c * m, -sn * m); } }
+    // people and vehicles are solid too; whoever walks straight into one is led round it
+    const L = this.w.levels, slip = Math.hypot(this.pos.x - x0, this.pos.z - z0) * 0.8, shove = (dx: number, dz: number) => { const x = this.pos.x + dx, z = this.pos.z + dz; if (L.free(x, this.floorY, z, 0.2)) { this.pos.x = x; this.pos.z = z; this.floorY = L.ground(x, z, this.floorY); } };
+    for (const g of [this.w.people.list, this.w.people.guests]) for (const q of g) { const dx = this.pos.x - q.pos.x, dz = this.pos.z - q.pos.z, d = Math.hypot(dx, dz); if (d < 0.46 && d > 1e-3 && Math.abs(q.pos.y - this.floorY) < 1 && q.pose !== 'sit') { const u = dx / d, v = dz / d, into = -(u * Math.sin(this.yaw) + v * Math.cos(this.yaw)), k = into > 0.85 ? slip : 0; if (into > 0.3 && slip > 0) this.w.people.aside(q, Math.sign(v * Math.sin(this.yaw) - u * Math.cos(this.yaw)) || 1, this.yaw, dt); /* people walking abreast would shut the path: they let him through */ shove(u * (0.46 - d) - v * k, v * (0.46 - d) + u * k); } }
+    if (this.floorY < 1) for (const v of this.w.traffic.all) { const dx = this.pos.x - v.pos.x, dz = this.pos.z - v.pos.z; if (Math.abs(dx) > 4 || Math.abs(dz) > 4) continue; const sn = Math.sin(v.yaw), c = Math.cos(v.yaw), a = dx * sn + dz * c, b = dx * c - dz * sn, A = v.half + 0.22 - Math.abs(a), B = (v.kind < 3 ? 0.92 : 0.28) + 0.22 - Math.abs(b); if (A <= 0 || B <= 0) continue; if (A < B) { const m = Math.sign(a) * A, k = (b < 0 ? -1 : 1) * slip; shove(sn * m + c * k, c * m - sn * k); } else { const m = Math.sign(b) * B, k = (a < 0 ? -1 : 1) * slip * (Math.abs(Math.sin(this.yaw) * c - Math.cos(this.yaw) * sn) > 0.8 ? 1 : 0); shove(c * m + sn * k, -sn * m + c * k); } }
     const real = Math.hypot(this.pos.x - x0, this.pos.z - z0) / Math.max(dt, 1e-3), h = this.hero, clips = (this.w.people as any).bodies[h.body].clips, clip = real < 0.25 ? 'idle' : real < 2.3 ? 'walk' : 'run';
     if (h.clip !== clip) { h.clip = clip; h.phase = 0; } h.rate = 0; h.phase = (h.phase + (clip === 'idle' ? dt / clips.idle.len : real * dt / (clips[clip].speed * h.size * clips[clip].len))) % 1; h.yaw = this.yaw;
     const paving = this.floorY < 0.05 ? this.w.people.ground(this.pos.x, this.pos.z, 0.4) : this.floorY; h.pos.set(this.pos.x, h.pos.distanceToSquared(this.pos) > 4 ? paving : h.pos.y + (paving - h.pos.y) * (1 - Math.exp(-dt * 14)), this.pos.z);
@@ -143,8 +162,9 @@ export class Play {
   }
   /** slipping out: what the people on patrol make of it */
   private sneak(dt: number) {
+    if (this.ready) return; // still reading what it is about
     const n = this.patrol.update(dt, this.pos, this.floorY, this.speed); if (n === 'spotted') { this.noise.bump(6); this.toast('被发现了！快跑，躲到他们看不见的地方', 3); } else if (n === 'shaken') this.toast('甩掉了，继续溜', 2.5);
-    else if (n === 'caught') { const cost = Math.min(this.saved.credit, 15); this.saved.credit -= cost; this.save(); this.noise.fail(); this.title('被抓到了', `逃课未遂，学分 −${cost}。回到光圈可以再试一次`); this.cancel(); }
+    else if (n === 'caught') { const cost = Math.min(this.saved.credit, 15); this.saved.credit -= cost; this.save(); this.noise.fail(); this.failed('被抓到了', `逃课未遂，学分 −${cost}。可以马上重来`); }
   }
   /** riding too fast inside the school */
   private onCampus() {
@@ -173,9 +193,9 @@ export class Play {
     this.gone = this.arm < (this.gone ? 0.85 : 0.7); this.w.people.hero = first || (this.gone && !r) || r?.car ? null : this.hero;
   }
   private clear(p: THREE.Vector3) {
-    if (p.y < 0.25) return false; const o = this.w.levels.open(p.x, this.floorY, p.z); if (!o) return false; if (o === 'in') return p.y < this.floorY + 2.75 && p.y > this.floorY + 0.2;
+    if (p.y < 0.25) return false; const o = this.w.levels.open(p.x, this.floorY, p.z); if (!o) return false; if (o === 'in') return this.w.levels.view(p.x, this.floorY, p.z, p.y - this.floorY);
     if (this.floorY > 1.2 && p.y > this.floorY + 2.6 && this.w.roofs.at(p.x, p.z) > p.y) return false; // under a gallery
-    return !(this.w.grid.tall(p.x, p.z) && (p.y < 1.95 || this.w.roofs.at(p.x, p.z) > p.y));
+    return !(this.w.grid.tall(p.x, p.z) && (p.y < 2.5 || this.w.roofs.at(p.x, p.z) > p.y));
   }
   /** a point ahead of the figure: shadows are drawn finest there */
   ahead(d: number) { return new THREE.Vector3(this.pos.x - Math.sin(this.look) * d, 0, this.pos.z - Math.cos(this.look) * d); }
@@ -183,7 +203,7 @@ export class Play {
   /* ---- screen ---- */
   private put(sel: string, html: string) { if (this.text.get(sel) === html) return; this.text.set(sel, html); const e = this.$(sel); e.innerHTML = html; e.classList.toggle('empty', !html); }
   private toast(html: string, sec = 3) { this.put('#g-toast', html); this.toastT = sec; }
-  private title(a: string, b: string) { this.$('#g-big b').textContent = a; this.$('#g-big span').textContent = b; this.$('#g-big').classList.add('on'); this.bigT = 4.6; }
+  private title(a: string, b: string) { this.$('#g-big b').textContent = a; this.$('#g-big span').textContent = b; this.$('#g-big').classList.add('on'); this.ui.classList.add('titled'); this.bigT = Math.max(4.6, 2 + b.length * 0.13); }
   private fact(a: string, b: string) { this.$('#g-fact b').textContent = a; this.$('#g-fact span').textContent = b; const f = this.$('#g-fact'); f.classList.add('on'); clearTimeout(+(f.dataset.t ?? 0)); f.dataset.t = String(setTimeout(() => f.classList.remove('on'), 11000)); }
   private where(): string {
     const w = this.w.levels.where(this.pos.x, this.floorY + 0.1, this.pos.z); if (w) return `${w.plan.hull.name}　${FLOORS[w.cell.f]}楼${w.cell.name || w.cell.board ? '　' + (w.cell.name || w.cell.board) : ''}`;
@@ -194,11 +214,11 @@ export class Play {
     if (!this.job) for (const m of MISSIONS) if (this.open(m) && !(m.id in this.saved.done)) { const [x, z] = this.place(m.start); out.push({ x, z, kind: 'start' }); } for (const c of this.left) out.push({ x: c.x, z: c.z, kind: 'item' }); for (const w of this.patrol.list) out.push({ x: w.pos.x, z: w.pos.z, kind: 'watch', yaw: w.body.yaw }); if (this.pin) out.push({ x: this.pin[0], z: this.pin[1], kind: 'pin' }); if (this.goal) out.push({ x: this.goal.x, z: this.goal.z, kind: 'goal' }); return out;
   }
   private draw(dt: number) {
-    if (this.toastT > 0 && (this.toastT -= dt) <= 0) this.put('#g-toast', ''); if (this.bigT > 0 && (this.bigT -= dt) <= 0) this.$('#g-big').classList.remove('on');
-    if (this.frame % 2) this.map.small(this.$('#g-map canvas') as HTMLCanvasElement, this.pos.x, this.pos.z, this.look, this.yaw + Math.PI, this.ride?.car ? 1.0 : this.ride ? 1.35 : 1.8, this.way, this.blips()); if (this.frame % 6) return;
-    const r = this.ride, m = this.near(), v = r ? null : this.nearest(); this.put('#g-place', this.where()); this.put('#g-credit', String(this.saved.credit)); const h = this.w.hour(); this.put('#g-clock', `${String(Math.floor(h)).padStart(2, '0')}:${String(Math.floor(h % 1 * 60)).padStart(2, '0')}`);
+    if (this.toastT > 0 && (this.toastT -= dt) <= 0) this.put('#g-toast', ''); if (this.bigT > 0 && (this.bigT -= dt) <= 0) { this.$('#g-big').classList.remove('on'); this.ui.classList.remove('titled'); } if (this.again && (this.againT -= dt) <= 0) this.again = null;
+    if (this.frame % 2) this.map.small(this.$('#g-map canvas') as HTMLCanvasElement, this.pos.x, this.pos.z, this.look, this.yaw + Math.PI, this.ride?.car ? 1.0 : this.ride ? 1.35 : this.inner && this.indoors() ? 5 : 1.8, this.way, this.blips()); if (this.frame % 6) return;
+    this.say(); const r = this.ride, a = this.again, m = this.near(), v = r ? null : this.nearest(); this.put('#g-place', this.where()); this.put('#g-credit', String(this.saved.credit)); const h = this.w.hour(); this.put('#g-clock', `${String(Math.floor(h)).padStart(2, '0')}:${String(Math.floor(h % 1 * 60)).padStart(2, '0')}`);
     const heat = this.job?.sneak ? this.patrol.alert * 3 : this.heat; this.put('#g-stars', heat > 0.02 ? [0, 1, 2].map(i => `<i class="${heat > i ? 'on' : ''}"></i>`).join('') : ''); this.put('#g-time', this.job && (this.job.limit || (this.job.medals && this.running)) ? clock(this.job.limit ? this.job.limit - this.time : this.time) : ''); this.$('#g-time').classList.toggle('late', !!this.job?.limit && this.job.limit - this.time < 20);
-    this.put('#g-speed', r ? `<b>${Math.round(Math.abs(r.v) * 3.6)}</b> 公里/时` : ''); this.put('#g-ask', m && !r ? `<kbd>E</kbd> ${m.id in this.saved.done ? '再做一次' : '开始任务'}：${m.name}` : v ? `<kbd>F</kbd> ${v.kind < 3 ? '开车' : '骑电动车'}` : ''); this.$('#g-use').textContent = r ? '下车' : m ? '接任务' : v ? '上车' : ''; if (this.fingers) { this.$('#g-run').textContent = r ? '加速' : '冲刺'; this.$('#g-run').classList.toggle('on', this.rush); this.$('#g-stop').hidden = this.$('#g-horn').hidden = !r; }
+    this.put('#g-speed', r ? `<b>${Math.round(Math.abs(r.v) * 3.6)}</b> 公里/时` : ''); this.put('#g-ask', a ? `<kbd>R</kbd> 马上重来：${a.name}` : m && !r ? `<kbd>E</kbd> ${m.id in this.saved.done ? '再做一次' : '开始任务'}：${m.name}` : v ? `<kbd>F</kbd> ${v.kind < 3 ? '开车' : '骑电动车'}` : ''); this.$('#g-use').textContent = a ? '重来' : r ? '下车' : m ? '接任务' : v ? '上车' : ''; if (this.fingers) { this.$('#g-run').textContent = r ? '加速' : '冲刺'; this.$('#g-run').classList.toggle('on', this.rush); this.$('#g-stop').hidden = this.$('#g-horn').hidden = !r; }
   }
   private build() {
     const u = el(`<div id="game" hidden>
@@ -237,7 +257,7 @@ export class Play {
     addEventListener('keydown', e => {
       if (!this.on || ((e.target as HTMLElement).tagName === 'INPUT' && !/^(KeyP|Escape)$/.test(e.code))) return; if (e.code === 'KeyP' || (e.code === 'Escape' && !e.repeat && (this.paused || this.mapOpen))) { if (this.mapOpen) this.showMap(false); else this.menu(!this.paused); return; } if (e.code === 'KeyM' && !this.paused && !e.repeat) { this.showMap(!this.mapOpen); return; } if (!live()) return;
       this.keys.add(e.code); if (/^Arrow|Space/.test(e.code)) e.preventDefault(); if (e.repeat) return;
-      if (e.code === 'KeyF') this.use(); if (e.code === 'KeyE') { const m = this.near(); if (m && !this.ride) this.begin(m); } if (e.code === 'KeyV') this.away = (this.away + 1) % 3; if (e.code === 'KeyH' && this.ride) this.noise.horn(this.ride.car);
+      if (e.code === 'KeyF') this.use(); if (e.code === 'KeyR') this.retry(); if (e.code === 'KeyE') { const m = this.near(); if (m && !this.ride) this.begin(m); } if (e.code === 'KeyV') this.away = (this.away + 1) % 3; if (e.code === 'KeyH' && this.ride) this.noise.horn(this.ride.car);
     });
     addEventListener('keyup', e => this.keys.delete(e.code)); addEventListener('blur', () => { if (this.on) this.calm(); }); addEventListener('resize', () => { if (this.on) { this.calm(); if (this.mapOpen) this.showMap(true); } });
     document.addEventListener('visibilitychange', () => { if (document.hidden && live()) this.menu(true); }); // a call comes in, another tab: the clock of a job must not run on
@@ -248,15 +268,15 @@ export class Play {
     d.addEventListener('pointerdown', e => { if (!live()) return; if (e.pointerType !== 'touch') { this.drag = true; return; } this.touching(); this.touch.set(e.pointerId, { x: e.clientX, y: e.clientY, dx: 0, dy: 0, walk: e.clientX < innerWidth * 0.45 && ![...this.touch.values()].some(q => q.walk) }); this.knob(); });
     addEventListener('pointermove', e => { const q = this.touch.get(e.pointerId); if (!q || !live()) return; if (q.walk) { q.dx = e.clientX - q.x; q.dy = e.clientY - q.y; const l = Math.hypot(q.dx, q.dy), m = RING * 2.2; if (l > m) { const k = 1 - m / l; q.x += q.dx * k; q.y += q.dy * k; q.dx -= q.dx * k; q.dy -= q.dy * k; } /* the ring comes along, so turning back works at once */ this.knob(); } else { turn(e.clientX - q.x, e.clientY - q.y, 0.0042 * this.feel); q.x = e.clientX; q.y = e.clientY; } });
     const up = (e: PointerEvent) => { this.drag = false; this.touch.delete(e.pointerId); this.knob(); }; addEventListener('pointerup', up); addEventListener('pointercancel', up);
-    this.$('#g-use').onclick = () => { const m = this.near(); if (m && !this.ride) this.begin(m); else this.use(); }; this.$('#g-more').onclick = () => this.menu(true); this.$('#g-map').onclick = () => { if (this.fingers && live()) this.showMap(true); }; this.$('#g-shut').onclick = () => this.showMap(false);
+    this.$('#g-use').onclick = () => { const m = this.near(); if (this.again) this.retry(); else if (m && !this.ride) this.begin(m); else this.use(); }; this.$('#g-more').onclick = () => this.menu(true); this.$('#g-map').onclick = () => { if (this.fingers && live()) this.showMap(true); }; this.$('#g-shut').onclick = () => this.showMap(false);
     this.$('#g-run').onclick = () => { this.rush = !this.rush; }; this.$('#g-eye').onclick = () => { this.away = (this.away + 1) % 3; }; this.$('#g-horn').onclick = () => { if (this.ride) this.noise.horn(this.ride.car); };
     const stop = this.$('#g-stop'), hold = (on: boolean) => () => { this.brake = on; }; stop.addEventListener('pointerdown', hold(true)); for (const n of ['pointerup', 'pointercancel', 'pointerleave']) stop.addEventListener(n, hold(false)); this.ui.addEventListener('contextmenu', e => e.preventDefault());
     const feel = this.$('#g-feel') as HTMLInputElement; feel.oninput = () => { this.feel = +feel.value; try { localStorage.setItem('taihe.mouse', feel.value); } catch { /* not kept */ } this.looks(); };
-    this.$('#g-chart canvas').onclick = e => { const b = (e.target as HTMLElement).getBoundingClientRect(); if (this.job) { this.toast('做任务时，黄线只指向任务地点', 3); this.showMap(false); return; } this.pin = this.map.spot(e.clientX - b.left, e.clientY - b.top); this.route(); this.showMap(true); };
+    this.$('#g-chart canvas').onclick = e => { const b = (e.target as HTMLElement).getBoundingClientRect(); if (this.job) { this.toast('做任务时，黄线只指向任务地点', 3); this.showMap(false); return; } this.next = null; this.pin = this.map.spot(e.clientX - b.left, e.clientY - b.top); this.route(); this.showMap(true); };
     this.$('#g-menu').addEventListener('click', e => {
       const b = (e.target as HTMLElement).closest('button'); if (!b) return; const { a, t, s, w, q } = b.dataset; if (q) { this.w.look(q as PlayLook); this.looks(); } if (t) this.w.setTime(+t); if (s) this.w.season(s as 'summer');
       if (w && +w !== this.saved.who) { this.saved.who = +w; this.save(); this.hero = this.w.people.make(+w, { pose: 'idle', clip: 'idle', size: SIZE, glasses: false, tint: 0.5 }, 77); this.hero.pos.copy(this.pos); this.hero.yaw = this.yaw; if (this.ride) this.hero.clip = 'ride'; }
-      if (a === 'mute') { this.noise.on = !this.noise.on; b.textContent = this.noise.on ? '开' : '关'; } if (a === 'full') { if (document.fullscreenElement) void document.exitFullscreen(); else void document.documentElement.requestFullscreen().then(() => (screen.orientation as any)?.lock?.('landscape')).catch(() => {}); } if (a === 'go') this.menu(false); if (a === 'map') { this.menu(false); this.showMap(true); } if (a === 'drop') { this.cancel(); this.menu(false); } if (a === 'gate') { if (this.ride) this.leaveRide(this.ride); this.cancel(); this.menu(false); this.start(); } if (a === 'quit') this.w.leave();
+      if (a === 'mute') { this.noise.on = !this.noise.on; b.textContent = this.noise.on ? '开' : '关'; } if (a === 'full') { if (document.fullscreenElement) void document.exitFullscreen(); else void document.documentElement.requestFullscreen().then(() => (screen.orientation as any)?.lock?.('landscape')).catch(() => {}); } if (a === 'go') this.menu(false); if (a === 'map') { this.menu(false); this.showMap(true); } if (a === 'drop') { this.cancel(); this.lead(); this.menu(false); } if (a === 'gate') { if (this.ride) this.leaveRide(this.ride); this.cancel(); this.menu(false); this.start(); } if (a === 'quit') this.w.leave();
     });
   }
 }
