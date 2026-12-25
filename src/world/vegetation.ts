@@ -17,7 +17,7 @@ export const PALETTES: Record<Species, Record<Season, string[] | null>> = {
   osmanthus: { summer: ['#24461e', '#2f5426', '#1d3a18', '#3a6230'], autumn: ['#24461e', '#2f5426', '#e8c66a', '#3a6230'], winter: ['#22401c', '#2c4f24', '#1b3616'] },
   plane: { summer: ['#4a7a2c', '#5d8c36', '#3c6a24', '#6c9a40'], autumn: ['#b08a3a', '#c49a44', '#8a6a2a', '#d4aa54', '#9a5a24'], winter: null },
   wintersweet: { summer: ['#4a7030', '#5a8038', '#3a6026'], autumn: ['#8a8a3a', '#a08a3a', '#6a7030'], winter: ['#f2c84a', '#e8b832', '#f6d870', '#d8a82a'] },
-  willow: { summer: ['#4f6d30'], autumn: ['#8e9040'], winter: ['#7c7c54'] },
+  willow: { summer: ['#48642f'], autumn: ['#8e9040'], winter: ['#7c7c54'] },
   palm: { summer: ['#3e6a26'], autumn: ['#3e6a26'], winter: ['#3e6a26'] },
   pine: { summer: ['#2c4a2a', '#36583a', '#24402a', '#406a44'], autumn: ['#2c4a2a', '#36583a', '#24402a', '#406a44'], winter: ['#2a4428', '#34523a', '#22382a'] },
 };

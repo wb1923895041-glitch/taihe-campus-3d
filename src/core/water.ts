@@ -23,8 +23,8 @@ export const WATER_GLSL = /* glsl */ `
   vec3 mirrored(vec3 w, vec2 s, vec3 rr, float dist){
     float reach = min(1.5 + dist * 0.42, 11.0); vec4 q = mirrorM * vec4(w.x - s.x * reach * 2.0, w.y, w.z - s.y * reach * 2.0, 1.0); vec2 u = clamp(q.xy / q.w, 0.002, 0.998);
     // ripples too small to be seen one by one draw every reflection out up and down, the more the further away and the flatter one looks
-    float flat1 = clamp(1.0 - rr.y * 1.6, 0.0, 1.0), draw = (0.006 + 0.034 * smoothstep(2.0, 40.0, dist)) * mix(0.35, 1.0, flat1), j = ign(gl_FragCoord.xy + 31.0); vec4 m = vec4(0.0); float wsum = 0.0;
-    for (int i = 0; i < 8; i++) { float t = (float(i) + j) / 8.0 * 2.0 - 1.0, k = exp(-2.2 * t * t); m += texture2D(tMirror, clamp(u + vec2(0.0016 * sin(float(i) * 2.4 + j * 6.28), t * draw), 0.002, 0.998)) * k; wsum += k; } m /= wsum;
+    float flat1 = clamp(1.0 - rr.y * 1.6, 0.0, 1.0), draw = (0.022 + 0.036 * smoothstep(2.0, 40.0, dist)) * mix(0.35, 1.0, flat1), j = ign(gl_FragCoord.xy + 31.0); vec4 m = vec4(0.0); float wsum = 0.0;
+    for (int i = 0; i < 10; i++) { float t = (float(i) + j) / 10.0 * 2.0 - 1.0, k = exp(-2.2 * t * t); m += texture2D(tMirror, clamp(u + vec2(0.0016 * sin(float(i) * 2.4 + j * 6.28), t * draw), 0.002, 0.998)) * k; wsum += k; } m /= wsum;
     vec3 sky = min(skyAt(rr), vec3(1.15)); return mix(sky, m.rgb * mirrorGain, smoothstep(0.03, 0.22, m.a)); }
   vec3 pond3(vec3 w, vec3 ray, float dist, float sh, vec3 pic, float picK, vec3 amb){
     float off = texture2D(tFine, vUv).g * 10.0;

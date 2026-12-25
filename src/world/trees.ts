@@ -67,7 +67,7 @@ const geo = (p: Part) => {
 };
 
 /** Cards (each `n` vertices, first vertex set at its stem) thinned out for one distance; normals follow the crown, the inside of the crown is darker. */
-function leaves(cards: { v: Float32Array; uv: Float32Array; idx: number[]; stem: THREE.Vector3; shade: [number, number] }[], c: THREE.Vector3, r: THREE.Vector3, [step, grow]: [number, number], inner = 0.5) {
+function leaves(cards: { v: Float32Array; uv: Float32Array; idx: number[]; stem: THREE.Vector3; shade: [number, number] }[], c: THREE.Vector3, r: THREE.Vector3, [step, grow]: [number, number], inner = 0.36) {
   const p = empty(), n = new THREE.Vector3();
   for (let i = 0; i < cards.length; i += step) {
     const k = cards[i], base = p.pos.length / 3, m = k.v.length / 3;
@@ -169,7 +169,7 @@ function willow(v: number): Grown {
     g.rotateY(away + turn); g.translate(x, y0, z); cards.push({ v: pos.array as Float32Array, uv: uv.array as Float32Array, idx: Array.from(g.index!.array), stem: V(x, y0, z), shade });
   };
   for (const { p, r } of falls) {
-    const tone = rr(0.66, 1.18), low = r > 0.6 ? rr(0.9, 3.4) : rr(2.6, 4.6), n = r > 0.5 ? 17 : 12;
+    const tone = rr(0.52, 1.18), low = r > 0.6 ? rr(0.9, 3.4) : rr(2.6, 4.6), n = r > 0.5 ? 17 : 12;
     for (let i = 0; i < n; i++) { const a = rand() * Math.PI * 2, d = 0.72 * Math.sqrt(rand()), y0 = p.y + rr(-0.55, 0.3) - d * 0.35, L = Math.min(7.6, (y0 - low) * rr(0.62, 1)); if (L > 1) hang(p.x + Math.cos(a) * d, y0, p.z + Math.sin(a) * d, L, rr(-1.0, 1.0), [rr(0.78, 1.15) * tone, rr(-0.35, 0.35)]); }
     // tips reach on below the top of the fall, so that the dome is closed and no bare tops show
     for (let i = 0; i < 3; i++) hang(p.x + rr(-0.7, 0.7), p.y + rr(0.05, 0.4), p.z + rr(-0.7, 0.7), rr(1.4, 2.6), rr(-1.6, 1.6), [rr(0.95, 1.2) * tone, rr(-0.3, 0.3)]);
@@ -178,7 +178,7 @@ function willow(v: number): Grown {
   const c = V(lx, H * 0.55, lz), r = V(R, H * 0.46, R), w = joined(wood);
   // twigs only get wider, never longer
   const wide = (k: number) => cards.map(q => { if (k === 1) return q; const a = q.v.slice(); for (let j = 0; j < a.length / 3; j += 2) { const mx = (a[j * 3] + a[j * 3 + 3]) / 2, mz = (a[j * 3 + 2] + a[j * 3 + 5]) / 2; for (const o of [0, 3]) { a[j * 3 + o] = mx + (a[j * 3 + o] - mx) * k; a[j * 3 + 2 + o] = mz + (a[j * 3 + 2 + o] - mz) * k; } } return { ...q, v: a }; });
-  return { wood: [w, w, w], leaf: [leaves(cards, c, r, [1, 1], 0.26), leaves(wide(1.6), c, r, [2, 1], 0.26), leaves(wide(2.3), c, r, [4, 1], 0.26)] };
+  return { wood: [w, w, w], leaf: [leaves(cards, c, r, [1, 1], 0.16), leaves(wide(1.6), c, r, [2, 1], 0.16), leaves(wide(2.3), c, r, [4, 1], 0.16)] };
 }
 function joined(list: THREE.BufferGeometry[]) {
   const p = empty(); for (const g of list) { const b = p.pos.length / 3; p.pos.push(...g.attributes.position.array); p.nor.push(...g.attributes.normal.array); p.uv.push(...g.attributes.uv.array); for (const i of g.index!.array) p.idx.push(b + i); } return geo(p);
