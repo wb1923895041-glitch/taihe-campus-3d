@@ -146,14 +146,14 @@ export class Environment {
     const p = this.painted, n = this.night, y = this.sunDir.y, low = THREE.MathUtils.clamp(1 - (y - 0.03) / 0.42, 0, 1), up = THREE.MathUtils.smoothstep(y, -0.05, 0.12);
     p.dir.copy(this.sun.position).sub(this.sun.target.position).normalize();
     const C = (r: number, g: number, b: number) => new THREE.Color(r, g, b);
-    p.sun.copy(C(1.84, 1.67, 1.40)).lerp(C(2.1, 1.0, 0.42), low * low).multiplyScalar(up);
+    p.sun.copy(C(1.84, 1.67, 1.40)).lerp(C(2.1, 1.0, 0.42), Math.pow(low, 1.3)).multiplyScalar(up);
     p.sky.copy(C(0.80, 0.84, 0.90)).lerp(C(0.50, 0.49, 0.57), low); // the air over the plain is hazy: shade is a neutral grey about a third as bright as the sun, not a dark blue (measured on the photographs)
     p.horizon.copy(C(0.78, 0.83, 0.87)).lerp(C(0.92, 0.66, 0.47), low); p.zenith.copy(C(0.20, 0.34, 0.58)).lerp(C(0.13, 0.20, 0.40), low);
     if (this.season === 'autumn') { p.sun.multiply(C(1.08, 0.98, 0.84)); p.horizon.lerp(C(0.80, 0.80, 0.78), 0.3); p.zenith.multiply(C(0.85, 0.95, 1.08)); } // clear, golden
     if (this.season === 'winter') { p.sun.multiplyScalar(0.42).lerp(C(0.62, 0.62, 0.62).multiplyScalar(up), 0.35); p.sky.copy(C(0.60, 0.645, 0.72)).lerp(C(0.46, 0.45, 0.54), low); p.horizon.lerp(C(0.70, 0.74, 0.79), 0.75 * up); p.zenith.lerp(C(0.42, 0.49, 0.58), 0.7 * up); } // snow clouds, thin sun
     if (n > 0) {
       const k = THREE.MathUtils.smoothstep(n, 0.05, 0.9);
-      p.sun.lerp(C(0.074, 0.092, 0.132), n > 0.5 ? 1 : k); p.sky.lerp(C(0.062, 0.076, 0.112), k); p.horizon.lerp(C(0.066, 0.063, 0.076), k); p.zenith.lerp(C(0.007, 0.012, 0.032), k); // thin moon; the town's lamps tint the air near the ground
+      p.sun.lerp(C(0.074, 0.092, 0.132), n > 0.5 ? 1 : k); p.sky.lerp(C(0.054, 0.073, 0.118), k); p.horizon.lerp(C(0.060, 0.063, 0.080), k); p.zenith.lerp(C(0.007, 0.012, 0.032), k); // thin moon; the town's lamps tint the air near the ground
     }
     p.lamps = Math.pow(n, 1.5) * 1.0;
   }
