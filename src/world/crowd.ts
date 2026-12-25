@@ -61,5 +61,5 @@ export function populate(P: People, world: THREE.Object3D) {
   walk(road, 0.25, [BOY, BOY]); walk(road, 0.6, [GIRL, GIRL], -1); walk(road, 0.85, [MR]); walk(south, 0.4, [BOY, GIRL]); walk(gate, 0.3, [GIRL, BOY]); walk(gate, 0.75, [MR], -1);
   stand(213.5, 311.2, [GIRL, GIRL, BOY]); stand(200.5, 313.6, [BOY, BOY]); stand(262, 341.5, [GIRL, BOY, GIRL, BOY], 0.8); stand(232, 334, [MR, MS]); stand(300, 341, [BOY, BOY, BOY]); stand(246, 330.5, [MS, GIRL, GIRL]); stand(144.8, 295.3, [GIRL, GIRL]); stand(196, 268, [MR, BOY]); stand(70, 330, [BOY, BOY]); stand(284, 332, [GIRL, GIRL]);
   stand(276, 343, [BOY, BOY, GIRL, BOY, GIRL], 0.95); stand(216.5, 297, [GIRL], 0, 2.6); stand(238, 341.5, [BOY], 0, 1.2);
-  (window as any).__crowd = { busy, ways, free };
+  (window as any).__crowd = { busy, ways, free }; return { ways, free };
 }

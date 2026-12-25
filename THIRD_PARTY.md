@@ -40,6 +40,12 @@ SOFTWARE.
 
 已修改：头发改为自然发色，去掉猫耳等饰物，减面，配上上面 Rocketbox 的服装和动作。
 
+## 奶蛙
+
+`public/naiwa.js` 中的模型与动作取自 lanlanyangyang 的“奶蛙 · 第九版”（ https://github.com/lanlanyangyang222/NaiwaFrog_3D_OpenSource ），采用 [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/)，**不得用于商业用途**。改动：另做两档远看用的简化网格，数值压缩存放，颜色调暗一点，去掉腮红层、跑步和踉跄动作（`scripts/naiwa/build.mjs`）。
+
+奶蛙是网友从“奶龙”衍生的二创形象，原形象的权利归第七印象文化传媒（深圳）有限公司。这里只作非商业的同人展示，与奶龙官方、太和中学都没有关系。权利方如有异议，请在本仓库提 Issue，会立即撤下：把 `src/world/naiwa.ts` 里的 `SHOW` 改成 `false`，删除 `public/naiwa.js`。
+
 ## Poly Haven
 
 沥青等扫描贴图来自 https://polyhaven.com ，CC0。

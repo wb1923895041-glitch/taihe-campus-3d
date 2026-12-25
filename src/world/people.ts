@@ -153,7 +153,7 @@ export class People {
     if (!this.ready) return; dt = Math.min(dt, 0.1); for (const b of this.bodies) for (const l of b.lods) l.count = 0; let blobs = 0; this.seen.setFromProjectionMatrix(this.pm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
     this.one.length = 0; if (this.hero) this.one.push(this.hero);
     for (const l of [this.list, this.guests, this.one]) for (const s of l) {
-      if (s.unseen) continue; const b = this.bodies[s.body]; let c = b.clips[s.clip];
+      if (s.unseen) { if (s.leap) this.leaping(s, dt); continue; } const b = this.bodies[s.body]; let c = b.clips[s.clip];
       if (s.route && this.waits(s)) c = b.clips.idle; else if (s.route) {
         const L = s.route, v = c.speed * s.size * s.rate; s.at += v * dt * s.dirn; if (L.closed) s.at = (s.at + L.total) % L.total; else if (s.at > L.total - 0.3) s.dirn = -1; else if (s.at < 0.3) s.dirn = 1;
         const p = along(L, s.at), q = along(L, s.at + s.dirn * 0.7), dx = q.x - p.x, dz = q.z - p.z, want = Math.atan2(dx, dz); let turn = want - s.yaw; turn = Math.atan2(Math.sin(turn), Math.cos(turn)); if (dx * dx + dz * dz > 0.01) s.yaw += turn * Math.min(1, dt * 4);
