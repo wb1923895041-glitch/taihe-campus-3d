@@ -11,9 +11,9 @@ SRC, OLD, OUT = sys.argv[1:4]
 # name, sex, head (VRM), hair (VRM), clothes (old body), hair colour, size of the head
 PEOPLE = [
   ['boy_a', 'm', 'Sakurada_Fumiriya', None, 'boy_a', (74, 68, 70), 1.0], ['boy_b', 'm', 'HairSample_Male', None, 'boy_a', (46, 41, 56), 1.0],
-  ['girl_a', 'f', 'Sendagaya_Shino', None, 'girl_a', (50, 46, 52), 1.0], ['girl_b', 'f', 'Sendagaya_Shibu', None, 'girl_a', (64, 52, 48), 1.0], ['girl_c', 'f', 'Vivi', None, 'girl_a', (88, 68, 59), 1.10],
+  ['girl_a', 'f', 'Sendagaya_Shino', None, 'girl_a', (50, 46, 52), 1.0], ['girl_b', 'f', 'Sendagaya_Shibu', None, 'girl_a', (58, 50, 48), 1.0], ['girl_c', 'f', 'Vivi', None, 'girl_a', (76, 64, 59), 1.10],
   ['teacher_m', 'm', 'Sakurada_Fumiriya', 'Vita', 'teacher_m', (40, 37, 40), 1.0], ['teacher_f', 'f', 'HairSample_Female', None, 'teacher_f', (62, 48, 44), 1.0],
-  ['girl_d', 'f', 'Victoria_Rubin', None, 'girl_a', (78, 62, 56), 1.10]]
+  ['girl_d', 'f', 'Victoria_Rubin', None, 'girl_a', (68, 58, 55), 1.10]]
 # how the figure differs from the Rocketbox one: torso (wide, high, deep), legs (long, round), arms (long, round)
 SHAPE = {'boy_a': ((.84, .88, .88), (1.02, .86), (.93, .86)), 'girl_a': ((.80, .90, .88), (.985, .84), (.94, .82)), 'teacher_m': ((.88, .92, .92), (1.02, .92), (.95, .92)), 'teacher_f': ((.86, .92, .92), (1.0, .90), (.95, .88))}
 SKIN, HAIR, GLASS, EYE, DECAL = 2, 3, 4, 5, 6
@@ -169,7 +169,7 @@ def figure(name, sex, facen, hairn, clothn, tint, hs):
         p = par[i]; rest[i, :3] = new[i] if p < 0 else R[p].T @ (new[i] - new[p]); m = np.eye(4); m[:3, :3] = R[i]; m[:3, 3] = new[i]; inv[i] = np.linalg.inv(m).T.reshape(-1)
     im, skin = picture(face, hair, tint); o = io.BytesIO(); im.save(o, 'WEBP', quality=90, alpha_quality=90, method=6); im.save(f'{OUT}/{name}.png')
     print(name, 'verts', len(cat['p']), 'tris', len(f), {int(k): int((cat['k'][f[:, 0]] == k).sum()) for k in np.unique(cat['k'])}, 'height', round(cat['p'][:, 1].max() - lo, 1), 'floor', round(lo, 1), 'skin', skin.round(2), 'webp', len(o.getvalue()) // 1000)
-    return dict(name=name, sex=sex, cloth='boy_a' if 'girl' in clothn else clothn, H=float(cat['p'][:, 1].max() - lo), hip=float(rest[0, 1]), skin=[float(x) for x in skin], head=[float(x) for x in base], rest=b64(rest.astype('<f4')), inv=b64(inv), img=base64.b64encode(o.getvalue()).decode(), raw={k: b64(cat[k].astype('<f4')) for k in cat}, f=b64(f.astype('<u4')))
+    return dict(name=name, sex=sex, cloth='boy_a' if 'girl' in clothn else clothn, H=float(cat['p'][:, 1].max() - lo), hip=float(rest[0, 1]), skin=[float(x) for x in skin], head=[float(x) for x in base], rest=b64(rest.astype('<f4')), inv=b64(inv), img=base64.b64encode(o.getvalue()).decode(), raw={**{k: b64(cat[k].astype('<f4')) for k in cat}, 't': b64(np.concatenate([np.full(len(p['p']), p.get('front') == 'HairBack') for p in parts]).astype('<f4'))}, f=b64(f.astype('<u4')))
 
 bodies = [figure(*p) for p in PEOPLE]
 json.dump(dict(bones=names, parents=par, clips=D['clips'], cloth=CLOTH, bodies=bodies), open(f'{OUT}/figures.json', 'w'))

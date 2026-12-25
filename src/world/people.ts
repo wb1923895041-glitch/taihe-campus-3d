@@ -12,7 +12,7 @@ type Clip = { at: number; n: number; len: number; speed: number };
 type Body = { raw: { name: string; H: number; sex: 'm' | 'f' }; clips: Record<string, Clip>; lods: Lod[] };
 /** three grades of detail, made beforehand by scripts/people/lods.mjs: every lash close by, about 4000 triangles across a room, 1700 further off */
 type Lod = { data: THREE.InstancedBufferAttribute[]; meshes: THREE.Mesh[]; count: number };
-const GRADES = [5.5, 17], DATA = ['place', 'anim', 'look', 'glow', 'way', 'act', 'gaze'];
+const GRADES = [4.2, 13], DATA = ['place', 'anim', 'look', 'glow', 'way', 'act', 'gaze'];
 /** numbers of the bodies: two boys, four girls, a teacher and his colleague */
 export const BOYS = [0, 1], GIRLS = [2, 3, 4, 7], pupil = (body: number) => body < 5 || body === 7;
 export type Pose = 'walk' | 'idle' | 'talk' | 'listen' | 'sit' | 'chair' | 'teach' | 'lean';
@@ -75,7 +75,7 @@ export class People {
             vec3 alb = pow(clamp(c, 0.0, 1.0), vec3(2.2)); if (flesh) alb *= mix(vec3(0.58, 0.55, 0.53), vec3(0.70, 0.69, 0.69), vT); else if (strand) alb *= mix(vec3(0.62, 0.62, 0.66), vec3(1.25, 1.12, 1.02), fract(vT * 7.3)); else if (ball || line) alb *= 0.86; else alb *= mix(0.92, 1.06, fract(vT * 3.7));
             float raw = dot(n, dir), wrap = flesh ? 0.30 : strand ? 0.32 : 0.10, nl = max((raw + wrap) / (1.0 + wrap), 0.0), gk = 0.0, sh = 0.0; if (flesh) nl = mix(nl, smoothstep(0.05, 0.55, nl) * 0.86, 0.6); if (ball || line) nl = 0.62 * smoothstep(-0.5, 0.3, dot(normalize(vN), dir)) + 0.1; // skin and eyes in broad, calm light
             vec3 gs, gb, amb, sun = sunC; if (nl > 0.0) sh = sunny3(vW, normalize(vN));
-            if (vGlow.w > 0.5) { if (flesh) alb *= 1.12; amb = glowOn(vGlow.rgb, vWay, ball || line ? normalize(n + vec3(0.0, 0.3, 0.0)) : n); } else { amb = skyC * mix(0.58, 1.0, n.y * 0.5 + 0.5) + sunC * 0.09 * (0.5 - 0.5 * n.y); gk = bounce(vW + vec3(0.0, 0.3, 0.0), n, 0.0, gs, gb); if (gk > 0.0) amb = mix(amb, skyC * skyShare(gs) + sunC * gb * BACK, gk); if (lamps > 0.0) amb += lamps * (lampLight(vW, n, 0.15) + vec3(0.9, 0.76, 0.58) * 0.045); amb *= mix(0.62, 1.0, smoothstep(-0.05, 0.8, vL.y)); }
+            if (vGlow.w > 0.5) { if (flesh) alb *= 1.5; else if (ball || line) alb *= 1.2; amb = glowOn(vGlow.rgb, vWay, ball || line ? normalize(n + vec3(0.0, 0.3, 0.0)) : n); } else { amb = skyC * mix(0.58, 1.0, n.y * 0.5 + 0.5) + sunC * 0.09 * (0.5 - 0.5 * n.y); gk = bounce(vW + vec3(0.0, 0.3, 0.0), n, 0.0, gs, gb); if (gk > 0.0) amb = mix(amb, skyC * skyShare(gs) + sunC * gb * BACK, gk); if (lamps > 0.0) amb += lamps * (lampLight(vW, n, 0.15) + vec3(0.9, 0.76, 0.58) * 0.045); amb *= mix(0.62, 1.0, smoothstep(-0.05, 0.8, vL.y)); }
             float under = face || strand ? mix(0.66, 1.0, smoothstep(-0.75, 0.15, n.y)) : 1.0; if (strand) under *= mix(0.78, 1.0, smoothstep(0.0, 0.7, -dot(n, ray))); amb *= under; // chin and locks shade themselves
             vec3 lit = alb * (amb + sun * nl * sh); if (flesh) lit += alb * vec3(0.34, 0.09, 0.05) * sun * sh * smoothstep(0.35, 0.0, abs(raw - 0.05)) * 0.5;
             vec3 h = normalize(dir - ray); float gloss = flesh ? 26.0 : 7.0, amt = flesh ? 0.04 : 0.006, fr = pow(1.0 - max(dot(-ray, n), 0.0), 4.0);
