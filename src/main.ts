@@ -38,6 +38,7 @@ import { makePlan, type Plan } from './world/plan';
 import { annexes } from './world/annex';
 import { Kit } from './world/kit';
 import { near } from './world/closeup';
+import { still } from './core/ranges';
 import { fill } from './world/pupils';
 import { cores, HULLS } from './world/hulls';
 import { PHONE, lighten, slim } from './core/lite';
@@ -45,9 +46,12 @@ import type { Cell } from './world/plan';
 import { furnish } from './world/furn';
 import { KIT } from './world/shell';
 import { Play } from './game/play';
+import type { Air } from './game/weather';
+import { waterUniforms } from './core/water';
 import { loadEngine } from './game/physics';
 import { MISSIONS } from './game/missions';
 import './game/game.css';
+import './game/tools.css';
 
 const $ = <T extends HTMLElement>(s: string) => document.querySelector(s) as T;
 const app = $('#app');
@@ -69,7 +73,9 @@ env.onChange.push(() => {
 // the painted campus is lit by the same sun; the town-wide shadow map follows a moment after the slider rests
 R.photo.sun = env.sun;
 let wideDue = 0;
-env.onChange.push(() => { const l = R.photo.light, p = env.painted; l.dir.copy(p.dir); leafSun.value.copy(p.dir); l.sun.copy(p.sun); l.sky.copy(p.sky); l.horizon.copy(p.horizon); l.zenith.copy(p.zenith); l.lamps = p.lamps; l.dim = p.dim; l.lift = R.renderer.toneMappingExposure; R.flakes.bright = THREE.MathUtils.lerp(1, 0.4, env.night); R.photo.bounce.setHour(env.hour); wideDue = performance.now() + 150; });
+const fogLook = () => (waterUniforms.fogC.value as THREE.Color).copy(R.photo.light.horizon).lerp(R.photo.light.sky, 0.45);
+const paintLight = () => { const l = R.photo.light, p = env.painted; l.dir.copy(p.dir); leafSun.value.copy(p.dir); l.sun.copy(p.sun); l.sky.copy(p.sky); l.horizon.copy(p.horizon); l.zenith.copy(p.zenith); l.lamps = p.lamps; fogLook(); l.dim = p.dim; };
+env.onChange.push(() => { paintLight(); R.photo.light.lift = R.renderer.toneMappingExposure; R.flakes.bright = THREE.MathUtils.lerp(1, 0.4, env.night); R.photo.bounce.setHour(env.hour); wideDue = performance.now() + 150; });
 const bakeWide = () => { wideDue = 0; R.photo.bakeShadows(R.renderer, scene, enter ? [env.sky, enter.group] : [env.sky]); R.settle.still = 0; };
 
 // architectural floodlights that come on after sunset (survey x, y, height, reach, strength, colour)
@@ -113,8 +119,8 @@ walker.onLockChange = l => $('#walk-hud').classList.toggle('locked', l);
 
 /** the ground outside (made from what stands there) and the storeys inside every building */
 function ground() {
-  if (!campusGrid) { campusGrid = new Grid(-470, -470, 470, 470, 0.25); // from 0.38 up: kerbs and the 0.35 m platforms of gate and corridor are stepped onto; leaves are walked through, trunks not
-    campusGrid.add(world, 0.38, 1.9, m => m.name === 'lake', m => m.name === 'grass' || m.name === 'closeup' || m.name === 'core' || /^leaf_/.test((m.material as THREE.Material).name ?? '')); for (const p of pieces) campusGrid.piece(p); campusGrid.fill(LAKE); }
+  if (!campusGrid) { campusGrid = new Grid(-470, -470, 470, 470, 0.25); // from 0.38 up: kerbs and the 0.35 m platforms of gate and corridor are stepped onto; leaves and corner flags are gone through, trunks not
+    campusGrid.add(world, 0.38, 1.9, m => m.name === 'lake', m => m.name === 'grass' || m.name === 'closeup' || m.name === 'core' || /^(leaf|bendy)_/.test((m.material as THREE.Material).name ?? '')); for (const p of pieces) campusGrid.piece(p); campusGrid.fill(LAKE); }
   return campusGrid;
 }
 function walkLevels() {
@@ -164,13 +170,21 @@ function warmRooms() {
 }
 /** The physics engine, or null when it does not come in time: a line that drops must not keep anybody from playing, driving works in the simple way without it. */
 const engineWithin = (ms: number) => Promise.race([loadEngine().catch(e => { console.warn('physics not available', e); return null; }), new Promise<null>(r => setTimeout(r, ms, null))]);
+/** the clouds of the game's weather, a stroke of lightning, how thick the snow falls */
+let roomsDue = 0;
+function skyDoes({ gloom, flash, tint, snow }: Air) {
+  if (gloom !== undefined) { env.clouds(gloom); paintLight(); clearTimeout(roomsDue); roomsDue = window.setTimeout(() => kit?.light(), 400); /* the rooms follow once the sky has settled */ }
+  if (flash !== undefined) { const l = R.photo.light, p = env.painted; for (const [c, was, k] of [[l.sky, p.sky, 1], [l.horizon, p.horizon, 0.7], [l.zenith, p.zenith, 0.7]] as const) c.setRGB(was.r + flash * k * (tint?.r ?? 0.85), was.g + flash * k * (tint?.g ?? 0.9), was.b + flash * k * (tint?.b ?? 1)); fogLook(); }
+  if (snow !== undefined) { R.flakes.much = snow; R.flakes.enabled = season === 'winter' && snow > 0; }
+  R.settle.still = 0;
+}
 async function startPlay() {
   if (busy || play?.on || !people.ready || !roofs) return;
   busy = true; setTour(false); flight = null; dodge.set(0, 0, 0); await fade(true, '正在进入校园…'); await nextFrame();
   const engine = play ? null : await engineWithin(2000);
   walkLevels(); if (mode === 'walk') walker.stop(); setMode('walk');
-  play ??= new Play({ camera, dom: R.renderer.domElement, live: R.live, people, traffic: traffic!, levels: levels!, grid: ground(), roofs, enter: { find: findCell, coming: () => enter ? null : arrived(...ROOM_FILES) }, hour: () => env.hour, setTime: h => { timeAnim = null; setTime(h); }, getSeason: () => season, season: s => { applySeason(s); env.setTime(env.hour); }, rain: on => { if (on !== undefined) { env.rain = on; env.setTime(env.hour); R.settle.still = 0; } return env.rain; }, capture: () => { R.render(0.016); return R.renderer.domElement; }, sound: on => { if (on !== undefined) $('#sound').classList.toggle('on', sound.set(on)); return sound.on; }, leave: stopPlay, engine, scene: world, changed: () => { env.redrawShadows(); R.settle.still = 0; }, look: p => { if (p) R.setPlay(p); return R.play; } });
-  if (PHONE) setTimeout(() => lighten(world), 2500); R.setBrisk(true); reflection.every = 3;
+  play ??= new Play({ camera, gl: R.renderer, dom: R.renderer.domElement, live: R.live, people, traffic: traffic!, levels: levels!, grid: ground(), roofs, enter: { find: findCell, coming: () => enter ? null : arrived(...ROOM_FILES) }, hour: () => env.hour, setTime: h => { timeAnim = null; setTime(h); }, getSeason: () => season, season: s => { applySeason(s); env.setTime(env.hour); }, air: skyDoes, sun: env.sunDir, night: () => env.night, focus: R.focus, capture: () => { R.render(0.016); return R.renderer.domElement; }, sound: on => { if (on !== undefined) $('#sound').classList.toggle('on', sound.set(on)); return sound.on; }, leave: stopPlay, engine, scene: world, changed: () => { env.redrawShadows(); R.settle.still = 0; }, look: p => { if (p) R.setPlay(p); return R.play; } });
+  begin(R); if (PHONE) setTimeout(() => lighten(world), 2500); R.setBrisk(true); reflection.every = 3;
   naiwa.met = (n, all) => play!.meet(n, all); family.met = (...a) => play!.greet(...a); naiwa.laughs = () => { if (play!.on) play!.noise.giggle(); }; play.start(); warmRooms(); camera.updateMatrixWorld(); enter?.update(camera, true); if (play.noise.on && !sound.on) $('#sound').classList.toggle('on', sound.set(true)); busy = false; await fade(false);
 }
 function stopPlay() {
@@ -211,9 +225,9 @@ const steps: [string, () => void][] = [
     const O = { ox: OX, oy: OY };
     const plan = [...campusTreePlacements(footprints(), shorePoints(6.5, 2.6), O), ...cityTreePlacements(O), ...SHRUBS.map(([x, y, s]) => ({ sp: 'osmanthus' as const, x: x - OX, z: y - OY, s }))];
     site.pits(plan); trees = new Trees([...plan, ...townGreen]); ghosts = new GhostTrees(plan); ghosts.group.visible = false; trees.update(camera, true, null, true); trees.mirror = (lake.mirror as any).getReflectionCamera(camera);
-    world.add(trees.group, ghosts.group);
+    world.add(still(trees.group), ghosts.group);
   }],
-  ['正在刻画近处的细节…', () => { world.add(near.build()); }],
+  ['正在刻画近处的细节…', () => { world.add(still(near.build())); }],
   ['正在点亮灯火…', () => { setGlow = buildGlowPools(world); }],
   ['正在计算天光与阴影…', () => { applySeason(season); env.setTime(+($('#time') as HTMLInputElement).value); env.resetShadows(); }],
   ['正在映照玻璃与不锈钢…', () => { probes = new Probes(R.renderer, scene, { court: [292 - OX, 5, 303.5 - OY], plaza: [270 - OX, 6, 342 - OY] }); env.followTarget(new THREE.Vector3(300 - OX, 0, 305 - OY), 120); env.onChange.push(() => { probeDue = performance.now() + 350; }); }],
@@ -459,6 +473,7 @@ addEventListener('keydown', e => {
 });
 
 /* ------------------------------ loop ------------------------------ */
+let held = 0; // the time people move by
 const homes = POIS.map(p => { const v = p.view ?? p; return orbitClamp(v.cam, v.target); }); // chosen viewpoints stay as they are
 const dodge = new THREE.Vector3(); // how far the camera currently stands aside for a building
 const clock = new THREE.Clock();
@@ -511,7 +526,8 @@ function frame(now = 0) {
   } else env.followTarget(play?.on ? play.ahead(enter?.here?.cell ? 4 : 8) : walker.lookPoint(enter?.here?.cell ? 6 : 8), 90, enter?.here?.cell ? 6 : 18);
 
   if (enter && !flight) { enter.update(camera); if (enter.changed || enter.refit) { if (PHONE) slim(enter.group); if (enter.changed) env.redrawShadows(); /* other furniture: kit.cull() sees to it */ enter.changed = enter.refit = false; R.settle.still = 0; } }
-  const frozen = !!play?.photoMode;
+  const frozen = !!play?.photoMode; R.live.hold = R.flakes.hold = frozen;
+  if (!frozen) held = t;
   const simDt = frozen ? 0 : dt * (play?.on ? play.timeScale : 1);
   if (props && !frozen) {
     const wn = (props.water.material as THREE.MeshPhysicalMaterial).normalMap!;
@@ -529,12 +545,12 @@ function frame(now = 0) {
   if (trees) trees.update(camera, !R.plain, drawing ? env.sun : null);
   if (drawing) near.update(camera.position, mode === 'walk');
   if (site) site.grass.update(camera.position), props?.hedge.update(camera.position);
-  if (!frozen) {
-    people.update(simDt, t, camera); const guest = play?.on ? play.pos : mode === 'walk' ? camera.position : null; naiwa.update(simDt, camera, guest); family.update(simDt, camera, guest);
+  { // time stands still in photo mode, but whoever comes into view as the camera flies about is still shown
+    people.update(simDt, held, camera); const guest = play?.on ? play.pos : mode === 'walk' ? camera.position : null; naiwa.update(simDt, camera, guest); family.update(simDt, camera, guest);
     traffic?.update(simDt, camera, env.night, guest, play?.ride ?? null);
   }
   if (mode === 'walk' && !frozen) { const d = Math.hypot(camera.position.x - lastStep.x, camera.position.z - lastStep.z); if (d < 1) walked += d; lastStep.copy(camera.position); }
-  sound.update(dt, camera, { fountain: spring, hour: env.hour, season, inside: indoors(), walked: play?.on ? play.walked : walked, floor: enter?.here?.cell ? 'tile' : 'stone', rain: env.rain });
+  sound.update(dt, camera, { fountain: spring, hour: env.hour, season, inside: indoors(), walked: play?.on ? play.walked : walked, floor: enter?.here?.cell ? 'tile' : 'stone', rain: play?.on ? play.weather.falls : 0 });
   if (drawing) kit?.cull(camera); // before the reflections: they draw a shadow map that is due, and it needs the furniture of every room
   // reflections catch up once the light has settled
   if (drawing && probes && probeDue && performance.now() > probeDue) { probeDue = 0; probes.update(); }

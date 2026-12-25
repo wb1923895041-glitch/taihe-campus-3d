@@ -9,9 +9,17 @@ export const waterUniforms: Record<string, THREE.IUniform> = {
   fountainAt: { value: new THREE.Vector2(-9, -27) }, jetsOn: { value: 1 },
   /** 0…1, how hard it rains on the lake */
   rain: { value: 0 },
+  /** 0…1, how wet the paving is; it stays wet for a while after the rain */
+  soaked: { value: 0 },
+  /** fog: how much of the light each metre takes near the ground, and its colour */
+  mist: { value: 0 }, fogC: { value: new THREE.Color(0.6, 0.65, 0.7) },
 };
+/** Fog lies low: what is left of the view through it from the eye to `dist` metres along `up` (the sine of the way's slope). */
+export const MIST_GLSL = /* glsl */ `
+  uniform float mist; uniform vec3 fogC;
+  float misty(float eyeY, float up, float dist){ float h = 45.0, k = up * dist / h; return 1.0 - exp(-mist * exp(-max(eyeY, 0.0) / h) * dist * (abs(k) < 0.01 ? 1.0 : (1.0 - exp(-max(k, -6.0))) / max(k, -6.0))); }`;
 export const WATER_GLSL = /* glsl */ `
-  uniform sampler2D tMirror; uniform mat4 mirrorM; uniform float mirrorGain, jetsOn, rain; uniform vec2 fountainAt;
+  uniform sampler2D tMirror; uniform mat4 mirrorM; uniform float mirrorGain, jetsOn, rain, soaked; uniform vec2 fountainAt;
   vec3 slope1(vec2 p){ float c = vn(p); return vec3(vn(p + vec2(0.25, 0.0)) - c, vn(p + vec2(0.0, 0.25)) - c, c); }
   /** Slopes of the surface (xy): fourteen trains of waves from 2.6 m down to 5 cm, each running at the speed water gives its length, stirred by puffs of wind that
       wander over the pond. Trains too fine for a picture point are left out and add to z instead, the roughness that blurs what is mirrored. */

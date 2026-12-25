@@ -2,7 +2,7 @@ import * as THREE from 'three';
 
 /* The sound of the campus, made on the spot (no recordings): water at the fountain, wind in the leaves, birds by day, crickets on
    summer nights, footsteps while walking; everything outside is muffled once the visitor is indoors. */
-export type Ear = { fountain: THREE.Vector3; hour: number; season: string; inside: boolean; walked: number; floor: 'stone' | 'tile'; rain?: boolean };
+export type Ear = { fountain: THREE.Vector3; hour: number; season: string; inside: boolean; walked: number; floor: 'stone' | 'tile'; /** 0…1 */ rain?: number };
 /** Silent while the page is hidden and back afterwards. A telephone may refuse at first, or cut the sound for a call of its own: it is asked again a
     few times, when the page gets the focus, and at every touch. */
 export function revive(c: AudioContext, wanted: () => boolean) {
@@ -44,10 +44,10 @@ export class Sound {
 
   update(dt: number, cam: THREE.Camera, e: Ear) {
     if (!this.c || !this.on) return; const c = this.c, t = c.currentTime, set = (p: AudioParam, v: number) => p.setTargetAtTime(v, t, 0.2), d = cam.position.distanceTo(e.fountain), day = e.hour > 5.6 && e.hour < 18.6, high = THREE.MathUtils.clamp(cam.position.y / 120, 0, 1);
-    const raining = !!e.rain && e.season !== 'winter';
+    const rain = e.rain ?? 0, raining = rain > 0.05;
     this.r.copy(e.fountain).applyMatrix4(cam.matrixWorldInverse); set(this.water.p.pan, THREE.MathUtils.clamp(this.r.x / Math.max(d, 6), -0.8, 0.8)); set(this.water.g.gain, e.season === 'winter' ? 0 : 0.34 / (1 + (d / 11) ** 2)); set(this.water.f.frequency, 2600 / (1 + d / 60));
     set(this.wind.gain, 0.03 + high * 0.09 + 0.018 * Math.sin(t * 0.31) * Math.sin(t * 0.13) + (raining ? 0.025 : 0)); set(this.windF.frequency, 430 + 160 * Math.sin(t * 0.21) + (e.season === 'winter' ? -120 : 120));
-    set(this.rainG.gain, raining ? 0.14 * (1 - high * 0.6) : 0);
+    set(this.rainG.gain, 0.16 * Math.pow(rain, 0.7) * (1 - high * 0.6));
     set(this.night.gain, !day && !raining && e.season === 'summer' ? 0.010 * (1 - high) : 0);
     set(this.open.frequency, e.inside ? 900 : 16000); set(this.room.gain, e.inside ? 0.5 : 0);
     if (day && !raining && e.season !== 'winter' && high < 0.6 && (this.bird -= dt) < 0) { this.bird = 0.7 + Math.random() * 4.5; this.chirp(); }
