@@ -115,7 +115,8 @@ export function lakeWindow(m: THREE.Matrix4, eye: THREE.Vector3): THREE.Matrix4 
 /** The part of a mirror picture of W × H points that the water can show, seen by the mirrored camera `c`: x, y, width, height with a margin for ripples; null if it is most of it. */
 function part(c: THREE.PerspectiveCamera, W: number, H: number): [number, number, number, number] | null {
   const [x0, x1, y0, y1] = extent(_pm.multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse));
-  const l = Math.floor(Math.max(0, x0 - 0.05) * W), r = Math.ceil(Math.min(1, x1 + 0.05) * W), u = Math.floor(Math.max(0, y0 - 0.08) * H), o = Math.ceil(Math.min(1, y1 + 0.08) * H); if (r - l < 2 || o - u < 2 || (r - l) * (o - u) > W * H * 0.97) return null;
+  const room = 0.05 * reflection.every; // a picture that serves for several frames has to last while one looks round
+  const l = Math.floor(Math.max(0, x0 - room) * W), r = Math.ceil(Math.min(1, x1 + room) * W), u = Math.floor(Math.max(0, y0 - room - 0.03) * H), o = Math.ceil(Math.min(1, y1 + room + 0.03) * H); if (r - l < 2 || o - u < 2 || (r - l) * (o - u) > W * H * 0.97) return null;
   return [l, u, r - l, o - u];
 }
 /** Asks the graphics card whether any point of the water came through behind houses and trees; the answer comes a picture or two later. */
