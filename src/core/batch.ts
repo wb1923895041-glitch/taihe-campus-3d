@@ -83,6 +83,7 @@ export class Batch {
     const group = new THREE.Group(); group.name = name;
     for (const [mat, e] of this.map) {
       if (!e.geos.length) continue;
+      const own = this.owned.filter(o => o.mat === mat).map(({ p, k }) => ({ p, g: e.geos[k] })); // by shape: sorting below changes the numbers
       const parts = (mat as THREE.Material).transparent ? [] : byPlace(e.geos, 40); // see-through parts keep their order: it decides how they cover one another
       const merged = mergeGeometries(e.geos, false);
       if (!merged) continue;
@@ -91,8 +92,7 @@ export class Batch {
       mesh.castShadow = e.cast; mesh.receiveShadow = e.receive;
       mesh.matrixAutoUpdate = false; if (merged.attributes.position.count > 1500) byRange(mesh, parts);
       group.add(mesh);
-      const own = this.owned.filter(o => o.mat === mat);
-      if (own.length) { const at = [0]; for (const g of e.geos) at.push(at[at.length - 1] + g.attributes.position.count); for (const { p, k } of own) p.parts.push({ mesh, at: at[k], n: at[k + 1] - at[k] }); mesh.userData.loose = own.map(({ k }) => [at[k], at[k + 1]]); }
+      if (own.length) { const at = new Map<THREE.BufferGeometry, number>(); let n = 0; for (const g of e.geos) { at.set(g, n); n += g.attributes.position.count; } for (const { p, g } of own) p.parts.push({ mesh, at: at.get(g)!, n: g.attributes.position.count }); mesh.userData.loose = own.map(({ g }) => [at.get(g)!, at.get(g)! + g.attributes.position.count]).sort((a, b) => a[0] - b[0]); }
       e.geos.forEach(g => g.dispose());
     }
     this.map.clear(); this.owned = [];
