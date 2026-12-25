@@ -72,6 +72,8 @@ export class CityMap {
     for (const b of blips) this.sight(g, b, at);
     for (const b of blips) this.pin(g, ...at(b.x, b.z), b, 7); this.arrow(g, ...at(x, z), -heading, 11);
   }
+  /** where a place lies on the big map */
+  at([x, z]: XZ): XZ { const v = this.view; return [v.w / 2 + (x - v.x) * v.k, v.h / 2 + (z - v.z) * v.k]; }
   /** the spot under a point of the big map */
   spot(mx: number, my: number): XZ { const v = this.view; return [v.x + (mx - v.w / 2) / v.k, v.z + (my - v.h / 2) / v.k]; }
 }

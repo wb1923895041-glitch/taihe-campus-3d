@@ -8,6 +8,8 @@ import { carSpec, isCar } from '../world/vehicles';
 
 /* Driving: a simple model of a car or an e-bike on the walking grid. It cannot leave the ground, run through a wall or hit anybody:
    in front of people it brakes by itself. */
+/** m/s, without nitro */
+export const topSpeed = (kind: number) => kind === 5 ? 33 : kind === 6 ? 19 : isCar(kind) ? 23 : 9.8;
 export type Tuning = { turbo: number; tires: number };
 export type Pedals = { go: number; steer: number; stop: boolean; /** does not go faster than this by itself */ most?: number; /** nitro boost active */ boost?: boolean };
 const discs = (v: Vehicle, x = v.pos.x, z = v.pos.z, yaw = v.yaw): [number, number, number][] => { const car = isCar(v.kind), r = car ? (v.kind === 6 ? 1.15 : 0.98) : 0.3, o = v.kind === 6 ? [-2.6, 0, 2.6] : car ? [-1.4, 0, 1.4] : [-0.45, 0.45]; return o.map(k => [x + Math.sin(yaw) * k, z + Math.cos(yaw) * k, r]); };
@@ -20,7 +22,7 @@ export class Ride {
     this.car = isCar(body.kind); const c = carSpec(body.kind); this.half = this.car ? c.L / 2 : 0.88; this.wide = this.car ? c.W / 2 : 0.3;
     const w = this.wide + 0.02, h = this.half, n = this.car ? 6 : 3; for (let i = 0; i <= n; i++) for (const s of [-1, 1]) this.rim.push([s * w * (i === 0 || i === n ? 0.8 : 1), -h + 2 * h * i / n]); this.rim.push([0, h], [0, -h]);
   }
-  get top() { return this.body.kind === 5 ? 33 : this.body.kind === 6 ? 19 : this.car ? 23 : 9.8; }
+  get top() { return topSpeed(this.body.kind); }
   get gear(): string { const s = this.v; if (s < -0.3) return 'R'; if (Math.abs(s) < 0.25) return 'N'; if (!this.car) return 'D'; const km = s * 3.6; return String(km < 22 ? 1 : km < 44 ? 2 : km < 68 ? 3 : km < 94 ? 4 : km < 120 ? 5 : 6); }
   get rpm(): number { const s = Math.abs(this.v) * 3.6; if (s < 1) return 0.14; const cuts = this.car ? [0, 22, 44, 68, 94, 120, 165] : [0, 48]; let i = 0; while (i < cuts.length - 2 && s > cuts[i + 1]) i++; return THREE.MathUtils.clamp(0.2 + (s - cuts[i]) / Math.max(10, cuts[i + 1] - cuts[i]) * 0.78 + (this.boosting ? 0.12 : 0), 0.15, 1); }
   repair() { this.body.hurt = undefined; this.nitro = Math.min(1, this.nitro + 0.5); }
