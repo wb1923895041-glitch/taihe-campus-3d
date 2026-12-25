@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { fill } from './picture';
 import { cut } from './lite';
 import { Pass, FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { Bounce, BOUNCE_GLSL } from './bounce';
@@ -396,8 +397,7 @@ export class PhotoPass extends Pass {
   /** one picture has arrived: unpacked beside the page, then it fades in (see `fade`) */
   async add(renderer: THREE.WebGLRenderer, id: string, uri: string) {
     const i = this.slots.findIndex(s => s.id === id); if (i < 0) return;
-    const im = new Image(), there = new Promise<void>((ok, no) => { im.onload = () => ok(); im.onerror = no; }); im.src = uri; await there; await Promise.race([im.decode(), new Promise(r => setTimeout(r, 2500))]); /* decode() never ends while the tab is in the background */
-    const tx = new THREE.Texture(im); tx.generateMipmaps = false; tx.minFilter = THREE.LinearFilter; tx.colorSpace = THREE.NoColorSpace; tx.needsUpdate = true;
+    const tx = new THREE.Texture(); tx.generateMipmaps = false; tx.minFilter = THREE.LinearFilter; tx.colorSpace = THREE.NoColorSpace; await fill(tx, uri, false);
     const prev = renderer.getRenderTarget(); this.uploader.uniforms.t.value = tx; this.quad.material = this.uploader; renderer.setRenderTarget(this.photos, i); this.quad.render(renderer); tx.dispose(); this.uploader.uniforms.t.value = null; renderer.setRenderTarget(prev); this.coming.add(i);
   }
   /** the picture taken nearest to p, of those still missing */

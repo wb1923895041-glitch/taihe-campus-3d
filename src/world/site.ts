@@ -96,7 +96,7 @@ export function buildSite(root: THREE.Group, season: () => string) {
   b.add(new THREE.BoxGeometry(1.6, 0.25, 1400), curb, mat4(wx(14), 0.0, wz(230)), { uv: 'box', uvScale: 2, cast: false });
   b.add(new THREE.BoxGeometry(1.2, 0.24, 1400), std({ map: g0.map, normalMap: g0.normal, color: 0xb4ab94, roughness: 0.95, envMapIntensity: 0.4 }), mat4(wx(14), 0.035, wz(230)), { uv: 'box', uvScale: 6, cast: false }); // dusty turf between the median's trees, 3 cm above the kerb: with less the kerb won in places, both being 1.4 km long
   for (const lx of [8.5, 19.5]) for (let y = -460; y < 920; y += 9) b.add(new THREE.BoxGeometry(0.15, 0.02, 4.5), paint, mat4(wx(lx), 0.015, wz(y)), { cast: false });
-  for (const lx of [3.6, 24.4]) b.add(new THREE.BoxGeometry(0.15, 0.02, 1400), paint, mat4(wx(lx), 0.015, wz(230)), { cast: false });
+  for (const lx of [3.6, 24.4]) b.add(new THREE.BoxGeometry(0.15, 0.02, 1400, 1, 1, 70), paint, mat4(wx(lx), 0.015, wz(230)), { cast: false }); // in pieces of 20 m: triangles 1.4 km long and 2 cm wide drew a dotted line through the cars in front of them
   for (const [x0, x1] of [[-6, 3], [25, 30]]) b.add(new THREE.BoxGeometry(x1 - x0, 0.2, 1400), sidewalk, mat4(wx((x0 + x1) / 2), 0.0, wz(230)), { uv: 'box', uvScale: 2.4, cast: false });
   for (const [y0, y1] of [[-470, 53], [67, 293], [307, 930]]) b.add(new THREE.BoxGeometry(4.6, 0.2, y1 - y0), sidewalk, mat4(wx(-8.2), -0.004, wz((y0 + y1) / 2)), { uv: 'box', uvScale: 2.4, cast: false }); // forecourt of the shops across the road
   flat(b, toShape([[416, -210], [417, 60], [413, 200], [408.9, 262], [407.8, 324], [423, 324], [423, -210]]), sidewalk, 0.012, 2.4); // and of those along 观音堂街

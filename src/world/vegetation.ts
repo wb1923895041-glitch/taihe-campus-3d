@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { std } from '../core/materials';
 import { T, seed, rand, rr, canvas, toTex } from '../core/textures';
+import { limb } from './treeshapes';
 import { NEIGHBOUR_TREES, YARD_TREES, WEST_TREES } from './layout';
 
 /* Procedural trees (branching skeleton + leaf-cluster cards with crown normals). */
@@ -21,20 +22,11 @@ export const PALETTES: Record<Species, Record<Season, string[] | null>> = {
   palm: { summer: ['#3e6a26'], autumn: ['#3e6a26'], winter: ['#3e6a26'] },
   pine: { summer: ['#2c4a2a', '#36583a', '#24402a', '#406a44'], autumn: ['#2c4a2a', '#36583a', '#24402a', '#406a44'], winter: ['#2a4428', '#34523a', '#22382a'] },
 };
+export { limb };
 const SHAPE: Record<Species, 'broad' | 'needle' | 'fan' | 'small'> = { camphor: 'small', cedar: 'needle', metasequoia: 'needle', ginkgo: 'fan', osmanthus: 'small', plane: 'broad', wintersweet: 'small', willow: 'small', palm: 'broad', pine: 'needle' };
 const BARK: Record<Species, 'dark' | 'light' | 'red'> = { camphor: 'dark', cedar: 'dark', metasequoia: 'red', ginkgo: 'light', osmanthus: 'dark', plane: 'light', wintersweet: 'dark', willow: 'dark', palm: 'light', pine: 'red' };
 
 const up = new THREE.Vector3(0, 1, 0);
-export function limb(out: THREE.BufferGeometry[], a: THREE.Vector3, b: THREE.Vector3, r0: number, r1: number, seg = 6) {
-  const len = a.distanceTo(b);
-  const g = new THREE.CylinderGeometry(r1, r0, len, seg, 1, true);
-  g.translate(0, len / 2, 0);
-  const q = new THREE.Quaternion().setFromUnitVectors(up, b.clone().sub(a).normalize());
-  g.applyQuaternion(q); g.translate(a.x, a.y, a.z);
-  // bark uv scaled to metres
-  const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * Math.max(1, r0 * 8), uv.getY(i) * len / 1.5);
-  out.push(g);
-}
 
 /** A cluster of 3 crossed cards around p, normals bent outward from crown centre. */
 function cluster(out: THREE.BufferGeometry[], p: THREE.Vector3, size: number, crown: THREE.Vector3, flat = 0) {
