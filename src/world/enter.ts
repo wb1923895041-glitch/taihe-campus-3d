@@ -110,7 +110,8 @@ export class Enter {
       for (const c of a.plan.floors.flat()) { if (same && inside && inside.kind !== 'gallery') continue; if (!PEOPLED.has(c.kind)) continue; const d = c.mid.distanceTo(p); if (d > 48) continue; const face = _q.copy(p).sub(c.mid).dot(c.out) * (c.flip ? -1 : 1); if (face < 0 && d > 9 && !c.gaps.A.length && !c.gaps.B.length) continue; put(c); } }
     let list = [...seen].filter(([c]) => { _s.center.copy(c.mid); _s.radius = 6.6; return c === inside || _f.intersectsSphere(_s); }).sort((a, b) => a[1] - b[1]).map(e => e[0]); const cap: Record<string, number> = { class: 12, lab: 4, office: 5, read: 3, art: 2, mess: 1, bureau: 4 }; list = list.filter(c => cap[c.kind]-- > 0);
     const key = list.map(c => c.hull.id + c.f + '.' + c.x0.toFixed(1) + (c.turn ? 'b' : 'a')).join(' '); if (key === this.key) return; this.key = key; this.rooms = list;
-    for (const kind of ['class', 'lab', 'office'] as const) { const l = list.filter(c => c.kind === kind); this.kit.place(kind, l.map(c => roomOf(kind as RoomSort, c)), l.filter(c => c.mid.distanceTo(p) < 16).length > 1 ? 2 : Math.min(1, l.length)); }
+    const around = [...seen].filter(([c]) => !list.includes(c)).sort((a, b) => a[1] - b[1]).map(e => e[0]); // behind the visitor or at the edge of the picture
+    for (const kind of ['class', 'lab', 'office'] as const) { const l = list.filter(c => c.kind === kind); this.kit.place(kind, l.map(c => roomOf(kind as RoomSort, c)), l.filter(c => c.mid.distanceTo(p) < 16).length > 1 ? 2 : Math.min(1, l.length), around.filter(c => c.kind === kind).slice(0, 24).map(c => roomOf(kind as RoomSort, c))); }
     this.refit = true; this.onRooms?.(list);
   }
   /** rooms to jump to from the menu */
