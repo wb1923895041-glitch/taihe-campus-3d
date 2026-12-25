@@ -55,7 +55,7 @@ export class Drive extends Ride {
     if (this.littered) { const w = R.angvel(), up = _q.x * _q.x + _q.z * _q.z, k = Math.min(1, (up > 0.012 ? 0.4 : 0.9) / (Math.hypot(w.x, w.z) || 1)); R.setAngvel({ x: w.x * k, y: w.y, z: w.z * k }, true); if (u.y > 0.7) R.setLinvel({ x: u.x, y: 0.7, z: u.z }, true); }
     const lost = this.going - v; if (this.going && Math.abs(lost) > 1.2) this.hit = Math.max(this.hit, Math.abs(lost));
     if (this.going) { const dx = this.last.x - u.x, dz = this.last.z - u.z, d = Math.hypot(dx, dz); if (d > 1.2 && d > this.blow.hard) { this.blow.x = dx; this.blow.z = dz; this.blow.hard = d; if (this.car) dent(this.body, dx, dz); } }
-    const top = Math.min(this.top0 * (this.boosting ? 1.32 + tb * 0.06 : 1), p.most ?? 99), pull = (sport ? 8.2 : bus ? 4.2 : this.car ? 5.2 : 3.6) * (this.boosting ? 1.55 + tb * 0.15 : 1), mu = (sport ? 1.28 : bus ? 0.95 : this.car ? 1.05 : 0.95) * this.grip; let drive = 0, brake = 0; this.near = false;
+    const top = Math.min(this.top0 * (1 + tb * 0.05) * (this.boosting ? 1.32 + tb * 0.06 : 1), p.most ?? 99), pull = (sport ? 8.2 : bus ? 4.2 : this.car ? 5.2 : 3.6) * (1 + tb * 0.12) * (this.boosting ? 1.55 + tb * 0.15 : 1), mu = (sport ? 1.28 : bus ? 0.95 : this.car ? 1.05 : 0.95) * this.grip; let drive = 0, brake = 0; this.near = false;
     const hard = (sport ? 11.5 : bus ? 7.8 : this.car ? 9 : 6.5) * (1 + tr * 0.08); if (p.stop) brake = hard; else if (p.go > 0) { if (v < -0.15) brake = hard * p.go; else { const a = pull * (1 - (v / top) ** 2) * p.go; if (a >= 0) drive = a; else brake = Math.min(4, -a); } } else if (p.go < 0) { if (v > 0.25) brake = hard * 0.85 * -p.go; else if (v > -(this.car ? 5 : 1.6)) drive = 3 * p.go; } else brake = 0.9 + Math.abs(v) * 0.12;
     this.calm = !drive && Math.abs(v) < 0.25; if (this.calm) brake = 6;
     // nobody gets hurt: brake early enough for whoever is on the way it really moves, also sideways or backwards
@@ -64,17 +64,45 @@ export class Drive extends Ride {
     const base = this.car ? carSpec(this.body.kind).base : 1.25, s = Math.max(0.5, Math.abs(v)), hold = Math.atan(base * (sport ? 9.5 : this.car ? 7.6 : 6.2) * this.grip / (s * s)), want = p.steer * (this.car ? Math.min(hold, 0.62 / (1 + (Math.abs(v) / (sport ? 11 : 8.5)) ** 1.6)) : Math.min(0.6, hold, Math.atan(base * 1.3 / s)));
     this.angle += (want - this.angle) * Math.min(1, h * (this.car ? (sport ? 9.5 : 7) : Math.abs(want) < Math.abs(this.angle) || want * this.angle < 0 ? 11 : 5.5));
     // the hand brake holds the back wheels only: thrown into a bend like that, the tail swings out
-    const swing = this.car && p.stop && v > 5 && Math.abs(p.steer) > 0.25 && !this.near && !this.yielding, c = this.ctl;
-    for (let i = 0; i < 4; i++) { const back = i > 1; c.setWheelEngineForce(i, drive * this.m / 4); c.setWheelBrake(i, (swing ? (back ? brake * 0.75 : 0) : brake) * this.m * h / 4); c.setWheelSteering(i, back ? 0 : swing ? p.steer * 0.5 : this.angle); c.setWheelFrictionSlip(i, swing && back ? mu * 0.42 : mu); }
-    { const turn = R.angvel().y, side = (u.x * fz - u.z * fx) / l, axle = Math.abs(side - turn * base / 2), skid = Math.max(0, axle - 0.9), lock = brake > hard * 0.8 && v > 4 && !swing ? v * 0.5 : 0; if (this.car || lock) { this.slide[0] = Math.max(this.slide[0], lock); this.slide[1] = Math.max(this.slide[1], skid, lock, swing ? v * 0.6 : 0); } }
+    const swing = this.car && p.stop && v > 5 && Math.abs(p.steer) > 0.25 && !this.near && !this.yielding && this.wheels > 2, c = this.ctl, sliding = this.drift(h, p, swing, mu, pull, top);
+    for (let i = 0; i < 4; i++) { const back = i > 1; c.setWheelEngineForce(i, sliding ? 0 : drive * this.m / 4); c.setWheelBrake(i, (sliding ? 0 : brake) * this.m * h / 4); c.setWheelSteering(i, back ? 0 : this.angle); c.setWheelFrictionSlip(i, sliding ? 0.05 : mu); }
+    { const turn = R.angvel().y, side = (u.x * fz - u.z * fx) / l, axle = Math.abs(side - turn * base / 2), skid = Math.max(0, axle - 0.9), lock = brake > hard * 0.8 && v > 4 && !sliding ? v * 0.5 : 0; if (this.wheels && (this.car || lock)) { this.slide[0] = Math.max(this.slide[0], lock); this.slide[1] = Math.max(this.slide[1], skid, lock, 0); } }
     c.updateVehicle(h, undefined, GROUP.wheel);
     if (this.boosting && !this.near && !this.yielding) { // direct aerodynamic/exhaust forward thrust during nitro so it also kicks nicely off ramps
       R.applyImpulse({ x: fx * this.m * (3.2 + tb * 0.9) * h, y: 0, z: fz * this.m * (3.2 + tb * 0.9) * h }, true);
     }
-    if (this.car) { const t = this.m * v * R.angvel().y * (sport ? 0.28 : 0.5) * h; R.applyTorqueImpulse({ x: fx * t, y: 0, z: fz * t }, true); } // the weight rides above the axles: it rolls outwards in a bend
+    if (this.car) { const t = this.m * v * R.angvel().y * (sliding ? 0.09 : sport ? 0.28 : 0.5) * h; R.applyTorqueImpulse({ x: fx * t, y: 0, z: fz * t }, true); } // the weight rides above the axles: it rolls outwards in a bend
+    if (this.airborne) this.fly(h, p);
     // drag of the air
     const w = R.linvel(), k = 1 - Math.min(0.5, (this.car ? 0.0004 : 0.003) * sp * h); R.setLinvel({ x: w.x * k, y: w.y, z: w.z * k }, true); this.going = 0;
     { const w = R.linvel(); this.going = (w.x * fx + w.z * fz) / l || 1e-6; this.last.x = w.x; this.last.z = w.z; }
+  }
+  /* ---- sliding round a bend ---- */
+  /** which way it slides (0: it does not), for how long, and how long the driver has let go of the pedal */ private slip = 0; private slipT = 0; private lift = 0; private wheels = 4;
+  get drifting() { return this.slip !== 0; }
+  /** The hand brake with the wheel turned starts a slide; from then on the pedal keeps it going and the wheel says how far the tail hangs out.
+      The tyres hold next to nothing meanwhile, their work is done here: the way it moves is bent, the body stands across it, and the rubber eats some speed. */
+  private drift(h: number, p: Pedals, swing: boolean, mu: number, pull: number, top: number) {
+    const R = this.rigid, u = R.linvel(), sp = Math.hypot(u.x, u.z), kit = this.tuning.drift;
+    if (swing && !this.slip && sp > 5) { this.slip = Math.sign(p.steer); this.slipT = this.lift = 0; }
+    if (!this.slip) return false;
+    this.slipT += h; this.lift = p.go > 0 || swing ? 0 : this.lift + h;
+    const b = this.body.yaw, s = Math.sin(b), c = Math.cos(b), out = Math.atan2(-(u.x * c - u.z * s), u.x * s + u.z * c) * this.slip; // how far it stands across its way
+    if (sp < 4 || this.near || this.yielding || this.wheels < 2 || this.lift > 0.3 || this.blow.hard > 4 || out < -0.5 || out > 1.7 || (this.slipT > 0.6 && out < 0.13)) { this.slip = 0; return false; }
+    const lean = p.steer * this.slip, want = lean > 0 ? 0.44 + 0.36 * lean : 0.44 + 0.42 * lean, bend = this.slip * mu * (1 + kit * 0.08) * (4.6 + 2.6 * lean) / Math.max(sp, 6), start = Math.min(1, this.slipT / 0.25);
+    const w = R.angvel(), spin = bend + this.slip * (want - out) * 3.6; R.setAngvel({ x: w.x, y: w.y + (spin - w.y) * (1 - Math.exp(-h * 9 * start)), z: w.z }, true);
+    const gain = p.go > 0 && !p.stop ? pull * 0.62 * (1 - (sp / (top * 0.86)) ** 2) : 0, loss = (1.5 + 1.7 * Math.max(0, out)) * (1 - kit * 0.22) + (p.stop ? 3 : 0), to = Math.max(0, sp + (gain - loss) * h), a = Math.atan2(u.x, u.z) + bend * start * h;
+    R.setLinvel({ x: Math.sin(a) * to, y: u.y, z: Math.cos(a) * to }, true); this.slide[1] = Math.max(this.slide[1], 1.4 + sp * Math.abs(Math.sin(out)) * 0.6); return true;
+  }
+  /* ---- in the air ---- */
+  /** turned about its own axes since it left the ground: over its nose, about the upright, over its side */ readonly turned = new THREE.Vector3();
+  /** Space held: W and S throw it over nose or tail, A and D over its side. Let go, it comes back level by itself, faster with the upgrade. */
+  private fly(h: number, p: Pedals) {
+    const R = this.rigid, r = R.rotation(), a = R.angvel(), lv = this.tuning.air; _q.set(r.x, r.y, r.z, r.w); const back = _q.clone().invert(), w = new THREE.Vector3(a.x, a.y, a.z).applyQuaternion(back);
+    if (p.stop && (p.go || p.steer)) { const k = 1 - Math.exp(-h * (7 + lv * 2)), rate = (this.body.kind === 6 ? 4.6 : 6.4) + lv * 1.1; w.x += (p.go * rate - w.x) * k; w.z += (-p.steer * (p.go ? 0 : rate * 1.1) - w.z) * k; w.y *= 1 - k; }
+    else { const up = new THREE.Vector3(0, 1, 0).applyQuaternion(back), k = 1 - Math.exp(-h * (3 + lv * 3)), tilt = Math.acos(THREE.MathUtils.clamp(up.y, -1, 1)), l = Math.hypot(up.x, up.z), rate = Math.min(tilt * (3 + lv * 1.5), 5.5 + lv * 1.5), on = Math.sign(w.x) || 1;
+      const x = l > 1e-3 ? up.z / l * rate : on * rate, z = l > 1e-3 ? -up.x / l * rate : 0; w.x += (x - w.x) * k; w.z += (z - w.z) * k; w.y += (p.steer * (1.1 + lv * 0.5) - w.y) * k * 0.5; }
+    this.turned.addScaledVector(w, h); w.applyQuaternion(_q); R.setAngvel({ x: w.x, y: w.y, z: w.z }, true);
   }
   /** broken things lie against the car: they must not throw it up */ littered = false;
   /** a shake for the camera */ jolt = 0;
@@ -96,19 +124,21 @@ export class Drive extends Ride {
   /** what the engine worked out, handed to the drawing */
   private read(dt: number) {
     const b = this.body, t = this.rigid.translation(), r = this.rigid.rotation(), u = this.rigid.linvel(), was = b.yaw; _q.set(r.x, r.y, r.z, r.w);
-    const up = _v.set(0, 1, 0).applyQuaternion(_q).y; this.over = up < 0.5 ? this.over + dt : 0;
+    const up = _v.set(0, 1, 0).applyQuaternion(_q).y; this.over = up < 0.5 && !this.airborne ? this.over + dt : 0;
     if (this.over > 1.2 || t.y < -3 || !Number.isFinite(t.x)) { const at = Number.isFinite(t.x) && t.y > -3 ? t : this.safe, y = this.ph.floor(at.x, at.z); this.rigid.setTranslation({ x: at.x, y: y + TIP + 0.1, z: at.z }, true); this.rigid.setRotation(_q.setFromEuler(_e.set(0, was, 0)), true); this.halt(); this.over = 0; return; } // set back on its wheels
-    _e.setFromQuaternion(_q, 'YXZ'); b.yaw = _e.y; const pitch = _e.x, roll = _e.z, s = Math.sin(b.yaw), c = Math.cos(b.yaw); this.v = u.x * s + u.z * c; if (this.calm && Math.abs(this.v) < 0.05) this.v = 0;
+    _e.setFromQuaternion(_q, 'YXZ'); if (Math.cos(_e.y - was) < 0) _e.set(Math.PI - _e.x, _e.y + Math.PI, _e.z + Math.PI); /* the same pose told without turning about: looping the loop it still goes the same way */ b.yaw = Math.atan2(Math.sin(_e.y), Math.cos(_e.y)); const pitch = Math.atan2(Math.sin(_e.x), Math.cos(_e.x)), roll = Math.atan2(Math.sin(_e.z), Math.cos(_e.z)), s = Math.sin(b.yaw), c = Math.cos(b.yaw); this.v = u.x * s + u.z * c; if (this.calm && Math.abs(this.v) < 0.05) this.v = 0;
     // where the four tyres touch gives the plane it stands on; the body sways on its springs above that
     let grounded = 0;
     const y = this.hubs.map((h, i) => { if (this.ctl.wheelIsInContact(i)) grounded++; const len = this.ctl.wheelSuspensionLength(i) ?? 0.2, a = this.ctl.wheelChassisConnectionPointCs(i)!; return _v.set(a.x, a.y - len - h.r, a.z).applyQuaternion(_q).y + t.y; }), base = this.hubs[0].z - this.hubs[2].z, track = this.hubs[0].x * 2;
     const front = (y[0] + y[1]) / 2, back = (y[2] + y[3]) / 2, gp = Math.atan2(back - front, base), gr = Math.atan2((y[0] + y[2] - y[1] - y[3]) / 2, track), mid = (front + back) / 2;
-    const hAbove = mid - this.ph.floor(t.x, t.z);
-    this.airborne = grounded === 0 && hAbove > 0.45;
+    const hAbove = t.y - TIP - this.ph.floor(t.x, t.z), flew = this.airborne; this.wheels = grounded;
+    this.airborne = grounded === 0 && hAbove > 0.45; if (this.airborne && !flew) this.turned.set(0, 0, 0);
     if (this.airborne) { this.airTime += dt; this.airPeak = Math.max(this.airPeak, hAbove); }
     b.pos.set(t.x, mid, t.z); if (up > 0.9 && t.y > -0.5 && grounded > 2) this.safe.copy(b.pos);
     const turn = Math.atan2(Math.sin(b.yaw - was), Math.cos(b.yaw - was)) / Math.max(dt, 1e-3), lean = this.car ? 0 : THREE.MathUtils.clamp(-Math.atan(this.v * turn / G), -0.75, 0.75); this.lean += (lean - this.lean) * (1 - Math.exp(-dt * 9));
-    if (this.car) { b.lie!.set(gp, gr, this.angle, 0); b.sway!.set(pitch - gp, roll - gr, t.y - TIP - mid, 0); } else { b.lie!.set(gp, this.lean, 0, 0); b.sway!.set(0, 0, 0, 0); }
+    if (up < 0.9 && !grounded) { // thrown over in the air: the whole vehicle turns about its middle, wheels and all
+      const at = _v.set(0, -TIP, 0).applyQuaternion(_q); b.pos.set(t.x + at.x, t.y + at.y, t.z + at.z); b.lie!.set(pitch, roll, 0, 0); b.sway!.set(0, 0, 0, 0); this.lean = 0;
+    } else if (this.car) { b.lie!.set(gp, gr, this.slip ? this.angle - this.slip * 0.35 : this.angle, 0); b.sway!.set(pitch - gp, roll - gr, t.y - TIP - mid, 0); } else { b.lie!.set(gp, this.lean, 0, 0); b.sway!.set(0, 0, 0, 0); }
     this.dress(dt);
   }
   private dress(dt: number) { const b = this.body, p = this.pedals; b.roll += this.v * dt; b.brake += ((p.stop || p.go * this.v < -0.1 || this.yielding ? 1 : 0) - b.brake) * Math.min(1, dt * 10); b.v = this.v; }
