@@ -5,6 +5,7 @@ import { stepOn, type Grid } from '../core/walk';
 import { wx, wz } from '../world/layout';
 import type { People, Someone } from '../world/people';
 import type { Traffic, Vehicle } from '../world/traffic';
+import { carSpec, isCar } from '../world/vehicles';
 import { Field } from './field';
 import type { XZ } from './nav';
 
@@ -120,8 +121,14 @@ export class Pursuit {
     let wx1 = 0, wz1 = 0; if (to) { const x = to[0] - g.pos.x, z = to[1] - g.pos.z, l = Math.max(Math.hypot(x, z), 0.01); wx1 = x / l * go; wz1 = z / l * go; for (const o of this.list) if (o !== g) { const u = g.pos.x - o.pos.x, v = g.pos.z - o.pos.z, e = Math.hypot(u, v); if (e < 1.3 && e > 0.01) { wx1 += u / e * (1.3 - e) * 2.4; wz1 += v / e * (1.3 - e) * 2.4; } } }
     const ax = wx1 - g.vx, az = wz1 - g.vz, a = Math.hypot(ax, az), most = (g.bike ? 7 : to ? 7.5 : 14) * dt, k = a > most ? most / a : 1; g.vx += ax * k; g.vz += az * k;
     const v = Math.hypot(g.vx, g.vz), x0 = g.pos.x, z0 = g.pos.z; if (v > 0.05) { const m = Math.max(1, Math.ceil(v * dt / 0.09)); for (let i = 0; i < m; i++) if (!stepOn(this.levels, g, g.vx * dt / m, g.vz * dt / m, [0.24, 0.16])) break; }
+    this.aside(g);
     const real = Math.hypot(g.pos.x - x0, g.pos.z - z0) / Math.max(dt, 1e-3); if (v > 0.5 && real < v * 0.3) { g.vx *= 0.5; g.vz *= 0.5; if (g.mode === 'search') g.spot = null; }
     this.pose(dt, g, real, v > 0.3 ? Math.atan2(g.vx, g.vz) : face);
+  }
+  /** round vehicles, not through them */
+  private aside(g: Guard) {
+    for (const v of this.traffic.all) { const dx = g.pos.x - v.pos.x, dz = g.pos.z - v.pos.z; if (v === g.bike || Math.abs(dx) > 7 || Math.abs(dz) > 7) continue; const s = Math.sin(v.yaw), c = Math.cos(v.yaw), a = dx * s + dz * c, b = dx * c - dz * s, A = v.half + 0.3 - Math.abs(a), B = (isCar(v.kind) ? carSpec(v.kind).W / 2 : 0.3) + 0.3 - Math.abs(b); if (A <= 0 || B <= 0) continue;
+      const m = A < B ? (a < 0 ? -A : A) : 0, k = A < B ? 0 : (b < 0 ? -B : B), x = g.pos.x + s * m + c * k, z = g.pos.z + c * m - s * k; if (this.levels.free(x, g.floorY, z, 0.16)) { g.pos.x = x; g.pos.z = z; } }
   }
   private straight(a: THREE.Vector3, x: number, z: number) { const d = Math.hypot(x - a.x, z - a.z), n = Math.ceil(d / 0.5); for (let i = 1; i <= n; i++) if (this.grid.blocked(a.x + (x - a.x) * i / n, a.z + (z - a.z) * i / n)) return false; return true; }
   private pose(dt: number, g: Guard, v: number, face: number | null) {

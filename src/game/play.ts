@@ -934,7 +934,7 @@ export class Play {
       <div id="g-rush"></div>
       <div id="g-focus-fx"></div>
       <div id="g-map"><canvas></canvas><p id="g-place"></p></div>
-      <div id="g-top"><div class="g-row"><span id="g-stars"></span><span id="g-clock"></span></div><div id="g-chase"></div><div class="g-credit"><span id="g-rank-tag"></span>学分 <b id="g-credit">0</b></div><div><span id="g-focus-wrap" title="按 X 开启焦点慢动作">⏱ 专注 <span id="g-focus-bar"><i style="width:100%"></i></span></span></div><div id="g-time"></div><div id="g-extra"></div></div>
+      <div id="g-top"><div class="g-row"><span id="g-stars"></span><span id="g-clock"></span></div><div class="g-credit"><span id="g-rank-tag"></span>学分 <b id="g-credit">0</b></div><div><span id="g-focus-wrap" title="按 X 开启焦点慢动作">⏱ 专注 <span id="g-focus-bar"><i style="width:100%"></i></span></span></div><div id="g-time"></div><div id="g-chase"></div><div id="g-extra"></div></div>
       <button id="g-call" type="button" title="打开太和校园终端 (B)">📱 终端 <span class="keys">(B)</span></button>
       <div id="g-bar">${barBtns}</div>
       <div id="g-dot" hidden></div>
