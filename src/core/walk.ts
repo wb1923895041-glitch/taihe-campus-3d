@@ -9,6 +9,13 @@ import { Levels } from './levels';
  * Bit 1: blocked; bit 2: by something higher than TALL, which also stands in the way of somebody on a flight of steps.
  */
 const TALL = 1.02, _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3();
+/** How high each corner of a shape stands in the world, straight from the numbers: most triangles are far above or below what matters, and to know
+    that one need not work out the rest of them. Null where the numbers cannot be read plainly. Reckoned like Vector3.applyMatrix4, to the last bit. */
+export function heights(p: THREE.BufferAttribute | THREE.InterleavedBufferAttribute, m: THREE.Matrix4): ((i: number) => number) | null {
+  const e = m.elements, q = p.array; if ((p as THREE.InterleavedBufferAttribute).isInterleavedBufferAttribute || p.normalized || p.itemSize !== 3 || e[3] || e[7] || e[11] || e[15] !== 1) return null;
+  const [kx, ky, kz, k] = [e[1], e[5], e[9], e[13]]; return i => kx * q[i *= 3] + ky * q[i + 1] + kz * q[i + 2] + k;
+}
+
 export class Grid {
   data: Uint8Array; w: number; h: number; /** cells blocked by nothing but things that can be knocked over */ private loose = new Set<number>();
   constructor(public x0: number, public z0: number, x1: number, z1: number, public cell: number) {
@@ -101,9 +108,11 @@ export class Grid {
         const bb = g.boundingBox!.clone().applyMatrix4(mtx);
         if (bb.max.x < bx0 || bb.min.x > bx1 || bb.max.z < bz0 || bb.min.z > bz1) continue;
         if (!full && (bb.max.y < yMin || bb.min.y > yMax)) continue;
+        const high = full ? null : heights(p, mtx);
         for (let t = 0; t < n; t += 3) {
           if (loose) { while (next < loose.length && loose[next][1] <= t) next++; if (next < loose.length && t >= loose[next][0]) { t = loose[next][1] - 3; continue; } }
           const ia = index ? index.getX(t) : t, ib = index ? index.getX(t + 1) : t + 1, ic = index ? index.getX(t + 2) : t + 2;
+          if (high) { const ha = high(ia), hb = high(ib), hc = high(ic); if ((ha < yMin && hb < yMin && hc < yMin) || (ha > yMax && hb > yMax && hc > yMax)) continue; }
           a.fromBufferAttribute(p, ia).applyMatrix4(mtx); b.fromBufferAttribute(p, ib).applyMatrix4(mtx); c.fromBufferAttribute(p, ic).applyMatrix4(mtx);
           if (full) { this.triangle(a, b, c); continue; }
           this.solid(a, b, c, yMin, yMax);
