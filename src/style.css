@@ -109,7 +109,8 @@ body.touring #controls:hover { opacity: 1; }
 
 /* ---------------- walking & interiors ---------------- */
 #controls .go button { flex: 1; padding: 7px 10px; font-size: 13px; letter-spacing: .16em; color: #fff; background: rgba(179, 38, 30, .55); border-color: rgba(217, 178, 99, .45); }
-#controls .go button:hover { background: rgba(179, 38, 30, .85); }
+#controls .go button:hover:not(:disabled) { background: rgba(179, 38, 30, .85); }
+#controls .go button:disabled { opacity: .45; cursor: progress; }
 #rooms { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); z-index: 5; padding: 6px; display: flex; gap: 2px;
   background: var(--glass); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border: 1px solid rgba(255, 255, 255, .08); border-radius: 14px; }
 #rooms.hidden { opacity: 0; pointer-events: none; transform: translate(-50%, 8px); }

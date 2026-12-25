@@ -38,13 +38,14 @@ export class Things {
 }
 
 export class Noises {
-  private c: AudioContext | null = null; private hum!: OscillatorNode; private hum2!: OscillatorNode; private humG!: GainNode; private humF!: BiquadFilterNode; private road!: GainNode; private out!: GainNode; on = true;
+  private c: AudioContext | null = null; private hum!: OscillatorNode; private hum2!: OscillatorNode; private humG!: GainNode; private humF!: BiquadFilterNode; private road!: GainNode; private out!: GainNode; on = true; private active = false;
   /** after a click only */
   start() {
-    if (this.c) { this.wake(); return; } const c = this.c = new AudioContext(); this.out = c.createGain(); this.out.gain.value = 0.5; this.out.connect(c.destination);
+    this.active = true;
+    if (this.c) { if (this.on) this.wake(); return; } const c = this.c = new AudioContext(); this.out = c.createGain(); this.out.gain.value = 0.5; this.out.connect(c.destination);
     this.humG = c.createGain(); this.humG.gain.value = 0; this.humF = c.createBiquadFilter(); this.humF.type = 'lowpass'; this.humF.frequency.value = 300; this.hum = c.createOscillator(); this.hum.type = 'sawtooth'; this.hum2 = c.createOscillator(); this.hum2.type = 'triangle'; this.hum.connect(this.humF); this.hum2.connect(this.humF); this.humF.connect(this.humG).connect(this.out); this.hum.start(); this.hum2.start();
     const n = c.sampleRate * 2, b = c.createBuffer(1, n, c.sampleRate), d = b.getChannelData(0); let v = 0; for (let i = 0; i < n; i++) d[i] = (v = v * 0.96 + (Math.random() * 2 - 1) * 0.1); const s = c.createBufferSource(); s.buffer = b; s.loop = true; this.road = c.createGain(); this.road.gain.value = 0; s.connect(this.road).connect(this.out); s.start();
-    revive(c, () => true); // telephones only let sound start, or start again, from a touch
+    revive(c, () => this.active && this.on); // telephones only let sound start, or start again, from a touch
   }
   private wake() { void this.c?.resume().catch(() => {}); }
   /** kind: null on foot; push 0–1 */
@@ -77,5 +78,5 @@ export class Noises {
     const c = this.c; if (!c) return; if (!this.rub) { if (k <= 0) return; const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(); s.buffer = this.static(c); s.loop = true; f.type = 'bandpass'; f.frequency.value = 950; f.Q.value = 7; g.gain.value = 0; s.connect(f).connect(g).connect(this.out); s.start(); this.rub = { g, f }; }
     this.rub.g.gain.setTargetAtTime(this.on ? k * 0.7 : 0, c.currentTime, 0.05); this.rub.f.frequency.setTargetAtTime(820 + k * 420, c.currentTime, 0.08);
   }
-  stop() { this.drive(null, 0, 0); this.skid(0); }
+  stop() { this.active = false; this.drive(null, 0, 0); this.skid(0); void this.c?.suspend().catch(() => {}); }
 }

@@ -56,6 +56,7 @@
     pins.forEach((b, k) => b.setAttribute('aria-current', k === i));
     map.querySelectorAll('.bld').forEach(e => e.classList.toggle('on', e.dataset.p === p.id));
     const im = new Image(), old = pic; im.alt = p.name; im.className = 'in'; if (p.id === 'teaching') im.style.transform = 'scale(1.0638)'; pic = im;
+    im.onerror = () => { if (pic === im) im.classList.remove('in'); else im.remove(); };
     im.onload = () => { if (pic !== im) return im.remove(); im.getBoundingClientRect(); im.classList.remove('in'); setTimeout(() => { if (pic === im && p.id === 'teaching' && !relief) relief = photo3d(stage, 'teaching'); stage.querySelectorAll('img').forEach(e => e !== pic && e.remove()); }, 600); if (toured) new Image().src = `images/${PLACES[(i + 1) % PLACES.length].id}.jpg`; };
     relief?.stop(); relief = null; stage.querySelectorAll('.photo3d').forEach(e => e.remove());
     im.src = `images/${p.id}.jpg`; stage.prepend(im); if (old) stage.prepend(old);
