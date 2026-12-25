@@ -616,7 +616,7 @@ export class Play {
 
     const activeDrive = this.ride instanceof Drive ? this.ride : null;
     this.wreck?.update(simDt, this.pos.x, this.pos.z, activeDrive);
-    this.sandbox?.update(simDt, this.pos.x, this.pos.z);
+    this.sandbox?.update(simDt, this.pos.x, this.pos.z, activeDrive, !this.ride);
     if (this.gadgets) {
       const gres = this.gadgets.update(simDt, this.pos, activeDrive);
       if (gres.jumpVy > 0 && !this.ride) { this.air = true; this.vy = gres.jumpVy; }

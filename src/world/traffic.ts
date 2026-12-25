@@ -181,7 +181,7 @@ const bikeShader = /* glsl */ `${LIVE_LIGHT} ${SHINE} ${PLATE} varying vec3 vL, 
 
 export type Kind = 0 | 1 | 2 | 3 | 4 | 5 | 6; // sedan, suv, van, ridden e-bike, parked e-bike, sport, bus
 type Lane = { pts: THREE.Vector3[]; len: number[]; total: number; list: Vehicle[] };
-export type Vehicle = { kind: Kind; half: number; at: number; off: number; dodge?: number; v: number; want: number; brake: number; roll: number; paint: THREE.Vector4; seed: number; flags: number; pos: THREE.Vector3; yaw: number; lane: Lane | null; /** how it lies on the ground: pitch, roll, angle of the front wheels */ lie?: THREE.Vector4; /** dents, 0 to 1: nose, tail, left (+x) and right side */ hurt?: THREE.Vector4; /** and its body on the springs: pitch, roll, rise */ sway?: THREE.Vector4; /** knocked out of its place: others drive round it */ astray?: boolean };
+export type Vehicle = { kind: Kind; half: number; at: number; off: number; dodge?: number; v: number; want: number; brake: number; roll: number; paint: THREE.Vector4; seed: number; flags: number; pos: THREE.Vector3; yaw: number; lane: Lane | null; /** how it lies on the ground: pitch, roll, angle of the front wheels */ lie?: THREE.Vector4; /** dents, 0 to 1: nose, tail, left (+x) and right side */ hurt?: THREE.Vector4; /** and its body on the springs: pitch, roll, rise */ sway?: THREE.Vector4; /** knocked out of its place: others drive round it */ astray?: boolean; /** the lane it was knocked out of */ from?: Lane };
 type Fleet = { meshes: THREE.Mesh[]; attrs: THREE.InstancedBufferAttribute[][]; count: number[] };
 
 /** what people here drive: mostly white, black, grey and silver; share, colour, how metallic */
@@ -268,6 +268,13 @@ export class Traffic {
     }
     // e-bikes left on the wide pavement across the street from the gate
     for (const [sx, y0, n] of [[-1.6, 302, 7], [-1.6, 381, 9], [-1.6, 262, 6], [-1.6, 214, 8], [-1.6, 430, 7]]) for (let k = 0; k < n; k++) if (this.rnd() < 0.88) this.make(4, { pos: new THREE.Vector3(wx(sx + (this.rnd() - 0.5) * 0.2), 0.1, wz(y0 + k * 0.74)), yaw: Math.PI / 2 + 0.22 + (this.rnd() - 0.5) * 0.14 });
+  }
+
+  /** hit hard enough to leave its lane; from now on physics.ts moves it */
+  knock(v: Vehicle) { const l = v.lane; if (!l) return; l.list.splice(l.list.indexOf(v), 1); v.from = l; v.lane = null; v.flags &= ~1; v.astray = true; v.brake = 1; v.dodge = 0; }
+  /** nobody sees it any more: repaired and back in the traffic, unless there is no gap for it */
+  rejoin(v: Vehicle) {
+    const l = v.from; if (!l || l.list.some(c => Math.abs(c.at - v.at) < 14)) return false; v.lane = l; v.from = undefined; v.flags |= 1; v.astray = false; v.hurt = v.lie = v.sway = undefined; v.brake = 0; v.v = v.want * 0.6; v.yaw = this.on(l, v.at, v.pos); l.list.push(v); return true;
   }
 
   private on(l: Lane, at: number, out: THREE.Vector3) { const s = Math.min(Math.max(at, 0), l.total); let lo = 0, hi = l.len.length - 1; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (l.len[m] <= s) lo = m; else hi = m; } const a = l.pts[lo], b = l.pts[hi]; out.lerpVectors(a, b, (s - l.len[lo]) / (l.len[hi] - l.len[lo])); return Math.atan2(b.x - a.x, b.z - a.z); }
