@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { SWEPT } from './ways';
 import { Tree, TreePreset } from '@dgreenheck/ez-tree';
 import { std } from '../core/materials';
+import { file } from '../core/files';
 import { T, seed, rand, rr, canvas, toTex } from '../core/textures';
 import { PALETTES, limb, buildTree, windUniform, type Placement, type Season, type Species } from './vegetation';
 
@@ -232,6 +233,9 @@ export class Trees {
   }
 
   private async load() {
+    // in the built page EZ-Tree's pictures come from files of their own, see vite.config.ts
+    const g = globalThis as any, waits = g.__treeWaits as [THREE.Texture, string][] | undefined;
+    if (waits) { await file('trees', 'trees_2'); await Promise.all(waits.map(async ([t, key]) => { const src = g.__TREES[key.slice(5)]; if (!src) return; const im = new Image(); im.src = src; await im.decode().catch(() => new Promise(r => (im.onload = r))); t.image = im; t.needsUpdate = true; })); delete g.__treeWaits; delete g.__TREES; }
     const wait = async (t: THREE.Texture) => { for (let i = 0; i < 400 && !((t.image as any)?.width); i++) await new Promise(r => setTimeout(r, 15)); };
     for (const b of Object.values(barks)) for (const t of Object.values(b) as THREE.Texture[]) await wait(t);
     for (const [k, m] of Object.entries(maps)) {
