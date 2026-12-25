@@ -201,8 +201,8 @@ export class Shell {
     else if (k === 'read') { for (const [x, z, ry, w] of shelves(c)) for (let l = 0; l < 2; l++) this.card('books', x, 0.52 + l * 0.78, z, ry, w, 0.7); put('slow', 1.6, 0.188, 2.5, ['A', 'B']); }
   }
 
-  add(c: Cell) {
-    this.c = c; this.fit = KIT[c.kind] ? fitOf(c.kind as RoomSort, c.L, c.D, c.H) : null; this.bend = this.fit ? bendsOf(c.kind as RoomSort, this.fit).x : []; const e = c.m.elements; this.cs = e[0]; this.sn = -e[2]; const way = isWay(c); this.lit = [...c.light, isSuite(c) ? sunGate(c) : way || !KIT[c.kind] ? 2 : c.flip ? 1 : 0]; if (c.kind === 'gallery') return; if (isSuite(c)) { suite(this, c); return; }
+  *add(c: Cell): Generator<void> {
+    this.c = c; this.fit = KIT[c.kind] ? fitOf(c.kind as RoomSort, c.L, c.D, c.H) : null; this.bend = this.fit ? bendsOf(c.kind as RoomSort, this.fit).x : []; const e = c.m.elements; this.cs = e[0]; this.sn = -e[2]; const way = isWay(c); this.lit = [...c.light, isSuite(c) ? sunGate(c) : way || !KIT[c.kind] ? 2 : c.flip ? 1 : 0]; if (c.kind === 'gallery') return; if (isSuite(c)) { yield* suite(this, c); return; }
     const st = c.kind === 'stair', s = st ? stairOf(this.plan, c) : null, wall: Surf = c.kind === 'wc' ? 'wc' : way ? 'corridorWall' : 'wall', z1 = s && c.f > 0 ? s.foot : 0, high = st && !c.top ? c.rise : c.H;
     this.flat(c.kind === 'wc' ? 'wc' : way ? 'corridorFloor' : 'floor', 0, true, -c.D, z1); if (c.hatch) { const [a, b, d, e] = c.hatch, X = c.turn ? [c.x1 - d, c.x1 - a] : [a - c.x0, d - c.x0], Z = c.turn ? [c.z0 - e, c.z0 - b] : [b - c.z1, e - c.z1]; for (const [x0, z0, x1, z1] of [[0, -c.D, c.L, Z[0]], [0, Z[1], c.L, 0], [0, Z[0], X[0], Z[1]], [X[1], Z[0], c.L, Z[1]]]) this.quad('ceiling', [x0, c.H, z0], [x1, c.H, z0], [x1, c.H, z1], [x0, c.H, z1], [0, -1, 0]); }
     else this.flat('ceiling', c.H, false, -c.D, s && !c.top ? s.foot : 0);
@@ -220,7 +220,7 @@ export class Shell {
 
   build(): Map<Surf, THREE.BufferGeometry> {
     const out = new Map<Surf, THREE.BufferGeometry>();
-    for (const [k, b] of this.map) { const g = new THREE.BufferGeometry(), at = (n: string, a: Float32Array<ArrayBuffer>, i: number) => g.setAttribute(n, new THREE.BufferAttribute(a.slice(0, b.n * i), i)); at('position', b.pos, 3); at('normal', b.nor, 3); at('uv', b.uv, 2); at('aKit', b.kit, 3); at('aLit', b.lit, 4); at('aTurn', b.turn, 2); if (k === 'plain' || COLOURED.has(k)) at('color', b.col, 3); g.computeBoundingSphere(); out.set(k, g); }
+    for (const [k, b] of this.map) { const g = new THREE.BufferGeometry(), at = (n: string, a: Float32Array<ArrayBuffer>, i: number) => g.setAttribute(n, new THREE.BufferAttribute(k === 'glass' ? a.slice(0, b.n * i) : a.subarray(0, b.n * i), i)) /* all but the panes are copied once more, storey to storey (ranges.ts joined) */; at('position', b.pos, 3); at('normal', b.nor, 3); at('uv', b.uv, 2); at('aKit', b.kit, 3); at('aLit', b.lit, 4); at('aTurn', b.turn, 2); if (k === 'plain' || COLOURED.has(k)) at('color', b.col, 3); if (k === 'glass') g.computeBoundingSphere(); out.set(k, g); }
     this.map.clear(); return out;
   }
 }

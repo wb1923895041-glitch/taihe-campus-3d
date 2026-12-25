@@ -64,31 +64,35 @@ export class Physics {
     let d = bridgeDeck(x, z); if (d === null && this.wet(x, z)) d = bridgeDeck(x, z + STEP) ?? bridgeDeck(x, z - STEP); // the deck goes on under its balustrades
     return d ?? (this.wet(x, z) ? WATER_Y - 1 : this.people.ground(x, z, 0.37)); // as in the walking grid: what is higher than 0.38 is in the way, not underfoot
   }
-  /** tiles reach the player before he reaches their edge; one is laid per call unless he already stands on it */
+  private job: { i: number; j: number; run: Generator<void> } | null = null;
+  private finish(i: number, j: number) { const q = this.job?.i === i && this.job.j === j ? this.job.run : this.tile(i, j); if (q === this.job?.run) this.job = null; while (!q.next().done); }
+  /** tiles reach the player before he reaches their edge: laid a little in every picture (a whole one takes 30 ms), at once only where he already stands */
   private lay(x: number, z: number, all = false) {
     const c = (v: number) => Math.floor(v / TILE); let best: [number, number] | null = null, bd = NEAR;
-    for (let i = c(x - NEAR); i <= c(x + NEAR); i++) for (let j = c(z - NEAR); j <= c(z + NEAR); j++) { if (this.tiles.has(i + ',' + j)) continue; const d = Math.hypot(Math.max(i * TILE - x, 0, x - (i + 1) * TILE), Math.max(j * TILE - z, 0, z - (j + 1) * TILE)); if (d < (all ? 12 : 4)) this.tile(i, j); else if (d < bd) { bd = d; best = [i, j]; } }
-    if (best) this.tile(...best);
-    if (!best && this.tiles.size > 24) for (const [k, list] of this.tiles) { const [i, j] = k.split(',').map(Number); if (Math.hypot((i + 0.5) * TILE - x, (j + 0.5) * TILE - z) > FAR + TILE) { for (const q of list) this.world.removeCollider(q, false); this.tiles.delete(k); } }
+    for (let i = c(x - NEAR); i <= c(x + NEAR); i++) for (let j = c(z - NEAR); j <= c(z + NEAR); j++) { if (this.tiles.has(i + ',' + j)) continue; const d = Math.hypot(Math.max(i * TILE - x, 0, x - (i + 1) * TILE), Math.max(j * TILE - z, 0, z - (j + 1) * TILE)); if (d < (all ? 12 : 4)) this.finish(i, j); else if (d < bd) { bd = d; best = [i, j]; } }
+    if (best && !this.job) this.job = { i: best[0], j: best[1], run: this.tile(...best) };
+    if (this.job) for (const end = performance.now() + 1.5; ;) { if (this.job.run.next().done) { this.job = null; break; } if (performance.now() >= end) break; }
+    if (!best && !this.job && this.tiles.size > 24) for (const [k, list] of this.tiles) { const [i, j] = k.split(',').map(Number); if (Math.hypot((i + 0.5) * TILE - x, (j + 0.5) * TILE - z) > FAR + TILE) { for (const q of list) this.world.removeCollider(q, false); this.tiles.delete(k); } }
   }
   laid(x: number, z: number) { return this.tiles.has(Math.floor(x / TILE) + ',' + Math.floor(z / TILE)); }
-  private tile(i: number, j: number) {
-    const E = this.E, x0 = i * TILE, z0 = j * TILE, n = TILE / STEP, h = new Float32Array((n + 1) * (n + 1)), list: Collider[] = []; this.tiles.set(i + ',' + j, list);
-    for (let a = 0; a <= n; a++) for (let b = 0; b <= n; b++) h[a * (n + 1) + b] = this.floor(x0 + a * STEP, z0 + b * STEP);
+  private *tile(i: number, j: number): Generator<void> {
+    const E = this.E, x0 = i * TILE, z0 = j * TILE, n = TILE / STEP, h = new Float32Array((n + 1) * (n + 1)), list: Collider[] = [];
+    for (let a = 0; a <= n; a++) { for (let b = 0; b <= n; b++) h[a * (n + 1) + b] = this.floor(x0 + a * STEP, z0 + b * STEP); yield; }
     list.push(this.world.createCollider(E.ColliderDesc.heightfield(n, n, h, { x: TILE, y: 1, z: TILE }).setTranslation(x0 + TILE / 2, 0, z0 + TILE / 2).setFriction(0.8).setCollisionGroups(GROUP.floor)));
     // what stands on it, cell by cell with one row beyond the edges
     const m = TILE / CELL + 1, low = new Uint8Array(m * m), shore = new Uint8Array(m * m), span = new Uint8Array(m * m), high = new Uint8Array(m * m), nets = new Uint8Array(m * m);
-    for (let b = 0; b < m; b++) for (let a = 0; a < m; a++) {
+    for (let b = 0; b < m; b++) { yield; for (let a = 0; a < m; a++) {
       const x = x0 + (a + 0.5) * CELL, z = z0 + (b + 0.5) * CELL, k = b * m + a;
       if (this.grid.light(x, z)) continue; // lamps, benches and bins have bodies of their own, see wreck.ts
       if (!this.grid.blocked(x, z)) { if (this.levels.open(x, 0, z) !== 'out') low[k] = high[k] = 1; continue; }
       if (this.net(x, z)) nets[k] = 1; else if (bridgeDeck(x, z) !== null) span[k] = 1; else if (this.wet(x, z) && !this.grid.tall(x, z)) shore[k] = 1; else { low[k] = 1; if (this.grid.tall(x, z)) high[k] = 1; }
-    }
+    } }
     for (const [cells, top, group] of [[low, 1.05, GROUP.wall], [high, 9, GROUP.wall], [shore, 1.05, GROUP.shore], [span, 1.05, GROUP.span], [nets, 2.45, GROUP.wall]] as [Uint8Array, number, number][]) {
-      const w = outline(cells, m); if (!w.length) continue; const pos: number[] = [], idx: number[] = [];
+      yield; const w = outline(cells, m); if (!w.length) continue; const pos: number[] = [], idx: number[] = [];
       for (const line of w) for (let k = 0; k < line.length; k++) { const [a, b] = line[k], v = pos.length / 3; pos.push(x0 + a * CELL, -1.7, z0 + b * CELL, x0 + a * CELL, top, z0 + b * CELL); if (k) idx.push(v - 2, v, v + 1, v - 2, v + 1, v - 1); }
       list.push(this.world.createCollider(E.ColliderDesc.trimesh(new Float32Array(pos), new Uint32Array(idx), E.TriMeshFlags.FIX_INTERNAL_EDGES).setFriction(0.25).setRestitution(0.1).setCollisionGroups(group)));
     }
+    this.tiles.set(i + ',' + j, list);
   }
 
   /** static sloped stunt ramp that vehicle wheels can drive up smoothly */

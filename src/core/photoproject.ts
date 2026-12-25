@@ -57,6 +57,8 @@ const PW = cut(2560), PH = cut(1440), DW = cut(2048), DH = cut(1152), WIDE = cut
  * picture; a picture only counts where its own camera could really see that point. Surfaces no picture shows keep the
  * modelled material, shifted to the colour the nearby pictures have.
  */
+/** the camera a picture was taken with */
+const eyeOf = () => new THREE.PerspectiveCamera(42, 16 / 9, 0.5, 6000), stand = (cam: THREE.PerspectiveCamera, v: PhotoView) => { cam.fov = v.fov; cam.position.copy(v.pos); cam.lookAt(v.target); cam.updateProjectionMatrix(); cam.updateMatrixWorld(); };
 export class PhotoPass extends Pass {
   strength = 1;
   ready = false;
@@ -107,18 +109,14 @@ export class PhotoPass extends Pass {
 
   private slots: { id: string; at: THREE.Vector3 }[] = []; private uploader = raw(`uniform sampler2D t; varying vec2 vUv; void main(){ gl_FragColor = vec4(texture2D(t, vUv).rgb, 1.0); }`, { t: { value: null } }); private coming = new Set<number>();
   /** rebuilt: places modelled anew after the pictures were made; a picture says nothing about them, nor (behind) about what is seen past them.
-      Everything the pictures need except themselves: they are added one by one with `add` as they arrive. */
-  async load(renderer: THREE.WebGLRenderer, scene: THREE.Scene, views: PhotoView[], rebuilt: { box: THREE.Box3; behind: boolean }[] = []) {
-    const list = views, n = list.length; this.slots = views.map(v => ({ id: v.id, at: v.pos.clone() }));
-    const t0 = performance.now(), took = (k: string) => ((window as any).__load ??= []).push(['  ' + k, Math.round(performance.now() - t0)]);
-    const prev = renderer.getRenderTarget();
+      The shaders and the memory, which need nothing of the campus yet: made first, so that the browser can translate them while it is being built. */
+  prepare(views: PhotoView[], rebuilt: { box: THREE.Box3; behind: boolean }[] = []) {
+    const n = views.length; this.views = views; this.slots = views.map(v => ({ id: v.id, at: v.pos.clone() }));
     this.photos = new THREE.WebGLArrayRenderTarget(PW, PH, n, { depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter });
     this.depths = new THREE.WebGLArrayRenderTarget(DW, DH, n, { depthBuffer: false, format: THREE.RGFormat, type: THREE.HalfFloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
-
     // what each picture's camera sees: distance per pixel; negative right behind an outline, where colours of the thing in front spill over
-    const cam = new THREE.PerspectiveCamera(42, 16 / 9, 0.5, 6000);
-    const shot = new THREE.WebGLRenderTarget(DW, DH, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthTexture: new THREE.DepthTexture(DW, DH, THREE.UnsignedIntType) });
-    const bake = raw(/* glsl */ `uniform sampler2D d, col; uniform vec4 m[8]; uniform mat4 ivp; uniform vec3 from, fwd, lo[8], hi[8]; uniform float past[8]; varying vec2 vUv;
+    const shot = this.shot = new THREE.WebGLRenderTarget(DW, DH, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthTexture: new THREE.DepthTexture(DW, DH, THREE.UnsignedIntType) });
+    this.bake = raw(/* glsl */ `uniform sampler2D d, col; uniform vec4 m[8]; uniform mat4 ivp; uniform vec3 from, fwd, lo[8], hi[8]; uniform float past[8]; varying vec2 vUv;
       float z(vec2 u){ float k = texture2D(d, u).r; return k >= 0.9999999 ? 20000.0 : 0.5 * 6000.0 / (6000.0 - k * 5999.5); }
       void main(){
         float c = z(vUv), near = c; vec2 px = 1.0 / vec2(2048.0, 1152.0);
@@ -131,19 +129,11 @@ export class PhotoPass extends Pass {
         for (int i = 0; i < 8; i++) if (m[i].z > 0.0) solid *= smoothstep(0.85, 1.15, length((vec2(vUv.x, 1.0 - vUv.y) - m[i].xy) / m[i].zw));
         gl_FragColor = vec4(spill ? -c : c, gone > 0.5 ? solid : -1.0, 0.0, 1.0);
       }`, { d: { value: shot.depthTexture }, col: { value: shot.texture }, m: { value: [] }, ivp: { value: new THREE.Matrix4() }, from: { value: new THREE.Vector3() }, fwd: { value: new THREE.Vector3() }, ...Object.fromEntries((['lo', 'hi'] as const).map(k => [k, { value: Array.from({ length: 8 }, (_, i) => rebuilt[i]?.box[k === 'lo' ? 'min' : 'max'] ?? new THREE.Vector3(0, -1e4, 0)) }])), past: { value: Array.from({ length: 8 }, (_, i) => rebuilt[i]?.behind ? 1e6 : 0) } });
-    const vp: THREE.Matrix4[] = [], pos: THREE.Vector3[] = [], fw: THREE.Vector3[] = [], fl: number[] = [];
-    for (let i = 0; i < n; i++) {
-      const v = list[i];
-      cam.fov = v.fov; cam.position.copy(v.pos); cam.lookAt(v.target); cam.updateProjectionMatrix(); cam.updateMatrixWorld();
-      renderer.setRenderTarget(shot); renderer.clear(); renderer.render(scene, cam);
-      bake.uniforms.m.value = Array.from({ length: 8 }, (_, k) => new THREE.Vector4(...(v.mask?.[k] ?? [0, 0, 0, 0])));
-      bake.uniforms.ivp.value.multiplyMatrices(cam.matrixWorld, cam.projectionMatrixInverse); bake.uniforms.from.value.copy(cam.position); cam.getWorldDirection(bake.uniforms.fwd.value);
-      this.quad.material = bake; renderer.setRenderTarget(this.depths, i); this.quad.render(renderer); if (!i) { renderer.getContext().finish(); took('first depth'); }
-      vp.push(new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)); pos.push(v.pos.clone());
+    const vp: THREE.Matrix4[] = [], pos: THREE.Vector3[] = [], fw: THREE.Vector3[] = [], fl: number[] = [], cam = eyeOf();
+    for (const v of views) {
+      stand(cam, v); vp.push(new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)); pos.push(v.pos.clone());
       fw.push(cam.getWorldDirection(new THREE.Vector3())); fl.push(PH / 2 / Math.tan(THREE.MathUtils.degToRad(v.fov / 2)));
     }
-    renderer.getContext().finish(); took('depths');
-    shot.depthTexture!.dispose(); shot.dispose(); renderer.setRenderTarget(prev);
 
     this.project = raw(/* glsl */ `precision highp float; precision highp sampler2DArray; layout(location = 1) out highp vec4 fineness;
       uniform sampler2D tDepth, tShore, tScene; uniform sampler2DArray photos, depths; uniform mat4 inv, vp[N]; uniform vec3 pos[N], fw[N], eye; uniform float fl[N], have[N], focal, winter; uniform bool shown; varying vec2 vUv;
@@ -386,7 +376,21 @@ export class PhotoPass extends Pass {
         gl_FragColor = vec4(mix(base, clamp(lit, 0.0, 1.0), strength), 1.0);
       }`, { tDiffuse: { value: null }, tPaint: { value: this.paint.texture }, tRatio: { value: this.ratio.texture }, tDepth: { value: this.source.rt.depthTexture }, tFine: { value: this.paint.textures[1] }, tAO: { value: null }, tWide: { value: this.wide.depthTexture }, tNear: { value: null },
         rim: { value: 1 }, relief: { value: 1 }, plush: { value: 1 }, fwd: { value: new THREE.Matrix4() }, autumn: { value: 0 }, winter: { value: 0 }, tFall: { value: this.fallen }, room: { value: new THREE.Vector3(1, 0, 1) }, strength: { value: 1 }, debug: { value: 0 }, time: { value: 0 }, frame: { value: 0 }, nearOn: { value: 0 }, nearSize: { value: 4096 }, nearM: { value: new THREE.Matrix4() }, wideM: { value: this.wideMat }, view: { value: new THREE.Matrix4() },
-        dir: { value: this.light.dir }, sunC: { value: this.light.sun }, skyC: { value: this.light.sky }, horizon: { value: this.light.horizon }, zenith: { value: this.light.zenith }, lamps: { value: 0 }, inv: this.project.uniforms.inv, eye: this.project.uniforms.eye, tFolk: { value: null }, folkOn: { value: 0 }, tMirror: waterUniforms.tMirror, mirrorM: waterUniforms.mirrorM, mirrorGain: waterUniforms.mirrorGain, fountainAt: waterUniforms.fountainAt, jetsOn: waterUniforms.jetsOn, ...this.bounce.uniforms, ...lampUniforms, ...dayBack.uniforms });
+        dir: { value: this.light.dir }, sunC: { value: this.light.sun }, skyC: { value: this.light.sky }, horizon: { value: this.light.horizon }, zenith: { value: this.light.zenith }, lamps: { value: 0 }, inv: this.project.uniforms.inv, eye: this.project.uniforms.eye, tFolk: { value: null }, folkOn: { value: 0 }, tMirror: waterUniforms.tMirror, mirrorM: waterUniforms.mirrorM, mirrorGain: waterUniforms.mirrorGain, fountainAt: waterUniforms.fountainAt, jetsOn: waterUniforms.jetsOn, rain: waterUniforms.rain, ...this.bounce.uniforms, ...lampUniforms, ...dayBack.uniforms });
+  }
+  private views: PhotoView[] = []; private shot!: THREE.WebGLRenderTarget; private bake: THREE.ShaderMaterial | null = null;
+  /** Everything the pictures need except themselves: they are added one by one with `add` as they arrive. */
+  async load(renderer: THREE.WebGLRenderer, scene: THREE.Scene) {
+    const t0 = performance.now(), took = (k: string) => ((window as any).__load ??= []).push(['  ' + k, Math.round(performance.now() - t0)]);
+    const prev = renderer.getRenderTarget(), shot = this.shot, bake = this.bake!, cam = eyeOf(); this.mix.uniforms.tFall.value = this.fallen;
+    this.views.forEach((v, i) => {
+      stand(cam, v); renderer.setRenderTarget(shot); renderer.clear(); renderer.render(scene, cam);
+      bake.uniforms.m.value = Array.from({ length: 8 }, (_, k) => new THREE.Vector4(...(v.mask?.[k] ?? [0, 0, 0, 0])));
+      bake.uniforms.ivp.value.multiplyMatrices(cam.matrixWorld, cam.projectionMatrixInverse); bake.uniforms.from.value.copy(cam.position); cam.getWorldDirection(bake.uniforms.fwd.value);
+      this.quad.material = bake; renderer.setRenderTarget(this.depths, i); this.quad.render(renderer); if (!i) { renderer.getContext().finish(); took('first depth'); }
+    });
+    renderer.getContext().finish(); took('depths');
+    shot.depthTexture!.dispose(); shot.dispose(); bake.dispose(); this.bake = null; renderer.setRenderTarget(prev);
     this.ready = this.enabled = true;
   }
   /** one picture has arrived: unpacked beside the page, then it fades in (see `fade`) */

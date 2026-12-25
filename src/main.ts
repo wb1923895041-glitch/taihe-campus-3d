@@ -26,7 +26,8 @@ import { LAKE, buildLake, reflection, shorePoints } from './world/lake';
 import type { PhotoView } from './core/photoproject';
 import { exportGLB } from './core/exportglb';
 import { Sound } from './core/sound';
-import { warm } from './core/warm';
+import { warm, begin, beginPasses } from './core/warm';
+import { paintBeside, painted } from './core/pixels';
 import { Roofs } from './core/roofs';
 import { pieces } from './core/batch';
 import { Grid, Walker } from './core/walk';
@@ -168,11 +169,11 @@ async function startPlay() {
   const engine = play ? null : await engineWithin(2000);
   walkLevels(); if (mode === 'walk') walker.stop(); setMode('walk');
   play ??= new Play({ camera, dom: R.renderer.domElement, live: R.live, people, traffic: traffic!, levels: levels!, grid: ground(), roofs, enter: { find: findCell, coming: () => enter ? null : arrived(...ROOM_FILES) }, hour: () => env.hour, setTime: h => { timeAnim = null; setTime(h); }, getSeason: () => season, season: s => { applySeason(s); env.setTime(env.hour); }, rain: on => { if (on !== undefined) { env.rain = on; env.setTime(env.hour); R.settle.still = 0; } return env.rain; }, capture: () => { R.render(0.016); return R.renderer.domElement; }, sound: on => { if (on !== undefined) $('#sound').classList.toggle('on', sound.set(on)); return sound.on; }, leave: stopPlay, engine, scene: world, changed: () => { env.redrawShadows(); R.settle.still = 0; }, look: p => { if (p) R.setPlay(p); return R.play; } });
-  if (PHONE) setTimeout(() => lighten(world), 2500); R.setBrisk(true); reflection.every = 3; if (enter) enter.rest = 5;
+  if (PHONE) setTimeout(() => lighten(world), 2500); R.setBrisk(true); reflection.every = 3;
   naiwa.met = (n, all) => play!.meet(n, all); family.met = (...a) => play!.greet(...a); naiwa.laughs = () => { if (play!.on) play!.noise.giggle(); }; play.start(); warmRooms(); camera.updateMatrixWorld(); enter?.update(camera, true); if (play.noise.on && !sound.on) $('#sound').classList.toggle('on', sound.set(true)); busy = false; await fade(false);
 }
 function stopPlay() {
-  if (!play?.on) return; const p = play.pos.clone(); play.stop(); R.setBrisk(false); reflection.every = 1; if (enter) enter.rest = 1; setMode('orbit'); camera.fov = 42; camera.near = 0.5; camera.updateProjectionMatrix(); controls.target.set(p.x, 0, p.z); camera.position.set(p.x + 40, 70, p.z + 80); controls.update();
+  if (!play?.on) return; const p = play.pos.clone(); play.stop(); R.setBrisk(false); reflection.every = 1; setMode('orbit'); camera.fov = 42; camera.near = 0.5; camera.updateProjectionMatrix(); controls.target.set(p.x, 0, p.z); camera.position.set(p.x + 40, 70, p.z + 80); controls.update();
 }
 
 /* the menu jumps to a room in its real building; walking there works just as well */
@@ -223,13 +224,15 @@ const opening = () => { const id = location.hash.slice(1); return exists('photo_
 async function build() {
   ahead('trees', 'trees_2', 'light', 'light_2', 'photo_' + opening(), 'people', 'people_2', 'physics', 'photo_westgate', ...ROOM_FILES, ...[...POIS.map(p => p.id), ...Object.keys(AERIALS)].map(id => 'photo_' + id).filter(exists)); // fetched while the campus is being put together, in the order it is needed
   const fill = $('#ld-fill'), label = $('#ld-step'); await loadBrush();
+  // the browser translates shaders beside the page: those of the passes from the start, those of the campus as soon as a part of it stands
+  env.setTime(+($('#time') as HTMLInputElement).value); R.photo.prepare(pictureViews(), rebuilt); beginPasses(R); paintBeside();
   for (let i = 0; i < steps.length; i++) {
     label.textContent = steps[i][0];
     fill.style.width = `${(i / steps.length) * 100}%`;
-    await new Promise(r => setTimeout(r, 30));
-    steps[i][1]();
+    await new Promise(r => setTimeout(r, 12));
+    steps[i][1](); begin(R);
   }
-  slim(scene, 1024, true); label.textContent = '正在把实景图铺到校园上…'; await new Promise(r => setTimeout(r, 30));
+  await painted(); slim(scene, 1024, true); label.textContent = '正在把实景图铺到校园上…'; await new Promise(r => setTimeout(r, 30));
   const t0 = performance.now(), took = (n: string) => ((window as any).__load ??= []).push([n, Math.round(performance.now() - t0), (R.renderer.info.programs ?? []).length]);
   const web = location.protocol !== 'file:', tell = (say: (k: number) => void, ...names: string[]) => { if (!web) return () => {}; const f = () => say(arrived(...names)), t = setInterval(f, 200); f(); return () => clearInterval(t); }; // from the web things take a while: say how far they are
   const told = tell(k => { label.textContent = `正在下载花草树木… ${Math.floor(k * 100)}%`; fill.style.width = `${k * 100}%`; }, 'trees', 'trees_2'); await trees.ready; told(); took('trees'); R.photo.fallen = trees.fallen();
@@ -260,7 +263,7 @@ async function loadRooms() {
   const k = await Kit.load(R.renderer, () => {}), e = new Enter(k, housePlans()), seat = () => { if (people.ready) fill(people, e.rooms, k); };
   // the shaders of walls, floors and furniture are made beside the page before anything of it is shown
   const g = new THREE.Group(), box = new THREE.BoxGeometry(); for (const n of ['floor', 'corridorFloor', 'wall', 'corridorWall', 'ceiling', 'door', 'stair', 'frame', 'rail', 'plain', 'lamp', 'wc', 'glass'] as const) { const m = new THREE.Mesh(box, k.surface(n)); m.receiveShadow = true; g.add(m); } e.group.add(g); k.light(env); await warm(R, e.group, false); e.group.remove(g); box.dispose();
-  kit = k; env.onChange.push(() => { k.light(); seat(); }); e.onRooms = seat; scene.add(e.group); if (play?.on) e.rest = 5; enter = e; if (levels) { walkLevels(); play?.opened(); }
+  kit = k; env.onChange.push(() => { k.light(); seat(); }); e.onRooms = seat; scene.add(e.group); enter = e; if (levels) { walkLevels(); play?.opened(); }
 }
 const indoors = () => { const c = enter?.here?.cell; return !!c && c.kind !== 'gallery'; };
 
@@ -276,11 +279,14 @@ async function loadLight() {
 }
 let photoLook = false;
 const PHOTO_EXTRAS: Record<string, PhotoView['mask']> = { westgate: [[0.51, 0.89, 0.1, 0.085]], teaching: [[0.605, 0.69, 0.045, 0.06]], park: [[0.51, 0.47, 0.2, 0.14]] };
-async function loadPhotos() {
+const pictureViews = () => {
   const views: PhotoView[] = POIS.filter(p => exists('photo_' + p.id)).map(p => ({ id: p.id, pos: orbitClamp(p.cam, p.target), target: new THREE.Vector3(...p.target), fov: p.fov ?? 42, mask: PHOTO_EXTRAS[p.id] }));
   for (const [id, cam] of Object.entries(AERIALS)) views.push({ id, pos: orbitClamp(cam, [10, 0, -10]), target: new THREE.Vector3(10, 0, -10), fov: 42 });
+  return views;
+};
+async function loadPhotos() {
   trees.group.visible = false; ghosts!.group.visible = true; const blocks = pictureBlocks(); scene.add(blocks);
-  await R.photo.load(R.renderer, scene, views, rebuilt);
+  await R.photo.load(R.renderer, scene);
   scene.remove(blocks); trees.group.visible = true; world.remove(ghosts!.group); ghosts!.group.traverse(o => (o as THREE.Mesh).geometry?.dispose()); ghosts = null;
   setPhotoLook(true);
   // the pictures arrive one after the other, those around the visitor first, and fade in
@@ -311,7 +317,7 @@ function applySeason(s: Season) {
     const g = T.grass(p ? 'summer' : s);
     site.lawnMat.map = g.map; site.lawnMat.needsUpdate = true;
     site.grass.visible = s !== 'winter';
-    (site.grass.material as THREE.MeshStandardMaterial).color.set(s === 'autumn' && !p ? 0xf0d27a : 0xffffff);
+    site.grass.blades.color.set(s === 'autumn' && !p ? 0xf0d27a : 0xffffff);
   }
   globalUniforms.uSnow.value = s === 'winter' && !p ? 1 : 0;
   if (spray) spray.on = s !== 'winter'; // the fountain is off in the frost
@@ -334,6 +340,7 @@ function flyTo(poi: POI, dur = 3.2) {
 }
 const ease = (t: number) => t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 
+const aimed = new THREE.Vector3(); let spanned = 0, cover = 0;
 function updateFlight(dt: number) {
   if (!flight) return;
   flight.t += dt / flight.dur;
@@ -387,7 +394,7 @@ $('#play').onclick = () => void startPlay();
 $('#walk').onclick = () => (mode === 'walk' ? stopWalk() : startWalk());
 $('#enter').onclick = () => { const c = findCell('wing', 'class', 1); if (c) startWalk(c); };
 $('#walk-exit').onclick = () => stopWalk();
-if (PHONE) R.renderer.domElement.addEventListener('webglcontextrestored', () => location.reload()); // shapes and pictures are no longer kept twice there (lite.ts)
+R.renderer.domElement.addEventListener('webglcontextrestored', () => { if (PHONE) location.reload(); else enter?.afresh(); }); // shapes and pictures are no longer kept twice there (lite.ts)
 if (PHONE) $('#walk-lock').textContent = '左半边按住走路，右半边滑动转头';
 const sound = new Sound(); let walked = 0; const lastStep = new THREE.Vector3(), spring = new THREE.Vector3(206 - OX, 1, 303 - OY);
 $('#sound').onclick = () => $('#sound').classList.toggle('on', sound.toggle());
@@ -455,7 +462,7 @@ const dodge = new THREE.Vector3(); // how far the camera currently stands aside 
 const clock = new THREE.Clock();
 let idle = 0, drawing = false; // nothing is drawn behind the loading screen
 /* On fast screens (120, 144, 165 Hz) every second or third refresh is drawn: 55 to 72 pictures a second look just as smooth and leave the graphics card cool. */
-let drawnAt = 0;
+let drawnAt = 0, shownAt = 0;
 const beat = { last: 0, gaps: [] as number[], skip: 1, n: 0 };
 function due(now: number) {
   if (beat.last) { beat.gaps.push(now - beat.last); if (beat.gaps.length >= 90) { const q = beat.gaps.sort((a, b) => a - b)[9]; beat.skip = Math.max(1, Math.floor(1000 / Math.max(q, 2) / 54)); beat.gaps = []; } }
@@ -463,7 +470,8 @@ function due(now: number) {
 }
 function frame(now = 0) {
   requestAnimationFrame(frame); if (!due(now)) return;
-  const dt = Math.min(clock.getDelta(), 0.1);
+  // the time of the screen's refresh, not of this call: called a little late or early, everything would move in uneven steps
+  const real = clock.getDelta(), dt = Math.min(shownAt && now > shownAt ? (now - shownAt) / 1000 : real, 0.1); shownAt = now;
   const t = clock.elapsedTime;
   globalUniforms.uTime.value = t;
   windUniform.value = t;
@@ -495,7 +503,9 @@ function frame(now = 0) {
     camera.position.copy(want).add(dodge); if (dodge.lengthSq()) camera.lookAt(controls.target);
     // shadows follow the view for crisp detail close up
     const span = Math.ceil((camera.position.distanceTo(controls.target) * 0.9 + 40) / 12) * 12;
-    env.followTarget(controls.target, span);
+    // (while the view is under way the map stays as long as it covers what is seen: drawing the whole campus into it again for every step was the heaviest part of a flight; at rest it is exact)
+    const under = !!flight || controls.target.distanceToSquared(aimed) > 1e-6 || span !== spanned; aimed.copy(controls.target); spanned = span;
+    if (!under) env.followTarget(controls.target, cover = span); else { if (span > cover || span < cover * 0.6) cover = Math.ceil(span * 1.2 / 12) * 12; env.followTarget(controls.target, cover, Math.min(cover, 320) * 0.12); }
   } else env.followTarget(play?.on ? play.ahead(enter?.here?.cell ? 4 : 8) : walker.lookPoint(enter?.here?.cell ? 6 : 8), 90, enter?.here?.cell ? 6 : 18);
 
   if (enter && !flight) { enter.update(camera); if (enter.changed || enter.refit) { if (PHONE) slim(enter.group); if (enter.changed) env.redrawShadows(); /* other furniture: kit.cull() sees to it */ enter.changed = enter.refit = false; R.settle.still = 0; } }

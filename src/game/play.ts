@@ -4,7 +4,7 @@ import type { Levels } from '../core/levels';
 import type { PlayLook } from '../core/renderer';
 import type { Roofs } from '../core/roofs';
 import { PHONE } from '../core/lite';
-import { mouseFeel, stepOn, type Grid } from '../core/walk';
+import { mouseFeel, steadyView, stepOn, type Grid } from '../core/walk';
 import { CAMPUS_POLY, POIS, wx, wz } from '../world/layout';
 import type { Enter } from '../world/enter';
 import type { People, Someone } from '../world/people';
@@ -47,6 +47,7 @@ const el = (html: string) => { const t = document.createElement('template'); t.i
 const clock = (s: number) => `${Math.floor(Math.max(0, s) / 60)}:${String(Math.floor(Math.max(0, s) % 60)).padStart(2, '0')}`;
 const turnTo = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
 const BOY = 0, GIRL = 2, SIZE = 0.965, KEY = 'taihe-game', FLOORS = ['一', '二', '三', '四', '五', '六'];
+const kept = (k: string) => { try { return localStorage.getItem(k); } catch { return null; } }, keep = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* private window */ } };
 const RING = 54; // how far the stick on the screen goes, in CSS pixels
 const LIMIT = 6.4; // m/s inside the campus before the guards take notice (23 km/h)
 const FILTERS = [
@@ -57,6 +58,7 @@ const FILTERS = [
 ] as const;
 const vehicleLabel = (kind: number) => kind === 5 ? '跑车' : kind === 6 ? '校巴' : kind === 1 ? '越野车' : kind === 2 ? '面包车' : isCar(kind) ? '轿车' : '电动车';
 
+const _p = new THREE.Vector3(), _v = new THREE.Vector3(), _b = new THREE.Vector3(), _e = new THREE.Euler();
 export class Play {
   on = false; paused = false; photoMode = false;
   /** global simulation time dilation (1 normal, 0.38 focus slow-mo, 0.18 micro hit-stop) */
@@ -71,6 +73,8 @@ export class Play {
   private shake = 0;
   /** how far the view turns with the mouse or a finger */
   private feel = mouseFeel();
+  /** the camera keeps calm (see `steer`); the small map keeps north up; how fast the view swings round behind a vehicle, and how long it still waits before it draws back */
+  private steady = steadyView(); private north = kept('taihe.north') === '1'; private swing = 0; private wait4 = 0; private was = new THREE.Vector3();
   private keys = new Set<string>(); private touch = new Map<number, { x: number; y: number; dx: number; dy: number; walk: boolean }>(); private drag = false; private locked = false;
   private fingers = false; private rush = false; private brake = false; private beside = 0; private lift = 0; private gone = false;
   private ui: HTMLElement; private $ = <T extends HTMLElement>(s: string) => this.ui.querySelector(s) as T; private text = new Map<string, string>();
@@ -190,6 +194,7 @@ export class Play {
     this.toast(this.fingers ? '点右上角<b>终端</b>叫车/改装/传送　点<b>专注</b>开慢动作　底部切<b>趣味道具</b>' : '<b>B</b> 校园终端(叫车/改装/传送)　<b>X</b> 焦点慢动作　<b>1-6/Tab</b> 物理道具　<b>F</b> 上车　<b>K</b> 拍照', 9);
   }
   stop() {
+    this.weather.stop();
     if (this.ride) this.leaveRide(this.ride);
     this.setPhotoMode(false); this.setPhone(false); this.setSlowMo(false, true); this.timeScale = 1; this.clearWanted(); this.cancel(); this.on = false;
     this.toys?.show(false); this.wreck?.tidy(); this.wreck?.show(false); this.sandbox?.tidy(); this.sandbox?.show(false); this.gadgets?.clear(); this.gadgets?.show(false);
@@ -750,31 +755,51 @@ export class Play {
 
   /* ---- camera ---- */
   private steer(dt: number) {
-    const cam = this.w.camera, r = this.ride, first = !this.away, inside = !r && !!this.w.levels.where(this.pos.x, this.floorY + 0.1, this.pos.z); this.idleLook += dt;
-    if (r && (first || this.idleLook > 0.7) && Math.abs(r.v) > 0.8) this.look += turnTo(this.look, r.body.yaw + (r.v < -0.8 && r.car ? 0 : Math.PI)) * (1 - Math.exp(-dt * (first ? 6.5 : 3.4)));
+    const cam = this.w.camera, r = this.ride, first = !this.away, inside = !r && !!this.w.levels.where(this.pos.x, this.floorY + 0.1, this.pos.z), calm = this.steady; this.idleLook += dt;
+    const behind = !!r && (first || this.idleLook > 0.7) && Math.abs(r.v) > 0.8; if (!behind) this.swing = 0;
+    if (behind && calm) this.look += this.round(turnTo(this.look, r!.body.yaw + Math.PI), dt, first); // backing out does not turn the whole view about
+    else if (r && behind) this.look += turnTo(this.look, r.body.yaw + (r.v < -0.8 && r.car ? 0 : Math.PI)) * (1 - Math.exp(-dt * (first ? 6.5 : 3.4)));
     const base = r && !r.car ? this.hero.pos.y : r ? r.body.pos.y : this.floorY < 0.05 ? this.hero.pos.y : this.floorY;
     const up = !r && this.air ? Math.max(0, this.hero.pos.y - (this.floorY < 0.05 ? this.w.people.ground(this.pos.x, this.pos.z, 0.4) : this.floorY)) : 0;
     const carSeatY = r?.car ? (r.body.kind === 6 ? 2.18 : r.body.kind === 5 ? 1.06 : 1.28) : 1.5;
-    const tall = (r ? (first ? carSeatY : r.car ? (r.body.kind === 6 ? 2.35 : 1.55) : 1.5) : first ? 1.6 : 1.48) - this.dip;
-    const goal = new THREE.Vector3(this.pos.x, Math.max(base, 0) + (this.floorY < 0.05 ? 0 : up) + tall, this.pos.z);
+    const tall = (r ? (first ? carSeatY : r.car ? (r.body.kind === 6 ? 2.35 : 1.55) : 1.5) : first ? 1.6 : 1.48) - (calm ? 0 : this.dip);
+    const goal = new THREE.Vector3(this.pos.x, Math.max(base, 0) + (this.floorY < 0.05 ? 0 : up) + tall - (calm ? Math.min(up * 0.6, 0.35) : 0), this.pos.z);
     if (first && r?.car) {
       const foff = r.body.kind === 6 ? r.half * 0.72 : r.half * 0.12;
       goal.x += Math.sin(r.body.yaw) * foff;
       goal.z += Math.cos(r.body.yaw) * foff;
     }
-    if (this.head.distanceToSquared(goal) > 25) this.head.copy(goal); this.head.x = goal.x; this.head.z = goal.z; this.head.y += (goal.y - this.head.y) * (1 - Math.exp(-dt * (first ? 20 : 12)));
+    const jumped = this.head.distanceToSquared(goal) > 25; if (jumped) this.head.copy(goal); this.head.x = goal.x; this.head.z = goal.z; this.head.y += (goal.y - this.head.y) * (1 - Math.exp(-dt * (first ? 20 : calm ? 8 : 12)));
     const q = new THREE.Euler(this.tilt, this.look, 0, 'YXZ'), back = new THREE.Vector3(0, 0, 1).applyEuler(q), right = new THREE.Vector3(1, 0, 0).applyEuler(q);
     let reach = r ? (r.car ? (r.body.kind === 6 ? 9.2 : 6.4) : 3.9) : inside ? 2.3 : 3.2; if (this.away === 2) reach *= 1.55; if (first) reach = 0;
-    const from = this.head.clone(); if (!r && !first) { const o = inside ? 0.22 : 0.34, p = new THREE.Vector3(); let w = 0; while (w < o && this.clear(p.copy(from).addScaledVector(right, w + 0.2))) w += 0.04; w = Math.min(w, o); this.beside = w < this.beside ? w : this.beside + (w - this.beside) * (1 - Math.exp(-dt * 5)); from.addScaledVector(right, this.beside); }
-    let far = 0; const p = new THREE.Vector3(); while (far < reach) { p.copy(from).addScaledVector(back, far + 0.12 + 0.2); if (!this.clear(p)) break; far += 0.12; } far = Math.min(far, reach);
+    const from = this.head.clone(); if (!r && !first) { const o = inside ? 0.22 : 0.34, p = new THREE.Vector3(); let w = 0; while (w < o && this.clear(p.copy(from).addScaledVector(right, w + 0.2))) w += 0.04; w = Math.min(w, o); this.beside = w < this.beside && !calm ? w : calm && w < this.beside ? Math.max(w, Math.min(w + 0.12, this.beside + (w - this.beside) * (1 - Math.exp(-dt * 7)))) : this.beside + (w - this.beside) * (1 - Math.exp(-dt * 5)); from.addScaledVector(right, this.beside); }
+    let far = 0; const p = new THREE.Vector3(); if (calm) far = this.room(from, back, reach); else { while (far < reach) { p.copy(from).addScaledVector(back, far + 0.12 + 0.2); if (!this.clear(p)) break; far += 0.12; } far = Math.min(far, reach); }
     if (r && !first) { const up2 = Math.max(0, 0.75 - far / reach) * (r.car ? 2.4 : 1.1); this.lift += (up2 - this.lift) * (1 - Math.exp(-dt * 6)); if (this.lift > 0.02 && this.clear(p.copy(from).setY(from.y + this.lift + 0.2))) from.y += this.lift; } else this.lift = 0;
-    this.arm = far < this.arm ? far : this.arm + (far - this.arm) * (1 - Math.exp(-dt * 4)); if (first) this.arm = 0;
+    if (calm) this.draw3(dt, far, from, reach, jumped, inside); else this.arm = far < this.arm ? far : /* never through a wall, not even for a moment */ this.arm + (far - this.arm) * (1 - Math.exp(-dt * 4)); if (first) this.arm = 0;
     cam.position.copy(from).addScaledVector(back, this.arm); if (first && !r?.car) cam.position.add(new THREE.Vector3(-Math.sin(this.look), 0, -Math.cos(this.look)).multiplyScalar(0.12)); cam.quaternion.setFromEuler(q);
-    if (this.shake > 0.01) { const k = this.shake, n = (f: number) => Math.sin(this.frame * f) * Math.cos(this.frame * f * 0.37 + 1); cam.rotateX(n(1.9) * 0.022 * k); cam.rotateZ(n(2.3) * 0.028 * k); cam.position.y += n(2.9) * 0.05 * k; this.shake *= Math.exp(-dt * 6); }
-    let fov = (r ? (first ? 62 : 56) + Math.min(15, Math.abs(r.v) * 0.55) + (r.boosting ? 7 : 0) : 54) + (!r && this.speed > 4 ? 3 : 0);
+    if (calm) this.shake = 0; if (this.shake > 0.01) { const k = this.shake, n = (f: number) => Math.sin(this.frame * f) * Math.cos(this.frame * f * 0.37 + 1); cam.rotateX(n(1.9) * 0.022 * k); cam.rotateZ(n(2.3) * 0.028 * k); cam.position.y += n(2.9) * 0.05 * k; this.shake *= Math.exp(-dt * 6); }
+    let fov = calm ? (r && first ? 62 : 56) : (r ? (first ? 62 : 56) + Math.min(15, Math.abs(r.v) * 0.55) + (r.boosting ? 7 : 0) : 54) + (!r && this.speed > 4 ? 3 : 0);
     if (cam.aspect < 1) fov = Math.max(fov, Math.min(84, THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(fov * 0.4)) / cam.aspect))));
     if (Math.abs(cam.fov - fov) > 0.05) { cam.fov += (fov - cam.fov) * (1 - Math.exp(-dt * 5)); cam.updateProjectionMatrix(); } cam.updateMatrixWorld();
     this.gone = this.arm < (this.gone ? 0.85 : 0.7); this.w.people.hero = first || (this.gone && !r) || r?.car ? null : this.hero;
+  }
+  /** steady view: the angle to turn by in this picture. It starts and ends softly and never goes round faster than 50° a second, however the vehicle jerks about */
+  private round(to: number, dt: number, seat = false) { const w = seat ? 8 : 5, most = seat ? 1.6 : 0.87, /* from the driver's seat it has to keep up with the car */ off = THREE.MathUtils.clamp(to, -most / w * 2, most / w * 2); this.swing += (w * w * off - 2 * w * this.swing) * dt; return this.swing * dt; }
+  /** steady view: how far the camera can stand back that way. A trunk or a lamp post is no wall: the camera stays behind it instead of jumping in front and back again */
+  private room(from: THREE.Vector3, back: THREE.Vector3, reach: number) {
+    const p = _p, at = (d: number) => this.clear(p.copy(from).addScaledVector(back, d + 0.2)), step = 0.15, n = Math.max(1e-3, Math.hypot(back.x, back.z)), sx = back.z / n * 0.45, sz = -back.x / n * 0.45;
+    let d = 0; while (d < reach) {
+      const e = Math.min(reach, d + step); if (at(e)) { d = e; continue; }
+      if (this.floorY < 0.6 && e + 0.6 < reach && at(e + 0.6)) { p.copy(from).addScaledVector(back, e + 0.3); const x = p.x, z = p.z; if (this.clear(p.set(x + sx, p.y, z + sz)) && this.clear(p.set(x - sx, p.y, z - sz)) && !this.w.levels.where(x, 0.1, z)) { d = e + 0.6; continue; } }
+      let a = d, b = e; for (let i = 0; i < 4; i++) { const m = (a + b) / 2; if (at(m)) a = m; else b = m; } return a; // to the centimetre, so that it does not go in steps along a wall
+    } return reach;
+  }
+  /** steady view: the camera comes closer in good time, because it also looks to where it will be in a moment and, indoors, to both sides; it draws back late and slowly */
+  private draw3(dt: number, far: number, from: THREE.Vector3, reach: number, jumped: boolean, inside: boolean) {
+    let to = far; if (inside && reach > 0) for (const [a, more] of [[0.2, 0.15], [0.45, 0.5]]) for (const s of [-a, a]) to = Math.min(to, this.room(from, _b.set(0, 0, 1).applyEuler(_e.set(this.tilt, this.look + s, 0, 'YXZ')), reach) + more);
+    if (jumped || !reach) { this.arm = to; this.wait4 = 0; this.was.copy(this.pos); return; }
+    const p = _b.copy(from).addScaledVector(_v.set(this.pos.x - this.was.x, 0, this.pos.z - this.was.z), 0.35 / Math.max(dt, 1e-3)); this.was.copy(this.pos); if (this.clear(p)) to = Math.min(to, this.room(p.clone(), _v.set(0, 0, 1).applyEuler(_e.set(this.tilt, this.look, 0, 'YXZ')).clone(), reach) + 0.1); // and to where it will be in a moment
+    if (to < this.arm - 0.02) { this.wait4 = 0.7; this.arm = Math.min(far + 0.12, this.arm - Math.min(4 * dt, (this.arm - to) * (1 - Math.exp(-dt * 5)))); } else if ((this.wait4 -= dt) <= 0) this.arm += (to - this.arm) * (1 - Math.exp(-dt * 1.6));
   }
   private clear(p: THREE.Vector3) {
     if (p.y < 0.25) return false; const o = this.w.levels.open(p.x, this.floorY, p.z); if (!o) return false; if (o === 'in') return this.w.levels.view(p.x, this.floorY, p.z, p.y - this.floorY);
@@ -812,7 +837,7 @@ export class Play {
     if (this.bigT > 0 && (this.bigT -= dt) <= 0) { this.$('#g-big').classList.remove('on'); this.ui.classList.remove('titled'); }
     if (this.stuntT > 0 && (this.stuntT -= dt) <= 0) this.$('#g-stunt').classList.remove('on');
     if (this.again && (this.againT -= dt) <= 0) this.again = null;
-    if (this.frame % 2) this.map.small(this.$('#g-map canvas') as HTMLCanvasElement, this.pos.x, this.pos.z, this.look, this.yaw + Math.PI, this.ride?.car ? 1.0 : this.ride ? 1.35 : this.inner && this.indoors() ? 5 : 1.8, this.way, this.blips());
+    if (this.frame % 2) this.map.small(this.$('#g-map canvas') as HTMLCanvasElement, this.pos.x, this.pos.z, this.north ? 0 : this.look, this.yaw + Math.PI, this.ride?.car ? 1.0 : this.ride ? 1.35 : this.inner && this.indoors() ? 5 : 1.8, this.way, this.blips());
     // Smooth Focus bar update
     const fw = this.$('#g-focus-wrap');
     fw.classList.toggle('on', this.slowMoOn);
@@ -887,6 +912,8 @@ export class Play {
         <div class="g-set"><span>人物</span><button data-w="${BOY}">男生</button><button data-w="${GIRL}">女生</button></div>
         <div class="g-set"><span>画质</span><button data-q="auto">自动</button><button data-q="smooth">流畅</button><button data-q="fine">精细</button></div>
         <div class="g-set"><span>灵敏度</span><input id="g-feel" type="range" min="0.2" max="2" step="0.1" aria-label="视角灵敏度"><output></output></div>
+        <div class="g-set"><span>镜头</span><button data-c="1">平稳</button><button data-c="0">动感</button><small>容易头晕选平稳</small></div>
+        <div class="g-set"><span>小地图</span><button data-n="0">跟着转</button><button data-n="1">固定朝北</button></div>
         <div class="g-set"><span>声音</span><button data-a="mute">开</button>${document.documentElement.requestFullscreen ? '<button data-a="full">全屏</button>' : ''}</div>
         <dl class="touch"><dt>终端</dt><dd>右上角打开：叫车、喷漆、物理改装与传送</dd><dt>专注</dt><dd>点击专注条开启焦点慢动作</dd><dt>道具栏</dt><dd>点选趣味道具，按黄色“发射”使用</dd><dt>小地图</dt><dd>点开大地图定位飞坡与挑战</dd></dl>
         <dl class="keys"><dt>W A S D</dt><dd>移动、驾驶</dd><dt>B / X</dt><dd>校园终端(叫车/改装) / 焦点慢动作</dd><dt>N / Shift</dt><dd>氮气加速 / 冲刺</dd><dt>空格</dt><dd>跳跃 / 手刹甩尾</dd><dt>1-6 / Tab</dt><dd>切换趣味道具 / 轮盘</dd><dt>左键 / Q</dt><dd>使用当前道具</dd><dt>F / G / L</dt><dd>上下车 / 瞬修 / 远光灯</dd><dt>C / H / V</dt><dd>电台 / 喇叭 / 视角(含车内)</dd><dt>K / U / M</dt><dd>拍照模式 / 雨天 / 地图</dd></dl>
@@ -902,6 +929,7 @@ export class Play {
     this.ui.querySelectorAll<HTMLElement>('[data-r]').forEach(b => b.classList.toggle('on', (b.dataset.r === '1') === rain));
     this.ui.querySelectorAll<HTMLElement>('[data-rad]').forEach(b => b.classList.toggle('on', +b.dataset.rad! === this.noise.radio));
     this.ui.querySelectorAll<HTMLElement>('[data-w]').forEach(b => b.classList.toggle('on', +b.dataset.w! === this.saved.who));
+    this.ui.querySelectorAll<HTMLElement>('[data-c]').forEach(b => b.classList.toggle('on', (b.dataset.c === '1') === this.steady)); this.ui.querySelectorAll<HTMLElement>('[data-n]').forEach(b => b.classList.toggle('on', (b.dataset.n === '1') === this.north));
     const m = this.$('[data-a=mute]'); if (m) { const on = this.noise.on && this.w.sound(); m.textContent = on ? '开' : '关'; m.classList.toggle('on', on); }
     const f = this.$('#g-feel') as HTMLInputElement; f.value = String(this.feel); f.nextElementSibling!.textContent = this.feel.toFixed(1);
   }
@@ -1056,7 +1084,9 @@ export class Play {
     const feel = this.$('#g-feel') as HTMLInputElement; feel.oninput = () => { this.feel = +feel.value; try { localStorage.setItem('taihe.mouse', feel.value); } catch { /* not kept */ } this.looks(); };
     this.$('#g-chart canvas').onclick = e => { const b = (e.target as HTMLElement).getBoundingClientRect(); if (this.job) { this.toast('做任务时，黄线只指向任务地点', 3); this.showMap(false); return; } this.next = null; this.pin = this.map.spot(e.clientX - b.left, e.clientY - b.top); this.route(); this.showMap(true); };
     this.$('#g-menu').addEventListener('click', e => {
-      const b = (e.target as HTMLElement).closest('button'); if (!b) return; const { a, t, s, w, q, r, rad } = b.dataset;
+      const b = (e.target as HTMLElement).closest('button'); if (!b) return; const { a, t, s, w, q, r, rad, c, n } = b.dataset;
+      if (c) { this.steady = c === '1'; keep('taihe.steady', c); this.swing = 0; this.looks(); }
+      if (n) { this.north = n === '1'; keep('taihe.north', n); this.looks(); }
       if (q) { this.w.look(q as PlayLook); this.looks(); }
       if (t) { this.w.setTime(+t); this.looks(); }
       if (s) { this.w.season(s as 'summer'); this.looks(); }

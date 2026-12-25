@@ -4,6 +4,7 @@ import { Tree, TreePreset } from '@dgreenheck/ez-tree';
 import { std } from '../core/materials';
 import { file } from '../core/files';
 import { T, seed, rand, rr, canvas, toTex } from '../core/textures';
+import { lakeWindow } from './lake';
 import { PALETTES, limb, buildTree, windUniform, type Placement, type Season, type Species } from './vegetation';
 
 /* Trees grown with EZ-Tree (MIT, github.com/dgreenheck/ez-tree): real branching, photographed bark and leaf sprigs.
@@ -100,19 +101,24 @@ function flare(p: Part, c0: THREE.Vector3, c1: THREE.Vector3, r0: number, r1: nu
 /** Branches grow in tufts, which gave the crowns knobs with holes between them: sprigs that crowd each other move apart, some way along the
     crown, until the leaves lie evenly. `R` is the reach of a sprig in metres. No random numbers are drawn, so all else stays as it was. */
 function spread(cards: { v: Float32Array; stem: THREE.Vector3 }[], R: number, clear: number) {
-  const n = cards.length, from = cards.map(k => k.stem.clone()), push = new THREE.Vector3(), d = new THREE.Vector3();
+  const n = cards.length, from = cards.map(k => k.stem.clone()), d = new THREE.Vector3();
+  const S = new Float64Array(n * 3), to = new Float64Array(n * 3), next = new Int32Array(n), at = new Int32Array(n * 3); cards.forEach((k, i) => k.stem.toArray(S, i * 3));
   for (let turn = 0; turn < 5; turn++) {
-    const cell = new Map<number, number[]>(), key = (x: number, y: number, z: number) => (x + 64) * 16384 + (y + 64) * 128 + z + 64, at = (q: number) => Math.floor(q / R);
-    cards.forEach((k, i) => { const h = key(at(k.stem.x), at(k.stem.y), at(k.stem.z)), l = cell.get(h); l ? l.push(i) : cell.set(h, [i]); });
-    const to = cards.map(k => k.stem.clone());
-    for (let i = 0; i < n; i++) {
-      const s = cards[i].stem, cx = at(s.x), cy = at(s.y), cz = at(s.z); push.set(0, 0, 0); let near = 0;
-      for (let a = -1; a < 2; a++) for (let b = -1; b < 2; b++) for (let c = -1; c < 2; c++) for (const j of cell.get(key(cx + a, cy + b, cz + c)) ?? []) { if (j === i) continue; d.copy(s).sub(cards[j].stem); const l = d.length(); if (l > R || l < 1e-5) continue; push.addScaledVector(d, (1 - l / R) / l); near++; }
-      if (near) to[i].addScaledVector(push, R * 0.55 / Math.sqrt(near) / (1 + 0.5 * Math.sqrt(near)));
-      d.copy(to[i]).sub(from[i]); const l = d.length(); if (l > R * 0.95) to[i].copy(from[i]).addScaledVector(d, R * 0.95 / l);
+    // who stands in which cell: a chain per cell, in the order of the cards; one empty layer all round
+    let x0 = 1e9, y0 = 1e9, z0 = 1e9, x1 = -1e9, y1 = -1e9, z1 = -1e9; for (let i = 0, o = 0; i < n; i++, o += 3) { const x = at[o] = Math.floor(S[o] / R), y = at[o + 1] = Math.floor(S[o + 1] / R), z = at[o + 2] = Math.floor(S[o + 2] / R); if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; if (z < z0) z0 = z; if (z > z1) z1 = z; }
+    const ny = y1 - y0 + 3, nz = z1 - z0 + 3, cells = (x1 - x0 + 3) * ny * nz, first = new Int32Array(cells).fill(-1), last = new Int32Array(cells), key = (o: number) => ((at[o] - x0 + 1) * ny + at[o + 1] - y0 + 1) * nz + at[o + 2] - z0 + 1;
+    for (let i = 0; i < n; i++) { const h = key(i * 3); next[i] = -1; if (first[h] < 0) first[h] = i; else next[last[h]] = i; last[h] = i; }
+    for (let i = 0, o = 0; i < n; i++, o += 3) {
+      const sx = S[o], sy = S[o + 1], sz = S[o + 2], home = key(o); let px = 0, py = 0, pz = 0, near = 0, tx = sx, ty = sy, tz = sz;
+      for (let a = -1; a < 2; a++) for (let b = -1; b < 2; b++) for (let c = -1; c < 2; c++) for (let j = first[home + (a * ny + b) * nz + c]; j >= 0; j = next[j]) {
+        if (j === i) continue; const x = sx - S[j * 3], y = sy - S[j * 3 + 1], z = sz - S[j * 3 + 2], l = Math.sqrt(x * x + y * y + z * z); if (l > R || l < 1e-5) continue; const k = (1 - l / R) / l; px += x * k; py += y * k; pz += z * k; near++; }
+      if (near) { const k = R * 0.55 / Math.sqrt(near) / (1 + 0.5 * Math.sqrt(near)); tx += px * k; ty += py * k; tz += pz * k; }
+      const f = from[i], x = tx - f.x, y = ty - f.y, z = tz - f.z, l = Math.sqrt(x * x + y * y + z * z); if (l > R * 0.95) { const k = R * 0.95 / l; tx = f.x + x * k; ty = f.y + y * k; tz = f.z + z * k; }
+      to[o] = tx; to[o + 1] = ty; to[o + 2] = tz;
     }
-    cards.forEach((k, i) => k.stem.copy(to[i]));
+    S.set(to);
   }
+  cards.forEach((k, i) => k.stem.fromArray(S, i * 3));
   cards.forEach((k, i) => { d.copy(k.stem).sub(from[i]); let low = 1e9; for (let q = 1; q < k.v.length; q += 3) low = Math.min(low, k.v[q]); if (low + d.y < clear) { k.stem.y += clear - low - d.y; d.y = clear - low; } for (let q = 0; q < k.v.length; q += 3) { k.v[q] += d.x; k.v[q + 1] += d.y; k.v[q + 2] += d.z; } });
 }
 
@@ -144,6 +150,7 @@ function grow(sp: Species, v: number): Grown {
   if (sp === 'camphor' || sp === 'plane' || sp === 'osmanthus' || sp === 'ginkgo') spread(cards, sp === 'osmanthus' ? 0.5 : 0.95, clear);
   for (let i = cards.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [cards[i], cards[j]] = [cards[j], cards[i]]; } // thinning takes sprigs from all over
   const c = new THREE.Vector3(0, (lo + H) / 2, 0), r = new THREE.Vector3(side * w * 0.9, (H - lo) / 2, side * w * 0.9);
+  t.options.branch.levels = 0; t.options.leaves.count = 0; // from here on only its pictures are wanted, not another tree
   if (!barks[R.bark]) { t.options.bark.type = R.bark; t.options.bark.textureScale = { x: 1, y: R.bark === 'birch' ? 1 : 2 }; t.generate(); const m = t.branchesMesh.material; barks[R.bark] = { map: m.map, normalMap: m.normalMap, roughnessMap: m.roughnessMap }; }
   if (!maps[R.leaf]) { t.options.leaves.type = R.leaf; t.generate(); maps[R.leaf] = { map: { value: t.leavesMesh.material.map }, lum: { value: 0.15 } }; }
   return { wood: wood.slice(0, 3), leaf: THIN.map(k => leaves(cards, c, r, k)), yard: [wood[3], leaves(cards, c, r, [24, 3.7])] };
@@ -191,13 +198,13 @@ function kept(sp: Species, v: number): Grown {
   leaf.setAttribute('color', new THREE.BufferAttribute(col, 3)); return { wood: [wood, wood, wood], leaf: [leaf, leaf, leaf] };
 }
 
-const up = new THREE.Vector3(0, 1, 0), _c = new THREE.Vector3(), _ball = new THREE.Sphere(), _fr = new THREE.Frustum(), _mx = new THREE.Matrix4(), MIRROR_Y = -0.57;
+const up = new THREE.Vector3(0, 1, 0), _c = new THREE.Vector3(), _ball = new THREE.Sphere(), _fr = new THREE.Frustum(), _fl = new THREE.Frustum(), _mx = new THREE.Matrix4(), MIRROR_Y = -0.57;
 /** snow on the needles and evergreen leaves (kept apart from the ground's, which the relighting lays itself) */
 export const leafSnow = { value: 0 };
 export class Trees {
   group = new THREE.Group();
   /** the shapes the pictures were drawn from: only for telling which part of a picture a tree covers */
-  private sets: { sp: Species; at: THREE.Vector3[]; m: THREE.Matrix4[]; tint: THREE.Color[]; size: number[]; wood: THREE.InstancedMesh[]; leaf: THREE.InstancedMesh[]; lvl: Int8Array; /** middle and reach of the shape, and who stands where in the buffers */ mid: number; r: number; order: number[][] }[] = [];
+  private sets: { sp: Species; at: THREE.Vector3[]; m: THREE.Matrix4[]; tint: THREE.Color[]; size: number[]; wood: THREE.InstancedMesh[]; leaf: THREE.InstancedMesh[]; lvl: Int8Array; /** middle and reach of the shape, and who stands where in the buffers */ mid: number; r: number; order: number[][]; /** who is mirrored in the lake, middle and far shape, and the meshes drawn there only */ twin: { wood: THREE.InstancedMesh; leaf: THREE.InstancedMesh; who: number[] }[] }[] = [];
   private mats = new Map<string, THREE.MeshStandardMaterial>();
   private last = new THREE.Vector3(1e9, 0, 0); private lastK = 0;
   /** how many of each mesh, counted from the front, the view (0) and the shadow map (1) need; `count` itself always says how many stand there */
@@ -226,7 +233,9 @@ export class Trees {
       const set = { mid: (y0 + y1) / 2, r: Math.hypot(reach * Math.SQRT2, (y1 - y0) / 2), order: [[], [], []] as number[][], sp, at: list.map(p => new THREE.Vector3(p.x, 5 * p.s, p.z)), size: list.map(p => p.s), lvl: new Int8Array(list.length).fill(-1),
         m: list.map(p => new THREE.Matrix4().compose(new THREE.Vector3(p.x, 0, p.z), q.setFromAxisAngle(up, p.r ?? Math.abs(Math.sin(p.x * 3.1 + p.z * 1.7)) * Math.PI * 2), sc.setScalar(p.s))),
         tint: list.map(p => { const a = Math.abs(Math.sin(p.x * 0.7 + p.z * 1.3)), h = Math.sin(p.x * 2.3 - p.z * 1.9); return new THREE.Color(0.84 + a * 0.3 + h * 0.07, 0.86 + a * 0.28, 0.84 + a * 0.26 - h * 0.05); }),
-        wood: make(g.wood, woods.get(bk)!), leaf: make(g.leaf, this.mat(sp, 'summer')) };
+        wood: make(g.wood, woods.get(bk)!), leaf: make(g.leaf, this.mat(sp, 'summer')), twin: [] as { wood: THREE.InstancedMesh; leaf: THREE.InstancedMesh; who: number[] }[] };
+      // ripples blur what the lake shows, so the nearest trees stand in it in their middle shape, those further off in the far one
+      for (const l of [1, 2]) { const [wood, leaf] = [make([g.wood[l]], woods.get(bk)!)[0], make([g.leaf[l]], this.mat(sp, 'summer'))[0]], t = { wood, leaf, who: [] as number[] }; for (const x of [wood, leaf]) { x.castShadow = false; x.visible = false; this.only(x, t); } leaf.renderOrder = 1; set.twin.push(t); }
       for (const x of set.leaf) x.renderOrder = 1; // after the buildings: leaves hidden behind them are not coloured in
       this.sets.push(set);
     }
@@ -305,9 +314,11 @@ export class Trees {
   /** Draws only the trees that `cull` put in front; any other camera, or one that has moved since, gets all of them. */
   private sparing(i: THREE.InstancedMesh) {
     let all = 0; const back = () => { i.count = all; };
-    i.onBeforeRender = (_r, _s, cam) => { all = i.count; const n = this.need.get(i); if (n && this.eye && (cam === this.eye || cam === this.mirror) && this.held(this.eye as THREE.PerspectiveCamera)) i.count = Math.min(all, n[0]); }; i.onAfterRender = back;
+    i.onBeforeRender = (_r, _s, cam) => { all = i.count; const n = this.need.get(i); if (this.eye && cam === this.mirror) i.count = 0; else if (n && this.eye && cam === this.eye && this.held(this.eye as THREE.PerspectiveCamera)) i.count = Math.min(all, n[0]); }; i.onAfterRender = back;
     i.onBeforeShadow = (_r, _o, _c, cam) => { all = i.count; const n = this.need.get(i), c = cam as THREE.OrthographicCamera; if (n && c.right <= this.sunR && this.tmp.setFromMatrixPosition(c.matrixWorld).distanceToSquared(this.sunAt) < 1e-4) i.count = Math.min(all, n[1]); }; i.onAfterShadow = back;
   }
+  /** a mesh for the lake's mirror picture alone */
+  private only(i: THREE.InstancedMesh, t: { who: number[] }) { i.onBeforeRender = (_r, _s, cam) => { i.count = cam === this.mirror && this.eye ? t.who.length : 0; }; i.onAfterRender = () => { i.count = 0; }; i.onBeforeShadow = i.onAfterShadow = () => {}; }
   private tmp = new THREE.Vector3();
   /** is the view still inside the widened one the trees were picked for? (3 degrees and 2 metres) */
   private held(cam: THREE.PerspectiveCamera) { return this.at.distanceToSquared(this.tmp.setFromMatrixPosition(cam.matrixWorld)) < 4 && Math.abs(this.turn.dot(cam.quaternion)) > 0.99966 && this.lens.elements[0] <= cam.projectionMatrix.elements[0] * 1.0001 && this.lens.elements[5] <= cam.projectionMatrix.elements[5] * 1.0001; }
@@ -319,16 +330,19 @@ export class Trees {
     this.eye = cam; this.at.setFromMatrixPosition(cam.matrixWorld); this.turn.copy(cam.quaternion); this.lens.copy(cam.projectionMatrix); this.sunAt.copy(sun.position); this.sunTo.copy(sun.target.position); this.sunR = sc.right;
     // five degrees more on every side than the picture shows
     const w = this.wide, up = Math.atan(1 / cam.projectionMatrix.elements[5]) + 0.09, side = Math.atan(1 / cam.projectionMatrix.elements[0]) + 0.09; w.position.copy(cam.position); w.quaternion.copy(cam.quaternion); w.fov = THREE.MathUtils.radToDeg(up) * 2; w.aspect = Math.tan(side) / Math.tan(up); w.near = 0.05; w.far = 1e5; w.updateMatrixWorld(); w.updateProjectionMatrix();
-    const f = _fr.setFromProjectionMatrix(_mx.multiplyMatrices(w.projectionMatrix, w.matrixWorldInverse)), lake = f.intersectsSphere(_ball.set(_c.set(-76, -0.5, -6), 60)), dir = this.tmp.copy(sun.position).sub(sun.target.position).normalize(), r2 = Math.SQRT2 * sc.right;
-    for (const s of this.sets) for (let l = 0; l < 3; l++) {
+    const f = _fr.setFromProjectionMatrix(_mx.multiplyMatrices(w.projectionMatrix, w.matrixWorldInverse)), seenLake = f.intersectsSphere(_ball.set(_c.set(-76, -0.5, -6), 60)) ? lakeWindow(_mx, w.position) : null, lake = seenLake && _fl.setFromProjectionMatrix(seenLake), dir = this.tmp.copy(sun.position).sub(sun.target.position).normalize(), r2 = Math.SQRT2 * sc.right;
+    for (const s of this.sets) { const twins: number[][] = [[], []]; for (let l = 0; l < 3; l++) {
       const wood = s.wood[l], leaf = s.leaf[l]; if (!wood.count) { s.order[l].length = 0; continue; }
       const seen: number[] = [], shade: number[] = [], rest: number[] = [];
       for (let i = 0; i < s.at.length; i++) { if (s.lvl[i] !== l) continue;
-        const e = s.m[i].elements, k = s.size[i], r = s.r * k + 2.5; _c.set(e[12], e[13] + s.mid * k, e[14]); let see = f.intersectsSphere(_ball.set(_c, r)); if (!see && lake) { _ball.center.y = 2 * MIRROR_Y - _c.y; see = f.intersectsSphere(_ball); }
+        const e = s.m[i].elements, k = s.size[i], r = s.r * k + 2.5; _c.set(e[12], e[13] + s.mid * k, e[14]); const see = f.intersectsSphere(_ball.set(_c, r)); if (lake) { _ball.center.y = 2 * MIRROR_Y - _c.y; if (lake.intersectsSphere(_ball)) twins[l ? 1 : 0].push(i); }
         if (see) { seen.push(i); continue; } _c.sub(sun.target.position); const along = _c.dot(dir); (_c.lengthSq() - along * along < (r2 + r) ** 2 ? shade : rest).push(i); }
       const n = this.need.get(leaf); if (!n) { const v: [number, number] = [0, 0]; this.need.set(wood, v); this.need.set(leaf, v); } const v = this.need.get(leaf)!; v[0] = seen.length; v[1] = seen.length + shade.length;
       const now = seen.concat(shade, rest), was = s.order[l]; if (now.length === was.length && now.every((x, i) => x === was[i])) continue; s.order[l] = now;
       now.forEach((i, c) => { wood.setMatrixAt(c, s.m[i]); leaf.setMatrixAt(c, s.m[i]); leaf.setColorAt(c, s.tint[i]); }); for (const x of [wood, leaf]) { x.instanceMatrix.needsUpdate = true; if (x.instanceColor) x.instanceColor.needsUpdate = true; }
+    }
+      s.twin.forEach((t, k) => { const now = twins[k]; t.wood.visible = now.length > 0; t.leaf.visible = now.length > 0 && PALETTES[s.sp][this.season] !== null; if (now.length === t.who.length && now.every((x, i) => x === t.who[i])) return; t.who = now;
+        now.forEach((i, c) => { t.wood.setMatrixAt(c, s.m[i]); t.leaf.setMatrixAt(c, s.m[i]); t.leaf.setColorAt(c, s.tint[i]); }); for (const x of [t.wood, t.leaf]) { x.instanceMatrix.needsUpdate = true; if (x.instanceColor) x.instanceColor.needsUpdate = true; } });
     }
   }
 
@@ -349,5 +363,5 @@ export class Trees {
     }
     return any;
   }
-  setSeason(season: Season) { this.season = season; for (const s of this.sets) { const on = PALETTES[s.sp][season] !== null; for (const l of s.leaf) { l.visible = on && l.count > 0; if (on) l.material = this.mat(s.sp, season); } } }
+  setSeason(season: Season) { this.season = season; for (const s of this.sets) { const on = PALETTES[s.sp][season] !== null; for (const l of s.leaf) { l.visible = on && l.count > 0; if (on) l.material = this.mat(s.sp, season); } for (const t of s.twin) { t.leaf.visible = on && t.who.length > 0; if (on) t.leaf.material = this.mat(s.sp, season); } } }
 }

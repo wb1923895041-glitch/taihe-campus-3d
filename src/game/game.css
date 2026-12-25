@@ -25,7 +25,7 @@
 #g-menu section { width: 380px; max-width: 100%; box-sizing: border-box; padding: 34px 30px; background: #17347f; border-right: 3px solid var(--rim); overflow: auto; display: grid; gap: 9px; align-content: start; }
 #g-menu h2 { margin: 0; font-family: var(--kai); font-weight: 400; font-size: 44px; color: var(--go); } #g-now { font-size: 15px; margin-bottom: 8px; opacity: .9; }
 #g-menu button { font: inherit; font-size: 16px; text-align: left; padding: 10px 14px; border-radius: 7px; border: 1px solid rgba(255, 255, 255, .28); background: rgba(255, 255, 255, .07); color: #fff; cursor: pointer; } #g-menu button:hover { background: rgba(255, 255, 255, .2); } #g-menu button:disabled { opacity: .4; cursor: default; } #g-menu button.main { background: var(--go); border-color: var(--go); color: #14285e; font-weight: 700; } #g-menu button:focus-visible, #g-more:focus-visible { outline: 3px solid var(--go); outline-offset: 2px; }
-.g-set { display: flex; gap: 6px; align-items: center; } .g-set span { width: 46px; flex: none; white-space: nowrap; font-size: 14px; } #g-menu .g-set button { padding: 6px 11px; font-size: 14px; }
+.g-set { display: flex; gap: 6px; align-items: center; } .g-set small { font-size: 12px; opacity: .75; white-space: nowrap; } .g-set span { width: 46px; flex: none; white-space: nowrap; font-size: 14px; } #g-menu .g-set button { padding: 6px 11px; font-size: 14px; }
 #g-menu .g-set button.on { background: #ffcf3f; color: #14202f; }
 #g-menu dl { display: grid; grid-template-columns: 84px 1fr; gap: 5px 10px; font-size: 14px; margin: 10px 0; } #g-menu dt { color: var(--go); font-weight: 600; } #g-menu dd { margin: 0; }
 #g-use, #g-more, #g-run, #g-stop, #g-jump, #g-horn, #g-eye, #g-stick, #g-menu .touch { display: none; }

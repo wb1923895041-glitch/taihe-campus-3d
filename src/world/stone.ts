@@ -1,49 +1,21 @@
 import * as THREE from 'three';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { std } from '../core/materials';
-import { canvas, toTex, heightToNormal } from '../core/textures';
+import { canvas, toTex } from '../core/textures';
+import { paintInto } from '../core/pixels';
 import { patch } from './teachmats';
 
 /* Stone work for the lake, the bridge and the fountain. Joints, chips and dirt are in the colour map, because the relit
    picture takes its shape from the geometry and only its colour from the material. */
 const hash = (x: number, y: number, k = 0) => { const v = Math.sin(x * 127.1 + y * 311.7 + k * 74.7) * 43758.5453; return v - Math.floor(v); };
-const wrap = (a: number, n: number) => ((a % n) + n) % n;
-/** tileable value noise, n cells across */
-const grids = new Map<number, Float64Array>(); // the random numbers at the corners of the cells, worked out once
-const grid = (n: number, k: number) => { const id = n * 1024 + k; let g = grids.get(id); if (!g) { grids.set(id, (g = new Float64Array(n * n))); for (let b = 0; b < n; b++) for (let a = 0; a < n; a++) g[b * n + a] = hash(a, b, k); } return g; };
-const vnoise = (u: number, v: number, n: number, k = 0) => { const x = u * n, y = v * n, i = Math.floor(x), j = Math.floor(y), dx = x - i, dy = y - j, fx = dx * dx * (3 - 2 * dx), fy = dy * dy * (3 - 2 * dy), g = grid(n, k), a = wrap(i, n), b = wrap(i + 1, n), c = wrap(j, n) * n, d = wrap(j + 1, n) * n; return (g[c + a] * (1 - fx) + g[c + b] * fx) * (1 - fy) + (g[d + a] * (1 - fx) + g[d + b] * fx) * fy; };
-const fractal = (u: number, v: number, n: number, o: number, k = 0) => { let a = 0.5, s = 0, w = 0; for (let i = 0; i < o; i++) { s += a * vnoise(u, v, n << i, k + i); w += a; a *= 0.55; } return s / w; };
-function paint(S: number, f: (u: number, v: number) => [number, number, number, number]) {
-  const { c, g } = canvas(S), hc = canvas(S), im = g.createImageData(S, S), hm = hc.g.createImageData(S, S);
-  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) { const [r, gr, b, h] = f(x / S, y / S), o = (y * S + x) * 4; im.data[o] = r; im.data[o + 1] = gr; im.data[o + 2] = b; hm.data[o] = hm.data[o + 1] = hm.data[o + 2] = h * 255; im.data[o + 3] = hm.data[o + 3] = 255; }
-  g.putImageData(im, 0, 0); hc.g.putImageData(hm, 0, 0); return { map: toTex(c), normal: toTex(heightToNormal(hc.c, 2.2), { srgb: false }) };
-}
-/** irregular rubble with recessed mortar; one tile = 2 m */
-function rubble() {
-  const N = 5; return paint(512, (u, v) => {
-    let d1 = 9, d2 = 9, id = 0; const wu = u + (vnoise(u, v, 12, 3) - 0.5) * 0.02, wv = v + (vnoise(u, v, 12, 4) - 0.5) * 0.02, x = wu * N, y = wv * N * 1.5;
-    for (let j = Math.floor(y) - 1; j <= Math.floor(y) + 1; j++) for (let i = Math.floor(x) - 1; i <= Math.floor(x) + 1; i++) { const a = wrap(i, N), b = wrap(j, N * 1.5 | 0), px = i + 0.15 + 0.7 * hash(a, b, 1), py = j + 0.15 + 0.7 * hash(a, b, 2), d = Math.max(Math.abs(px - x), Math.abs(py - y)) * 0.6 + Math.hypot(px - x, py - y) * 0.4; if (d < d1) { d2 = d1; d1 = d; id = hash(a, b, 5); } else if (d < d2) d2 = d; }
-    const e = THREE.MathUtils.smoothstep(d2 - d1, 0.03, 0.17), f = fractal(u, v, 10, 4, 9), l = (0.62 + 0.38 * id) * (0.72 + 0.5 * f), warm = hash(id * 91, 3), k = 0.28 + 0.72 * e; return [186 * l * k * (0.96 + 0.1 * warm), 178 * l * k, 163 * l * k * (1.05 - 0.14 * warm), e * 0.8 + f * 0.2];
-  });
-}
-/** dressed granite, bush-hammered: salt and pepper with faint streaks; one tile = 1.2 m */
-function dressed(col: [number, number, number], grain: number, vein = 0) {
-  return paint(512, (u, v) => { const f = fractal(u, v, 6, 5, 21), p = hash(Math.floor(u * 512), Math.floor(v * 512), 7), q = vnoise(u, v, 128, 5), s = fractal(u, v * 0.999, 3, 5, 33), ve = vein * Math.pow(1 - Math.abs(2 * s - 1), 18), st = fractal(u, v, 4, 3, 51); const l = 0.86 + 0.20 * (f - 0.5) + grain * ((p - 0.5) * 0.7 + (q - 0.5)) - ve * 0.22 - Math.max(0, st - 0.62) * 0.45; return [col[0] * l, col[1] * l, col[2] * l * (1 - Math.max(0, st - 0.6) * 0.15), 0.5 + (q - 0.5) * 0.6]; });
-}
+const paint = (S: number, what: string, ...args: unknown[]) => { const { c } = canvas(S), n = canvas(S).c; paintInto([c, n], what, ...args); return { map: toTex(c), normal: toTex(n, { srgb: false }) }; };
+const rubble = () => paint(512, 'rubble'), ashlar = () => paint(1024, 'ashlar'), dressed = (col: [number, number, number], grain: number, vein = 0) => paint(512, 'dressed', col, grain, vein); // core/pixels.ts
 let made: { rubble: THREE.Material; granite: THREE.Material; marble: THREE.Material; warm: THREE.Material; rock: THREE.Material; brass: THREE.Material; dark: THREE.Material } | null = null;
 export function stones() {
   if (made) return made; const r = rubble(), g = dressed([205, 200, 190], 0.20), m = dressed([236, 232, 222], 0.05, 1), w = dressed([200, 178, 150], 0.18), k = dressed([168, 164, 154], 0.16, 1.6);
   return (made = { rubble: std({ map: r.map, normalMap: r.normal, roughness: 0.95 }), granite: std({ map: g.map, normalMap: g.normal, roughness: 0.75 }), marble: std({ map: m.map, normalMap: m.normal, roughness: 0.5 }), warm: std({ map: w.map, normalMap: w.normal, roughness: 0.55 }), rock: std({ map: k.map, normalMap: k.normal, roughness: 0.95, vertexColors: false }), brass: std({ color: 0x9a7a3c, roughness: 0.35, metalness: 0.7 }), dark: std({ color: 0x23272a, roughness: 0.6 }) });
 }
 
-/** Coursed ashlar: long blocks in 0.3 m courses, every one a different grey-brown, pale worn joints; one tile = 2.4 m */
-function ashlar() {
-  const rows = 8; return paint(1024, (u, v) => {
-    const y = v * rows + (vnoise(u, v, 24, 61) - 0.5) * 0.05, r = Math.floor(y), n = 3 + (hash(wrap(r, rows), 5, 9) > 0.5 ? 1 : 0), x = u * n + hash(wrap(r, rows), 1, 9) + (vnoise(u, v, 24, 62) - 0.5) * 0.03, i = wrap(Math.floor(x), n), fx = x - Math.floor(x), fy = y - r;
-    const ex = Math.min(fx, 1 - fx) * 2.4 / n, ey = Math.min(fy, 1 - fy) * 2.4 / rows, e = THREE.MathUtils.smoothstep(Math.min(ex, ey), 0.004, 0.022), id = hash(i, wrap(r, rows), 71), warm = hash(i, wrap(r, rows), 72), f = fractal(u, v, 10, 5, 73), p = hash(Math.floor(u * 1024), Math.floor(v * 1024), 74);
-    const l = (0.80 + 0.20 * id) * (0.66 + 0.66 * f) * (0.93 + 0.14 * p), j = 0.62 + 0.5 * vnoise(u, v, 40, 75), m = (a: number, k: number) => a * l * e + k * j * (1 - e); return [m(117 + 5 * warm, 98), m(115, 95), m(112 - 3 * warm, 90), e * 0.85 + f * 0.15];
-  });
-}
 /** What the water and the rain do to the bridge. top: GLSL height of the deck at vSnowP. */
 export function bridgeStones(top: string) {
   const a = ashlar(), d = dressed([180, 173, 164], 0.16), wear = (rail: boolean) => (sh: any) => {
