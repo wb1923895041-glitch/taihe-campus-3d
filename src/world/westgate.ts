@@ -24,6 +24,7 @@ export function buildWestGate(root: THREE.Group) {
   const b = new Batch(), M = bmats(), tile = T.facadeTile([240, 240, 236]);
   const white = std({ map: tile.map, normalMap: tile.normal, roughness: 0.55, color: 0xffffff });
   const steel = std({ color: 0x3b3c43, roughness: 0.5, metalness: 0.35 }), dark = std({ color: 0x1b1d20, roughness: 0.4, metalness: 0.5 }), iron = std({ color: 0x25282b, roughness: 0.45, metalness: 0.6 });
+  const glass = std({ color: 0x3a444c, roughness: 0.14, metalness: 0.35, envMapIntensity: 1.6, snow: 0 }); // smoked panes that still catch the sky
   const deck = std({ map: T.concrete().map, normalMap: T.concrete().normal, color: 0x57534b, roughness: 0.95 });
   /** box from corner to corner: survey x, height, survey y */
   const box = (m: THREE.Material, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, cast = true) =>
@@ -45,7 +46,7 @@ export function buildWestGate(root: THREE.Group) {
       box(white, a, 0, z0, c, 13.1, g0); box(white, a, 0, g1, c, 13.1, z1); box(white, a, 0, g0, c, sill, g1); box(white, a, head, g0, c, 13.1, g1);
       for (let i = 0; i < 3; i++) {
         const p = g0 + i * (pane + fin), x = e > 0 ? c : a; if (i) box(white, a, sill, p - fin, c, head, p);
-        box(M.darkGlass, x - 0.03, sill, p, x + 0.03, head, p + pane, false);
+        box(glass, x - 0.03, sill, p, x + 0.03, head, p + pane, false);
         for (let k = 1; k < 6; k++) box(dark, x - 0.06, sill + (head - sill) * k / 6 - 0.025, p, x + 0.06, sill + (head - sill) * k / 6 + 0.025, p + pane, false);
         for (const z of [p, p + pane - 0.05]) box(dark, x - 0.06, sill, z, x + 0.06, head, z + 0.05, false);
       }
@@ -88,7 +89,7 @@ export function buildWestGate(root: THREE.Group) {
   for (const [z0, z1] of WINGS) {
     const outer = z0 < 340 ? z0 : z1, s = z0 < 340 ? 1 : -1, at = (d: number) => outer + s * d, len = z1 - z0, pier = 2.4, W = (m: THREE.Material, x0: number, y0: number, d0: number, x1: number, y1: number, d1: number, cast = true) => box(m, x0, y0, Math.min(at(d0), at(d1)), x1, y1, Math.max(at(d0), at(d1)), cast);
     W(white, wx0, 0, 0, wx1, 9.75, pier); W(white, wx0, 3.4, pier, wx1, 5.2, len); W(white, wx0, 9.0, pier, wx1, 9.75, len);
-    for (const x of [wx0 + 0.22, wx1 - 0.28]) { W(M.darkGlass, x, 5.2, pier, x + 0.06, 9.0, len, false); for (const d of [pier, pier + (len - pier) / 3, pier + 2 * (len - pier) / 3, len - 0.06]) W(dark, x - 0.04, 5.2, d, x + 0.1, 9.0, d + 0.06, false); for (const y of [5.2, 7.9, 8.94]) W(dark, x - 0.04, y, pier, x + 0.1, y + 0.06, len, false); }
+    for (const x of [wx0 + 0.22, wx1 - 0.28]) { W(glass, x, 5.2, pier, x + 0.06, 9.0, len, false); for (const d of [pier, pier + (len - pier) / 3, pier + 2 * (len - pier) / 3, len - 0.06]) W(dark, x - 0.04, 5.2, d, x + 0.1, 9.0, d + 0.06, false); for (const y of [5.2, 7.9, 8.94]) W(dark, x - 0.04, y, pier, x + 0.1, y + 0.06, len, false); }
     parapet(wx0, z0, wx1, z1, 9.75, WING);
     W(M.graniteDark, wx0 - 0.08, 0, -0.06, wx1 + 0.08, 0.42, pier + 0.08);
     // pointed iron fence across the way in

@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { std } from '../core/materials';
 import { T, seed, rand, rr, canvas, toTex } from '../core/textures';
 import { limb } from './treeshapes';
-import { NEIGHBOUR_TREES, YARD_TREES, WEST_TREES } from './layout';
+import { NEIGHBOUR_TREES, YARD_TREES, WEST_TREES, PARK_ROW, LANE_TREES } from './layout';
 
 /* Procedural trees (branching skeleton + leaf-cluster cards with crown normals). */
 
@@ -18,7 +18,7 @@ export const PALETTES: Record<Species, Record<Season, string[] | null>> = {
   osmanthus: { summer: ['#24461e', '#2f5426', '#1d3a18', '#3a6230'], autumn: ['#24461e', '#2f5426', '#e8c66a', '#3a6230'], winter: ['#22401c', '#2c4f24', '#1b3616'] },
   plane: { summer: ['#4a7a2c', '#5d8c36', '#3c6a24', '#6c9a40'], autumn: ['#b08a3a', '#c49a44', '#8a6a2a', '#d4aa54', '#9a5a24'], winter: null },
   wintersweet: { summer: ['#4a7030', '#5a8038', '#3a6026'], autumn: ['#8a8a3a', '#a08a3a', '#6a7030'], winter: ['#f2c84a', '#e8b832', '#f6d870', '#d8a82a'] },
-  willow: { summer: ['#48642f'], autumn: ['#8e9040'], winter: ['#7c7c54'] },
+  willow: { summer: ['#526b2c'], autumn: ['#8e9040'], winter: ['#7c7c54'] },
   palm: { summer: ['#3e6a26'], autumn: ['#3e6a26'], winter: ['#3e6a26'] },
   pine: { summer: ['#2c4a2a', '#36583a', '#24402a', '#406a44'], autumn: ['#2c4a2a', '#36583a', '#24402a', '#406a44'], winter: ['#2a4428', '#34523a', '#22382a'] },
 };
@@ -323,7 +323,7 @@ export function campusTreePlacements(avoid: Rect[], shore: { x: number; y: numbe
   };
   // willows ring the lake
   // (drone film 2025: along the west and south banks they are young and hang only some 7 m high, those by the park stand closer and reach 10 m)
-  shore.forEach((p, i) => { const x = p.x + O.ox, y = p.y + O.oy, north = x >= 112 && y < 305; if (i % 5 !== 2) { const s = rr(0.9, 1.2); addW('willow', p.x, p.y, s * (north ? 0.76 : x > 146 ? 0.65 : 0.52)); } else if (north || x < 112) addW('willow', p.x, p.y, north ? 0.74 : 0.5); });
+  shore.forEach((p, i) => { const x = p.x + O.ox, y = p.y + O.oy, north = x >= 112 && y < 305; if (i % 5 !== 2) { const s = rr(0.9, 1.2); addW('willow', p.x, p.y, s * (north ? 0.92 : x > 146 ? 0.65 : 0.52)); } else if (north || x < 112) addW('willow', p.x, p.y, north ? 0.9 : 0.5); });
   // park between 综合楼 and the fountain: dense camphor canopy with cedars, palms and osmanthus
   scatter(['camphor', 'camphor', 'cedar', 'osmanthus'], 150, 274, 199, 290, 34);
   scatter(['camphor', 'cedar', 'osmanthus', 'palm'], 160, 288, 194, 308, 18);
@@ -333,6 +333,7 @@ export function campusTreePlacements(avoid: Rect[], shore: { x: number; y: numbe
   scatter(['pine', 'osmanthus', 'cedar', 'camphor', 'pine'], 96, 288, 112, 316, 14);
   { const n = P.length; scatter(['cedar', 'osmanthus', 'pine', 'camphor'], 96, 328, 112, 362, 16); P.length = n; } // drawn and thrown away, so that everything planted after it stays where it was
   for (const [sp, x, y, s] of WEST_TREES) P.push({ sp, x: x - O.ox, z: y - O.oy, s });
+  for (const [sp, x, y, s] of PARK_ROW) P.push({ sp, x: x - O.ox, z: y - O.oy, s });
   // knoll between the bridge, the fountain and the plaza
   scatter(['camphor', 'cedar', 'osmanthus', 'ginkgo'], 168, 318, 202, 337, 18);
   // field east of the lake, strip beside 科技楼
@@ -340,6 +341,7 @@ export function campusTreePlacements(avoid: Rect[], shore: { x: number; y: numbe
   row('osmanthus', 215, 282, 215, 324, 6, 0.3);
   // north lane, east of 花戏楼
   row('camphor', 326, 251, 372, 251, 8, 0.5);
+  for (const [x, y, s] of LANE_TREES) P.push({ sp: 'camphor', x: x - O.ox, z: y - O.oy, s });
   // courtyards of the new block (footprint is conservative, so planted directly)
   for (const [x, y] of [[262, 384], [272, 392], [262, 398], [316, 388], [326, 396], [314, 402]] as [number, number][]) P.push({ sp: x % 4 < 2 ? 'osmanthus' : 'ginkgo', x: x - O.ox, z: y - O.oy, s: rr(0.8, 1) });
   // west wall line along 国泰路, south road

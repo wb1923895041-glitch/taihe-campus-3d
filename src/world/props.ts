@@ -72,7 +72,8 @@ export function buildProps(root: THREE.Group) {
   for (const [x0, y0, x1, y1] of [
     [85.2, 292, 94.6, 277.2], [96, 298, 101, 288.5], [95.2, 319.6, 95.2, 316], [95.2, 328.6, 95.2, 326.4],          // west drive
     ...along(WEST_LAWN.slice(0, 4), 0.75), ...along([...WEST_TRIANGLE, WEST_TRIANGLE[0]], 0.75), // round the west garden and the three-cornered bed (drone film 2025)
-    [200.4, 289, 199.6, 277], [208.6, 289, 207.6, 277], [204.6, 317, 204.8, 327], [211, 318, 211.4, 326],      // fountain axis
+    [200.4, 289, 199.6, 277], [208.6, 289, 207.6, 277], [191.6, 289.4, 200.6, 289.4], [208.9, 289.4, 217.4, 289.4], // facing the round place, either side of the way (photograph of 综合楼 from the south)
+    [204.6, 317, 204.8, 327], [211, 318, 211.4, 326],      // fountain axis
     [170, 342.8, 200, 342.8], [167, 364.6, 200, 364.6], [218, 279, 218, 298], [218, 304, 218, 325], [114, 277.4, 150, 275.8],
   ]) {
     const ax = wx(x0), az = wz(y0), cx = wx(x1), cz = wz(y1), len = Math.hypot(cx - ax, cz - az);

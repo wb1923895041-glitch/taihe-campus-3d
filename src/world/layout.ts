@@ -120,3 +120,8 @@ export const WEST_TRIANGLE: [number, number][] = [[81.9, 347.4], [80.8, 359.4], 
 export const WEST_BALLS: [number, number, number][] = [[87.6, 336.4, 1.15], [87.9, 339.9, 1.25], [91.4, 344.2, 1.45], [94.6, 347.6, 0.95], [100.4, 355.4, 1.05], [98.2, 350.4, 0.8], [92.2, 338.4, 0.75], [103.6, 360.2, 0.7], [83.6, 353.2, 0.55], [84.6, 355.9, 0.6], [87.2, 357.6, 0.5], [82.9, 357.2, 0.5]];
 /** what stands there: kind, survey x, y, size */
 export const WEST_TREES: ['cedar' | 'camphor' | 'ginkgo' | 'osmanthus' | 'palm', number, number, number][] = [['cedar', 97.2, 331.4, 0.72], ['cedar', 98.4, 326.8, 0.62], ['cedar', 97.8, 314.2, 0.8], ['camphor', 102.6, 346.4, 0.62], ['ginkgo', 104.2, 353, 0.6], ['camphor', 108.6, 358.4, 0.66], ['osmanthus', 100.4, 339.6, 0.75], ['osmanthus', 84.9, 335.2, 0.5], ['palm', 83.6, 349.6, 0.7], ['palm', 91.2, 359.6, 0.7], ['palm', 82.7, 358, 0.62]];
+
+/** the closed row of trees before 综合楼, both sides of the way (satellite tile; photograph from the south): they hide its two lower storeys. Survey x, y, size */
+export const PARK_ROW: ['cedar' | 'camphor' | 'osmanthus', number, number, number][] = [['camphor', 198.4, 275.6, 0.84], ['camphor', 194.6, 274.6, 0.9], ['camphor', 187, 274.8, 0.86], ['camphor', 178.5, 274.4, 0.9], ['camphor', 200.2, 283.4, 0.72], ['camphor', 212.6, 275.4, 0.88], ['cedar', 215.6, 281.6, 0.9], ['camphor', 213.4, 286, 0.62], ['osmanthus', 214.6, 278.6, 0.8]];
+/** round crowns that fill the gaps of the row beside the north lane (drone picture) */
+export const LANE_TREES: [number, number, number][] = [[325.2, 252.6, 0.62], [330.4, 252.4, 0.7], [338, 252.6, 0.66], [345.6, 252.4, 0.7], [353.8, 252.6, 0.66], [362, 252.4, 0.7]];
