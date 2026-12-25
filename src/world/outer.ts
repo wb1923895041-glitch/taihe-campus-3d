@@ -60,6 +60,8 @@ function westBlock(b: Batch) {
   const M = bmats(), wall = wallMat('lilac'), white = std({ color: 0xe9e9e6, roughness: 0.6 }), fh = STYLES.lilac.floor, H = 5 * fh, blue = std({ color: 0x2743b8, roughness: 0.55, snow: 0.2 });
   // tall white fins between the windows (drone film 2025: west and north faces of the part by the street)
   for (const side of ['w', 'n', 's'] as Face[]) { const P = on(wA, side), len = width(wA, side) - 0.6, n = Math.round(len / STYLES.lilac.bay); for (let i = 1; i < n; i++) b.add(new THREE.BoxGeometry(0.24, H - fh + 0.9, 0.42), white, P(-len / 2 + i * len / n, fh + (H - fh + 0.9) / 2 - 0.1, 0.2)); }
+  // on the street side two white lines run round the building between the storeys
+  for (const side of ['w', 'n'] as Face[]) { const P = on(wA, side); for (let f = 2; f < 5; f++) for (const y of [-0.42, 0.42]) b.add(new THREE.BoxGeometry(width(wA, side) + 0.12, 0.13, 0.14), white, P(0, f * fh + 0.3 + y, 0.06), { cast: false }); }
   // blue boards above the ground floor on the street side
   for (const side of ['w', 'n'] as Face[]) { const P = on(wA, side); b.add(new THREE.BoxGeometry(width(wA, side) + 0.5, 0.7, 0.16), blue, P(0, fh + 0.02, 0.2), { cast: false }); }
   // white bands along the storeys of the two eastern parts
@@ -71,7 +73,7 @@ function westBlock(b: Batch) {
   for (let f = 1; f < 5; f++) for (const a of [-0.5, 0.5]) { const F = mat4(tx + Math.sin(a) * r, f * fh + 0.6 + fh / 2 - 0.6, tz - Math.cos(a) * r, Math.PI - a); b.add(new THREE.BoxGeometry(0.75, 1.5, 0.12), white, F, { cast: false }); b.add(new THREE.BoxGeometry(0.63, 1.38, 0.14), M.darkGlass, F, { cast: false }); }
   { const F = mat4(tx, 0, tz - r + 0.03, Math.PI), red = std({ color: 0x8e1f1b, roughness: 0.5, metalness: 0.2, snow: 0 }); b.add(new THREE.BoxGeometry(1.7, 2.5, 0.24), white, F.clone().multiply(mat4(0, 1.25, 0))); for (const e of [-1, 1]) { b.add(new THREE.BoxGeometry(0.72, 2.28, 0.1), red, F.clone().multiply(mat4(e * 0.37, 1.2, 0.12)), { cast: false }); near.box(nm().steel, F.clone().multiply(mat4(e * 0.08, 1.1, 0.2)), 0.03, 0.3, 0.04); } b.add(new THREE.BoxGeometry(2.3, 0.12, 1.1), white, F.clone().multiply(mat4(0, 2.75, 0.5))); b.add(new THREE.BoxGeometry(2.1, 0.12, 0.9), M.granite, F.clone().multiply(mat4(0, 0.06, 0.5)), { uv: 'box', uvScale: 2.4 }); }
   // roofs: tarred dark, white frames of old pergolas, stair heads
-  const tar = patch(std({ map: T.concrete().map, normalMap: T.concrete().normal, color: 0x7d7b75, roughness: 0.95 }), 'floor', weatherFloor), ry = H + 0.62;
+  const tar = patch(std({ map: T.concrete().map, normalMap: T.concrete().normal, color: 0x5c5a56, roughness: 0.95 }), 'floor', weatherFloor), ry = H + 0.62;
   for (const s of [wA, wB, wC, wD]) b.add(new THREE.BoxGeometry(s.w - 0.2, 0.06, s.d - 0.2), tar, mat4(s.x, ry, s.z), { uv: 'box', uvScale: 4, cast: false });
   const frame = (x0: number, z0: number, x1: number, z1: number) => { const h = 2.7, nx = Math.max(1, Math.round((x1 - x0) / 3.4)), nz = Math.max(1, Math.round((z1 - z0) / 3.4)); for (let i = 0; i <= nx; i++) { const x = x0 + (x1 - x0) * i / nx; b.add(new THREE.BoxGeometry(0.16, 0.22, z1 - z0 + 0.4), white, mat4(x, ry + h, (z0 + z1) / 2)); for (let j = 0; j <= nz; j++) b.add(new THREE.BoxGeometry(0.16, h, 0.16), white, mat4(x, ry + h / 2, z0 + (z1 - z0) * j / nz)); } for (let j = 0; j <= nz; j++) b.add(new THREE.BoxGeometry(x1 - x0 + 0.4, 0.16, 0.12), white, mat4((x0 + x1) / 2, ry + h + 0.15, z0 + (z1 - z0) * j / nz)); };
   frame(wx(88), wz(381), wx(109), wz(388)); frame(wx(61.5), wz(381), wx(70.5), wz(391));
@@ -79,17 +81,19 @@ function westBlock(b: Batch) {
   for (const [sx, sy] of [[46, 390], [80, 390], [106, 392]]) { b.add(new THREE.CylinderGeometry(1, 1, 2, 24), M.tank, mat4(wx(sx), ry + 1.5, wz(sy))); for (const [i, j] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) b.add(new THREE.BoxGeometry(0.1, 0.5, 0.1), M.darkRail, mat4(wx(sx) + i * 0.6, ry + 0.25, wz(sy) + j * 0.6)); }
 }
 
-/** The bed before the middle part of the west block: lawn in a kerb, slabs to the doors, and the white quarter-round pergola of the drone film. */
+/** The bed before the middle part of the west block: lawn in a kerb, slabs to the doors, and the white bowed pergola of the drone film. */
 function garden(b: Batch) {
   const g = T.grass('summer'), lawn = std({ map: g.map, normalMap: g.normal, roughness: 0.95, envMapIntensity: 0.4 }), M = bmats(), white = std({ color: 0xecebe6, roughness: 0.6 }), pave = std({ map: T.paving('warm').map, normalMap: T.paving('warm').normal, roughness: 0.85 });
   const slab = (x0: number, y0: number, x1: number, y1: number, m: THREE.Material, y: number, h: number, uv: number) => b.add(new THREE.BoxGeometry(x1 - x0, h, y1 - y0), m, mat4(wx((x0 + x1) / 2), y, wz((y0 + y1) / 2)), { uv: 'box', uvScale: uv, cast: false });
   slab(60.8, 364.4, 72, 378.2, M.concrete, 0.07, 0.14, 2); // what is walked on
   for (const [x0, y0, x1, y1] of [[61, 364.6, 71.8, 371.4], [68, 374.6, 71.8, 377.8], [62.2, 376.4, 64, 377.8]]) { slab(x0, y0, x1, y1, M.granite, 0.13, 0.22, 2.4); slab(x0 + 0.14, y0 + 0.14, x1 - 0.14, y1 - 0.14, lawn, 0.16, 0.2, 3); }
   slab(61, 371.4, 71.8, 374.6, pave, 0.1, 0.12, 2.4);
-  const cx = wx(62), cz = wz(371), r = 5.2, h = 3.4, n = 6;
-  for (const q of [r, r - 1.1]) { b.add(new THREE.TorusGeometry(q, 0.11, 8, 32, Math.PI / 2).rotateX(-Math.PI / 2), white, mat4(cx, h, cz)); }
-  for (let i = 0; i <= n; i++) { const a = Math.PI / 2 * i / n, c = Math.cos(a), s = -Math.sin(a); b.add(new THREE.CylinderGeometry(0.13, 0.15, h, 16), white, mat4(cx + c * r, h / 2, cz + s * r)); }
-  for (let i = 0; i <= n * 3; i++) { const a = Math.PI / 2 * i / (n * 3); b.add(new THREE.BoxGeometry(2, 0.12, 0.07), white, mat4(cx + Math.cos(a) * (r - 0.55), h + 0.14, cz - Math.sin(a) * (r - 0.55), a), { cast: false }); }
+  // the long curved pergola between the drive and the building: seven tall white columns under one beam (measured in the film still: 19 m from end to end, bowed 1.5 m, some 4.7 m high)
+  const n = 6, R = 31, cx = wx(78.5), cz = wz(370.4) - R, A = Math.asin(9.6 / R), h = 4.7, on = (t: number, y: number, q = 0) => { const a = -A + 2 * A * t; return mat4(cx + Math.sin(a) * (R + q), y, cz + Math.cos(a) * (R + q), a); };
+  for (let i = 0; i <= n; i++) { b.add(new THREE.CylinderGeometry(0.17, 0.19, h, 18), white, on(i / n, h / 2)); b.add(new THREE.CylinderGeometry(0.27, 0.27, 0.16, 18), white, on(i / n, 0.1)); }
+  for (let i = 0; i < 24; i++) b.add(new THREE.BoxGeometry(2 * A * R / 24 + 0.05, 0.34, 0.42), white, on((i + 0.5) / 24, h + 0.17));
+  for (let i = 0; i <= 38; i++) b.add(new THREE.BoxGeometry(0.09, 0.13, 1.7), white, on(i / 38, h + 0.4), { cast: false });
+  for (const [x0, x1] of [[79, 90.5]]) { slab(x0, 368.2, x1, 373.6, M.granite, 0.12, 0.2, 2.4); slab(x0 + 0.14, 368.34, x1 - 0.14, 373.46, lawn, 0.15, 0.18, 3); }
 }
 
 /** 后勤楼: an open veranda on both storeys toward the lake and a dark red fascia round the flat roof (drone film 2021). */

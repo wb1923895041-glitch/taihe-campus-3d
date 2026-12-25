@@ -14,7 +14,7 @@ export class Hedges {
   constructor(private b: Batch) {
     const m = this.core as THREE.MeshStandardMaterial, prev = (m as any).onBeforeCompile; m.color.set(0xf2dfa6);
     // where the sprigs thin out with distance the core takes over their brightness, so a hedge does not turn into a dark lump
-    (m as any).onBeforeCompile = (sh: any, r: any) => { prev(sh, r); sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb *= 1.0 + 1.5 * smoothstep(9.0, 36.0, length(vViewPosition));'); };
+    (m as any).onBeforeCompile = (sh: any, r: any) => { prev(sh, r); sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n{ float off = smoothstep(9.0, 36.0, length(vViewPosition)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.06, 1.0, 0.72) * dot(diffuseColor.rgb, vec3(0.3, 0.55, 0.15)), 0.45 * off) * (1.0 + 0.85 * off); }'); };
     (m as any).customProgramCacheKey = () => '|snow|hedgecore';
   }
   box(x: number, z: number, w: number, h: number, d: number, ry: number, y = 0) {

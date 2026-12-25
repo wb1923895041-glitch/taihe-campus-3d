@@ -105,7 +105,7 @@ export const POIS: POI[] = [
 ];
 
 /** shrubs in the bed before the middle part of the block south of the west gate: survey x, y, size */
-export const GATE_BED: [number, number, number][] = [[62.2, 366.2, 0.62], [63.9, 365.4, 0.5], [65.8, 366, 0.7], [67.7, 365.2, 0.55], [69.4, 366.4, 0.66], [71.2, 367, 0.5], [70.8, 369.6, 0.62], [63, 377.2, 0.45], [69.5, 377, 0.5], [71, 372.4, 0.5]];
+export const GATE_BED: [number, number, number][] = [[62.2, 366.2, 0.62], [63.9, 365.4, 0.5], [65.8, 366, 0.7], [67.7, 365.2, 0.55], [69.4, 366.4, 0.66], [71.2, 367, 0.5], [70.8, 369.6, 0.62], [63, 377.2, 0.45], [69.5, 377, 0.5], [71, 372.4, 0.5], [80.4, 372.6, 0.6], [82.2, 371.9, 0.75], [84.2, 372.7, 0.65], [86, 372, 0.8], [87.9, 372.6, 0.6], [89.5, 371.8, 0.55], [81.2, 369.4, 0.45], [85, 369.3, 0.5], [89, 369.2, 0.45]];
 /** Trees in the neighbours' yards north and west of the sports ground: dark crowns stand there on the satellite tile, the exact places are a guess. */
 export const NEIGHBOUR_TREES: [number, number][] = [[341, -3.5], [349, -2.6], [357.5, -1.4], [366, -0.5], [374, 0.7], [382.5, 1.6], [390, 2.6], [378, -18.5], [386, -18], [393.5, -18.6], [283, 6], [282.6, 14], [282.2, 22.5], [281.8, 30], [262, 1], [270.5, 0.2], [258, 12]];
 /** round-headed trees along the south yard's wall (satellite tile) */

@@ -23,8 +23,8 @@ const H = 13.8, WING = 10.5, SOFFIT = 8.5;                     // tops of towers
 export function buildWestGate(root: THREE.Group) {
   const b = new Batch(), M = bmats(), tile = T.facadeTile([240, 240, 236]);
   const white = std({ map: tile.map, normalMap: tile.normal, roughness: 0.55, color: 0xffffff });
-  const steel = std({ color: 0x3f4354, roughness: 0.5, metalness: 0.35 }), dark = std({ color: 0x1b1d20, roughness: 0.4, metalness: 0.5 }), iron = std({ color: 0x25282b, roughness: 0.45, metalness: 0.6 });
-  const deck = std({ map: T.concrete().map, normalMap: T.concrete().normal, color: 0x8d8b84, roughness: 0.95 });
+  const steel = std({ color: 0x3b3c43, roughness: 0.5, metalness: 0.35 }), dark = std({ color: 0x1b1d20, roughness: 0.4, metalness: 0.5 }), iron = std({ color: 0x25282b, roughness: 0.45, metalness: 0.6 });
+  const deck = std({ map: T.concrete().map, normalMap: T.concrete().normal, color: 0x57534b, roughness: 0.95 });
   /** box from corner to corner: survey x, height, survey y */
   const box = (m: THREE.Material, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, cast = true) =>
     b.add(new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0), m, mat4(wx((x0 + x1) / 2), (y0 + y1) / 2, wz((z0 + z1) / 2)), { cast, ...(m === white || m === deck ? { uv: 'box', uvScale: m === white ? 1 : 3 } : {}) });
@@ -63,7 +63,7 @@ export function buildWestGate(root: THREE.Group) {
     for (const x of [cx0, cx1 - q]) for (const z of [c0, c1 - q]) box(steel, x, y0, z, x + q, y1, z + q);
     for (const y of [y0 + 0.35, y1 - 0.34]) { for (const x of [cx0 + 0.05, cx1 - q + 0.05]) box(steel, x, y, c0 + q, x + 0.24, y + 0.26, c1 - q); for (const z of [c0 + 0.05, c1 - q + 0.05]) box(steel, cx0 + q, y, z, cx1 - q, y + 0.26, z + 0.24); }
     for (const z of [c0 + 0.12, c1 - 0.2]) for (let y = y0 + 0.85; y < y1 - 0.45; y += 0.26) b.add(new THREE.BoxGeometry(cx1 - cx0 - 2 * q, 0.03, 0.2), steel, mat4(wx((cx0 + cx1) / 2), y, wz(z + 0.04), 0, 1, 1, 1, 0.6), { cast: false });
-    for (const y of [y0 + 1.5, y0 + 2.4, y0 + 3.2]) box(M.steel, cx0 + 0.9, y, c0 + 0.7, cx1 - 0.9, y + 0.05, c1 - 0.7, false);
+    for (const y of [y0 + 1.5, y0 + 2.4, y0 + 3.2]) { for (const x of [cx0 + 0.9, cx1 - 0.95]) box(M.steel, x, y, c0 + 0.7, x + 0.05, y + 0.05, c1 - 0.7, false); for (const z of [c0 + 0.7, zc, c1 - 0.75]) box(M.steel, cx0 + 0.9, y, z, cx1 - 0.9, y + 0.05, z + 0.05, false); }
     for (const x of [cx0 + 0.9, cx1 - 0.95]) for (const z of [c0 + 0.7, zc, c1 - 0.75]) box(M.steel, x, y0, z, x + 0.05, y0 + 3.4, z + 0.05, false);
     box(white, cx0 - 0.12, y1, c0 - 0.12, cx1 + 0.12, y1 + 0.2, c1 + 0.12);
   }
@@ -77,7 +77,7 @@ export function buildWestGate(root: THREE.Group) {
   const nameMat = std({ color: 0x8c1712, roughness: 0.5, metalness: 0.1, emissive: 0xff2a1a, emissiveIntensity: 0, snow: 0 }); withNightEmissive(nameMat, 0.9);
   const lx = 47.25, step = 2.48, size = 1.8, foot = WING - 0.05;
   for (const g of letters('安徽省太和中学', size, step, 0.12)) b.add(g, nameMat, mat4(wx(lx), foot + size / 2, wz(mid), -Math.PI / 2));
-  for (const y of [foot + 0.42, foot + 1.3]) box(M.steel, lx + 0.03, y, mid - 8.3, lx + 0.07, y + 0.05, mid + 8.3, false);
+  for (const y of [foot + 0.42, foot + 1.3]) box(M.steel, lx + 0.03, y, mid - 8.2, lx + 0.06, y + 0.035, mid + 8.2, false);
   for (let i = -3; i <= 3; i++) for (const e of [-0.55, 0.55]) { const z = mid + i * step + e; box(M.steel, lx + 0.05, 9.75, z, lx + 0.1, foot + 1.5, z + 0.05, false); b.add(new THREE.BoxGeometry(0.04, 2.1, 0.04), M.steel, mat4(wx(lx + 0.75), 9.75 + 0.78, wz(z), 0, 1, 1, 1, 0, 0.72), { cast: false }); }
   const down = std({ color: 0xffffff, emissive: 0xfff0d8, emissiveIntensity: 0, snow: 0 }); withNightEmissive(down, 4);
   for (let z = a + 1.5; z <= c - 1.4; z += 2.4) b.add(new THREE.CylinderGeometry(0.15, 0.15, 0.05, 12), down, mat4(wx(48.2), SOFFIT - 0.03, wz(z)), { cast: false });

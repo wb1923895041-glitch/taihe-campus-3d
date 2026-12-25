@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { Batch, mat4 } from '../core/batch';
 import { pavers, patch, laidSlabs, weatherFloor } from './teachmats';
-import { castYard, townYard, castLane } from './aging';
+import { castYard, castFore, townYard, castLane } from './aging';
 import { std, globalUniforms } from '../core/materials';
 import { T } from '../core/textures';
 import { CAMPUS_POLY, OX, OY, wx, wz, WEST_LAWN, WEST_TRIANGLE } from './layout';
@@ -66,6 +66,7 @@ export function buildSite(root: THREE.Group, season: () => string) {
   const b = new Batch();
   const M = bmats();
   const asphalt = patch(std({ map: T.asphalt().map, normalMap: T.asphalt().normal, roughness: 0.9, normalScale: new THREE.Vector2(0.8, 0.8) }), 'floor', weatherFloor);
+  const drive = patch(std({ map: T.asphalt().map, normalMap: T.asphalt().normal, color: 0x7c7e88, roughness: 0.9, normalScale: new THREE.Vector2(0.8, 0.8) }), 'floor', weatherFloor); // the young asphalt of the campus drives is darker and bluer than the street
   const paveGrey = patch(std({ map: T.paving('grey').map, normalMap: T.paving('grey').normal, roughness: 0.78 }), 'slabs', laidSlabs);
   const paveWarm = patch(std({ map: T.paving('warm').map, normalMap: T.paving('warm').normal, roughness: 0.74 }), 'slabs', laidSlabs);
   const paveDark = patch(std({ map: T.paving('grey').map, normalMap: T.paving('grey').normal, color: 0x9a9a98, roughness: 0.7 }), 'slabs', laidSlabs);
@@ -133,7 +134,7 @@ export function buildSite(root: THREE.Group, season: () => string) {
       const [a, c] = [pts[0], pts[pts.length - 1]];
       const ax = wx(a[0]), az = wz(a[1]), cx = wx(c[0]), cz = wz(c[1]);
       const len = Math.hypot(cx - ax, cz - az);
-      b.add(new THREE.BoxGeometry(0.22, 0.02, len), yellow, mat4((ax + cx) / 2, 0.05, (az + cz) / 2, Math.atan2(cx - ax, cz - az)), { cast: false });
+      b.add(new THREE.BoxGeometry(0.17, 0.02, len), yellow, mat4((ax + cx) / 2, 0.05, (az + cz) / 2, Math.atan2(cx - ax, cz - az)), { cast: false });
     }
     for (const [ax, ay, cx, cy] of [[x0, y0, x1, y0], [x0, y1, x1, y1], [x0, y0, x0, y1], [x1, y0, x1, y1]]) {
       const len = Math.hypot(cx - ax, cy - ay);
@@ -156,8 +157,8 @@ export function buildSite(root: THREE.Group, season: () => string) {
   flat(b, toShape([[131, 392], [212, 397], [212, 414], [128, 409]]), cast, 0.045, 4);            // south yard
   // inside the west gate (satellite tile and drone film 2025): a pale strip under the gate, a field of reddish concrete, and old beige concrete round it that runs on as a slanting way to the south drive
   const red: Pt[] = [[52.6, 323], [74.3, 323], [74.3, 353.5], [52.6, 353.5]], fore = toShape([[52.6, 315.2], [84, 312], [81, 326], [80.2, 332.6], WEST_LAWN[1], WEST_LAWN[2], WEST_LAWN[3], [104.6, 366], [94, 363], WEST_TRIANGLE[2], WEST_TRIANGLE[0], WEST_TRIANGLE[1], [80, 361.4], [52.6, 360]]);
-  fore.holes.push(new THREE.Path(toShape(red).getPoints())); const pale = (hex: number) => patch(std({ map: T.concrete().map, normalMap: T.concrete().normal, color: hex, roughness: 0.9 }), 'cast', castYard);
-  flat(b, fore, pale(0xc9b7a6), 0.045, 4); flat(b, toShape(red), pale(0xc08c7a), 0.045, 4); flat(b, toShape([[45.8, 316.6], [52.6, 316.6], [52.6, 366.2], [45.8, 366.2]]), pale(0xd9d6ce), 0.045, 4);
+  fore.holes.push(new THREE.Path(toShape(red).getPoints())); const pale = (hex: number) => patch(std({ map: T.concrete().map, normalMap: T.concrete().normal, color: hex, roughness: 0.9 }), 'forecourt', castFore);
+  flat(b, fore, pale(0xab9c8c), 0.045, 4); flat(b, toShape(red), pale(0x9d7767), 0.045, 4); flat(b, toShape([[45.8, 316.6], [52.6, 316.6], [52.6, 366.2], [45.8, 366.2]]), pale(0xb9b5ac), 0.045, 4);
 
   // lawns (raised in granite kerbs)
   const lakeLawn = toShape([[95, 296], [100, 287], [108, 278.5], [150, 276.5], [200, 275], [201, 288], [193, 296], [191, 306], [197, 316], [203, 322], [203, 329], [201, 338], [169, 338], [167.5, 351], [160, 363], [140, 366.5], [112, 365.4], ...[...WEST_LAWN].reverse(), [84.6, 332], [89, 332], [93, 329], [94, 326.4], [94, 316]]);
@@ -178,8 +179,8 @@ export function buildSite(root: THREE.Group, season: () => string) {
 
   /* ------------------------ paths ------------------------ */
   // asphalt drives with a yellow centre line: north branch to 综合楼, south branch past the lake to the plaza
-  strip(b, [[81, 318], [84.5, 306], [91, 293], [100, 281.5], [112, 273.5], [152, 270.5]], 6, asphalt, 0.09, 0.1, 4, { dash: yellow, rim: curb });
-  strip(b, [[57, 361.2], [71, 361.8], [82, 363.9], [96, 366.2], [110, 369], [124, 370.7], [160, 370.8], [214, 372.5]], 6, asphalt, 0.09, 0.1, 4, { dash: yellow, rim: curb });
+  strip(b, [[81, 318], [84.5, 306], [91, 293], [100, 281.5], [112, 273.5], [152, 270.5]], 6, drive, 0.09, 0.1, 4, { dash: yellow, rim: curb });
+  strip(b, [[57, 361.2], [71, 361.8], [82, 363.9], [96, 366.2], [110, 369], [124, 370.7], [160, 370.8], [214, 372.5]], 6, drive, 0.09, 0.1, 4, { dash: yellow, rim: curb });
   // lakeside promenade (outside the willow ring)
   const sp = shorePoints(2.5, 5.2).map(p => [p.x + OX, p.y + OY] as Pt);
   const loop: Pt[] = sp.filter(([x, y]) => !(x > 142 && y > 320) && !(y > 355));
