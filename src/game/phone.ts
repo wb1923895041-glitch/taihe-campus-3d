@@ -101,7 +101,7 @@ export type PhoneHost = {
   /** draws the plan of the campus and tells where things lie on it */ map(c: HTMLCanvasElement): { at: (p: XZ) => XZ; spot: (x: number, y: number) => XZ }; place(s: Spot): XZ; away(p: XZ): number; guide(p: XZ, name: string): void; teleport(s: Spot, name: string): void;
   riding(): number | null; summon(kind: CarKind, cost: number): void; setPaint(hex: string): void; preview(c: HTMLCanvasElement, kind: CarKind, paint: string, yaw: number): void;
   buyUpgrade(key: keyof Upgrades, cost: number): void;
-  hour(): number; setHour(h: number): void; season(): Season; setSeason(s: Season): void; rain(on?: boolean): boolean; radio(n?: number): number; sound(on?: boolean): boolean;
+  hour(): number; setHour(h: number): void; season(): Season; setSeason(s: Season): void; /** the kinds of weather on offer in this season, and the one there is */ weathers(): { id: string; name: string; off?: boolean }[]; weather(id?: string): string; radio(n?: number): number; sound(on?: boolean): boolean;
   repair(): void; photo(): void; apologize(): void; close(): void;
   /** frogs and their family met since the page was opened: how many, out of how many (0: nobody yet) */ met(): { frogs: [number, number]; family: [number, number] };
   album: Album;
@@ -201,7 +201,7 @@ export class CampusPhone {
       case 'up': { const u = UPGRADE_SPECS.find(u => u.key === arg)!; h.buyUpgrade(u.key, u.costs[h.upgrades()[u.key]]); break; }
       case 'hour': h.setHour(+arg); break;
       case 'season': h.setSeason(arg as Season); break;
-      case 'rain': h.rain(arg === '1'); break;
+      case 'weather': h.weather(arg); break;
       case 'radio': h.radio(+arg); break;
       case 'sound': h.sound(arg === '1'); break;
       case 'repair': h.repair(); break;
@@ -220,12 +220,11 @@ export class CampusPhone {
     const at = document.activeElement as HTMLElement | null, held = at && this.body.contains(at) ? at.dataset.do ?? '#' + at.id : '', top = this.body.scrollTop, inner = [...this.body.querySelectorAll('.ph-scroll')].map(e => e.scrollTop);
     this.root.querySelectorAll<HTMLElement>('[data-tab]').forEach(b => { const on = b.dataset.tab === this.tab; b.classList.toggle('on', on); on ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'); });
     this.root.querySelector('.ph-head h3')!.textContent = TABS.find(t => t[0] === this.tab)![1]; this.root.querySelector('.ph-credit b')!.textContent = String(this.host.credit());
-    this.root.querySelector('.ph-now')!.innerHTML = `<b>${this.host.clock()}</b>${SEASONS.find(s => s[0] === this.host.season())![1]}${this.wet() ? '，下雨' : ''}<br>${safe(this.host.where())}`;
+    this.root.querySelector('.ph-now')!.innerHTML = `<b>${this.host.clock()}</b>${SEASONS.find(s => s[0] === this.host.season())![1]}，${this.host.weathers().find(w => w.id === this.host.weather())?.name ?? ''}<br>${safe(this.host.where())}`;
     this.body.className = `ph-body ph-${this.tab}`; this.body.innerHTML = this[this.tab](); this.body.scrollTop = top; this.body.querySelectorAll('.ph-scroll').forEach((e, i) => { e.scrollTop = inner[i] ?? 0; });
     if (held) { const all = [...this.body.querySelectorAll<HTMLElement>('button, input')], b = all.find(b => (b.dataset.do ?? '#' + b.id) === held && !(b as HTMLButtonElement).disabled) ?? all.find(b => b.classList.contains('main') && !(b as HTMLButtonElement).disabled); (b ?? this.root.querySelector<HTMLElement>(`[data-tab=${this.tab}]`))!.focus({ preventScroll: true }); }
     if (this.tab === 'map') this.chart(); if (this.tab === 'cars') { this.small(); this.show3(); }
   }
-  private wet() { return this.host.rain() && this.host.season() !== 'winter'; }
   private rank() { return rankFor(this.host.credit(), this.host.doneCount(), this.host.upgrades(), this.host.score()); }
 
   private home() {
@@ -289,11 +288,11 @@ export class CampusPhone {
   }
 
   private campus() {
-    const h = this.host, t = h.hour(), s = h.season(), rain = h.rain(), radio = h.radio(), sound = h.sound(), stars = h.stars();
+    const h = this.host, t = h.hour(), s = h.season(), sky = h.weather(), radio = h.radio(), sound = h.sound(), stars = h.stars();
     const group = (name: string, inner: string, hint = '') => `<section><h4>${name}</h4><div class="ph-seg">${inner}</div>${hint ? `<small>${hint}</small>` : ''}</section>`;
     return `<section class="ph-hour"><h4>时辰</h4><output>${oclock(t)}</output><input id="ph-hour" type="range" min="5.4" max="21" step="0.1" value="${t}" aria-label="时辰"><div class="ph-seg">${HOURS.map(([n, v]) => btn('hour:' + v, n, { on: Math.abs(v - t) < 0.35 })).join('')}</div></section>
       ${group('时节', SEASONS.map(([k, n]) => btn('season:' + k, n, { on: k === s })).join(''), '换季时画面会停一两秒。')}
-      ${group('天气', btn('rain:0', '晴朗', { on: !rain }) + btn('rain:1', '下雨', { on: rain, off: s === 'winter' && !rain }), s === 'winter' ? '瑞雪时节不下雨。' : '下雨时路面湿滑，更容易漂移。')}
+      ${group('天气', h.weathers().map(w => btn('weather:' + w.id, w.name, { on: w.id === sky, off: w.off })).join(''), s === 'winter' ? '瑞雪时节不下雨，路面有雪会打滑。' : '下雨时路面湿滑，更容易漂移。')}
       ${group('车载电台', RADIO_NAMES.map((n, i) => btn('radio:' + i, i ? n : '关闭', { on: i === radio })).join(''), '上车后播放，开车时按 C 换台。')}
       ${group('声音', btn('sound:1', '开', { on: sound }) + btn('sound:0', '关', { on: !sound }))}
       <section class="ph-serve">${ICON.broom}<p><b>复原校园</b>撞坏的墙、路灯、脚手架和砖屋全部恢复原样。</p>${btn('repair', '全部复原')}</section>
