@@ -5,6 +5,7 @@ const NAME = 'taihe-album', MOST = 24;
 export class Album {
   private db: Promise<IDBDatabase | null> | null = null;
   /** without a store (private window) they last as long as the page */ private loose: Shot[] = []; private n = 0;
+  /** a picture has been stored: encoding one takes longer than opening the terminal */ added: (() => void) | null = null;
   private open() {
     return this.db ??= new Promise(done => {
       try { const q = indexedDB.open(NAME, 1); q.onupgradeneeded = () => q.result.createObjectStore('shots', { keyPath: 'id', autoIncrement: true }); q.onsuccess = () => done(q.result); q.onerror = q.onblocked = () => done(null); } catch { done(null); }
@@ -22,6 +23,7 @@ export class Album {
     const shot = { at: Date.now(), place, w: c.width, h: c.height, full, small: less };
     if (await this.run('readwrite', s => s.add(shot)) === null) this.loose.push({ id: -++this.n, ...shot });
     for (const old of (await this.list()).slice(MOST)) await this.remove(old.id);
+    this.added?.();
   }
   async remove(id: number) { if (id < 0) this.loose = this.loose.filter(s => s.id !== id); else await this.run('readwrite', s => s.delete(id)); }
 }
