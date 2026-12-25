@@ -12,7 +12,7 @@ import { Probes } from './world/teachmats';
 import { buildCity } from './world/city';
 import { loadBrush } from './core/textures';
 import { buildProps, buildWestGate, buildGlowPools } from './world/props';
-import { Trees, leafSun, leafSnow } from './world/trees';
+import { Trees, growBeside, leafSun, leafSnow } from './world/trees';
 import { pictureBlocks, rebuilt } from './world/fittings';
 import { GhostTrees, campusTreePlacements, cityTreePlacements, windUniform, Season, type Placement } from './world/vegetation';
 import { POIS, POI, OX, OY } from './world/layout';
@@ -232,6 +232,7 @@ const AERIALS: Record<string, [number, number, number]> = { aerial_sw: [-130, 17
 /** the picture of what is seen first; the game begins at the west gate */
 const opening = () => { const id = location.hash.slice(1); return exists('photo_' + id) ? id : 'aerial_sw'; };
 async function build() {
+  growBeside();
   ahead('trees', 'trees_2', 'light', 'light_2', 'photo_' + opening(), 'people', 'people_2', 'physics', 'photo_westgate', ...ROOM_FILES, ...[...POIS.map(p => p.id), ...Object.keys(AERIALS)].map(id => 'photo_' + id).filter(exists)); // fetched while the campus is being put together, in the order it is needed
   const fill = $('#ld-fill'), label = $('#ld-step'); await loadBrush();
   // the browser translates shaders beside the page: those of the passes from the start, those of the campus as soon as a part of it stands
