@@ -60,6 +60,8 @@ export class Wreck {
     live.scene.add(this.group, this.clear); live.casters.push(this.group);
     // two specks without size, drawn from the start: or the first thing knocked over would wait for its shader
     const dot = new THREE.BufferGeometry(); for (const [k, n] of [['position', 3], ['normal', 3], ['tint', 4]] as const) dot.setAttribute(k, new THREE.BufferAttribute(new Float32Array(3 * n), n)); for (const [m, to] of [[this.solid, this.group], [this.glass, this.clear]] as const) { const q = new THREE.Mesh(dot, m); q.frustumCulled = false; to.add(q); }
+    // broken once, while the screen is still dark: every crash uses the same pieces, and breaking them takes 50 ms
+    this.panes = this.split(1, 1, 0.006, 20, 5, true, [0.42, 0.56, 0.54, 1]); this.lumps = this.split(0.7, 0.55, 0.16, 13, 9, false, [0.34, 0.27, 0.22, 0]);
   }
   show(on: boolean) { this.group.visible = this.clear.visible = on; this.marks.show(on); }
 
@@ -159,7 +161,6 @@ export class Wreck {
   }
   /** glass or masonry falling out of a wall; n: the way the wall faces */
   shatter(glass: boolean, at: THREE.Vector3, n: THREE.Vector3, size: number, vx: number, vz: number, most = 99) {
-    if (glass && !this.panes.length) this.panes = this.split(1, 1, 0.006, 20, 5, true, [0.42, 0.56, 0.54, 1]); if (!glass && !this.lumps.length) this.lumps = this.split(0.7, 0.55, 0.16, 13, 9, false, [0.34, 0.27, 0.22, 0]);
     const E = this.ph.E, F = new THREE.Matrix4().lookAt(n, new THREE.Vector3(), new THREE.Vector3(0, 1, 0)); _q.setFromRotationMatrix(F); const q = _q.clone();
     for (const g of (glass ? this.panes : this.lumps).slice(0, most)) {
       while (this.chunks.length >= MOST) { const old = this.chunks.find(c => c.shard); if (!old) return; this.drop(old); } const p = (g.userData.at as THREE.Vector3).clone().multiplyScalar(size).applyQuaternion(q).add(at).addScaledVector(n, glass ? 0.05 : 0.14), r = g.boundingSphere!.radius * size, P = g.attributes.position, step = Math.max(1, Math.floor(P.count / 40)), pts: number[] = []; if (p.y < 0.05) p.y = 0.05;
