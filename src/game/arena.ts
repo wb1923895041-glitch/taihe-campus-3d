@@ -76,11 +76,11 @@ export class Arena {
     const next = f.goals[n]; g.fillStyle = '#dbe6f5'; g.font = '600 27px "Microsoft YaHei", sans-serif'; g.fillText(`${best === undefined ? '还没有成绩' : `最好 ${best} ${f.unit}`}${next ? `，${n + 1} 星要 ${next} ${f.unit}` : ''}`, 256, 142, 480); s.tex.needsUpdate = true;
   }
 
-  /** best: results so far; car: the vehicle he sits in and the hue of its light (-1: none) */
-  update(dt: number, x: number, z: number, best: Record<string, number>, car: Vehicle | null, hue: number, drive: Drive | null = null) {
+  /** best: results so far; car: the vehicle he sits in and the hue of its light (-1: none); busy: on a job, the rings on the road would be taken for its gates */
+  update(dt: number, x: number, z: number, best: Record<string, number>, car: Vehicle | null, hue: number, drive: Drive | null = null, busy = false) {
     if (!this.on) return; this.t += dt; this.roll(dt, x, z, drive); this.group.visible = Math.hypot(x - this.stand[0].x, z - this.stand[0].z) < 260; const eye = this.live.uniforms.eye.value as THREE.Vector3;
     for (const s of this.signs) {
-      const d = Math.hypot(x - s.feat.x, z - s.feat.z), near = d < FAR; s.mesh.visible = near && d > 5; if (!near) { s.ring?.off(); continue; }
+      const d = Math.hypot(x - s.feat.x, z - s.feat.z), near = d < FAR && !(busy && s.ring); s.mesh.visible = near && d > 5; if (!near) { s.ring?.off(); continue; }
       this.write(s, best[s.feat.id]); s.mesh.rotation.y = Math.atan2(eye.x - s.feat.x, eye.z - s.feat.z); const k = THREE.MathUtils.clamp(d / 45, 0.8, 1.7); s.mesh.scale.set(k, k, k);
       if (s.ring && !s.ring.group.visible) s.ring.at(s.feat.x, this.ph.floor(s.feat.x, s.feat.z), s.feat.z, s.feat.r, 0.9, COLOR[s.feat.kind]);
     }
