@@ -93,7 +93,7 @@ function garden(b: Batch) {
   for (let i = 0; i <= n; i++) { b.add(new THREE.CylinderGeometry(0.17, 0.19, h, 18), white, on(i / n, h / 2)); b.add(new THREE.CylinderGeometry(0.27, 0.27, 0.16, 18), white, on(i / n, 0.1)); }
   for (let i = 0; i < 24; i++) b.add(new THREE.BoxGeometry(2 * A * R / 24 + 0.05, 0.34, 0.42), white, on((i + 0.5) / 24, h + 0.17));
   for (let i = 0; i <= 38; i++) b.add(new THREE.BoxGeometry(0.09, 0.13, 1.7), white, on(i / 38, h + 0.4), { cast: false });
-  for (const [x0, x1] of [[79, 90.5]]) { slab(x0, 368.2, x1, 373.6, M.granite, 0.12, 0.2, 2.4); slab(x0 + 0.14, 368.34, x1 - 0.14, 373.46, lawn, 0.15, 0.18, 3); }
+  for (const [x0, x1] of [[79, 81.3], [84, 90.5]] /* the gap leads to the door */) { slab(x0, 368.2, x1, 373.6, M.granite, 0.12, 0.2, 2.4); slab(x0 + 0.14, 368.34, x1 - 0.14, 373.46, lawn, 0.15, 0.18, 3); }
 }
 
 /** 后勤楼: an open veranda on both storeys toward the lake and a dark red fascia round the flat roof (drone film 2021). */
