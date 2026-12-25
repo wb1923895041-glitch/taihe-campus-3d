@@ -2,6 +2,7 @@ import { BRUSH } from './brush';
 import ASPHALT_JPG from '../assets/asphalt.jpg?inline';
 import ROOMS_JPG from '../assets/window_rooms.jpg?inline';
 import * as THREE from 'three';
+import { paintInto } from './pixels';
 
 /* ------------------------------------------------------------------ */
 /* Procedural texture kit: everything is painted on canvases at load. */
@@ -41,27 +42,34 @@ export function toTex(c: HTMLCanvasElement, opts: { srgb?: boolean; repeat?: [nu
 }
 
 /** One axis of tileable value noise: for every pixel the two grid lines beside it and the eased way between them. */
-function axis(n: number, f: number, period: number, row: number) {
+function axis(n: number, f: number, period: number) {
   const a = new Int32Array(n), b = new Int32Array(n), t = new Float64Array(n);
-  for (let i = 0; i < n; i++) { const x = i / n * f, xi = Math.floor(x), fx = x - xi; a[i] = (xi % period) * row; b[i] = ((xi + 1) % period) * row; t[i] = fx * fx * (3 - 2 * fx); }
+  for (let i = 0; i < n; i++) { const x = i / n * f, xi = Math.floor(x), fx = x - xi; a[i] = xi % period; b[i] = (xi + 1) % period; t[i] = fx * fx * (3 - 2 * fx); }
   return { a, b, t };
 }
 
 /** Fill an ImageData with fractal noise tinted between two colours. */
 export function noiseFill(g: CanvasRenderingContext2D, w: number, h: number, c1: number[], c2: number[], scale = 8, octaves = 4, s = 7, contrast = 1) {
-  const img = g.createImageData(w, h), px = img.data;
-  const ns = Array.from({ length: octaves }, (_, o) => { const p = scale << o, v = new Float64Array(p * p); seed(s + o * 31); for (let i = 0; i < v.length; i++) v[i] = rand(); return { v, x: axis(w, p, p, 1), y: axis(h, p, p, p) }; });
-  const sum = new Float64Array(w); let tot = 0; for (let o = 0, amp = 0.5; o < octaves; o++, amp *= 0.5) tot += amp;
+  const img = g.createImageData(w, h), px = img.data, sum = new Float64Array(w); let tot = 0; for (let o = 0, amp = 0.5; o < octaves; o++, amp *= 0.5) tot += amp;
+  const ns = Array.from({ length: octaves }, (_, o) => {
+    const p = scale << o, v = new Float64Array(p * p); seed(s + o * 31); for (let i = 0; i < v.length; i++) v[i] = rand();
+    return { p, v, x: axis(w, p, p), y: axis(h, p, p), at: -1, base: new Float64Array(w), step: new Float64Array(w) };
+  });
+  const [r0, g0, b0] = c1, r1 = c2[0] - r0, g1 = c2[1] - g0, b1 = c2[2] - b0;
   for (let y = 0; y < h; y++) {
     sum.fill(0); let amp = 0.5;
-    for (const { v, x: X, y: Y } of ns) {
-      const r0 = Y.a[y], r1 = Y.b[y], fy = Y.t[y], A = X.a, B = X.b, F = X.t;
-      for (let x = 0; x < w; x++) { const fx = F[x], a = v[r0 + A[x]], b = v[r0 + B[x]], c = v[r1 + A[x]], d = v[r1 + B[x]]; sum[x] += (a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy) * amp; }
+    for (const n of ns) {
+      const base = n.base, step = n.step, ya = n.y.a[y], fy = n.y.t[y];
+      if (n.at !== ya) { // the way along the two grid lines is the same for every row of pixels between them
+        n.at = ya; const v = n.v, A = n.x.a, B = n.x.b, F = n.x.t, up = ya * n.p, lo = n.y.b[y] * n.p;
+        for (let x = 0; x < w; x++) { const fx = F[x], a = v[up + A[x]], b = v[up + B[x]], c = v[lo + A[x]], d = v[lo + B[x]]; base[x] = a + (b - a) * fx; step[x] = c - a + (a - b - c + d) * fx; }
+      }
+      for (let x = 0; x < w; x++) sum[x] += (base[x] + step[x] * fy) * amp;
       amp *= 0.5;
     }
     for (let x = 0, i = y * w * 4; x < w; x++, i += 4) {
-      const v = Math.min(1, Math.max(0, (sum[x] / tot - 0.5) * contrast + 0.5));
-      px[i] = c1[0] + (c2[0] - c1[0]) * v; px[i + 1] = c1[1] + (c2[1] - c1[1]) * v; px[i + 2] = c1[2] + (c2[2] - c1[2]) * v; px[i + 3] = 255;
+      let v = (sum[x] / tot - 0.5) * contrast + 0.5; v = v < 0 ? 0 : v > 1 ? 1 : v;
+      px[i] = r0 + r1 * v; px[i + 1] = g0 + g1 * v; px[i + 2] = b0 + b1 * v; px[i + 3] = 255;
     }
   }
   g.putImageData(img, 0, 0);
@@ -81,22 +89,8 @@ export function speckle(g: CanvasRenderingContext2D, w: number, h: number, n: nu
 
 /** Convert a grayscale height canvas to a tangent-space normal map canvas. */
 export function heightToNormal(src: HTMLCanvasElement, strength = 2) {
-  const w = src.width, h = src.height;
-  const sg = src.getContext('2d')!;
-  const sd = sg.getImageData(0, 0, w, h).data;
-  const { c, g } = canvas(w, h);
-  const out = g.createImageData(w, h);
-  const H = new Float64Array(w * h), px = out.data; for (let i = 0; i < H.length; i++) H[i] = sd[i * 4] / 255;
-  for (let y = 0; y < h; y++) {
-    const row = y * w, up = (y ? y - 1 : h - 1) * w, down = (y + 1 < h ? y + 1 : 0) * w;
-    for (let x = 0; x < w; x++) {
-      const dx = (H[row + (x + 1 < w ? x + 1 : 0)] - H[row + (x ? x - 1 : w - 1)]) * strength, dy = (H[down + x] - H[up + x]) * strength;
-      const l = Math.sqrt(dx * dx + dy * dy + 1), i = (row + x) * 4;
-      px[i] = (-dx / l * 0.5 + 0.5) * 255; px[i + 1] = (dy / l * 0.5 + 0.5) * 255; px[i + 2] = (1 / l * 0.5 + 0.5) * 255; px[i + 3] = 255;
-    }
-  }
-  g.putImageData(out, 0, 0);
-  return c;
+  const w = src.width, h = src.height, { c } = canvas(w, h);
+  paintInto([c], 'normal', src.getContext('2d')!.getImageData(0, 0, w, h).data, w, h, strength); return c;
 }
 
 const cache = new Map<string, any>();

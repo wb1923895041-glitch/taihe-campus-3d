@@ -300,7 +300,6 @@ export function hedgeMaterial() {
   g.fillStyle = '#1c3214'; g.fillRect(0, 0, 256, 256);
   for (let i = 0; i < 9; i++) g.drawImage(leaves, (i % 3) * 85 - 40, Math.floor(i / 3) * 85 - 40, 170, 170);
   const t = toTex(c);
-  const h = canvas(256); h.g.drawImage(c, 0, 0);
   return std({ map: t, roughness: 0.9, color: 0xdddddd, snow: 0.95 });
 }
 

@@ -191,6 +191,14 @@
 - EZ-Tree 自带的树叶树皮图从程序里拆成 `trees.js`、`trees_2.js`（`vite.config.ts` 的 `treePictures`）；升级 ez-tree 后要再跑 `pack_fast.py`。
 - `public/interior.js` 的几何先做差分和字节重排再压缩（`scripts/pack-interior.mjs`，`interior.ts` 的 `unpackGlb` 还原，逐位无损）。
 
+### 第二轮：下载完之后的准备时间（2026-12-25，只管电脑）
+
+- 着色器边搭建边编译（`warm.ts` 的 `begin`、`beginPasses`）：后期处理的在搭建前就交给浏览器，每搭完一步就交这一步新出现的材质，`warm` 最后只等没编完的。前提是**第一步之前光照、雾、环境图、阴影类型已经和第一眼一样**（`build()` 开头的 `env.setTime`），否则文本不同，全部要编两遍。改完看 `R.renderer.info.programs.length`：“开始游戏”前应在 136 上下，翻倍就是没对上。
+- `photoproject.ts` 分成 `prepare`（着色器和贴图内存，不需要校园）和 `load`（逐个机位拍深度）。
+- 逐像素算的贴图（法线、石材）由后台线程画（`core/pixels.ts`）：`paintBeside()` 到 `painted()` 之间画布是**之后才填好**的，这期间不要去读这些画布。`painter` 用 `toString()` 送进 Worker，**不能引用外面的变量**。
+- `Batch.add` 里的方盒子用 `crate(w, h, d)`，与 `BoxGeometry` 数据相同而快得多；它们共用法线和 uv，不能再改形状。
+- 云端量加载时间要把绘制函数换成空的，连 `WEBGL_multi_draw` 扩展也要关掉（`getExtension` 返回 null），否则量到的大半是软件模拟显卡的时间。
+
 ## 流畅度：只画看得见的（2026-12-25）
 
 - `src/core/ranges.ts`：`Batch` 合并出来的大网格按 40 米一格记住每段在哪里，绘制时只发视野内的段，仍是一次绘制调用（WEBGL_multi_draw，不支持时逐段画）。主画面、阴影图、湖面倒影各按自己的镜头挑。这类网格**建好后不能再移动**；半透明材质不分段，因为先后顺序会影响颜色。
