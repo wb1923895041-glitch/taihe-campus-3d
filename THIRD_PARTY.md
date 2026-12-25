@@ -46,6 +46,12 @@ SOFTWARE.
 
 奶蛙是网友从“奶龙”衍生的二创形象，原形象的权利归第七印象文化传媒（深圳）有限公司。这里只作非商业的同人展示，与奶龙官方、太和中学都没有关系。权利方如有异议，请在本仓库提 Issue，会立即撤下：把 `src/world/naiwa.ts` 里的 `SHOW` 改成 `false`，删除 `public/naiwa.js`。
 
+## 奶家人（奶蛋、奶鼠等 12 个形象）
+
+`public/naifamily.js` 中的模型和颜色贴图取自 sheepbooy 的“奶蛙 3D 模型库”（ https://github.com/sheepbooy/naiwa-models ，8ac4cee）的轻量版，采用 [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/)，**不得用于商业用途**。用了其中 12 个：小奶蛙、奶蛋、奶鼠、奶豆、奶狗、奶粉、奶鸡、奶猫、奶兔、奶鱼、奶茶、奶瓶。改动：另做两档远看用的简化网格，数值压缩存放，去掉光泽贴图，颜色调暗一点（`scripts/naiwa/family.mjs`）；动作是本项目加的，原模型不会动。原仓库标明模型由混元 3D 生成。
+
+这些形象同样是网友围绕“奶蛙”的二创，这里只作非商业的同人展示，与奶龙官方、太和中学都没有关系。权利方如有异议，请在本仓库提 Issue，会立即撤下：把 `src/world/naifamily.ts` 里的 `SHOW` 改成 `false`，删除 `public/naifamily.js`。
+
 ## Poly Haven
 
 沥青等扫描贴图来自 https://polyhaven.com ，CC0。
@@ -60,4 +66,4 @@ SOFTWARE.
 
 ## npm 依赖
 
-three.js、three-mesh-bvh、EZ-Tree 均为 MIT，许可全文随各自的 npm 包提供。
+three.js、three-mesh-bvh、EZ-Tree、meshoptimizer 均为 MIT，许可全文随各自的 npm 包提供。
