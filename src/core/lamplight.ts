@@ -23,11 +23,11 @@ export const LAMP_GLSL = /* glsl */ `
       vec4 l = texelFetch(tLamps, ivec2(c.x * ${K} + k, c.y), 0); if (l.w < 0.5) break; bool wash = l.w > 2.5, street = l.w > 1.5 && !wash; float reach = wash ? ${REACH[2]}.0 : street ? ${REACH[1]}.0 : ${REACH[0]}.0;
       vec3 t = l.xyz - w; float d2 = dot(t, t), win = max(1.0 - d2 * d2 / (reach * reach * reach * reach), 0.0); if (win <= 0.0) continue; vec3 v = t / sqrt(d2);
       float face = mix(max(dot(n, v), 0.0), 0.45 + 0.35 * dot(n, v), soft), beam = wash ? 1.0 : street ? smoothstep(-0.05, 0.75, v.y) : mix(0.35, 1.0, smoothstep(-0.55, 0.25, v.y)); // the hood of a lantern keeps the light down
-      sum += (street ? vec3(1.0, 0.79, 0.54) * 95.0 : wash ? vec3(1.0, 0.84, 0.63) * 62.0 : vec3(1.0, 0.73, 0.43) * 13.0) * face * beam * win * win / (d2 + (wash ? 40.0 : 1.2));
+      sum += (street ? vec3(1.0, 0.79, 0.54) * 95.0 : wash ? vec3(1.0, 0.84, 0.63) * 62.0 : vec3(1.0, 0.73, 0.43) * 20.0) * face * beam * win * win / (d2 + (wash ? 40.0 : 1.2));
     }
     return sum;
   }
   vec3 lampGlint(vec3 w, vec3 r, float gloss){ // the lamps seen in something shiny
     ivec2 c = ivec2(floor((w.xz - vec2(${X0}.0, ${Z0}.0)) / ${S}.0)); if (c.x < 0 || c.y < 0 || c.x >= ${NX} || c.y >= ${NZ}) return vec3(0.0); vec3 sum = vec3(0.0);
-    for (int k = 0; k < ${K}; k++) { vec4 l = texelFetch(tLamps, ivec2(c.x * ${K} + k, c.y), 0); if (l.w < 0.5) break; if (l.w > 2.5) continue; vec3 v = normalize(l.xyz - w); sum += vec3(1.0, 0.84, 0.62) * pow(max(dot(r, v), 0.0), gloss) * (l.w > 1.5 ? 2.2 : 1.2); }
+    for (int k = 0; k < ${K}; k++) { vec4 l = texelFetch(tLamps, ivec2(c.x * ${K} + k, c.y), 0); if (l.w < 0.5) break; if (l.w > 2.5) continue; vec3 t = l.xyz - w, v = normalize(t); float reach = l.w > 1.5 ? ${REACH[1]}.0 : ${REACH[0]}.0; /* fades out before the table drops the lamp, or its shine ends in a straight line */ sum += max(1.0 - dot(t, t) / (reach * reach), 0.0) * vec3(1.0, 0.84, 0.62) * pow(max(dot(r, v), 0.0), gloss) * (l.w > 1.5 ? 2.2 : 1.2); }
     return sum; }`;

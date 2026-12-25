@@ -213,7 +213,7 @@ export class PhotoPass extends Pass {
         float up = max(r.y, 0.0), s = max(dot(r, dir), 0.0);
         vec3 c = mix(horizon, zenith, 1.0 - exp(-up * 3.2)); c += sunC * (0.05 * pow(s, 6.0) + 0.16 * pow(s, 60.0) + 2.5 * smoothstep(0.99985, 0.99995, s));
         vec2 q = r.xz / (up + 0.16) * 1.15 + time * 0.0016; float n = fbm(q + 0.6 * fbm(q * 1.7)), n2 = fbm(q + dir.xz * 0.12 + 0.6 * fbm(q * 1.7));
-        float cover = smoothstep(mix(0.50, 0.18, winter), mix(0.78, 0.62, winter), n) * smoothstep(0.02, 0.2, up); vec3 cl = skyC * 0.95 + sunC * (0.34 + 0.9 * clamp((n - n2) * 2.2 + 0.12, 0.0, 0.55));
+        float cover = smoothstep(mix(0.50, 0.18, winter), mix(0.78, 0.62, winter), n) * smoothstep(0.02, 0.2, up); vec3 cl = skyC * mix(0.95, 0.55, clamp(lamps, 0.0, 1.0)) + sunC * (0.34 + 0.9 * clamp((n - n2) * 2.2 + 0.12, 0.0, 0.55));
         return mix(c, cl, cover * 0.85);
       }
       ${WATER_GLSL}
@@ -349,10 +349,12 @@ export class PhotoPass extends Pass {
               vec3 rr = reflect(ray, normalize(mix(flatN, n, 0.35))); rr.y = floorish > 0.5 ? abs(rr.y) : rr.y;
               vec3 air = rr.y > 0.0 ? mix(horizon, zenith, 1.0 - exp(-rr.y * 3.2)) : skyC * 0.30; air = mix(air, vec3(dot(air, vec3(0.3, 0.55, 0.15))), 0.45); /* clouds and dust: the sheen on paving is nearly grey */ 
               if (plush > 0.5 && floorish > 0.5 && dist < 70.0 && fr > 0.05) { vec3 h = meet(w + flatN * 0.02, normalize(rr + (vec3(h2(gl_FragCoord.xy + frame), h2(gl_FragCoord.yx + frame * 1.7), 0.5) - 0.5) * ro * 0.16), 45.0, 1.5, 12, 2.0); if (h.z > 0.5) { vec2 ed = smoothstep(vec2(0.0), vec2(0.08), min(h.xy, 1.0 - h.xy)); air = mix(air, pow(clamp(recovered(texture2D(tDiffuse, h.xy).rgb), 0.0, 1.0), vec3(2.2)) * (skyC * 0.8 + sunC * 0.25), ed.x * ed.y); } }
-              lit = lit * (1.0 - fr * gloss * 0.6) + min(air, vec3(1.3)) * fr * gloss * mix(ao, 1.0, 0.3) * smoothstep(0.05, 0.75, open) * (1.0 - 0.6 * clamp(lamps, 0.0, 1.0)); } }
+              lit = lit * (1.0 - fr * gloss * 0.6) + min(air, vec3(1.3)) * fr * gloss * mix(ao, 1.0, 0.3) * smoothstep(0.05, 0.75, open) * (1.0 - 0.6 * clamp(lamps, 0.0, 1.0));
+              if (lamps > 0.0 && floorish > 0.5) lit += lampGlint(w, rr, 22.0) * lamps * gloss * (0.02 + 0.22 * pow(1.0 - max(dot(flatN, -ray), 0.0), 4.0)); /* trodden stone shines under the lamps */ } }
           if (water.y > 0.0) { /* rain that has not dried: a dark damp rim, and in the hollow a thin sheet that mirrors sky and walls */
             vec3 pn = normalize(vec3((vn(w.xz * 5.0 + time * 0.5) - 0.5) * 0.012, 1.0, (vn(w.xz * 5.0 - time * 0.4 + 9.0) - 0.5) * 0.012)), rr = reflect(ray, pn); rr.y = abs(rr.y); float fr = 0.025 + 0.975 * pow(1.0 - max(dot(-ray, pn), 0.0), 5.0);
             vec3 seen = min(skyAt(rr), vec3(1.2)); if (dist < 90.0) { vec3 h = meet(w + vec3(0.0, 0.02, 0.0), rr, 60.0, 2.5, 18, 2.0); if (h.z > 0.5) { vec2 ed = smoothstep(vec2(0.0), vec2(0.06), min(h.xy, 1.0 - h.xy)); seen = mix(seen, pow(clamp(recovered(texture2D(tDiffuse, h.xy).rgb), 0.0, 1.0), vec3(2.2)) * (skyC * 0.8 + sunC * 0.3), ed.x * ed.y); } }
+            if (lamps > 0.0) seen += lampGlint(w, rr, 260.0) * lamps * 1.6;
             lit = lit * (1.0 - (0.30 + 0.70 * fr) * water.x) + seen * fr * mix(0.12 * water.y, 1.0, water.x) + sunC * sh * water.x * 2.5 * pow(max(dot(rr, dir), 0.0), 700.0); }
           lit += alb * vec3(1.0, 0.95, 0.4) * sunC * leaf * sh * 0.35 * pow(max(dot(ray, dir), 0.0), 3.0); // sun through the leaves
           if (wet > 0.0) { vec3 rr = reflect(ray, normalize(n + vec3(vn(w.xz * 3.0) - 0.5, 0.0, vn(w.xz * 3.0 + 5.0) - 0.5) * 0.10)); lit += min(skyAt(vec3(rr.x, abs(rr.y), rr.z)), vec3(1.0)) * (0.03 + 0.97 * pow(1.0 - max(dot(-ray, n), 0.0), 5.0)) * wet * 0.42 * smoothstep(0.1, 0.7, open); } // wet stone shines
