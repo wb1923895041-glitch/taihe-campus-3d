@@ -36,7 +36,7 @@ export class Environment {
     u.rayleigh.value = 1.35;
     u.mieCoefficient.value = 0.004;
     u.mieDirectionalG.value = 0.82;
-    scene.add(this.sky);
+    this.sky.renderOrder = 10; scene.add(this.sky); // last of the solid things: only where nothing stands in front of it
 
     const s = this.sun;
     s.castShadow = true;

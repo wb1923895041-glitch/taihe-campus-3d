@@ -3,6 +3,7 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { CrispPass, DepthRenderPass, FlakePass, PhotoPass, SettlePass } from './photoproject';
 import { LivePass } from './live';
 import { PHONE } from './lite';
+import { allowRanges } from './ranges';
 import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
@@ -67,7 +68,7 @@ export class Renderer {
     r.shadowMap.enabled = true;
     r.shadowMap.type = THREE.PCFSoftShadowMap;
     container.appendChild(r.domElement);
-    this.renderer = r;
+    this.renderer = r; allowRanges(r);
     const gpuTier = PHONE ? 'medium' : (r.capabilities.maxTextureSize >= 16384) ? 'high' : 'medium';
     this.quality = (localStorage.getItem(KEPT) as Quality) || gpuTier;
 

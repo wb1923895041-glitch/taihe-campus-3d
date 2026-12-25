@@ -149,3 +149,13 @@
 - `public/` 里的数据由 `scripts/pack_fast.py` 无损重编码：光照、教室光照（`volumes.ts` 还原）、人物动作、JPEG。**重算 `light.js`、`room.js`、`people.js`、`photos.js` 或 `roompics.js` 之后要再跑一次**（`pip install numpy pillow mozjpeg-lossless-optimization`），否则页面读不了新文件；重复运行没有坏处。
 - EZ-Tree 自带的树叶树皮图从程序里拆成 `trees.js`、`trees_2.js`（`vite.config.ts` 的 `treePictures`）；升级 ez-tree 后要再跑 `pack_fast.py`。
 - `public/interior.js` 的几何先做差分和字节重排再压缩（`scripts/pack-interior.mjs`，`interior.ts` 的 `unpackGlb` 还原，逐位无损）。
+
+## 流畅度：只画看得见的（2026-12-25）
+
+- `src/core/ranges.ts`：`Batch` 合并出来的大网格按 40 米一格记住每段在哪里，绘制时只发视野内的段，仍是一次绘制调用（WEBGL_multi_draw，不支持时逐段画）。主画面、阴影图、湖面倒影各按自己的镜头挑。这类网格**建好后不能再移动**；半透明材质不分段，因为先后顺序会影响颜色。
+- `trees.ts` 的 `cull()`：树按“看得见（含湖面倒影）、只投影子、其余”排在缓冲区里，绘制时临时改 `count`，画完改回，所以读 `count` 的代码（行走网格等）看到的始终是全部的树。镜头转过 3 度或移动 2 米才重排，挑选范围比画面每边宽 5 度；别的镜头（反射探头、大阴影图）自动画全部。改树的形状后不用管，范围由包围盒算。
+- `enter.ts` 的 `wall()`：一栋楼各层同材质的墙合成一个网格，玻璃除外。
+- 重打光开着时，基础画面不查太阳阴影（那里的太阳强度只有 0.0001），夜景泛光灯关掉（`main.ts` 的 `accents`，原来亮度是 0 仍逐像素计算）。
+- `photoproject.ts` 的 `shade()` 只读用得到的那张阴影图；天空像素不再逐张查实景图；天空最后画。
+- 量每帧代价：在页面加载前包住 `WebGL2RenderingContext.prototype` 的 draw 函数和 `multiDrawArraysWEBGL`，数调用次数和三角形；云端没有显卡，耗时只能新旧对照着看，每段后面用 `readPixels` 等它画完（`gl.finish()` 不会等）。
+- 天空现在最后画。湖面倒影在别人的画面中途画自己那张图，画完交还画布时没说是立方体的哪一面，之后画的东西全落到第一面上，教学楼的蓝玻璃会变灰。`teachmats.ts` 的 `Probes.update` 已补上“哪一面”，以后再加立方体拍摄（CubeCamera）也要这样做。
