@@ -17,7 +17,7 @@ const GRADES = [4.2, 13], DATA = ['place', 'anim', 'look', 'glow', 'way', 'act',
 export const BOYS = [0, 1], GIRLS = [2, 3, 4, 7], pupil = (body: number) => body < 5 || body === 7;
 export type Pose = 'walk' | 'idle' | 'talk' | 'listen' | 'sit' | 'chair' | 'teach' | 'lean';
 const VARIANTS: Record<Pose, string[]> = { walk: ['walk', 'walk2'], idle: ['idle', 'idle2'], talk: ['talk', 'talk2'], listen: ['listen', 'listen2'], sit: ['sit', 'sit2', 'think', 'sit3', 'look'], chair: ['chair'], teach: ['teach', 'talk'], lean: ['idle'] };
-export type Someone = { body: number; pose: Pose; clip: string; pos: THREE.Vector3; yaw: number; size: number; tint: number; phase: number; rate: number; route?: Route; at: number; dirn: number; side: number; seed: number; glasses: boolean; seat: number; /** somebody indoors: the light where they are and the way it comes from (world), see Kit.sample */ glow?: THREE.Color; way?: THREE.Vector3; /** fades from the frame shown last into a new motion */ fade?: number; row?: number; was?: string; /** how far they have stepped aside for somebody driving */ stray?: number; /** jumping out of the way of a vehicle: seconds since, side and heading */ leap?: { t: number; sgn: number; yaw: number; far: number }; /** pitch and roll of what they ride */ tip?: { x: number; y: number }; /** walks or stands with this person and talks with them */ mate?: Someone; /** face and head at the moment, see People.lively */ face?: Face };
+export type Someone = { body: number; pose: Pose; clip: string; pos: THREE.Vector3; yaw: number; size: number; tint: number; phase: number; rate: number; route?: Route; at: number; dirn: number; side: number; seed: number; glasses: boolean; seat: number; /** takes up room but is drawn elsewhere (naiwa.ts) */ unseen?: boolean; /** somebody indoors: the light where they are and the way it comes from (world), see Kit.sample */ glow?: THREE.Color; way?: THREE.Vector3; /** fades from the frame shown last into a new motion */ fade?: number; row?: number; was?: string; /** how far they have stepped aside for somebody driving */ stray?: number; /** jumping out of the way of a vehicle: seconds since, side and heading */ leap?: { t: number; sgn: number; yaw: number; far: number }; /** pitch and roll of what they ride */ tip?: { x: number; y: number }; /** walks or stands with this person and talks with them */ mate?: Someone; /** face and head at the moment, see People.lively */ face?: Face };
 /** lids, mouth and smile 0..1; turn and nod of the head in radians; eyes -1..1; `next`: when they do something else, `ease`: how fast the coming motion takes over */
 type Face = { yaw: number; nod: number; gx: number; gy: number; smile: number; to: number; dip: number; look: number; until: number; next: number; ease: number; sway: number };
 export type Route = { pts: THREE.Vector3[]; len: number[]; total: number; closed: boolean };
@@ -105,7 +105,7 @@ export class People {
   }
   /** jumps clear of something fast: sgn says to which side of its heading. `free`: is there room at a place */
   startle(s: Someone, sgn: number, yaw: number, free: (x: number, z: number) => boolean, far = 1.7) {
-    if (s.leap || s.pose === 'sit' || s.pose === 'chair') return false; const c = Math.cos(yaw), n = Math.sin(yaw), ok = (k: number) => [0.5, 1].every(q => free(s.pos.x + c * far * q * k, s.pos.z - n * far * q * k)); if (!ok(sgn)) { if (!ok(-sgn)) return false; sgn = -sgn; } s.leap = { t: 0, sgn, yaw, far }; return true;
+    if (s.unseen || s.leap || s.pose === 'sit' || s.pose === 'chair') return false; const c = Math.cos(yaw), n = Math.sin(yaw), ok = (k: number) => [0.5, 1].every(q => free(s.pos.x + c * far * q * k, s.pos.z - n * far * q * k)); if (!ok(sgn)) { if (!ok(-sgn)) return false; sgn = -sgn; } s.leap = { t: 0, sgn, yaw, far }; return true;
   }
   /** one moment of such a jump: off the ground, sideways, then two unsteady steps */
   private leaping(s: Someone, dt: number) {
@@ -147,7 +147,7 @@ export class People {
     if (!this.ready) return; dt = Math.min(dt, 0.1); for (const b of this.bodies) for (const l of b.lods) l.count = 0; let blobs = 0; this.seen.setFromProjectionMatrix(this.pm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
     this.one.length = 0; if (this.hero) this.one.push(this.hero);
     for (const l of [this.list, this.guests, this.one]) for (const s of l) {
-      const b = this.bodies[s.body]; let c = b.clips[s.clip];
+      if (s.unseen) continue; const b = this.bodies[s.body]; let c = b.clips[s.clip];
       if (s.route && this.waits(s)) c = b.clips.idle; else if (s.route) {
         const L = s.route, v = c.speed * s.size * s.rate; s.at += v * dt * s.dirn; if (L.closed) s.at = (s.at + L.total) % L.total; else if (s.at > L.total - 0.3) s.dirn = -1; else if (s.at < 0.3) s.dirn = 1;
         const p = along(L, s.at), q = along(L, s.at + s.dirn * 0.7), dx = q.x - p.x, dz = q.z - p.z, want = Math.atan2(dx, dz); let turn = want - s.yaw; turn = Math.atan2(Math.sin(turn), Math.cos(turn)); if (dx * dx + dz * dz > 0.01) s.yaw += turn * Math.min(1, dt * 4);
