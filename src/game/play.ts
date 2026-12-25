@@ -148,6 +148,7 @@ export class Play {
     this.toast(this.fingers ? '左边<b>摇杆</b>走路/开车　底部切换<b>趣味道具</b>　点<b>菜单</b>开拍照/雨天' : '<b>1-6 / Tab</b> 道具轮盘　<b>左键 / Q</b> 使用　<b>F</b> 上车（跑车/校巴）　<b>K</b> 拍照模式　<b>U</b> 晴雨切换　<b>P</b> 菜单', 9);
   }
   stop() {
+    this.weather.stop();
     if (this.ride) this.leaveRide(this.ride);
     this.setPhotoMode(false); this.clearWanted(); this.cancel(); this.on = false;
     this.toys?.show(false); this.wreck?.tidy(); this.wreck?.show(false); this.sandbox?.tidy(); this.sandbox?.show(false); this.gadgets?.clear(); this.gadgets?.show(false);
