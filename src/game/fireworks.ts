@@ -8,7 +8,7 @@ import type { Noises } from './fx';
 const SPARKS = 420, POOL = 14, RISE = 1.35;
 export type Shape = 'peony' | 'ring' | 'willow' | 'double' | 'heart' | 'text';
 const ORDER: Shape[] = ['peony', 'ring', 'willow', 'double', 'heart', 'peony', 'text'];
-const LOOK: Record<Shape, { wide: number; life: number; fall: number; tail: number }> = { peony: { wide: 21, life: 2.5, fall: 3.0, tail: 0.10 }, ring: { wide: 20, life: 2.3, fall: 2.2, tail: 0.08 }, willow: { wide: 23, life: 4.4, fall: 4.6, tail: 0.34 }, double: { wide: 22, life: 2.7, fall: 2.8, tail: 0.10 }, heart: { wide: 17, life: 2.9, fall: 1.5, tail: 0.03 }, text: { wide: 21, life: 3.6, fall: 0.9, tail: 0.015 } };
+const LOOK: Record<Shape, { wide: number; life: number; fall: number; tail: number }> = { peony: { wide: 21, life: 2.5, fall: 3.0, tail: 0.17 }, ring: { wide: 20, life: 2.3, fall: 2.2, tail: 0.08 }, willow: { wide: 23, life: 4.4, fall: 4.6, tail: 0.60 }, double: { wide: 22, life: 2.7, fall: 2.8, tail: 0.17 }, heart: { wide: 17, life: 2.9, fall: 1.5, tail: 0.03 }, text: { wide: 21, life: 3.6, fall: 0.9, tail: 0.015 } };
 type Shell = { mesh: THREE.Mesh; u: Record<string, THREE.IUniform>; t: number; life: number; loud: boolean; dist: number };
 
 /** where the sparks of a shape go: x, y, z of 1 at most, and w which of the two colours */
@@ -50,12 +50,12 @@ export class Fireworks {
               p1 = mix(from, at, 1.0 - (1.0 - r1) * (1.0 - r1)); p1.xz += sin(r1 * 30.0) * 0.10; p0 = p1 - vec3(0.0, 0.9, 0.0) + vec3(sin(seed * 90.0), 0.0, cos(seed * 90.0)) * lag * 2.0; a = (1.0 - lag * 5.8); col = vec3(1.0, 0.72, 0.38); wide = 0.16;
             } else {
               float f = t / look.y, life = 0.72 + 0.28 * seed; p1 = place(t); p0 = place(max(0.0, t - look.w * (0.4 + t * 0.35))); float left = 1.0 - smoothstep(0.55, 1.0, f / life);
-              a = left * (f > 0.45 ? 0.55 + 0.45 * sin(t * 34.0 + seed * 60.0) : 1.0); col = mix(mix(c1, c2, way.w), vec3(1.0, 0.97, 0.88), exp(-t * 6.0)); wide = 0.30;
+              a = left * (f > 0.45 ? 0.55 + 0.45 * sin(t * 34.0 + seed * 60.0) : 1.0); col = mix(mix(c1, c2, way.w), vec3(1.0, 0.97, 0.88), exp(-t * 6.0)); wide = 0.42;
             }
-            float dist = length(p1 - cameraPosition); wide = max(wide, dist * 0.0016); vec4 e0 = viewMatrix * vec4(p0, 1.0), e1 = viewMatrix * vec4(p1, 1.0); vec2 d = e1.xy - e0.xy; float l = length(d); d = l > 1e-4 ? d / l : vec2(0.0, 1.0);
+            float dist = length(p1 - cameraPosition); wide = max(wide, dist * 0.0034); vec4 e0 = viewMatrix * vec4(p0, 1.0), e1 = viewMatrix * vec4(p1, 1.0); vec2 d = e1.xy - e0.xy; float l = length(d); d = l > 1e-4 ? d / l : vec2(0.0, 1.0);
             vec4 e = mix(e0, e1, position.y + 0.5); e.xy += vec2(d.y, -d.x) * position.x * wide * 2.0 + d * position.y * wide * 2.0; gl_Position = projectionMatrix * e;
           }`,
-        fragmentShader: `${LIVE_LIGHT} varying vec2 q; varying vec3 col; varying float a; void main(){ float r = length(vec2(q.x, max(0.0, abs(q.y) * 1.0 - 0.0) * (q.y > 0.0 ? 1.0 : 0.75))), core = smoothstep(0.55, 0.05, r), halo = smoothstep(1.0, 0.2, r), k = (core + halo * 0.35) * a * hidden(0.6); if (k < 0.01) discard; vec3 c = mix(col, vec3(1.0), core * 0.55); gl_FragColor = vec4(c * min(k * 1.25, 1.0), min(k, 1.0) * 0.55); }` }));
+        fragmentShader: `${LIVE_LIGHT} varying vec2 q; varying vec3 col; varying float a; void main(){ float r = length(vec2(q.x, max(0.0, abs(q.y) * 1.0 - 0.0) * (q.y > 0.0 ? 1.0 : 0.75))), core = smoothstep(0.55, 0.05, r), halo = smoothstep(1.0, 0.2, r), k = (core + halo * 0.35) * a * hidden(0.6); if (k < 0.01) discard; vec3 c = mix(col, vec3(1.0), core * core * 0.45); gl_FragColor = vec4(c * min(k * 1.6, 1.25), min(k, 1.0) * 0.55); }` }));
       mesh.frustumCulled = false; mesh.renderOrder = 4; mesh.visible = false; this.group.add(mesh); this.shells.push({ mesh, u, t: 99, life: 0, loud: false, dist: 0 });
     }
     live.scene.add(this.group);

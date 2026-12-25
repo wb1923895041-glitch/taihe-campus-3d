@@ -20,7 +20,7 @@ export type PhotoHost = {
   hour(): number; setHour(h: number): void; weathers(): { id: string; name: string }[]; weather(id?: string): string; sky(): Sky; hero(): Someone | null; /** he sits in or on something */ riding(): boolean; feet(): THREE.Vector3;
   /** a picture was taken; tags: what of the list is in it, fresh: for the first time */ taken(c: HTMLCanvasElement, tags: string[], fresh: string[]): void; exit(): void;
 };
-const KEY = 'taihe.photos', _v = new THREE.Vector3(), _e = new THREE.Euler(), $h = (s: string) => { const t = document.createElement('template'); t.innerHTML = s.trim(); return t.content.firstElementChild as HTMLElement; };
+const KEY = 'taihe.photos', _v = new THREE.Vector3(), _w = new THREE.Vector3(), _e = new THREE.Euler(), $h = (s: string) => { const t = document.createElement('template'); t.innerHTML = s.trim(); return t.content.firstElementChild as HTMLElement; };
 
 export class PhotoMode {
   on = false; readonly root: HTMLElement; private pos = new THREE.Vector3(); private yaw = 0; private pitch = 0; private roll = 0; private fov = 50; private fov0 = 54;
@@ -82,7 +82,7 @@ export class PhotoMode {
     _e.set(this.pitch, this.yaw, THREE.MathUtils.degToRad(this.roll), 'YXZ'); this.pos.addScaledVector(_v.set(0, 0, -1).applyEuler(_e), f * spd).addScaledVector(_v.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw)), s * spd); this.pos.y += u * spd;
     const home = this.h.feet(), off = _v.copy(this.pos).sub(home); if (off.length() > 95) this.pos.copy(home).add(off.setLength(95)); this.pos.y = Math.max(0.25, Math.min(110, this.pos.y));
     c.position.copy(this.pos); c.quaternion.setFromEuler(_e); if (Math.abs(c.fov - this.fov) > 0.01) { c.fov = this.fov; c.updateProjectionMatrix(); } c.updateMatrixWorld();
-    const F = this.h.focus; F.enabled = this.lens > 0; F.open = this.lens * Math.min(2.2, 54 / this.fov); F.at = this.onMe ? Math.max(0.5, _v.copy(home).setY(home.y + 1.3).sub(this.pos).dot(off.set(0, 0, -1).applyEuler(_e))) : 0;
+    const F = this.h.focus; F.enabled = this.lens > 0; F.open = this.lens * Math.min(2.2, 54 / this.fov); F.at = this.onMe ? Math.max(0.5, _v.copy(home).setY(home.y + 1.3).sub(this.pos).dot(_w.set(0, 0, -1).applyEuler(_e))) : 0;
   }
   /** what of the list can be seen: the place lies well inside the picture, near enough, with nothing big in between */
   private seen(): string[] {
