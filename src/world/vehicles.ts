@@ -15,7 +15,14 @@ export const CARS: CarSpec[] = [
     top: [[-2.31, 1.02], [-2.27, 1.16], [-2.16, 1.36], [-1.98, 1.58], [-1.80, 1.655], [-1.2, 1.70], [-0.4, 1.70], [0.2, 1.655], [0.52, 1.52], [1.0, 1.265], [1.24, 1.15], [1.4, 1.125], [1.8, 1.09], [2.08, 1.03], [2.24, 0.94], [2.31, 0.83]], side: [-1.80, -0.16, 1.04], screen: [0.44, 1.22], back: [-2.22, -1.96] },
   { name: 'van', L: 4.42, W: 1.70, wheel: 0.315, base: 2.74, mid: 0.05, belt: [1.04, 1.02], lean: 0.20, sill: 0.235,
     top: [[-2.21, 1.00], [-2.19, 1.25], [-2.12, 1.55], [-2.02, 1.715], [-1.85, 1.765], [-0.8, 1.79], [0.2, 1.775], [0.62, 1.71], [0.95, 1.50], [1.40, 1.16], [1.55, 1.075], [1.72, 1.02], [2.0, 0.93], [2.15, 0.82], [2.21, 0.70]], side: [-1.90, 0.12, 1.36], screen: [0.74, 1.52], back: [-2.17, -2.06] },
+  { name: 'sport', L: 4.52, W: 1.96, wheel: 0.34, base: 2.66, mid: -0.02, belt: [0.84, 0.74], lean: 0.56, sill: 0.165,
+    top: [[-2.26, 0.82], [-2.16, 0.89], [-1.72, 0.92], [-1.30, 1.06], [-0.72, 1.185], [-0.15, 1.20], [0.28, 1.165], [0.82, 0.96], [1.26, 0.79], [1.65, 0.75], [2.02, 0.67], [2.20, 0.58], [2.26, 0.50]], side: [-1.22, -0.18, 0.96], screen: [0.30, 1.20], back: [-1.58, -0.82] },
+  { name: 'bus', L: 7.80, W: 2.28, wheel: 0.44, base: 4.35, mid: 0.08, belt: [1.32, 1.28], lean: 0.10, sill: 0.36,
+    top: [[-3.90, 1.35], [-3.86, 2.25], [-3.76, 2.66], [-3.52, 2.76], [-1.8, 2.78], [1.8, 2.78], [3.35, 2.74], [3.62, 2.52], [3.80, 1.90], [3.86, 1.32], [3.90, 0.95]], side: [-3.48, 0.10, 3.22], screen: [3.28, 3.82], back: [-3.85, -3.72] },
 ];
+/** kinds 0,1,2 (sedan/suv/van) and 5,6 (sport/bus) are four-wheeled vehicles; 3,4 are e-bikes */
+export const isCar = (kind: number) => kind < 3 || kind >= 5;
+export const carSpec = (kind: number): CarSpec => CARS[kind >= 5 ? kind - 2 : Math.min(kind, 2)];
 /** kinds of surface handed to the shader. For rim and everything after it the third number of `zone` names an extra that only some vehicles have (EXTRA); a rim
     with a radius (second number) gets its spokes painted, one without is plain metal */
 const PART = { side: 0, house: 1, top: 2, cap: 3, dark: 4, tyre: 5, rim: 6, mirror: 7, chrome: 8, black: 9, paint: 10, disc: 11, plate: 12, amber: 13 } as const;
@@ -135,12 +142,23 @@ export function carGeometry(c: CarSpec, level: 0 | 1 | 2) {
     const doorRear = c.side[0] + (c.name === 'sedan' ? 0.42 : c.name === 'suv' ? 0.72 : 0.50); // same edge as in the shader
     for (const sd of [1, -1]) for (const z of [c.side[1] + 0.13, doorRear + 0.17]) { const y = beltAt(z) - 0.105, x = (q: number, o: number) => sd * (flank(y, q) + o); out.push(tag(loft([[-0.098, 0.004], [-0.078, 0.021], [0, 0.026], [0.078, 0.021], [0.098, 0.004]].map(([d, o]) => ({ x: x(z + d, o), y, z: z + d, w: 0.007, h: 0.0115, e: 3 })), n, m, 0.003), PART.paint)); }
     if (c.name === 'suv') for (const sd of [1, -1]) { const x = sd * (flank(1.0, 0) - 0.30), q = [-1.62, -1.5, -0.9, -0.2, 0.18, 0.28]; out.push(tag(loft(q.map((z, i) => ({ x, y: H(z) + (i === 0 || i === 5 ? -0.050 : 0.004), z, w: 0.014, h: 0.012, e: 3 })), 8, m, 0.01), PART.chrome)); }
-    if (c.name !== 'sedan') { const z = c.name === 'suv' ? -1.93 : -2.03, y = H(z) + 0.012, w = W * 0.66; out.push(tag(loft([{ y: H(z + 0.16) - 0.014, z: z + 0.16, w: w * 0.98, h: 0.014, e: 5 }, { y: y - 0.020, z: z + 0.02, w, h: 0.024, e: 5 }, { y: y - 0.046, z: z - 0.10, w: w * 0.96, h: 0.014, e: 5 }], hero ? 24 : 14, m, 0.008, 0.12), PART.paint)); }
-    if (c.name !== 'van') out.push(tag(loft([{ y: H(-0.98) - 0.005, z: -0.86, w: 0.012, h: 0.006 }, { y: H(-0.98) + 0.012, z: -0.98, w: 0.022, h: 0.020 }, { y: H(-1.1) + 0.034, z: -1.08, w: 0.010, h: 0.026 }], n, m, 0.004), PART.paint)); // aerial
-    if (hero) {
+    if (c.name === 'sport') { // carbon GT rear spoiler + twin uprights
+      const sz = zr + 0.24, sy = H(sz) + 0.19;
+      out.push(tag(new THREE.BoxGeometry(c.W * 0.88, 0.028, 0.24).rotateX(0.14).translate(0, sy, sz), PART.black));
+      for (const sd of [1, -1]) {
+        out.push(tag(new THREE.BoxGeometry(0.032, 0.21, 0.16).translate(sd * 0.44, sy - 0.10, sz + 0.02), PART.black));
+        out.push(tag(new THREE.BoxGeometry(0.024, 0.11, 0.27).translate(sd * c.W * 0.44, sy + 0.01, sz), PART.paint));
+      }
+    }
+    if (c.name === 'bus') { // roof AC unit
+      out.push(tag(new THREE.BoxGeometry(1.36, 0.22, 2.3).translate(0, 2.86, 0.15), PART.paint));
+    }
+    if (c.name !== 'sedan' && c.name !== 'sport' && c.name !== 'bus') { const z = c.name === 'suv' ? -1.93 : -2.03, y = H(z) + 0.012, w = W * 0.66; out.push(tag(loft([{ y: H(z + 0.16) - 0.014, z: z + 0.16, w: w * 0.98, h: 0.014, e: 5 }, { y: y - 0.020, z: z + 0.02, w, h: 0.024, e: 5 }, { y: y - 0.046, z: z - 0.10, w: w * 0.96, h: 0.014, e: 5 }], hero ? 24 : 14, m, 0.008, 0.12), PART.paint)); }
+    if (c.name !== 'van' && c.name !== 'bus') out.push(tag(loft([{ y: H(-0.98) - 0.005, z: -0.86, w: 0.012, h: 0.006 }, { y: H(-0.98) + 0.012, z: -0.98, w: 0.022, h: 0.020 }, { y: H(-1.1) + 0.034, z: -1.08, w: 0.010, h: 0.026 }], n, m, 0.004), PART.paint)); // aerial
+    if (hero && c.name !== 'bus') {
       const z0 = c.screen[1] - 0.045; for (const [x0, x1] of [[-0.66, -0.06], [0.02, 0.60]]) { const on = (x: number, z: number, up: number) => [x, H(z) - 0.022 * (x / 0.75) ** 2 + up, z]; out.push(tag(rod([0, 0.25, 0.5, 0.75, 1].map(t => on(x0 + (x1 - x0) * t, z0 - 0.055 - 0.03 * t, 0.016)), 0.0065, 5), PART.black), tag(rod([on(x1 - 0.02, z0 + 0.05, 0.004), on(x1 - 0.14, z0 - 0.02, 0.026), on((x0 + x1) / 2, z0 - 0.07, 0.024)], 0.008, 5), PART.black)); }
     }
-    const yb = c.sill + 0.045; for (const sd of c.name === 'van' ? [-1] : [1, -1]) out.push(tag(new THREE.CylinderGeometry(0.036, 0.036, 0.16, hero ? 18 : 8, 1, true).rotateX(Math.PI / 2).scale(1.25, 1, 1).translate(sd * W * 0.60, yb, zr + 0.075), PART.chrome)); // exhaust
+    const yb = c.sill + 0.045; for (const sd of c.name === 'van' || c.name === 'bus' ? [-1] : [1, -1]) out.push(tag(new THREE.CylinderGeometry(c.name === 'sport' ? 0.048 : 0.036, c.name === 'sport' ? 0.048 : 0.036, 0.16, hero ? 18 : 8, 1, true).rotateX(Math.PI / 2).scale(1.25, 1, 1).translate(sd * W * 0.60, yb, zr + 0.075), PART.chrome)); // exhaust
   }
   const g = mergeGeometries(out)!; out.forEach(q => q.dispose()); return g;
 }

@@ -129,7 +129,7 @@ export class Environment {
     const fogNight = new THREE.Color(0.04, 0.05, 0.09);
     this.fog.color.copy(fogDay).lerp(fogGold, golden * 0.85).lerp(fogNight, this.night);
     if (flat && this.night < 0.5) this.fog.color.set(0xc6ccd3);
-    this.fog.density = THREE.MathUtils.lerp(0.0003, 0.00052, golden) * (1 + this.night * 0.4);
+    this.fog.density = THREE.MathUtils.lerp(0.0003, 0.00052, golden) * (1 + this.night * 0.4) * (this.rain && this.season !== 'winter' ? 1.85 : 1);
 
     globalUniforms.uNight.value = THREE.MathUtils.clamp((this.night + golden * 0.25), 0, 1);
     for (const m of nightMaterials) m.emissiveIntensity = Math.max(m.userData.minEmissive ?? 0, (m.userData.nightStrength ?? 1) * Math.pow(globalUniforms.uNight.value, 1.5));
@@ -141,6 +141,8 @@ export class Environment {
 
   /** sunlight for the painted campus: what the relighting in PhotoPass works with */
   season: 'summer' | 'autumn' | 'winter' = 'summer';
+  /** dynamic rain weather (overcast clouds, wet roads) */
+  rain = false;
   painted = { dir: new THREE.Vector3(0, 1, 0), sun: new THREE.Color(), sky: new THREE.Color(), horizon: new THREE.Color(), zenith: new THREE.Color(), lamps: 0, dim: 1 };
   private light() {
     const p = this.painted, n = this.night, y = this.sunDir.y, low = THREE.MathUtils.clamp(1 - (y - 0.03) / 0.42, 0, 1), up = THREE.MathUtils.smoothstep(y, -0.05, 0.12);
@@ -151,11 +153,18 @@ export class Environment {
     p.horizon.copy(C(0.78, 0.83, 0.87)).lerp(C(0.92, 0.66, 0.47), low); p.zenith.copy(C(0.20, 0.34, 0.58)).lerp(C(0.13, 0.20, 0.40), low);
     if (this.season === 'autumn') { p.sun.multiply(C(1.08, 0.98, 0.84)); p.horizon.lerp(C(0.80, 0.80, 0.78), 0.3); p.zenith.multiply(C(0.85, 0.95, 1.08)); } // clear, golden
     if (this.season === 'winter') { p.sun.multiplyScalar(0.42).lerp(C(0.62, 0.62, 0.62).multiplyScalar(up), 0.35); p.sky.copy(C(0.60, 0.645, 0.72)).lerp(C(0.46, 0.45, 0.54), low); p.horizon.lerp(C(0.70, 0.74, 0.79), 0.75 * up); p.zenith.lerp(C(0.42, 0.49, 0.58), 0.7 * up); } // snow clouds, thin sun
+    if (this.rain && this.season !== 'winter') {
+      p.sun.multiplyScalar(0.28);
+      p.sky.lerp(C(0.44, 0.49, 0.56), 0.68);
+      p.horizon.lerp(C(0.50, 0.55, 0.62), 0.78 * up);
+      p.zenith.lerp(C(0.24, 0.30, 0.38), 0.72 * up);
+    }
     if (n > 0) {
       const k = THREE.MathUtils.smoothstep(n, 0.05, 0.9);
       p.sun.lerp(C(0.074, 0.092, 0.132), n > 0.5 ? 1 : k); p.sky.lerp(C(0.054, 0.073, 0.118), k); p.horizon.lerp(C(0.060, 0.063, 0.080), k); p.zenith.lerp(C(0.007, 0.012, 0.032), k); // thin moon; the town's lamps tint the air near the ground
     }
     p.lamps = Math.pow(n, 1.5) * 1.0;
+    if (this.rain && this.season !== 'winter') p.lamps = Math.max(p.lamps, 0.25);
   }
 
   /** Re-bake image-based lighting from the current sky. */

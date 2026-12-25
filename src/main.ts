@@ -167,7 +167,7 @@ async function startPlay() {
   busy = true; setTour(false); flight = null; dodge.set(0, 0, 0); await fade(true, '正在进入校园…'); await nextFrame();
   const engine = play ? null : await engineWithin(2000);
   walkLevels(); if (mode === 'walk') walker.stop(); setMode('walk');
-  play ??= new Play({ camera, dom: R.renderer.domElement, live: R.live, people, traffic: traffic!, levels: levels!, grid: ground(), roofs, enter: { find: findCell, coming: () => enter ? null : arrived(...ROOM_FILES) }, hour: () => env.hour, setTime: h => { timeAnim = null; setTime(h); }, getSeason: () => season, season: s => { applySeason(s); env.setTime(env.hour); }, sound: on => { if (on !== undefined) $('#sound').classList.toggle('on', sound.set(on)); return sound.on; }, leave: stopPlay, engine, scene: world, changed: () => { env.redrawShadows(); R.settle.still = 0; }, look: p => { if (p) R.setPlay(p); return R.play; } });
+  play ??= new Play({ camera, dom: R.renderer.domElement, live: R.live, people, traffic: traffic!, levels: levels!, grid: ground(), roofs, enter: { find: findCell, coming: () => enter ? null : arrived(...ROOM_FILES) }, hour: () => env.hour, setTime: h => { timeAnim = null; setTime(h); }, getSeason: () => season, season: s => { applySeason(s); env.setTime(env.hour); }, rain: on => { if (on !== undefined) { env.rain = on; env.setTime(env.hour); R.settle.still = 0; } return env.rain; }, capture: () => { R.render(0.016); return R.renderer.domElement; }, sound: on => { if (on !== undefined) $('#sound').classList.toggle('on', sound.set(on)); return sound.on; }, leave: stopPlay, engine, scene: world, changed: () => { env.redrawShadows(); R.settle.still = 0; }, look: p => { if (p) R.setPlay(p); return R.play; } });
   if (PHONE) setTimeout(() => lighten(world), 2500); R.setBrisk(true); reflection.every = 3; if (enter) enter.rest = 5;
   naiwa.met = (n, all) => play!.meet(n, all); family.met = (...a) => play!.greet(...a); naiwa.laughs = () => { if (play!.on) play!.noise.giggle(); }; play.start(); warmRooms(); camera.updateMatrixWorld(); enter?.update(camera, true); if (play.noise.on && !sound.on) $('#sound').classList.toggle('on', sound.set(true)); busy = false; await fade(false);
 }
@@ -499,12 +499,13 @@ function frame(now = 0) {
   } else env.followTarget(play?.on ? play.ahead(enter?.here?.cell ? 4 : 8) : walker.lookPoint(enter?.here?.cell ? 6 : 8), 90, enter?.here?.cell ? 6 : 18);
 
   if (enter && !flight) { enter.update(camera); if (enter.changed || enter.refit) { if (PHONE) slim(enter.group); if (enter.changed) env.redrawShadows(); /* other furniture: kit.cull() sees to it */ enter.changed = enter.refit = false; R.settle.still = 0; } }
-  if (props) {
+  const frozen = !!play?.photoMode;
+  if (props && !frozen) {
     const wn = (props.water.material as THREE.MeshPhysicalMaterial).normalMap!;
     wn.offset.set(t * 0.02, t * 0.013);
   }
-  if (lake) { const ln = (lake.water.material as THREE.MeshPhysicalMaterial).normalMap!; ln.offset.set(t * 0.004, t * 0.0027); }
-  if (flagMesh) {
+  if (lake && !frozen) { const ln = (lake.water.material as THREE.MeshPhysicalMaterial).normalMap!; ln.offset.set(t * 0.004, t * 0.0027); }
+  if (flagMesh && !frozen) {
     const pos = flagMesh.geometry.attributes.position as THREE.BufferAttribute, b0 = flagMesh.userData.base as Float32Array;
     for (let i = 0; i < pos.count; i++) { const x = b0[i * 3]; pos.setZ(i, Math.sin(x * 1.3 - t * 3.2) * 0.12 * x + Math.sin(x * 2.7 - t * 4.1) * 0.04 * x); }
     pos.needsUpdate = true; flagMesh.geometry.computeVertexNormals();
@@ -515,10 +516,12 @@ function frame(now = 0) {
   if (trees) trees.update(camera, !R.plain, drawing ? env.sun : null);
   if (drawing) near.update(camera.position, mode === 'walk');
   if (site) site.grass.update(camera.position), props?.hedge.update(camera.position);
-  people.update(dt, t, camera); const guest = play?.on ? play.pos : mode === 'walk' ? camera.position : null; naiwa.update(dt, camera, guest); family.update(dt, camera, guest);
-  traffic?.update(dt, camera, env.night, play?.on ? play.pos : mode === 'walk' ? camera.position : null, play?.ride ?? null);
-  if (mode === 'walk') { const d = Math.hypot(camera.position.x - lastStep.x, camera.position.z - lastStep.z); if (d < 1) walked += d; lastStep.copy(camera.position); }
-  sound.update(dt, camera, { fountain: spring, hour: env.hour, season, inside: indoors(), walked: play?.on ? play.walked : walked, floor: enter?.here?.cell ? 'tile' : 'stone' });
+  if (!frozen) {
+    people.update(dt, t, camera); const guest = play?.on ? play.pos : mode === 'walk' ? camera.position : null; naiwa.update(dt, camera, guest); family.update(dt, camera, guest);
+    traffic?.update(dt, camera, env.night, guest, play?.ride ?? null);
+  }
+  if (mode === 'walk' && !frozen) { const d = Math.hypot(camera.position.x - lastStep.x, camera.position.z - lastStep.z); if (d < 1) walked += d; lastStep.copy(camera.position); }
+  sound.update(dt, camera, { fountain: spring, hour: env.hour, season, inside: indoors(), walked: play?.on ? play.walked : walked, floor: enter?.here?.cell ? 'tile' : 'stone', rain: env.rain });
   if (drawing) kit?.cull(camera); // before the reflections: they draw a shadow map that is due, and it needs the furniture of every room
   // reflections catch up once the light has settled
   if (drawing && probes && probeDue && performance.now() > probeDue) { probeDue = 0; probes.update(); }

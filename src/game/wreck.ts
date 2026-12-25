@@ -9,7 +9,7 @@ import type { Grid } from '../core/walk';
 import { wx, wz } from '../world/layout';
 import type { People } from '../world/people';
 import type { Traffic } from '../world/traffic';
-import { CARS } from '../world/vehicles';
+import { carSpec, isCar } from '../world/vehicles';
 import type { Drive } from './drive';
 import type { Noises } from './fx';
 import { Marks } from './marks';
@@ -37,7 +37,10 @@ const LOOK = (body: string, alpha = '1.0') => /* glsl */ `${LIVE_LIGHT} varying 
 
 export class Wreck {
   private group = new THREE.Group(); private clear = new THREE.Group(); readonly marks: Marks; private stands = new Map<Piece, RigidBody>(); private down: Down[] = []; private chunks: Chunk[] = []; private due = 0; private solid: THREE.ShaderMaterial; private glass: THREE.ShaderMaterial; private panes: THREE.BufferGeometry[] = []; private lumps: THREE.BufferGeometry[] = [];
-  private hut!: { mesh: THREE.InstancedMesh; at: THREE.Matrix4[]; bodies: RigidBody[]; cells: [number, number][]; fallen: boolean; roof: number }; private rolled = new Map<RigidBody, THREE.Vector3>(); private lastCrash = 0; private t = 0; /** for the checks */ allPieces() { return pieces; } get fallen() { return this.down.length; } get hutDown() { return this.hut.fallen; }
+  private hut!: { mesh: THREE.InstancedMesh; at: THREE.Matrix4[]; bodies: RigidBody[]; cells: [number, number][]; fallen: boolean; roof: number }; private rolled = new Map<RigidBody, THREE.Vector3>(); private lastCrash = 0; private t = 0;
+  /** notified when public property breaks (for wanted level / stats) */ onBreak: ((kind: string, weight: number) => void) | null = null;
+  totalBroken = 0;
+  /** for the checks */ allPieces() { return pieces; } get fallen() { return this.down.length; } get hutDown() { return this.hut.fallen; }
   constructor(live: LivePass, private ph: Physics, private grid: Grid, private levels: Levels, private people: People, private traffic: Traffic, private world: THREE.Object3D, private noise: Noises, /** the fixed picture and its shadows are out of date */ private changed: () => void) {
     const mat = (body: string, more: object, alpha?: string) => new THREE.ShaderMaterial({ uniforms: live.uniforms, vertexShader: VERT, fragmentShader: LOOK(body, alpha), toneMapped: false, side: THREE.DoubleSide, ...more });
     this.solid = mat('', {}); this.glass = mat('metal = 1.0;', { transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor }, '0.5'); this.marks = new Marks(live);
@@ -87,6 +90,7 @@ export class Wreck {
     const hold = HOLD[p.kind], big = sets.size; for (const [k, l] of sets) { const share = k === 'body' ? (big > 1 ? 0.55 : 1) : 0.45 / (big - 1); this.chunk(p, F, l, k === 'body' ? glow : [], hold.mass * share, vx, vz); }
     const y = this.ph.floor(p.x, p.z); this.marks.puff(1, p.x, y + 0.15, p.z, 7, 1.6, 0.35, 1.1, vx * 0.15, vz * 0.15); this.marks.puff(4, p.x, y + 0.2, p.z, 12, 2.5, 0.025, 2, vx * 0.35, vz * 0.35); if (p.kind === 'bins') this.marks.puff(3, p.x, y + 0.7, p.z, 16, 2.6, 0.07, 7, vx * 0.4, vz * 0.4); if (p.kind === 'mast' || p.kind === 'lamp') this.marks.puff(2, p.x, y + 0.4, p.z, 10, 4, 0.012, 0.5, vx * 0.4, vz * 0.4);
     this.noise.crash(p.kind === 'bench' ? 'wood' : 'metal', Math.min(1, 0.3 + speed / 16));
+    this.totalBroken++; this.onBreak?.(p.kind, p.kind === 'lamp' || p.kind === 'mast' ? 2 : 1);
   }
   private hide(keep: Down['keep'], on: boolean) { for (const { mesh, at, old } of keep) { const P = mesh.geometry.attributes.position as THREE.BufferAttribute, a = P.array as Float32Array; if (on) a.set(old, at * 3); else for (let i = 0; i < old.length; i += 3) { a[at * 3 + i] = old[0]; a[at * 3 + i + 1] = old[1]; a[at * 3 + i + 2] = old[2]; } P.addUpdateRange(at * 3, old.length); P.needsUpdate = true; } }
   private static mean = new WeakMap<THREE.Texture, THREE.Color>();
@@ -113,6 +117,26 @@ export class Wreck {
   private drop(c: Chunk) { this.ph.world.removeRigidBody(c.body); if (c.block) this.grid.free4(c.block); this.group.remove(c.mesh); this.clear.remove(c.mesh); c.own?.dispose(); c.bulbs?.geometry.dispose(); this.chunks.splice(this.chunks.indexOf(c), 1); }
   /** all as it was */
   tidy() { for (const w of [...this.down]) this.mend(w); for (const c of [...this.chunks]) this.drop(c); this.marks.clear(); this.blocks(false); for (const v of this.traffic.all) v.hurt = undefined; }
+
+  /** radial physics shockwave (air cannon) on stands, hut masonry, chunks, loose vehicles & toys */
+  blast(ox: number, oy: number, oz: number, radius: number, strength: number, extra?: RigidBody[]) {
+    for (const p of [...this.stands.keys()]) {
+      const dx = p.x - ox, dz = p.z - oz, d = Math.hypot(dx, dz);
+      if (d > radius || d < 0.01) continue;
+      const spd = Math.min(18, strength * (1 - d / radius) * 0.25);
+      if (spd >= HOLD[p.kind].v * 0.65) this.snap(p, (dx / d) * spd, (dz / d) * spd);
+    }
+    const bodies: RigidBody[] = [...this.hut.bodies, ...this.chunks.map(c => c.body)];
+    if (extra) bodies.push(...extra);
+    this.ph.blast(ox, oy, oz, radius, strength, 0.55, bodies);
+  }
+  /** shatter a window pane along a ray (used by bouncy ball gadget); respects taken() student safety */
+  shatterPaneAt(x: number, y: number, z: number, dx: number, dz: number, far: number, speed: number) {
+    const hit = this.look(x, y, z, dx, dz, far);
+    if (!hit?.glass) return false;
+    this.pane(hit, speed, dx * speed, dz * speed);
+    return true;
+  }
 
   /* ---- shards ---- */
   private split(w: number, h: number, d: number, n: number, seed: number, flat: boolean, tint: [number, number, number, number]) {
@@ -156,7 +180,7 @@ export class Wreck {
   private shatterBits(x: number, y: number, z: number, dx: number, dz: number) { this.shatter(true, new THREE.Vector3(x, y, z), new THREE.Vector3(-dx, 0, -dz), 0.28, dx * 6, dz * 6, 9); this.noise.crash('glass', 0.4); }
   /** pupils sit right behind it: such a window holds */
   private taken(hit: { p: THREE.Vector3; n: THREE.Vector3 }) { return this.people.guests.some(q => { const dx = q.pos.x - hit.p.x, dz = q.pos.z - hit.p.z; return Math.abs(q.pos.y - hit.p.y) < 3 && dx * hit.n.x + dz * hit.n.z < 0.3 && Math.hypot(dx, dz) < 10; }); }
-  private pane(hit: { p: THREE.Vector3; n: THREE.Vector3 }, v: number, vx: number, vz: number) { if (this.taken(hit)) { this.noise.crash('glass', 0.15); return; } this.marks.scar(true, hit.p, hit.n, Math.min(0.95, 0.45 + v * 0.03)); this.shatter(true, hit.p, hit.n, 0.8, -vx * 0.6, -vz * 0.6); this.noise.crash('glass', 0.9); }
+  private pane(hit: { p: THREE.Vector3; n: THREE.Vector3 }, v: number, vx: number, vz: number) { if (this.taken(hit)) { this.noise.crash('glass', 0.15); return; } this.marks.scar(true, hit.p, hit.n, Math.min(0.95, 0.45 + v * 0.03)); this.shatter(true, hit.p, hit.n, 0.8, -vx * 0.6, -vz * 0.6); this.noise.crash('glass', 0.9); this.totalBroken++; this.onBreak?.('glass', 1); }
 
   /* ---- each picture ---- */
   /** before the vehicle moves: what is about to be run down lets go, so that it flies instead of standing like a wall */
@@ -164,20 +188,37 @@ export class Wreck {
     const b = r.body, s = Math.sin(b.yaw), c = Math.cos(b.yaw), v = Math.abs(r.v), way = Math.sign(r.v), w = r.wide + 0.06;
     for (const p of this.stands.keys()) { const h = HOLD[p.kind], need = h.v * (r.car ? 1 : p.kind === 'bins' ? 1.6 : 9); if (v < need) continue; const dx = p.x - b.pos.x, dz = p.z - b.pos.z; if (Math.abs(dx) > 6 || Math.abs(dz) > 6) continue; const turn = p.ry - b.yaw, [L, D] = p.kind === 'bench' ? [0.87, 0.3] : p.kind === 'bins' ? [0.51, 0.24] : [0.16, 0.16], A = Math.abs(L * Math.sin(turn)) + Math.abs(D * Math.cos(turn)), B = Math.abs(L * Math.cos(turn)) + Math.abs(D * Math.sin(turn)), along = (dx * s + dz * c) * way, side = Math.abs(dx * c - dz * s); if (side > w + B || along < -r.half - A || along > r.half + A + v * dt * 2 + 0.12) continue; this.snap(p, s * r.v, c * r.v); r.slow(1 - h.cost * (r.car ? 1 : 2)); r.jolt = Math.max(r.jolt, h.cost * 1.6); }
   }
+  private exhaust(r: Drive) {
+    const b = r.body, s = Math.sin(b.yaw), c = Math.cos(b.yaw);
+    if (r.boosting) {
+      const pipes = b.kind === 5 ? [-0.42, 0.42] : [0];
+      for (const off of pipes) {
+        const px = b.pos.x - s * (r.half + 0.1) + c * off, pz = b.pos.z - c * (r.half + 0.1) - s * off;
+        this.marks.puff(5, px, b.pos.y + (r.car ? 0.34 : 0.42), pz, 2, 1.3, r.car ? 0.22 : 0.14, 0.2, -s * 5.5, -c * 5.5);
+      }
+    }
+    if (r.car && b.hurt) {
+      const dmg = Math.max(b.hurt.x, b.hurt.y, b.hurt.z, b.hurt.w);
+      if (dmg > 0.55 && Math.random() < (dmg - 0.45) * 0.55) {
+        const hx = b.pos.x + s * (r.half * 0.68), hz = b.pos.z + c * (r.half * 0.68);
+        this.marks.puff(0, hx, b.pos.y + (b.kind === 6 ? 1.2 : 0.95), hz, 1, 0.7, 0.36, 1.4, -s * 0.6, -c * 0.6, 0, 1.1);
+      }
+    }
+  }
   update(dt: number, x: number, z: number, ride: Drive | null) {
     this.t += dt; this.due -= dt; if (this.due <= 0) { this.due = 0.25; this.near(x, z); }
-    if (ride) { this.crash(ride); this.tyres(ride); } else for (let i = 0; i < 4; i++) this.marks.rub(i, 0, 0, 0, 0, 0);
+    if (ride) { this.crash(ride); this.tyres(ride); this.exhaust(ride); } else for (let i = 0; i < 4; i++) this.marks.rub(i, 0, 0, 0, 0, 0);
     // vehicles that were knocked away knock over what they reach
-    for (const l of this.ph.loose.values()) { if (l.body.isSleeping()) continue; const u = l.body.linvel(), v = Math.hypot(u.x, u.z), q = l.body.translation(); for (const p of this.stands.keys()) if (v > HOLD[p.kind].v * (l.v.kind < 3 ? 1 : 4) && Math.hypot(p.x - q.x, p.z - q.z) < (l.v.kind < 3 ? CARS[l.v.kind].L / 2 : 0.9) + 0.3) { this.snap(p, u.x, u.z); break; } }
+    for (const l of this.ph.loose.values()) { if (l.body.isSleeping()) continue; const u = l.body.linvel(), v = Math.hypot(u.x, u.z), q = l.body.translation(), car = isCar(l.v.kind); for (const p of this.stands.keys()) if (v > HOLD[p.kind].v * (car ? 1 : 4) && Math.hypot(p.x - q.x, p.z - q.z) < (car ? carSpec(l.v.kind).L / 2 : 0.9) + 0.3) { this.snap(p, u.x, u.z); break; } }
     for (const t of this.ph.toys) { // a ball through a window
       if (t.kind !== 'ball' || !t.body.isEnabled()) continue; const u = t.body.linvel(), w = this.rolled.get(t.body), p = t.body.translation(); if (w) { const was = Math.hypot(w.x, w.z), lost = Math.hypot(w.x - u.x, w.z - u.z); if (was > 6.5 && lost > 5 && !this.ph.net(p.x, p.z)) { const hit = this.look(p.x, p.y, p.z, w.x, w.z, 1.7); if (hit?.glass) this.pane(hit, was, w.x, w.z); } w.set(u.x, u.y, u.z); } else this.rolled.set(t.body, new THREE.Vector3(u.x, u.y, u.z)); }
     this.wedge(ride); for (const c of [...this.chunks]) this.move(c, dt, x, z);
-    const H = this.hut; if (H.bodies.length) { let moved = false, pose = false; H.bodies.forEach((b, i) => { if (b.isSleeping()) return; pose = true; const p = b.translation(), r = b.rotation(), s = _v.setFromMatrixScale(H.at[i]).clone(); H.mesh.setMatrixAt(i, _m.compose(new THREE.Vector3(p.x, p.y, p.z), _q.set(r.x, r.y, r.z, r.w), s)); if (!H.fallen && Math.hypot(p.x - H.at[i].elements[12], p.z - H.at[i].elements[14]) > 0.2) moved = true; }); if (pose) H.mesh.instanceMatrix.needsUpdate = true; if (moved) { H.fallen = true; this.wall(false); this.noise.crash('stone', 1); this.marks.puff(1, HUT.x, 0.8, HUT.z, 34, 3.2, 1.1, 3.4); } }
+    const H = this.hut; if (H.bodies.length) { let moved = false, pose = false; H.bodies.forEach((b, i) => { if (b.isSleeping()) return; pose = true; const p = b.translation(), r = b.rotation(), s = _v.setFromMatrixScale(H.at[i]).clone(); H.mesh.setMatrixAt(i, _m.compose(new THREE.Vector3(p.x, p.y, p.z), _q.set(r.x, r.y, r.z, r.w), s)); if (!H.fallen && Math.hypot(p.x - H.at[i].elements[12], p.z - H.at[i].elements[14]) > 0.2) moved = true; }); if (pose) H.mesh.instanceMatrix.needsUpdate = true; if (moved) { H.fallen = true; this.wall(false); this.noise.crash('stone', 1); this.marks.puff(1, HUT.x, 0.8, HUT.z, 34, 3.2, 1.1, 3.4); this.totalBroken += 4; this.onBreak?.('hut', 3); } }
     this.marks.update(dt, (a, b) => this.ph.floor(a, b));
   }
   /** what gets under a car is run over; a real one would crush it, here it must not throw the car about */
   private wedge(ride: Drive | null) {
-    const cars = [...this.ph.loose.values()].filter(l => l.v.kind < 3).map(l => ({ b: l.v, v: 0, half: CARS[l.v.kind].L / 2, wide: CARS[l.v.kind].W / 2 })); if (ride?.car) { cars.push({ b: ride.body, v: Math.abs(ride.v), half: ride.half, wide: ride.wide }); ride.littered = false; }
+    const cars = [...this.ph.loose.values()].filter(l => isCar(l.v.kind)).map(l => { const c = carSpec(l.v.kind); return { b: l.v, v: 0, half: c.L / 2, wide: c.W / 2 }; }); if (ride?.car) { cars.push({ b: ride.body, v: Math.abs(ride.v), half: ride.half, wide: ride.wide }); ride.littered = false; }
     for (const c of this.chunks) {
       const p = c.body.translation(); let under = false, close = false; for (const { b, v, half, wide } of cars) { const dx = p.x - b.pos.x, dz = p.z - b.pos.z; if (Math.abs(dx) > 7 || Math.abs(dz) > 7) continue; const s = Math.sin(b.yaw), k = Math.cos(b.yaw), along = Math.abs(dx * s + dz * k) - half, side = Math.abs(dx * k - dz * s) - wide, r = Math.min(c.r, 0.6); if (along > r + 0.3 + v * 0.05 || side > r + 0.3) continue; close = true; if (p.y - b.pos.y < (c.under ? 0.75 : 0.42) && along < r + v * 0.04 && side < r) under = true; }
       if (close && ride?.car) ride.littered = true; if (c.tall > 2) continue; if (under !== !!c.under) { c.under = under; for (let i = 0; i < c.body.numColliders(); i++) c.body.collider(i).setCollisionGroups(under ? GROUP.under : GROUP.junk); }
