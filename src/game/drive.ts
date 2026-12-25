@@ -39,23 +39,24 @@ export class Drive extends Ride {
   }
 
   override update(dt: number, p: Pedals) {
-    const b = this.body; this.pedals = p; this.bump = 0; this.hit = 0; this.blow.hard = 0; this.slide[0] = this.slide[1] = 0;
-    this.grip = this.ph.slippery ? 0.55 : this.ph.wetRoad ? 0.72 : 1;
+    const b = this.body, tb = this.tuning.turbo, tr = this.tuning.tires; this.pedals = p; this.bump = 0; this.hit = 0; this.blow.hard = 0; this.slide[0] = this.slide[1] = 0;
+    const baseGrip = this.ph.slippery ? 0.55 + tr * 0.09 : this.ph.wetRoad ? 0.72 + tr * 0.10 : 1;
+    this.grip = baseGrip * (1 + tr * 0.14);
     this.boosting = !!p.boost && this.nitro > 0.04 && p.go > 0 && !p.stop && !this.yielding;
-    if (this.boosting) this.nitro = Math.max(0, this.nitro - dt * 0.34);
-    else this.nitro = Math.min(1, this.nitro + dt * (this.slide[1] > 1.4 ? 0.45 : Math.abs(this.v) > 2 ? 0.11 : 0.05));
+    if (this.boosting) this.nitro = Math.max(0, this.nitro - dt * (0.34 / (1 + tb * 0.35)));
+    else this.nitro = Math.min(1, this.nitro + dt * (this.slide[1] > 1.4 ? 0.45 : Math.abs(this.v) > 2 ? 0.11 : 0.05) * (1 + tb * 0.3));
     this.stuck(dt, p); this.yielding = false; if (this.out.length && this.people.list.some(q => Math.hypot(q.pos.x - b.pos.x, q.pos.z - b.pos.z) < this.half + 1.2)) this.out = []; if (this.out.length) { this.wriggle(dt); const s = Math.sin(b.yaw) * this.v, c = Math.cos(b.yaw) * this.v; this.rigid.setTranslation({ x: b.pos.x, y: this.ph.floor(b.pos.x, b.pos.z) + TIP, z: b.pos.z }, true); this.rigid.setRotation(_q.setFromEuler(_e.set(0, b.yaw, 0)), true); this.rigid.setLinvel({ x: s, y: 0, z: c }, true); this.rigid.setAngvel({ x: 0, y: 0, z: 0 }, true); this.ph.before = null; this.ph.step(dt, b.pos.x, b.pos.z, null); this.dress(dt); if (!this.out.length) this.halt(); return; }
     this.ph.before = h => this.push(h); this.ph.step(dt, b.pos.x, b.pos.z, null); this.read(dt); this.bump = this.hit; if (this.blow.hard > 2) this.jolt = Math.max(this.jolt, Math.min(1, this.blow.hard / 10));
-    if (this.slide[1] > 1.3 && !this.airborne) { this.driftDist += Math.abs(this.v) * dt; this.nitro = Math.min(1, this.nitro + dt * 0.28); }
+    if (this.slide[1] > 1.3 && !this.airborne) { this.driftDist += Math.abs(this.v) * dt; this.nitro = Math.min(1, this.nitro + dt * 0.28 * (1 + tb * 0.3)); }
   }
   /** forces for one small step */
   private push(h: number) {
-    const p = this.pedals, R = this.rigid, u = R.linvel(), r = R.rotation(), sport = this.body.kind === 5, bus = this.body.kind === 6; _q.set(r.x, r.y, r.z, r.w); const f = _v.set(0, 0, 1).applyQuaternion(_q), fx = f.x, fz = f.z, l = Math.hypot(fx, fz) || 1; let v = (u.x * fx + u.z * fz) / l;
+    const p = this.pedals, R = this.rigid, u = R.linvel(), r = R.rotation(), sport = this.body.kind === 5, bus = this.body.kind === 6, tb = this.tuning.turbo, tr = this.tuning.tires; _q.set(r.x, r.y, r.z, r.w); const f = _v.set(0, 0, 1).applyQuaternion(_q), fx = f.x, fz = f.z, l = Math.hypot(fx, fz) || 1; let v = (u.x * fx + u.z * fz) / l;
     if (this.littered) { const w = R.angvel(), up = _q.x * _q.x + _q.z * _q.z, k = Math.min(1, (up > 0.012 ? 0.4 : 0.9) / (Math.hypot(w.x, w.z) || 1)); R.setAngvel({ x: w.x * k, y: w.y, z: w.z * k }, true); if (u.y > 0.7) R.setLinvel({ x: u.x, y: 0.7, z: u.z }, true); }
     const lost = this.going - v; if (this.going && Math.abs(lost) > 1.2) this.hit = Math.max(this.hit, Math.abs(lost));
     if (this.going) { const dx = this.last.x - u.x, dz = this.last.z - u.z, d = Math.hypot(dx, dz); if (d > 1.2 && d > this.blow.hard) { this.blow.x = dx; this.blow.z = dz; this.blow.hard = d; if (this.car) dent(this.body, dx, dz); } }
-    const top = Math.min(this.top0 * (this.boosting ? 1.32 : 1), p.most ?? 99), pull = (sport ? 8.2 : bus ? 4.2 : this.car ? 5.2 : 3.6) * (this.boosting ? 1.55 : 1), mu = (sport ? 1.28 : bus ? 0.95 : this.car ? 1.05 : 0.95) * this.grip; let drive = 0, brake = 0; this.near = false;
-    const hard = sport ? 11.5 : bus ? 7.8 : this.car ? 9 : 6.5; if (p.stop) brake = hard; else if (p.go > 0) { if (v < -0.15) brake = hard * p.go; else { const a = pull * (1 - (v / top) ** 2) * p.go; if (a >= 0) drive = a; else brake = Math.min(4, -a); } } else if (p.go < 0) { if (v > 0.25) brake = hard * 0.85 * -p.go; else if (v > -(this.car ? 5 : 1.6)) drive = 3 * p.go; } else brake = 0.9 + Math.abs(v) * 0.12;
+    const top = Math.min(this.top0 * (this.boosting ? 1.32 + tb * 0.06 : 1), p.most ?? 99), pull = (sport ? 8.2 : bus ? 4.2 : this.car ? 5.2 : 3.6) * (this.boosting ? 1.55 + tb * 0.15 : 1), mu = (sport ? 1.28 : bus ? 0.95 : this.car ? 1.05 : 0.95) * this.grip; let drive = 0, brake = 0; this.near = false;
+    const hard = (sport ? 11.5 : bus ? 7.8 : this.car ? 9 : 6.5) * (1 + tr * 0.08); if (p.stop) brake = hard; else if (p.go > 0) { if (v < -0.15) brake = hard * p.go; else { const a = pull * (1 - (v / top) ** 2) * p.go; if (a >= 0) drive = a; else brake = Math.min(4, -a); } } else if (p.go < 0) { if (v > 0.25) brake = hard * 0.85 * -p.go; else if (v > -(this.car ? 5 : 1.6)) drive = 3 * p.go; } else brake = 0.9 + Math.abs(v) * 0.12;
     this.calm = !drive && Math.abs(v) < 0.25; if (this.calm) brake = 6;
     // nobody gets hurt: brake early enough for whoever is on the way it really moves, also sideways or backwards
     const sp = Math.hypot(u.x, u.z); this.guard(u.x, u.z, sp, Math.min(hard, 8 * mu)); const now = R.linvel(); if (this.near) drive = 0; if (this.yielding) { drive = 0; brake = Math.max(brake, hard); v = (now.x * fx + now.z * fz) / l; }
@@ -68,7 +69,7 @@ export class Drive extends Ride {
     { const turn = R.angvel().y, side = (u.x * fz - u.z * fx) / l, axle = Math.abs(side - turn * base / 2), skid = Math.max(0, axle - 0.9), lock = brake > hard * 0.8 && v > 4 && !swing ? v * 0.5 : 0; if (this.car || lock) { this.slide[0] = Math.max(this.slide[0], lock); this.slide[1] = Math.max(this.slide[1], skid, lock, swing ? v * 0.6 : 0); } }
     c.updateVehicle(h, undefined, GROUP.wheel);
     if (this.boosting && !this.near && !this.yielding) { // direct aerodynamic/exhaust forward thrust during nitro so it also kicks nicely off ramps
-      R.applyImpulse({ x: fx * this.m * 3.2 * h, y: 0, z: fz * this.m * 3.2 * h }, true);
+      R.applyImpulse({ x: fx * this.m * (3.2 + tb * 0.9) * h, y: 0, z: fz * this.m * (3.2 + tb * 0.9) * h }, true);
     }
     if (this.car) { const t = this.m * v * R.angvel().y * (sport ? 0.28 : 0.5) * h; R.applyTorqueImpulse({ x: fx * t, y: 0, z: fz * t }, true); } // the weight rides above the axles: it rolls outwards in a bend
     // drag of the air

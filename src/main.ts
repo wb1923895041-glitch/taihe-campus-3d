@@ -503,11 +503,12 @@ function frame(now = 0) {
 
   if (enter && !flight) { enter.update(camera); if (enter.changed || enter.refit) { if (PHONE) slim(enter.group); if (enter.changed) env.redrawShadows(); /* other furniture: kit.cull() sees to it */ enter.changed = enter.refit = false; R.settle.still = 0; } }
   const frozen = !!play?.photoMode;
+  const simDt = frozen ? 0 : dt * (play?.on ? play.timeScale : 1);
   if (props && !frozen) {
     const wn = (props.water.material as THREE.MeshPhysicalMaterial).normalMap!;
-    wn.offset.set(t * 0.02, t * 0.013);
+    wn.offset.x += simDt * 0.02; wn.offset.y += simDt * 0.013;
   }
-  if (lake && !frozen) { const ln = (lake.water.material as THREE.MeshPhysicalMaterial).normalMap!; ln.offset.set(t * 0.004, t * 0.0027); }
+  if (lake && !frozen) { const ln = (lake.water.material as THREE.MeshPhysicalMaterial).normalMap!; ln.offset.x += simDt * 0.004; ln.offset.y += simDt * 0.0027; }
   if (flagMesh && !frozen) {
     const pos = flagMesh.geometry.attributes.position as THREE.BufferAttribute, b0 = flagMesh.userData.base as Float32Array;
     for (let i = 0; i < pos.count; i++) { const x = b0[i * 3]; pos.setZ(i, Math.sin(x * 1.3 - t * 3.2) * 0.12 * x + Math.sin(x * 2.7 - t * 4.1) * 0.04 * x); }
@@ -520,8 +521,8 @@ function frame(now = 0) {
   if (drawing) near.update(camera.position, mode === 'walk');
   if (site) site.grass.update(camera.position), props?.hedge.update(camera.position);
   if (!frozen) {
-    people.update(dt, t, camera); const guest = play?.on ? play.pos : mode === 'walk' ? camera.position : null; naiwa.update(dt, camera, guest); family.update(dt, camera, guest);
-    traffic?.update(dt, camera, env.night, guest, play?.ride ?? null);
+    people.update(simDt, t, camera); const guest = play?.on ? play.pos : mode === 'walk' ? camera.position : null; naiwa.update(simDt, camera, guest); family.update(simDt, camera, guest);
+    traffic?.update(simDt, camera, env.night, guest, play?.ride ?? null);
   }
   if (mode === 'walk' && !frozen) { const d = Math.hypot(camera.position.x - lastStep.x, camera.position.z - lastStep.z); if (d < 1) walked += d; lastStep.copy(camera.position); }
   sound.update(dt, camera, { fountain: spring, hour: env.hour, season, inside: indoors(), walked: play?.on ? play.walked : walked, floor: enter?.here?.cell ? 'tile' : 'stone', rain: env.rain });

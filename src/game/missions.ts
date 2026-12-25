@@ -5,9 +5,11 @@ import type { Kind as Room } from '../world/plan';
 export type Spot = [sx: number, sy: number];
 export type Step =
   | { do: 'go'; to: Spot; r?: number; say: string; ride?: boolean }                 // ride: arrive in or on a vehicle
-  | { do: 'ride'; what: 'bike' | 'car' | 'any'; say: string }
+  | { do: 'ride'; what: 'bike' | 'car' | 'sport' | 'bus' | 'any'; say: string }
   | { do: 'room'; id: string; kind: Room; f: number; say: string }
   | { do: 'collect'; at: Spot[]; say: string }
+  | { do: 'stunt'; count: number; say: string }
+  | { do: 'wreck'; count: number; say: string }
   | { do: 'fact'; title: string; text: string };
 export type Mission = { id: string; name: string; brief: string; start: Spot; needs?: string; limit?: number; /** gold, silver, bronze in seconds */ medals?: [number, number, number]; steps: Step[]; credit: number; open?: boolean; /** teachers and guards are on their rounds */ sneak?: boolean };
 
@@ -16,6 +18,18 @@ export const MISSIONS: Mission[] = [
     { do: 'go', to: [206, 317.5], say: '沿着黄线走到公园的喷泉' },
     { do: 'go', to: [197, 266], say: '绕过树林，到综合楼门前' },
     { do: 'room', id: 'zonghe', kind: 'office', f: 1, say: '上二楼，找到办公室报到' }] },
+  { id: 'stunt', name: '操场飞车秀', brief: '北运动场已架好飞坡与木箱阵！开跑车冲上飞坡完成 2 次特技飞跃或漂移，按 N 喷氮气、X 开慢动作更稳！', start: [332, 128], medals: [35, 55, 80], credit: 70, open: true, steps: [
+    { do: 'ride', what: 'sport', say: '坐进旁边的黄色跑车（按 F）' },
+    { do: 'go', to: [349, 108], r: 6, ride: true, say: '开进北运动场，对准跑道飞坡' },
+    { do: 'stunt', count: 2, say: '利用飞坡或漂移完成特技' }] },
+  { id: 'wreck', name: '工地物理爆破', brief: '西门外空地有待拆除的违建脚手架与砖屋。用车撞击或按 2/3 用空气炮、弹力球拆毁 12 块构件！', start: [-4, 336], medals: [30, 50, 75], credit: 75, open: true, steps: [
+    { do: 'wreck', count: 12, say: '拆毁西门空地的脚手架、车棚或砖屋' }] },
+  { id: 'bus', name: '校园专线巴士', brief: '驾驶大型校园巴士沿校内主干道与国泰路停靠四站。车体很长，转弯提前打方向，注意礼让行人！', start: [264, 344], needs: 'first', limit: 210, credit: 80, open: true, steps: [
+    { do: 'ride', what: 'bus', say: '登上旁边的黄色校巴（按 F）' },
+    { do: 'go', to: [64, 337], r: 6, ride: true, say: '第一站：停靠西大门内广场' },
+    { do: 'go', to: [14, 420], r: 7, ride: true, say: '第二站：驶出西门，沿国泰路南行' },
+    { do: 'go', to: [19, 255], r: 7, ride: true, say: '第三站：掉头北行至国泰路北站' },
+    { do: 'go', to: [270, 346], r: 7, ride: true, say: '终点站：平安驶回集会广场' }] },
   { id: 'bell', name: '上课铃响前', brief: '快迟到了！借一辆电动车，赶在上课铃响之前坐进教室。', start: [70, 339], needs: 'first', limit: 170, credit: 40, steps: [
     { do: 'ride', what: 'bike', say: '骑上旁边的电动车（按 F）' },
     { do: 'go', to: [279, 304], r: 4, ride: true, say: '骑到教学楼院子' },

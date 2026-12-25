@@ -17,17 +17,19 @@ import { CityMap, type Blip } from './map';
 import { MISSIONS, READY, type Mission, type Spot, type Step } from './missions';
 import { Nav, type XZ } from './nav';
 import { Patrol } from './patrol';
+import { ACHIEVEMENTS, CampusPhone, DEFAULT_STATS, DEFAULT_UPGRADES, rankFor, type CareerStats, type Upgrades } from './phone';
 import { Drive } from './drive';
 import { G, type Engine, Physics } from './physics';
 import { Ride } from './ride';
-import { Sandbox } from './sandbox';
+import { RAMPS, Sandbox } from './sandbox';
 import { Toys } from './toys';
 import { Weather } from './weather';
 import { Wreck } from './wreck';
 
 /* The campus as an open world: a pupil seen from behind, e-bikes, sedans, sports cars and a campus bus to drive,
    destructible sandbox structures, stunt ramps, physics gadgets, dynamic rain weather, 1-5 star security chases,
-   freeze-time photo mode, and jobs to do. There is no fighting in it and nobody can be run over: people jump aside. */
+   focus slow-motion, near-miss combos, in-game Campus Smartphone progression, freeze-time photo mode, and jobs to do.
+   There is no fighting in it and nobody can be run over: people jump aside. */
 export type World = {
   camera: THREE.PerspectiveCamera; dom: HTMLElement; live: LivePass; people: People; traffic: Traffic; levels: Levels; grid: Grid; roofs: Roofs;
   /** the rooms as planned; `coming` is how much of them has arrived, null once they stand */ enter: Pick<Enter, 'find'> & { coming(): number | null };
@@ -40,7 +42,7 @@ export type World = {
   /** all that stands on the campus, and what to do when some of it was broken off */ scene: THREE.Object3D; changed: () => void;
   /** how the picture is drawn: asks, or sets it */ look: (p?: PlayLook) => PlayLook;
 };
-type Saved = { credit: number; done: Record<string, number>; who: number };
+type Saved = { credit: number; done: Record<string, number>; who: number; up: Upgrades; paint: string; stats: CareerStats; achs: string[] };
 const el = (html: string) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild as HTMLElement; };
 const clock = (s: number) => `${Math.floor(Math.max(0, s) / 60)}:${String(Math.floor(Math.max(0, s) % 60)).padStart(2, '0')}`;
 const turnTo = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
@@ -57,6 +59,8 @@ const vehicleLabel = (kind: number) => kind === 5 ? '跑车' : kind === 6 ? '校
 
 export class Play {
   on = false; paused = false; photoMode = false;
+  /** global simulation time dilation (1 normal, 0.38 focus slow-mo, 0.18 micro hit-stop) */
+  timeScale = 1;
   /** feet of the figure; floorY and side as for the walker */
   readonly pos = new THREE.Vector3(); floorY = 0; side = 1; walked = 0;
   ride: Ride | null = null; job: Mission | null = null; step = 0; time = 0;
@@ -71,10 +75,14 @@ export class Play {
   private fingers = false; private rush = false; private brake = false; private beside = 0; private lift = 0; private gone = false;
   private ui: HTMLElement; private $ = <T extends HTMLElement>(s: string) => this.ui.querySelector(s) as T; private text = new Map<string, string>();
   readonly noise = new Noises(); private beacon: Beacon; private starts: Beacon[]; private things: Things; private map: CityMap; readonly nav: Nav; readonly patrol: Patrol;
+  private phone!: CampusPhone;
   private way: XZ[] = []; private wayAt = 0; private goal: { x: number; z: number; y: number; r: number } | null = null; private pin: XZ | null = null; private inner: Indoors | null = null; private innerAt = 0; private left: { x: number; z: number; mesh: THREE.Mesh }[] = [];
   /** 1-5 star open-world security chase state */
   stars = 0; private wantedScore = 0; private evadeT = 0; private seenByGuard = false; private whistleCd = 0;
-  /** stunt tracking */
+  /** focus slow-motion, hit-stop, stunt combo & near-miss tracking */
+  private focus = 1; private slowMoOn = false; private hitStopT = 0;
+  private combo = 0; private comboT = 0; private nearMissed = new WeakMap<Vehicle, number>(); private simTime = 0;
+  private missionProg = 0;
   private wasAir = false; private lastAirTime = 0; private lastAirPeak = 0; private driftBank = 0; private stuntT = 0; private stuntsDone = 0;
   /** gadget wheel */
   private wheelOpen = false;
@@ -84,7 +92,17 @@ export class Play {
   private again: Mission | null = null; private againT = 0; private ready: XZ | null = null; private toastT = 0; private bigT = 0; private frame = 0; private running = false;
 
   constructor(private w: World) {
-    try { this.saved = { credit: 0, done: {}, who: BOY, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') }; } catch { this.saved = { credit: 0, done: {}, who: BOY }; }
+    let raw: Partial<Saved> = {};
+    try { raw = JSON.parse(localStorage.getItem(KEY) ?? '{}'); } catch { /* private window */ }
+    this.saved = {
+      credit: raw.credit ?? 0,
+      done: raw.done ?? {},
+      who: raw.who ?? BOY,
+      up: { ...DEFAULT_UPGRADES(), ...(raw.up ?? {}) },
+      paint: raw.paint ?? '#c81d25',
+      stats: { ...DEFAULT_STATS(), ...(raw.stats ?? {}) },
+      achs: Array.isArray(raw.achs) ? raw.achs : [],
+    };
     this.nav = new Nav(w.grid); this.patrol = new Patrol(w.people, w.levels, w.grid, this.nav); this.map = new CityMap(w.roofs); this.beacon = new Beacon(w.live); this.starts = MISSIONS.map(() => new Beacon(w.live)); this.things = new Things(w.live);
     this.weather = new Weather(w.live);
     if (w.engine) {
@@ -96,7 +114,30 @@ export class Play {
       this.wreck.onBreak = (kind, weight) => this.onVandal(kind, weight, true);
       this.sandbox.onBreak = (name, weight) => this.onVandal(name, weight, false);
     }
-    this.ui = this.build(); this.listen();
+    this.ui = this.build();
+    this.phone = new CampusPhone({
+      credit: () => this.saved.credit,
+      doneCount: () => Object.keys(this.saved.done).length,
+      totalMissions: () => MISSIONS.length,
+      upgrades: () => this.saved.up,
+      stats: () => this.saved.stats,
+      paint: () => this.saved.paint,
+      stars: () => this.stars,
+      raining: () => this.w.rain(),
+      clockText: () => { const m = Math.round(this.w.hour() * 60); return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; },
+      summon: (kind, cost) => this.summonCar(kind, cost),
+      setPaint: hex => this.applyPaint(hex),
+      buyUpgrade: (key, cost) => this.buyUpgrade(key, cost),
+      teleport: (spot, name) => this.teleportTo(spot, name),
+      toggleRain: () => { const next = !this.w.rain(); this.w.rain(next); this.toast(next ? '🌧️ 雷阵雨已开启' : '☀️ 天气转晴', 2.4); },
+      repairWorld: () => { this.wreck?.tidy(); this.sandbox?.tidy(); this.gadgets?.clear(); this.noise.repair(); this.toast('🔧 沙盒与校园设施已全部复原！', 2.6); },
+      openPhoto: () => { this.setPhone(false); this.setPhotoMode(true); },
+      apologize: () => this.apologizeClear(),
+      close: () => this.setPhone(false),
+    });
+    this.ui.append(this.phone.root);
+    this.applyUpgrades();
+    this.listen();
     for (const [kind, sx, sy, deg, color] of READY) this.park(kind, sx, sy, deg / 180 * Math.PI, color);
   }
 
@@ -123,39 +164,139 @@ export class Play {
   private mount() {
     const v = this.nearest(); if (!v) return; if (this.job?.sneak) { this.toast('骑车太显眼了，走着溜出去', 2.5); return; } v.astray = false;
     this.ride = this.phys ? new Drive(v, this.w.grid, this.w.levels, this.w.people, this.w.traffic, this.phys) : new Ride(v, this.w.grid, this.w.levels, this.w.people, this.w.traffic);
+    this.applyUpgrades();
     v.flags |= 1; this.rush = this.brake = false; this.away = Math.max(this.away, 1); this.idleLook = 9; this.wasAir = false; this.driftBank = 0; this.noise.ping(); this.route();
-    this.toast(this.fingers ? '摇杆<b>向上</b>前进　<b>向下</b>刹车、倒车　点<b>氮气</b>极速冲刺' : this.ride.car ? '<b>W S</b> 油门刹车　<b>N</b> 氮气加速　<b>空格</b> 甩尾漂移　<b>L</b> 远光灯　<b>G</b> 瞬修　<b>C</b> 电台　<b>V</b> 驾驶舱视角　<b>F</b> 下车' : '<b>W S</b> 加速刹车　<b>A D</b> 转向　<b>N / Shift</b> 加速　<b>H</b> 车铃　<b>F</b> 下车', 6.5);
+    this.toast(this.fingers ? '摇杆<b>向上</b>前进　点<b>氮气</b>极速冲刺　点右上角<b>专注</b>慢动作' : this.ride.car ? '<b>W S</b> 油门刹车　<b>N</b> 氮气　<b>X</b> 焦点慢动作　<b>空格</b> 漂移　<b>L</b> 远光　<b>G</b> 瞬修　<b>C</b> 电台　<b>B</b> 终端' : '<b>W S</b> 加速刹车　<b>A D</b> 转向　<b>N / Shift</b> 加速　<b>X</b> 慢动作　<b>F</b> 下车', 6.5);
   }
   private dismount(force = false) {
     const r = this.ride; if (!r || (!force && Math.abs(r.v) > 2.2)) { if (r) this.toast('先停稳再下车', 2); return false; } const b = r.body, L = this.w.levels, s = Math.sin(b.yaw), c = Math.cos(b.yaw);
     for (const [a, f] of [[r.wide + 0.55, 0], [-r.wide - 0.55, 0], [r.wide + 0.9, -1], [-r.wide - 0.9, -1], [0, -r.half - 0.7], [0, r.half + 0.7]]) { const x = b.pos.x + c * a + s * f, z = b.pos.z - s * a + c * f; const y = L.ground(x, z, Math.max(0, b.pos.y)); if (!L.free(x, y, z, 0.24)) continue; this.pos.set(x, y, z); this.floorY = y; this.leaveRide(r); return true; }
     this.toast('这里太窄，下不了车', 2); return false;
   }
-  private leaveRide(r: Ride) { r.v = r.body.v = r.body.brake = 0; r.body.flags &= ~1; r.end(); this.hero.tip = undefined; this.halt(); this.ride = null; this.rush = this.brake = false; this.yaw = r.body.yaw; this.noise.drive(null, 0, 0); this.noise.nitro(false); }
+  private leaveRide(r: Ride) { r.v = r.body.v = r.body.brake = 0; r.body.flags &= ~1; r.end(); this.hero.tip = undefined; this.halt(); this.ride = null; this.rush = this.brake = false; this.yaw = r.body.yaw; this.noise.drive(null, 0, 0); this.noise.nitro(false); this.$('#g-rush').style.opacity = '0'; }
 
   /** standing still, both feet on the ground */
   private halt() { this.vx = this.vz = this.vy = this.speed = this.dip = 0; this.air = false; }
 
   /* ---- starting and stopping ---- */
   start(at: Spot = [58, 335.5], who = this.saved.who) {
-    this.saved.who = who; this.save(); this.on = true; this.paused = false; this.setPhotoMode(false); this.calm(); if (PHONE) this.touching(); document.body.classList.add('playing'); this.ui.hidden = false; this.noise.start();
+    this.saved.who = who; this.save(); this.on = true; this.paused = false; this.setPhotoMode(false); this.setPhone(false); this.setSlowMo(false, true); this.focus = 1; this.combo = 0; this.comboT = 0; this.hitStopT = 0; this.timeScale = 1; this.calm(); if (PHONE) this.touching(); document.body.classList.add('playing'); this.ui.hidden = false; this.noise.start();
     if (!this.hero || this.hero.body !== who) this.hero = this.w.people.make(who, { pose: 'idle', clip: 'idle', size: SIZE, glasses: false, tint: 0.5 }, 77); this.w.people.hero = this.hero;
     const [x, z] = this.w.levels.nearestFree(wx(at[0]), 0, wz(at[1]), 0.3); this.pos.set(x, 0, z); this.floorY = 0; this.halt();
-    this.clearWanted();
+    this.clearWanted(); this.applyUpgrades();
     this.phys?.settle(x, z); this.phys?.tidy(); this.toys?.show(true); this.wreck?.tidy(); this.wreck?.show(true); this.sandbox?.tidy(); this.sandbox?.show(true); this.gadgets?.clear(); this.gadgets?.show(true);
     this.yaw = Math.PI / 2; this.look = -Math.PI / 2; this.tilt = -0.14; this.idleLook = 0; this.head.set(0, 0, 0); this.marks(); this.syncGadgetUI(); this.steer(0.001); this.lead(8);
-    this.title('太和中学', !this.saved.done.first ? '走进前面的光圈，开始第一件事（西门边停着红跑车与校巴，1-6 键切换趣味道具）' : this.next ? '跟着黄线去下一件事，也可自由驾驶、体验飞坡与物理道具' : '任务都做完了。自由探索、飞坡特技与沙盒破坏等你来玩');
-    this.toast(this.fingers ? '左边<b>摇杆</b>走路/开车　底部切换<b>趣味道具</b>　点<b>菜单</b>开拍照/雨天' : '<b>1-6 / Tab</b> 道具轮盘　<b>左键 / Q</b> 使用　<b>F</b> 上车（跑车/校巴）　<b>K</b> 拍照模式　<b>U</b> 晴雨切换　<b>P</b> 菜单', 9);
+    this.title('太和中学', !this.saved.done.first ? '按 B 打开校园终端叫车改装；西门外与北操场还有物理爆破与飞车挑战！' : this.next ? '跟着黄线去下一件事，按 B 打开校园终端改装与传送' : '任务都做完了！试试焦点慢动作 (X)、极限擦车连击与满级物理改装');
+    this.toast(this.fingers ? '点右上角<b>终端</b>叫车/改装/传送　点<b>专注</b>开慢动作　底部切<b>趣味道具</b>' : '<b>B</b> 校园终端(叫车/改装/传送)　<b>X</b> 焦点慢动作　<b>1-6/Tab</b> 物理道具　<b>F</b> 上车　<b>K</b> 拍照', 9);
   }
   stop() {
     this.weather.stop();
     if (this.ride) this.leaveRide(this.ride);
-    this.setPhotoMode(false); this.clearWanted(); this.cancel(); this.on = false;
+    this.setPhotoMode(false); this.setPhone(false); this.setSlowMo(false, true); this.timeScale = 1; this.clearWanted(); this.cancel(); this.on = false;
     this.toys?.show(false); this.wreck?.tidy(); this.wreck?.show(false); this.sandbox?.tidy(); this.sandbox?.show(false); this.gadgets?.clear(); this.gadgets?.show(false);
     this.w.people.hero = null; this.w.people.keep.r = 0; this.beacon.off(); this.starts.forEach(b => b.off()); this.showMap(false); this.menu(false); this.setWheel(false);
-    this.ui.hidden = true; document.body.classList.remove('playing'); this.noise.stop(); if (document.pointerLockElement) document.exitPointerLock();
+    this.ui.hidden = true; document.body.classList.remove('playing', 'slowmo'); this.noise.stop(); if (document.pointerLockElement) document.exitPointerLock();
   }
   private save() { try { localStorage.setItem(KEY, JSON.stringify(this.saved)); } catch { /* private window */ } }
+
+  /* ---- Campus Phone & Progression ---- */
+  private applyUpgrades() {
+    if (this.ride) this.ride.tuning = { turbo: this.saved.up.turbo, tires: this.saved.up.tires };
+    if (this.gadgets) { this.gadgets.cannonLv = this.saved.up.cannon; this.gadgets.padLv = this.saved.up.pad; }
+  }
+  private checkAchievements() {
+    const done = Object.keys(this.saved.done).length;
+    let newly = false;
+    for (const a of ACHIEVEMENTS) {
+      if (this.saved.achs.includes(a.id)) continue;
+      if (a.ok(this.saved.stats, done, this.saved.up)) {
+        this.saved.achs.push(a.id);
+        this.saved.credit += 25;
+        newly = true;
+        this.noise.unlock();
+        this.toast(`🏆 成就解锁：<b>${a.icon} ${a.name}</b>（奖励 +25 学分）`, 4.5);
+      }
+    }
+    if (newly) this.save();
+  }
+  private setPhone(on: boolean) {
+    if (on === this.phone.open) return;
+    if (on && (!this.on || this.photoMode)) return;
+    if (on) { this.menu(false); this.showMap(false); this.setWheel(false); this.calm(); if (document.pointerLockElement) { this.locked = false; document.exitPointerLock(); } }
+    this.phone.show(on);
+    this.syncGadgetUI();
+  }
+  private setSlowMo(on: boolean, silent = false) {
+    if (on && this.focus < 0.12) on = false;
+    if (on === this.slowMoOn) return;
+    this.slowMoOn = on;
+    document.body.classList.toggle('slowmo', on);
+    if (!silent) this.noise.slowMo(on);
+  }
+  private summonCar(kind: 5 | 6 | 1 | 0 | 4, cost: number) {
+    if (this.saved.credit < cost) { this.toast('学分不足，多做任务或特技赚学分吧', 2.5); return; }
+    if (this.ride) this.dismount(true);
+    // Reuse a non-driven vehicle of same kind, or spawn a fresh one via traffic.park
+    const existing = this.w.traffic.all.find(v => !(v.flags & 1) && !v.lane && v.kind === kind && v !== this.ride?.body);
+    const yaw = this.yaw;
+    const v = existing ?? this.w.traffic.park(kind, this.pos.x, this.pos.z, yaw, this.saved.paint);
+    const probe = new Ride(v, this.w.grid, this.w.levels, this.w.people, this.w.traffic);
+    let placed = false;
+    for (let k = 0; k < 220; k++) {
+      const a = k * 2.39996, d = 3.8 + Math.sqrt(k) * 0.55;
+      const x = this.pos.x + Math.sin(yaw) * 4.5 + Math.cos(a) * d, z = this.pos.z + Math.cos(yaw) * 4.5 + Math.sin(a) * d;
+      if (!probe.fits(x, z, yaw)) continue;
+      v.pos.set(x, Math.max(0.012, this.w.people.ground(x, z, 0.4)), z);
+      v.yaw = yaw; v.v = 0; v.lie?.set(0, 0, 0, 0); v.hurt = undefined; v.astray = false;
+      const c = new THREE.Color(this.saved.paint).convertLinearToSRGB();
+      v.paint.set(c.r, c.g, c.b, v.kind === 5 ? 0.72 : 0.28);
+      this.phys?.moved(v);
+      placed = true;
+      break;
+    }
+    if (!placed) { this.toast('附近空间太窄，请走到宽阔路面再叫车', 2.6); return; }
+    if (cost > 0) { this.saved.credit -= cost; this.save(); }
+    this.noise.repair();
+    this.wreck?.marks.puff(2, v.pos.x, v.pos.y + 1, v.pos.z, 18, 3.8, 0.025, 0.55);
+    this.setPhone(false);
+    this.toast(`🚗 已召唤 <b>${vehicleLabel(kind)}</b> 到前方路面（按 F 上车）`, 3.2);
+  }
+  private applyPaint(hex: string) {
+    this.saved.paint = hex; this.save();
+    if (this.ride) {
+      const c = new THREE.Color(hex).convertLinearToSRGB();
+      this.ride.body.paint.set(c.r, c.g, c.b, this.ride.body.kind === 5 ? 0.72 : 0.28);
+      this.wreck?.marks.puff(2, this.pos.x, this.pos.y + 1, this.pos.z, 12, 3, 0.02, 0.4);
+    }
+    this.noise.ping();
+    this.toast('🎨 专属车漆已应用！', 2);
+  }
+  private buyUpgrade(key: keyof Upgrades, cost: number) {
+    if (this.saved.up[key] >= 2 || this.saved.credit < cost) return;
+    this.saved.credit -= cost;
+    this.saved.up[key]++;
+    this.save();
+    this.applyUpgrades();
+    this.noise.unlock();
+    this.checkAchievements();
+    this.toast(`⚙️ 物理改装升级成功！（Lv.${this.saved.up[key]}）`, 3);
+  }
+  private teleportTo(spot: Spot, name: string) {
+    if (this.ride) this.leaveRide(this.ride);
+    const [x, z] = this.w.levels.nearestFree(wx(spot[0]), 0, wz(spot[1]), 0.35);
+    const y = this.w.levels.ground(x, z, 3);
+    this.pos.set(x, y, z); this.floorY = y; this.halt(); this.head.set(0, 0, 0);
+    this.phys?.settle(x, z);
+    this.setPhone(false); this.noise.ping(); this.route();
+    this.toast(`🧭 已传送至 <b>${name}</b>`, 2.4);
+  }
+  private apologizeClear() {
+    if (this.stars <= 0 || this.saved.credit < 20) return;
+    this.saved.credit -= 20; this.save();
+    this.clearWanted();
+    this.noise.pass();
+    this.toast('🙏 已向保安诚恳说明情况，校园通缉已解除！', 3);
+  }
 
   /* ---- jobs ---- */
   private open(m: Mission) { return !m.needs || m.needs in this.saved.done; }
@@ -176,26 +317,42 @@ export class Play {
   begin(m: Mission) {
     if (m.limit && this.w.enter.coming() !== null && m.steps.some(s => s.do === 'room')) { this.toast(`这件事要赶时间，而${this.wait()}`, 3); return; }
     this.clearWanted();
-    this.job = m; this.time = 0; this.running = !!m.limit; this.pin = this.next = this.again = null; this.ready = [this.pos.x, this.pos.z]; this.restock(m); this.marks(); this.title(m.name, m.brief); this.noise.ping(); if (m.sneak) { this.patrol.begin(); this.noise.bell(); } this.aim(0);
+    if (m.id === 'wreck') { this.sandbox?.tidy(); this.wreck?.tidy(); }
+    this.job = m; this.time = 0; this.running = !!(m.limit || m.medals); this.pin = this.next = this.again = null; this.ready = [this.pos.x, this.pos.z]; this.restock(m); this.marks(); this.title(m.name, m.brief); this.noise.ping(); if (m.sneak) { this.patrol.begin(); this.noise.bell(); } this.aim(0);
+  }
+  private matchRide(what: 'bike' | 'car' | 'sport' | 'bus' | 'any', kind: number) {
+    if (what === 'any') return true;
+    if (what === 'sport') return kind === 5;
+    if (what === 'bus') return kind === 6;
+    if (what === 'car') return isCar(kind);
+    return !isCar(kind);
   }
   private aim(i: number) {
-    this.step = i; this.things.clear(); this.left = []; this.goal = null; this.inner = null; this.beacon.off(); const s = this.job!.steps[i]; if (!s) return this.finish();
+    this.step = i; this.missionProg = 0; this.things.clear(); this.left = []; this.goal = null; this.inner = null; this.beacon.off(); const s = this.job!.steps[i]; if (!s) return this.finish();
     if (s.do === 'fact') { this.fact(s.title, s.text); return this.aim(i + 1); }
     if (s.do === 'go') { const [x, z] = this.place(s.to), y = this.w.levels.ground(x, z, 3); this.goal = { x, z, y, r: s.r ?? 1.5 }; const race = !!this.job!.medals; this.beacon.at(x, Math.max(y, this.w.people.ground(x, z)), z, this.goal.r, race ? 5 : 2.4); }
-    if (s.do === 'ride') { let bd = 1e9; for (const v of this.w.traffic.all) if (!(v.flags & 1) && v.kind !== 3 && (s.what === 'any' || (s.what === 'car') === isCar(v.kind))) { const d = Math.hypot(v.pos.x - this.pos.x, v.pos.z - this.pos.z); if (d < bd) { bd = d; this.goal = { x: v.pos.x, z: v.pos.z, y: 0, r: 1.3 }; } } if (this.goal) this.beacon.at(this.goal.x, this.w.people.ground(this.goal.x, this.goal.z), this.goal.z, 1.3, 2); }
+    if (s.do === 'ride') { let bd = 1e9; for (const v of this.w.traffic.all) if (!(v.flags & 1) && v.kind !== 3 && this.matchRide(s.what, v.kind)) { const d = Math.hypot(v.pos.x - this.pos.x, v.pos.z - this.pos.z); if (d < bd) { bd = d; this.goal = { x: v.pos.x, z: v.pos.z, y: 0, r: 1.3 }; } } if (this.goal) this.beacon.at(this.goal.x, this.w.people.ground(this.goal.x, this.goal.z), this.goal.z, 1.3, 2); }
     if (s.do === 'room') { const c = this.w.enter.find(s.id, s.kind, s.f); if (c) { const p = new THREE.Vector3(c.L - 1.0, 0, -c.D + 1.0).applyMatrix4(c.m), [x, z] = this.w.levels.nearestFree(p.x, c.y, p.z, 0.26); this.goal = { x, z, y: c.y, r: 1.0 }; this.inner = new Indoors(this.w.levels, this.goal); this.beacon.at(x, c.y, z, 1.0, 1.9); } }
     if (s.do === 'collect') for (const at of s.at) { const [x, z] = this.place(at), y = Math.max(this.w.levels.ground(x, z, 3), this.w.people.ground(x, z)); this.left.push({ x, z, mesh: this.things.put(x, y, z) }); }
+    if (s.do === 'stunt') { const x = wx(349), z = wz(96); this.beacon.at(x, this.w.people.ground(x, z), z, 4.5, 4.5, '#ff8a2a'); }
+    if (s.do === 'wreck') { const x = wx(-18), z = wz(324); this.beacon.at(x, this.w.people.ground(x, z), z, 6, 4, '#ff6b35'); }
     this.route(); this.say();
   }
   private say() {
     const s = this.job?.steps[this.step], t = this.target(), up = this.inner && this.goal ? this.goal.y - this.floorY : 0, stairs = Math.abs(up) > 1.6 && this.indoors(), d = t && !stairs ? Math.hypot(t[0] - this.pos.x, t[1] - this.pos.z) : 0, far = d > 6 ? `　<small>${Math.round(d)} 米</small>` : ''; if (!this.job) { this.put('#g-task', this.next ? `下一件：${this.next.name}${far}` : ''); return; }
-    this.put('#g-task', !s || s.do === 'fact' ? '' : stairs && s.do === 'room' ? `${s.say}　<b>沿黄线${up > 0 ? '上' : '下'}楼</b>` : (s.do === 'collect' ? `${s.say}　${s.at.length - this.left.length} / ${s.at.length}` : this.fingers ? s.say.replace('按 F', '点“上车”') : s.say) + far);
+    const body = !s || s.do === 'fact' ? ''
+      : stairs && s.do === 'room' ? `${s.say}　<b>沿黄线${up > 0 ? '上' : '下'}楼</b>`
+      : s.do === 'collect' ? `${s.say}　${s.at.length - this.left.length} / ${s.at.length}`
+      : s.do === 'stunt' || s.do === 'wreck' ? `${s.say}　<b>${Math.min(s.count, this.missionProg)} / ${s.count}</b>`
+      : (this.fingers ? s.say.replace('按 F', '点“上车”') : s.say) + far;
+    this.put('#g-task', body);
   }
   private jobUpdate(dt: number) {
     const m = this.job; if (!m) return; const s = m.steps[this.step]; if (this.ready && (this.bigT <= 0 || Math.hypot(this.pos.x - this.ready[0], this.pos.z - this.ready[1]) > 1)) this.ready = null; if (!this.ready && (this.running || m.limit)) this.time += dt;
     if (m.limit && this.time > m.limit) { this.noise.fail(); if (m.id === 'bell') this.noise.bell(); this.failed('时间到', `“${m.name}”没有完成，可以马上重来`); return; }
-    if (s.do === 'ride') { if (this.ride && (s.what === 'any' || (s.what === 'car') === this.ride.car)) { if (m.medals) { this.running = true; this.time = 0; } this.aim(this.step + 1); } else if (this.ride && this.toastT <= 0) this.toast(s.what === 'car' ? '这一件要开车' : '这一件要骑电动车', 2); return; }
+    if (s.do === 'ride') { if (this.ride && this.matchRide(s.what, this.ride.body.kind)) { if (m.medals) { this.running = true; this.time = 0; } this.aim(this.step + 1); } else if (this.ride && this.toastT <= 0) this.toast(s.what === 'sport' ? '这一件要开跑车' : s.what === 'bus' ? '这一件要开校园巴士' : s.what === 'car' ? '这一件要开车' : '这一件要骑电动车', 2); return; }
     if (s.do === 'collect') { for (const c of [...this.left]) if (Math.hypot(c.x - this.pos.x, c.z - this.pos.z) < 1.3) { this.things.take(c.mesh); this.left.splice(this.left.indexOf(c), 1); this.noise.ping(); this.route(); this.say(); } if (!this.left.length) this.aim(this.step + 1); return; }
+    if (s.do === 'stunt' || s.do === 'wreck') { if (this.missionProg >= s.count) { this.noise.ping(); this.aim(this.step + 1); } return; }
     const g = this.goal; if (!g || Math.hypot(g.x - this.pos.x, g.z - this.pos.z) > g.r || Math.abs(g.y - this.floorY) > 1.6) return;
     if (s.do === 'go' && s.ride && !this.ride) { this.toast('要骑车或开车过来', 2); return; } this.noise.ping(); this.aim(this.step + 1);
   }
@@ -204,9 +361,10 @@ export class Play {
     if (m.medals) { const k = m.medals.findIndex(q => t <= q); medal = k < 0 ? '跑完全程' : ['金牌', '银牌', '铜牌'][k]; if (k >= 0) pay += [30, 15, 5][k]; }
     this.saved.done[m.id] = first ? t : Math.min(best, t); this.saved.credit += pay; this.save(); this.noise.pass(); const timed = m.medals || m.limit;
     this.title('任务完成', `${medal ? medal + '　' : ''}${timed ? '用时 ' + clock(t) + '　' : ''}学分 +${pay}`); this.job = null; this.goal = null; this.inner = this.ready = null; this.way = []; this.beacon.off(); this.put('#g-task', ''); this.patrol.end(); this.marks(); this.lead();
-    const fresh = MISSIONS.filter(q => q.needs === m.id); if (first && fresh.length) setTimeout(() => this.on && !this.job && this.toast(`新任务：${fresh.map(q => q.name).join('、')}　${this.fingers ? '点小地图' : '按 <b>M</b> '}看地图`, 6), 4200); else if (first && MISSIONS.every(q => q.id in this.saved.done)) setTimeout(() => this.on && !this.job && this.toast('所有任务都完成了！蓝色光圈可以再做一次，争取更快', 8), 4200);
+    this.checkAchievements();
+    const fresh = MISSIONS.filter(q => q.needs === m.id); if (first && fresh.length) setTimeout(() => this.on && !this.job && this.toast(`新任务：${fresh.map(q => q.name).join('、')}　${this.fingers ? '点小地图' : '按 <b>M</b> '}看地图`, 6), 4200); else if (first && MISSIONS.every(q => q.id in this.saved.done)) setTimeout(() => this.on && !this.job && this.toast('所有任务都完成了！蓝色光圈可以再做一次，也可以按 B 改装满配载具', 8), 4200);
   }
-  cancel() { this.job = this.next = this.again = null; this.goal = this.pin = null; this.inner = this.ready = null; this.way = []; this.running = false; this.things.clear(); this.left = []; this.beacon.off(); this.put('#g-task', ''); this.patrol.end(); if (this.on) this.marks(); }
+  cancel() { this.job = this.next = this.again = null; this.goal = this.pin = null; this.inner = this.ready = null; this.way = []; this.running = false; this.missionProg = 0; this.things.clear(); this.left = []; this.beacon.off(); this.put('#g-task', ''); this.patrol.end(); if (this.on) this.marks(); }
   private target(): XZ | null { if (this.goal) return [this.goal.x, this.goal.z]; if (this.left.length) { const c = this.left.reduce((a, b) => Math.hypot(a.x - this.pos.x, a.z - this.pos.z) < Math.hypot(b.x - this.pos.x, b.z - this.pos.z) ? a : b); return [c.x, c.z]; } return this.pin; }
   private indoors() { return !this.ride && !!this.w.levels.where(this.pos.x, this.floorY + 0.1, this.pos.z); }
   private route() {
@@ -222,7 +380,22 @@ export class Play {
   /* ---- 1-5 star campus security chase ---- */
   private onVandal(label: string, weight: number, campusProp: boolean) {
     if (!this.on || this.job?.sneak) return;
-    const gain = (campusProp ? 14 : 6) * weight;
+    this.saved.stats.destroyed += weight;
+    this.focus = Math.min(1, this.focus + 0.08 * weight);
+    if (weight >= 3) {
+      this.hitStopT = 0.11;
+      this.shake = Math.max(this.shake, 0.75);
+      this.awardStunt('建筑轰塌！', label, 15, false);
+    }
+    const s = this.job?.steps[this.step];
+    if (s?.do === 'wreck') {
+      this.missionProg += weight;
+      this.say();
+    }
+    this.save();
+    this.checkAchievements();
+    if (this.job?.id === 'wreck') return; // demolition mission is officially authorized!
+    const gain = (campusProp ? 14 : 5) * weight;
     this.addWanted(gain, campusProp ? '破坏校园设施引起保安注意！' : `${label} 坍塌！`);
   }
   private addWanted(points: number, note?: string) {
@@ -235,7 +408,7 @@ export class Play {
       this.seenByGuard = true;
       this.patrol.setWanted(this.stars, this.pos.x, this.pos.z);
       if (this.whistleCd <= 0) { this.noise.whistle(); this.whistleCd = 3; }
-      this.toast(note ? `${note}（通缉 ${this.stars}★，躲开视线可解除）` : `校园安保警觉升级：${this.stars}★`, 3.5);
+      this.toast(note ? `${note}（通缉 ${this.stars}★，躲开视线或按 B 认错解除）` : `校园安保警觉升级：${this.stars}★`, 3.5);
     } else if (this.stars > 0) {
       this.evadeT = Math.max(this.evadeT, 9 + this.stars * 2.5);
     }
@@ -245,21 +418,61 @@ export class Play {
     if (this.patrol.wantedMode) this.patrol.end();
   }
 
-  /* ---- gadgets & stunts ---- */
-  private awardStunt(label: string, detail: string, pay: number) {
-    this.saved.credit += pay; this.save(); this.stuntsDone++; this.noise.pass();
+  /* ---- gadgets, combos & stunts ---- */
+  private awardStunt(label: string, detail: string, basePay: number, countForJob = true) {
+    this.combo = Math.min(5, this.combo + 1);
+    this.comboT = 6.2;
+    this.saved.stats.maxCombo = Math.max(this.saved.stats.maxCombo, this.combo);
+    const pay = Math.round(basePay * (1 + (this.combo - 1) * 0.35));
+    this.saved.credit += pay; this.save(); this.stuntsDone++;
+    this.focus = Math.min(1, this.focus + 0.22);
+    this.noise.combo(this.combo);
     const box = this.$('#g-stunt');
     box.innerHTML = `${label} +${pay} 学分<small>${detail}</small>`;
     box.classList.add('on');
     this.stuntT = 2.6;
+    if (this.combo >= 2) {
+      const c = this.$('#g-combo');
+      c.textContent = `🔥 x${this.combo} 连击加成 (+${Math.round((this.combo - 1) * 35)}%)`;
+      c.classList.add('on');
+    }
+    if (countForJob && this.job?.steps[this.step]?.do === 'stunt') {
+      this.missionProg++;
+      this.say();
+    }
+    this.checkAchievements();
   }
-  private fireGadget() {
-    if (!this.gadgets || this.gadgets.active === 'none') return;
+  private nearMissCheck(r: Ride) {
+    if (Math.abs(r.v) < 12.5) return; // > 45 km/h
+    const p = r.body.pos;
+    for (const v of this.w.traffic.all) {
+      if (v === r.body || !v.lane) continue;
+      const last = this.nearMissed.get(v) ?? -99;
+      if (this.simTime - last < 3.5) continue;
+      const d = Math.hypot(v.pos.x - p.x, v.pos.z - p.z);
+      const thresh = r.wide + (isCar(v.kind) ? 1.05 : 0.45) + 1.55;
+      if (d < thresh && d > r.wide + 0.3) {
+        this.nearMissed.set(v, this.simTime);
+        this.saved.stats.nearMiss++;
+        r.nitro = Math.min(1, r.nitro + 0.16);
+        this.focus = Math.min(1, this.focus + 0.18);
+        this.noise.nearMiss();
+        this.awardStunt('⚡ 极限擦车！', `${Math.round(Math.abs(r.v) * 3.6)} km/h 擦肩而过 · 氮气与专注充能`, 6, false);
+        break;
+      }
+    }
+  }
+  private aimOriginDir() {
     const cam = this.w.camera;
     const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(cam.quaternion).normalize();
     const origin = this.ride
       ? new THREE.Vector3(this.pos.x, this.pos.y + 1.55, this.pos.z).addScaledVector(dir, 0.8)
       : new THREE.Vector3(this.pos.x, this.hero.pos.y + 1.42, this.pos.z).addScaledVector(dir, 0.4);
+    return { origin, dir };
+  }
+  private fireGadget() {
+    if (!this.gadgets || this.gadgets.active === 'none') return;
+    const { origin, dir } = this.aimOriginDir();
     const res = this.gadgets.fire(origin, dir, this.w.getSeason() === 'winter');
     if (res.fired) {
       this.shake = Math.max(this.shake, res.kick * 0.65);
@@ -279,12 +492,12 @@ export class Play {
     const spec = GADGETS.find(g => g.id === cur) ?? GADGETS[0];
     const mid = this.$('#g-wheel .w-mid');
     if (mid) mid.innerHTML = `<b>${spec.icon} ${spec.name}</b><span>${spec.desc}</span>`;
-    this.$('#g-dot').hidden = !this.on || this.paused || this.photoMode || this.wheelOpen || cur === 'none';
+    this.$('#g-dot').hidden = !this.on || this.paused || this.photoMode || this.wheelOpen || this.phone.open || cur === 'none';
     const fire = this.$('#g-fire');
     if (fire) fire.hidden = cur === 'none';
   }
   private setWheel(on: boolean) {
-    if (on && (!this.gadgets || this.paused || this.mapOpen || this.photoMode)) return;
+    if (on && (!this.gadgets || this.paused || this.mapOpen || this.photoMode || this.phone.open)) return;
     this.wheelOpen = on;
     this.$('#g-wheel').hidden = !on;
     if (on && document.pointerLockElement) { this.locked = false; document.exitPointerLock(); }
@@ -305,7 +518,7 @@ export class Play {
       this.syncGadgetUI();
       return;
     }
-    this.menu(false); this.showMap(false); this.setWheel(false); this.calm();
+    this.menu(false); this.showMap(false); this.setWheel(false); this.setPhone(false); this.setSlowMo(false, true); this.calm();
     this.noise.drive(null, 0, 0); this.noise.nitro(false); this.noise.skid(0);
     const cam = this.w.camera;
     this.savedCamFov = cam.fov;
@@ -332,7 +545,6 @@ export class Play {
     const fwd = new THREE.Vector3(0, 0, -1).applyEuler(q), right = new THREE.Vector3(1, 0, 0).applyEuler(q);
     this.photoPos.addScaledVector(fwd, f * spd).addScaledVector(right, s * spd);
     this.photoPos.y += u * spd;
-    // keep camera within 95m of player and above ground
     const off = this.photoPos.clone().sub(this.pos);
     if (off.length() > 95) { off.setLength(95); this.photoPos.copy(this.pos).add(off); }
     this.photoPos.y = Math.max(0.35, Math.min(110, this.photoPos.y));
@@ -354,6 +566,7 @@ export class Play {
       a.href = out.toDataURL('image/png');
       a.download = `taihe-campus-${Date.now()}.png`;
       a.click();
+      this.saved.stats.photos++; this.save(); this.checkAchievements();
       this.noise.ping();
     } catch { /* ignore */ }
   }
@@ -363,30 +576,67 @@ export class Play {
     if (!this.on) return;
     dt = Math.min(dt, 0.1); this.frame++;
     if (this.photoMode) { this.updatePhoto(dt); return; }
+    // Focus Slow-Motion & Hit-Stop timeScale calculation (real-time dt)
+    if (this.hitStopT > 0) this.hitStopT = Math.max(0, this.hitStopT - dt);
+    if (this.slowMoOn) {
+      this.focus = Math.max(0, this.focus - dt * 0.22);
+      if (this.focus <= 0.02) this.setSlowMo(false);
+    } else if (!this.paused && !this.phone.open) {
+      this.focus = Math.min(1, this.focus + dt * 0.065);
+    }
+    const wantScale = this.paused || this.phone.open ? 0 : this.hitStopT > 0 ? 0.18 : this.slowMoOn ? 0.38 : 1;
+    this.timeScale += (wantScale - this.timeScale) * (1 - Math.exp(-dt * 14));
+    const simDt = dt * this.timeScale;
+    this.simTime += simDt;
+
     this.things.update(t);
-    this.weather.update(dt, this.w.camera.position, this.w.rain() && this.w.getSeason() !== 'winter', this.indoors());
-    if (this.paused) { this.steer(dt); return; }
+    this.weather.update(simDt || dt * 0.1, this.w.camera.position, this.w.rain() && this.w.getSeason() !== 'winter', this.indoors());
+    if (this.paused || this.phone.open) { this.gadgets?.aimPreview(this.pos, this.pos, false); this.steer(dt); return; }
+
+    // Combo decay
+    if (this.comboT > 0) {
+      this.comboT -= dt;
+      if (this.comboT <= 0) { this.combo = 0; this.$('#g-combo').classList.remove('on'); }
+    }
+
     const k = this.keys, has = (...c: string[]) => c.some(x => k.has(x));
     let f = (has('KeyW', 'ArrowUp') ? 1 : 0) - (has('KeyS', 'ArrowDown') ? 1 : 0), s = (has('KeyD', 'ArrowRight') ? 1 : 0) - (has('KeyA', 'ArrowLeft') ? 1 : 0), fast = has('ShiftLeft', 'ShiftRight') || this.rush, gain = 1;
     const boost = has('KeyN') || (fast && (this.rush || !this.onCampus() || !!this.job?.open));
     for (const q of this.touch.values()) if (q.walk) { const l = Math.hypot(q.dx, q.dy); if (l > 7) { const k = Math.min(1, l / RING) / l; if (this.ride) { const w = q.dx * k; s += Math.sign(w) * Math.max(0, Math.abs(w) - 0.12) / 0.88; f += q.dy > l * 0.5 ? -q.dy * k : l * k; } else { f -= q.dy * k; s += q.dx * k; gain = Math.min(1, l / RING); } fast ||= l > RING * 1.7; } }
     if (this.phys) { this.phys.slippery = this.w.live.uniforms.winter.value > 0; this.phys.wetRoad = this.w.rain() && this.w.getSeason() !== 'winter'; }
     const x0 = this.pos.x, z0 = this.pos.z;
-    if (this.ride) this.drive(dt, THREE.MathUtils.clamp(f, -1, 1), THREE.MathUtils.clamp(s, -1, 1), has('Space') || this.brake, fast, boost);
-    else this.run(dt, f, s, fast, gain);
+    if (this.ride) {
+      this.drive(simDt, THREE.MathUtils.clamp(f, -1, 1), THREE.MathUtils.clamp(s, -1, 1), has('Space') || this.brake, fast, boost);
+      this.nearMissCheck(this.ride);
+    } else this.run(simDt, f, s, fast, gain);
+
     const activeDrive = this.ride instanceof Drive ? this.ride : null;
-    this.wreck?.update(dt, this.pos.x, this.pos.z, activeDrive);
-    this.sandbox?.update(dt, this.pos.x, this.pos.z);
+    this.wreck?.update(simDt, this.pos.x, this.pos.z, activeDrive);
+    this.sandbox?.update(simDt, this.pos.x, this.pos.z);
     if (this.gadgets) {
-      const gres = this.gadgets.update(dt, this.pos, activeDrive);
+      const gres = this.gadgets.update(simDt, this.pos, activeDrive);
       if (gres.jumpVy > 0 && !this.ride) { this.air = true; this.vy = gres.jumpVy; }
     }
     this.noise.updateRadio(dt, !!this.ride?.car);
     this.walked += this.ride ? 0 : Math.hypot(this.pos.x - x0, this.pos.z - z0);
-    if (this.toys) { this.toys.update(dt, this.pos.x, this.pos.z); if (this.toys.scored) { this.toys.scored = false; this.noise.pass(); this.toast('<b>进球！</b>', 3); } }
-    this.guards(dt);
-    if (this.job?.sneak) this.sneak(dt);
-    this.jobUpdate(dt); this.follow(dt); this.steer(dt); this.draw(dt);
+    if (this.toys) {
+      this.toys.update(simDt, this.pos.x, this.pos.z);
+      if (this.toys.scored) {
+        this.toys.scored = false;
+        this.saved.stats.goals++;
+        this.awardStunt('⚽ 精彩进球！', '精准破门！', 15, false);
+      }
+    }
+    this.guards(simDt);
+    if (this.job?.sneak) this.sneak(simDt);
+    this.jobUpdate(simDt); this.follow(simDt);
+    this.steer(dt);
+    // Live 3D aim trajectory / jump-pad ring preview
+    if (this.gadgets) {
+      const { origin, dir } = this.aimOriginDir();
+      this.gadgets.aimPreview(origin, dir, !this.wheelOpen && !this.mapOpen);
+    }
+    this.draw(dt);
   }
   private run(dt: number, f: number, s: number, fast: boolean, gain: number) {
     const inside = !!this.w.levels.where(this.pos.x, this.floorY + 0.1, this.pos.z), l = Math.hypot(f, s), want = l > 0.05 ? (inside ? (fast ? 3.3 : 1.75) : fast ? 5.0 : 3.1) * gain : 0, a = Math.atan2(-Math.sin(this.look) * f + Math.cos(this.look) * s, -Math.cos(this.look) * f - Math.sin(this.look) * s);
@@ -430,25 +680,30 @@ export class Play {
         this.lastAirPeak = Math.max(this.lastAirPeak, d.airPeak);
       } else if (this.wasAir) {
         this.wasAir = false;
-        if (this.lastAirTime > 0.55 && this.lastAirPeak > 1.0) {
+        if (this.lastAirTime > 0.5 && this.lastAirPeak > 1.0) {
+          this.saved.stats.bestJump = Math.max(this.saved.stats.bestJump, this.lastAirPeak);
           const pts = Math.min(40, Math.round(8 + this.lastAirPeak * 4 + this.lastAirTime * 8));
-          this.awardStunt('特技飞跃！', `滞空 ${this.lastAirTime.toFixed(1)} 秒 · 最高 ${this.lastAirPeak.toFixed(1)} 米`, pts);
+          this.awardStunt('🚀 特技飞跃！', `滞空 ${this.lastAirTime.toFixed(1)} 秒 · 最高 ${this.lastAirPeak.toFixed(1)} 米`, pts);
         }
-        this.lastAirTime = 0; this.lastAirPeak = 0;
+        this.lastAirTime = 0; this.lastAirPeak = 0; d.airTime = 0; d.airPeak = 0;
       }
       // Drift combo scoring
-      if (d.driftDist > 0.1) {
+      if (d.slide[1] > 1.0 && !d.airborne) {
         this.driftBank = d.driftDist;
       } else if (this.driftBank > 14) {
+        this.saved.stats.bestDrift = Math.max(this.saved.stats.bestDrift, this.driftBank);
         const pts = Math.min(35, Math.round(this.driftBank * 0.65));
-        this.awardStunt('极限漂移！', `连续甩尾 ${Math.round(this.driftBank)} 米`, pts);
-        this.driftBank = 0;
-      } else if (this.driftBank > 0) {
-        this.driftBank = 0;
+        this.awardStunt('💨 极限漂移！', `连续甩尾 ${Math.round(this.driftBank)} 米`, pts);
+        this.driftBank = 0; d.driftDist = 0;
+      } else if (d.driftDist > 0 && d.slide[1] <= 0.4) {
+        this.driftBank = 0; d.driftDist = 0;
       }
     }
     if (r.yielding && r.v < 1 && this.toastT <= 0) this.toast('前面有人，等一等或者绕过去', 1.5);
     this.pos.copy(r.body.pos); this.floorY = r.body.pos.y > 0.3 ? r.body.pos.y : 0; this.yaw = r.body.yaw; this.speed = Math.abs(r.v);
+    const kmh = Math.abs(r.v) * 3.6;
+    const rushAlpha = THREE.MathUtils.clamp((kmh - 82) / 68 + (r.boosting ? 0.32 : 0), 0, 0.85);
+    this.$('#g-rush').style.opacity = rushAlpha > 0.02 ? rushAlpha.toFixed(2) : '0';
     const h = this.hero; h.clip = 'ride'; h.rate = 0; h.phase = 0; h.yaw = r.body.yaw; h.pos.copy(r.body.pos); h.tip = r.body.lie; if (r.car) h.pos.y = -50;
     const kp = this.w.people.keep; kp.x = this.pos.x; kp.z = this.pos.z; kp.r = r.car ? Math.max(2.5, r.half + 0.5) : 1;
     this.noise.drive(r.car ? 'car' : 'bike', r.v, Math.max(0, go) + (r.boosting ? 0.5 : 0), r.body.kind === 5, r.body.kind === 6);
@@ -540,8 +795,18 @@ export class Play {
     let best = '', bd = 62; const x = this.pos.x, z = this.pos.z; if (x > wx(-3) && x < wx(27)) return '国泰路'; for (const p of POIS) if (p.label) { const d = Math.hypot(p.label[0] - x, p.label[2] - z); if (d < bd) { bd = d; best = p.name; } } return best || (x > wx(345) ? '观音堂街' : '太和县城');
   }
   private blips(): Blip[] {
-    const out: Blip[] = this.w.traffic.all.filter(v => !(v.flags & 1) && v !== this.ride?.body).slice(-READY.length - 1).map(v => ({ x: v.pos.x, z: v.pos.z, kind: isCar(v.kind) ? 'car' : 'bike' }));
-    if (!this.job) for (const m of MISSIONS) if (this.open(m) && !(m.id in this.saved.done)) { const [x, z] = this.place(m.start); out.push({ x, z, kind: 'start' }); } for (const c of this.left) out.push({ x: c.x, z: c.z, kind: 'item' }); for (const w of this.patrol.list) out.push({ x: w.pos.x, z: w.pos.z, kind: 'watch', yaw: w.body.yaw }); if (this.pin) out.push({ x: this.pin[0], z: this.pin[1], kind: 'pin' }); if (this.goal) out.push({ x: this.goal.x, z: this.goal.z, kind: 'goal' }); return out;
+    const out: Blip[] = this.w.traffic.all.filter(v => !(v.flags & 1) && v !== this.ride?.body).slice(-READY.length - 4).map(v => ({
+      x: v.pos.x, z: v.pos.z,
+      kind: v.kind === 5 ? 'sport' : v.kind === 6 ? 'bus' : isCar(v.kind) ? 'car' : 'bike',
+    }));
+    for (const r of RAMPS) out.push({ x: wx(r.sx), z: wz(r.sy), kind: 'ramp' });
+    out.push({ x: wx(-18), z: wz(324), kind: 'wreck' }, { x: wx(349), z: wz(75), kind: 'wreck' });
+    if (!this.job) for (const m of MISSIONS) if (this.open(m) && !(m.id in this.saved.done)) { const [x, z] = this.place(m.start); out.push({ x, z, kind: 'start' }); }
+    for (const c of this.left) out.push({ x: c.x, z: c.z, kind: 'item' });
+    for (const w of this.patrol.list) out.push({ x: w.pos.x, z: w.pos.z, kind: 'watch', yaw: w.body.yaw });
+    if (this.pin) out.push({ x: this.pin[0], z: this.pin[1], kind: 'pin' });
+    if (this.goal) out.push({ x: this.goal.x, z: this.goal.z, kind: 'goal' });
+    return out;
   }
   private draw(dt: number) {
     if (this.toastT > 0 && (this.toastT -= dt) <= 0) this.put('#g-toast', '');
@@ -549,9 +814,15 @@ export class Play {
     if (this.stuntT > 0 && (this.stuntT -= dt) <= 0) this.$('#g-stunt').classList.remove('on');
     if (this.again && (this.againT -= dt) <= 0) this.again = null;
     if (this.frame % 2) this.map.small(this.$('#g-map canvas') as HTMLCanvasElement, this.pos.x, this.pos.z, this.look, this.yaw + Math.PI, this.ride?.car ? 1.0 : this.ride ? 1.35 : this.inner && this.indoors() ? 5 : 1.8, this.way, this.blips());
+    // Smooth Focus bar update
+    const fw = this.$('#g-focus-wrap');
+    fw.classList.toggle('on', this.slowMoOn);
+    (this.$('#g-focus-bar i') as HTMLElement).style.width = `${Math.round(this.focus * 100)}%`;
     if (this.frame % 4) return;
     this.say(); const r = this.ride, a = this.again, m = this.near(), v = r ? null : this.nearest(), ball = !r && !v && !m ? this.toys?.near(this.hero.pos) : null;
     this.put('#g-place', this.where()); this.put('#g-credit', String(this.saved.credit));
+    const rk = rankFor(this.saved.credit, Object.keys(this.saved.done).length, this.saved.up);
+    this.put('#g-rank-tag', `${rk.badge} ${rk.name}`);
     const mins = Math.round(this.w.hour() * 60); this.put('#g-clock', `${String(Math.floor(mins / 60)).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`);
     // 1-5 star wanted or sneak alert display
     const starEl = this.$('#g-stars');
@@ -592,10 +863,14 @@ export class Play {
     }).join('');
     const radioBtns = RADIO_NAMES.map((n, i) => `<button data-rad="${i}">${n.replace('电台', '')}</button>`).join('');
     const u = el(`<div id="game" hidden>
+      <div id="g-rush"></div>
+      <div id="g-focus-fx"></div>
       <div id="g-map"><canvas></canvas><p id="g-place"></p></div>
-      <div id="g-top"><div class="g-row"><span id="g-stars"></span><span id="g-clock"></span></div><div class="g-credit">学分 <b id="g-credit">0</b></div><div id="g-time"></div></div>
+      <div id="g-top"><div class="g-row"><span id="g-stars"></span><span id="g-clock"></span></div><div class="g-credit"><span id="g-rank-tag"></span>学分 <b id="g-credit">0</b></div><div><span id="g-focus-wrap" title="按 X 开启焦点慢动作">⏱ 专注 <span id="g-focus-bar"><i style="width:100%"></i></span></span></div><div id="g-time"></div></div>
+      <button id="g-call" type="button" title="打开太和校园终端 (B)">📱 终端 <span class="keys">(B)</span></button>
       <div id="g-bar">${barBtns}</div>
       <div id="g-dot" hidden></div>
+      <div id="g-combo"></div>
       <div id="g-stunt"></div>
       <div id="g-big"><b></b><span></span></div><div id="g-fact"><b></b><span></span></div>
       <div id="g-low"><p id="g-ask"></p><p id="g-task"></p><p id="g-toast"></p></div><div id="g-speed"></div>
@@ -603,9 +878,9 @@ export class Play {
       <div id="g-stick"><i></i></div>
       <div id="g-wheel" hidden><div class="w-ring"><div class="w-mid"></div>${wheelBtns}</div></div>
       <div id="g-photo" hidden><span class="p-tip"><b>拍照模式</b>（时间已冻结）· WASD/QE 飞行 · 滚轮变焦</span><button type="button" data-p="filter">滤镜：原色</button><button type="button" data-p="clean">隐藏界面 (H)</button><button type="button" class="main" data-p="snap">📸 拍照保存 (空格)</button><button type="button" data-p="exit">退出 (K)</button></div>
-      <div id="g-chart" hidden><canvas></canvas><p>点地图定一个目的地，黄线会带你过去<span class="keys">。按 M 关闭</span></p><button id="g-shut" type="button">关闭地图</button></div>
+      <div id="g-chart" hidden><canvas></canvas><p>点地图定一个目的地，黄线会带你过去（橙三角=飞坡，红车=跑车，金车=校巴，菱形=爆破场）<span class="keys">。按 M 关闭</span></p><button id="g-shut" type="button">关闭地图</button></div>
       <div id="g-menu" hidden><section><h2>暂停</h2><div id="g-now"></div>
-        <button data-a="go" class="main">继续</button><button data-a="map">地图</button><button data-a="photo">📸 拍照模式 (K)</button><button data-a="repair">🔧 复原破坏场景与建筑</button><button data-a="drop">放弃当前任务</button><button data-a="gate">回到西大门</button><button data-a="quit">退出游戏</button>
+        <button data-a="go" class="main">继续</button><button data-a="phone">📱 太和校园终端 (B)</button><button data-a="map">地图</button><button data-a="photo">📸 拍照模式 (K)</button><button data-a="repair">🔧 复原破坏场景与建筑</button><button data-a="drop">放弃当前任务</button><button data-a="gate">回到西大门</button><button data-a="quit">退出游戏</button>
         <div class="g-set"><span>时辰</span><button data-t="6.4">清晨</button><button data-t="14">下午</button><button data-t="17.2">黄昏</button><button data-t="20.2">夜晚</button></div>
         <div class="g-set"><span>时节</span><button data-s="summer">盛夏</button><button data-s="autumn">金秋</button><button data-s="winter">瑞雪</button></div>
         <div class="g-set"><span>天气</span><button data-r="0">晴朗</button><button data-r="1">雨天</button></div>
@@ -614,8 +889,8 @@ export class Play {
         <div class="g-set"><span>画质</span><button data-q="auto">自动</button><button data-q="smooth">流畅</button><button data-q="fine">精细</button></div>
         <div class="g-set"><span>灵敏度</span><input id="g-feel" type="range" min="0.2" max="2" step="0.1" aria-label="视角灵敏度"><output></output></div>
         <div class="g-set"><span>声音</span><button data-a="mute">开</button>${document.documentElement.requestFullscreen ? '<button data-a="full">全屏</button>' : ''}</div>
-        <dl class="touch"><dt>摇杆</dt><dd>按住左边任何地方：走路、驾驶，推远就跑</dd><dt>道具栏</dt><dd>点选趣味道具，按黄色“发射”使用</dd><dt>远近</dt><dd>切换远近和第一人称驾驶舱</dd><dt>小地图</dt><dd>点开大地图</dd></dl>
-        <dl class="keys"><dt>W A S D</dt><dd>移动、驾驶</dd><dt>N / Shift</dt><dd>氮气加速 / 冲刺</dd><dt>空格</dt><dd>跳跃 / 手刹甩尾</dd><dt>1-6 / Tab</dt><dd>切换趣味道具 / 轮盘</dd><dt>左键 / Q</dt><dd>使用当前道具</dd><dt>F / G / L</dt><dd>上下车 / 瞬修 / 远光灯</dd><dt>C / H / V</dt><dd>电台 / 喇叭 / 视角(含车内)</dd><dt>K / U / M</dt><dd>拍照模式 / 雨天 / 地图</dd></dl>
+        <dl class="touch"><dt>终端</dt><dd>右上角打开：叫车、喷漆、物理改装与传送</dd><dt>专注</dt><dd>点击专注条开启焦点慢动作</dd><dt>道具栏</dt><dd>点选趣味道具，按黄色“发射”使用</dd><dt>小地图</dt><dd>点开大地图定位飞坡与挑战</dd></dl>
+        <dl class="keys"><dt>W A S D</dt><dd>移动、驾驶</dd><dt>B / X</dt><dd>校园终端(叫车/改装) / 焦点慢动作</dd><dt>N / Shift</dt><dd>氮气加速 / 冲刺</dd><dt>空格</dt><dd>跳跃 / 手刹甩尾</dd><dt>1-6 / Tab</dt><dd>切换趣味道具 / 轮盘</dd><dt>左键 / Q</dt><dd>使用当前道具</dd><dt>F / G / L</dt><dd>上下车 / 瞬修 / 远光灯</dd><dt>C / H / V</dt><dd>电台 / 喇叭 / 视角(含车内)</dd><dt>K / U / M</dt><dd>拍照模式 / 雨天 / 地图</dd></dl>
         </section></div></div>`);
     for (const id of ['stars', 'time', 'ask', 'task', 'toast', 'speed']) u.querySelector('#g-' + id)!.classList.add('empty');
     document.body.append(u); return u;
@@ -633,18 +908,18 @@ export class Play {
   }
   private menu(on: boolean) {
     if (!this.on) return;
-    if (on) { this.setWheel(false); this.looks(); }
+    if (on) { this.setWheel(false); this.setPhone(false); this.setSlowMo(false, true); this.looks(); }
     this.paused = on; this.calm(); this.$('#g-menu').hidden = !on;
     if (on) {
       this.showMap(false); this.noise.drive(null, 0, 0); this.noise.nitro(false);
       if (document.pointerLockElement) document.exitPointerLock();
-      const n = Object.keys(this.saved.done).length, broke = (this.wreck?.totalBroken ?? 0) + (this.sandbox?.broken ?? 0);
-      this.$('#g-now').textContent = `${this.job ? '正在做：' + this.job.name : '自由探索'}　任务 ${n}/${MISSIONS.length}　破坏 ${broke}　特技 ${this.stuntsDone}`;
+      const n = Object.keys(this.saved.done).length, rk = rankFor(this.saved.credit, n, this.saved.up);
+      this.$('#g-now').textContent = `${rk.badge}${rk.name}　${this.job ? '任务：' + this.job.name : '自由探索'}　${n}/${MISSIONS.length}　破坏 ${this.saved.stats.destroyed}　特技 ${this.stuntsDone}`;
       (this.$('[data-a=drop]') as HTMLButtonElement).disabled = !this.job;
     }
     this.syncGadgetUI();
   }
-  private showMap(on: boolean) { this.mapOpen = on; this.calm(); this.$('#g-chart').hidden = !on; if (on) { this.setWheel(false); if (document.pointerLockElement) { this.locked = false; document.exitPointerLock(); } this.map.big(this.$('#g-chart canvas') as HTMLCanvasElement, this.pos.x, this.pos.z, this.yaw + Math.PI, this.way, this.blips()); } }
+  private showMap(on: boolean) { this.mapOpen = on; this.calm(); this.$('#g-chart').hidden = !on; if (on) { this.setWheel(false); this.setPhone(false); if (document.pointerLockElement) { this.locked = false; document.exitPointerLock(); } this.map.big(this.$('#g-chart canvas') as HTMLCanvasElement, this.pos.x, this.pos.z, this.yaw + Math.PI, this.way, this.blips()); } }
   /** nothing pressed, no finger down */
   private calm() { this.keys.clear(); this.touch.clear(); this.drag = this.brake = false; this.knob(); }
   private touching() { if (this.fingers) return; this.fingers = true; document.body.classList.add('fingers'); }
@@ -653,7 +928,7 @@ export class Play {
   private use() { if (this.ride) this.dismount(); else this.mount(); }
 
   private listen() {
-    const d = this.w.dom, live = () => this.on && !this.paused && !this.mapOpen && !this.wheelOpen && !this.photoMode;
+    const d = this.w.dom, live = () => this.on && !this.paused && !this.mapOpen && !this.wheelOpen && !this.photoMode && !this.phone.open;
     addEventListener('keydown', e => {
       if (!this.on || ((e.target as HTMLElement).tagName === 'INPUT' && !/^(KeyP|Escape)$/.test(e.code))) return;
       // Photo mode controls
@@ -668,17 +943,20 @@ export class Play {
         }
         return;
       }
-      if (e.code === 'Tab') { e.preventDefault(); if (!e.repeat && !this.paused && !this.mapOpen) this.setWheel(true); return; }
-      if (e.code === 'KeyP' || (e.code === 'Escape' && !e.repeat && (this.paused || this.mapOpen || this.wheelOpen))) {
-        if (this.wheelOpen) this.setWheel(false);
+      if (e.code === 'KeyB' && !this.paused && !this.mapOpen && !e.repeat) { this.setPhone(!this.phone.open); return; }
+      if (e.code === 'Tab') { e.preventDefault(); if (!e.repeat && !this.paused && !this.mapOpen && !this.phone.open) this.setWheel(true); return; }
+      if (e.code === 'KeyP' || (e.code === 'Escape' && !e.repeat && (this.paused || this.mapOpen || this.wheelOpen || this.phone.open))) {
+        if (this.phone.open) this.setPhone(false);
+        else if (this.wheelOpen) this.setWheel(false);
         else if (this.mapOpen) this.showMap(false);
         else this.menu(!this.paused);
         return;
       }
-      if (e.code === 'KeyM' && !this.paused && !e.repeat) { this.showMap(!this.mapOpen); return; }
-      if (e.code === 'KeyK' && !this.paused && !this.mapOpen && !e.repeat) { this.setPhotoMode(true); return; }
+      if (e.code === 'KeyM' && !this.paused && !this.phone.open && !e.repeat) { this.showMap(!this.mapOpen); return; }
+      if (e.code === 'KeyK' && !this.paused && !this.mapOpen && !this.phone.open && !e.repeat) { this.setPhotoMode(true); return; }
       if (!live()) return;
       this.keys.add(e.code); if (/^Arrow|Space/.test(e.code)) e.preventDefault(); if (e.repeat) return;
+      if (e.code === 'KeyX') this.setSlowMo(!this.slowMoOn);
       if (e.code === 'KeyF') this.use();
       if (e.code === 'KeyR') this.retry();
       if (e.code === 'KeyE') { const m = this.near(); if (m && !this.ride) this.begin(m); else this.kick(); }
@@ -697,7 +975,7 @@ export class Play {
       if (e.code === 'Tab' && this.wheelOpen) this.setWheel(false);
     });
     addEventListener('wheel', e => {
-      if (!this.on || this.paused || this.mapOpen) return;
+      if (!this.on || this.paused || this.mapOpen || this.phone.open) return;
       if (this.photoMode) {
         this.photoFov = THREE.MathUtils.clamp(this.photoFov + Math.sign(e.deltaY) * 3, 22, 85);
         return;
@@ -737,7 +1015,9 @@ export class Play {
     addEventListener('pointermove', e => { const q = this.touch.get(e.pointerId); if (!q || !live()) return; if (q.walk) { q.dx = e.clientX - q.x; q.dy = e.clientY - q.y; const l = Math.hypot(q.dx, q.dy), m = RING * 2.2; if (l > m) { const k = 1 - m / l; q.x += q.dx * k; q.y += q.dy * k; q.dx -= q.dx * k; q.dy -= q.dy * k; } this.knob(); } else { turn(e.clientX - q.x, e.clientY - q.y, 0.0042 * this.feel); q.x = e.clientX; q.y = e.clientY; } });
     const up = (e: PointerEvent) => { this.drag = false; this.touch.delete(e.pointerId); this.knob(); }; addEventListener('pointerup', up); addEventListener('pointercancel', up);
 
-    // Hotbar & radial gadget wheel clicks
+    // Hotbar, radial wheel, phone button & focus pill clicks
+    this.$('#g-call').onclick = () => { if (this.on && !this.paused && !this.photoMode) this.setPhone(!this.phone.open); };
+    this.$('#g-focus-wrap').onclick = () => { if (live()) this.setSlowMo(!this.slowMoOn); };
     this.$('#g-bar').addEventListener('click', e => {
       const b = (e.target as HTMLElement).closest<HTMLElement>('button[data-g]');
       if (b?.dataset.g) this.selectGadget(b.dataset.g as GadgetId);
@@ -787,6 +1067,7 @@ export class Play {
       if (a === 'mute') { const on = !(this.noise.on && this.w.sound()); this.noise.on = on; this.w.sound(on); this.looks(); }
       if (a === 'full') { if (document.fullscreenElement) void document.exitFullscreen().catch(() => {}); else void document.documentElement.requestFullscreen().then(() => (screen.orientation as any)?.lock?.('landscape')).catch(() => {}); }
       if (a === 'go') this.menu(false);
+      if (a === 'phone') { this.menu(false); this.setPhone(true); }
       if (a === 'map') { this.menu(false); this.showMap(true); }
       if (a === 'photo') { this.setPhotoMode(true); }
       if (a === 'repair') { this.wreck?.tidy(); this.sandbox?.tidy(); this.gadgets?.clear(); this.clearWanted(); this.noise.repair(); this.menu(false); this.toast('🔧 校园与沙盒建筑已全部复原！', 3); }

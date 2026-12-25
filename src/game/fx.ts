@@ -144,6 +144,35 @@ export class Noises {
   }
   /** patrol alert whistle (gentle two-tone) */
   whistle() { this.note(2150, 0, 0.14, 0.08, 'sine'); this.note(2480, 0.16, 0.18, 0.08, 'sine'); }
+  /** escalating combo chime (mult 1..5) */
+  combo(mult: number) {
+    const base = 523 * Math.pow(1.12, Math.min(5, Math.max(1, mult)) - 1);
+    this.note(base, 0, 0.14, 0.13, 'triangle');
+    this.note(base * 1.25, 0.05, 0.22, 0.14, 'triangle');
+    if (mult >= 3) this.note(base * 1.5, 0.1, 0.28, 0.12, 'sine');
+  }
+  /** crisp wind whoosh for high-speed near-miss past traffic */
+  nearMiss() {
+    const c = this.c; if (!c || !this.on) return; const t = c.currentTime;
+    const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+    s.buffer = this.static(c); f.type = 'bandpass'; f.Q.value = 2.2;
+    f.frequency.setValueAtTime(1650, t); f.frequency.exponentialRampToValueAtTime(340, t + 0.24);
+    g.gain.setValueAtTime(0.001, t); g.gain.linearRampToValueAtTime(0.32, t + 0.05); g.gain.exponentialRampToValueAtTime(0.001, t + 0.26);
+    s.connect(f).connect(g).connect(this.out); s.start(t); s.stop(t + 0.28);
+    this.note(880, 0.02, 0.11, 0.07, 'sine');
+  }
+  /** focus slow-motion enter / exit bass sweep */
+  slowMo(on: boolean) {
+    const c = this.c; if (!c || !this.on) return; const t = c.currentTime;
+    const o = c.createOscillator(), g = c.createGain();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(on ? 240 : 72, t);
+    o.frequency.exponentialRampToValueAtTime(on ? 58 : 220, t + 0.26);
+    g.gain.setValueAtTime(0.24, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.28);
+    o.connect(g).connect(this.out); o.start(t); o.stop(t + 0.3);
+  }
+  /** upgrade / achievement unlock arpeggio */
+  unlock() { [523.3, 659.3, 784, 1046.5, 1318.5].forEach((f, i) => this.note(f, i * 0.075, 0.38, 0.13, 'triangle')); }
   /** procedural 4-channel car radio sequencer (called each frame while driving) */
   updateRadio(dt: number, inCar: boolean) {
     this.radioOn = inCar && this.radio > 0 && this.on && !!this.c;

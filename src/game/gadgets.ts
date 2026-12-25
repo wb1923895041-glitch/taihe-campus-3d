@@ -33,10 +33,14 @@ type Paint = { mesh: THREE.Mesh; pos: THREE.Vector3; vel: THREE.Vector3; hue: nu
 type Pad = { mesh: THREE.Mesh; pos: THREE.Vector3; cd: number };
 type Rocket = { mesh: THREE.Mesh; pos: THREE.Vector3; vel: THREE.Vector3; age: number; fuse: number; hue: number; trail: number };
 
-const _v = new THREE.Vector3(), _n = new THREE.Vector3();
+const _v = new THREE.Vector3(), _n = new THREE.Vector3(), _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3();
+const ARC_DOTS = 14;
 
 export class Gadgets {
   active: GadgetId = 'none';
+  /** upgrade levels from Campus Phone */
+  cannonLv = 0;
+  padLv = 0;
   private group = new THREE.Group();
   private rings: Ring[] = [];
   private balls: Ball[] = [];
@@ -50,6 +54,8 @@ export class Gadgets {
   private rocketGeo = new THREE.ConeGeometry(0.08, 0.42, 8);
   private ringGeo = new THREE.TorusGeometry(0.65, 0.09, 10, 28);
   private padGeo = new THREE.CylinderGeometry(1.15, 1.28, 0.14, 24);
+  private aimDots: THREE.InstancedMesh;
+  private aimRing: THREE.Mesh;
   private glowMat: (color: string, alpha?: number) => THREE.ShaderMaterial;
 
   constructor(
@@ -76,7 +82,71 @@ export class Gadgets {
         }`,
       ...BLEND,
     });
+    // 3D dotted trajectory preview for bouncy ball & paint balloon
+    const dotVert = /* glsl */ `varying vec3 vW; void main(){ vec4 w = modelMatrix * instanceMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`;
+    const dotMat = new THREE.ShaderMaterial({
+      uniforms: { ...live.uniforms },
+      vertexShader: dotVert,
+      fragmentShader: `${LIVE_LIGHT} varying vec3 vW; void main(){ float g = hidden(0.06); if (g <= 0.01) discard; float a = 0.72 * g; gl_FragColor = vec4(vec3(0.45, 0.92, 1.0) * a, a); }`,
+      ...BLEND,
+    });
+    this.aimDots = new THREE.InstancedMesh(new THREE.SphereGeometry(0.075, 8, 6), dotMat, ARC_DOTS);
+    this.aimDots.frustumCulled = false; this.aimDots.renderOrder = 4; this.aimDots.visible = false;
+    // Ground placement ring preview for jump pad & landing marker
+    const ringMat = new THREE.ShaderMaterial({
+      uniforms: { ...live.uniforms },
+      vertexShader: VERT,
+      fragmentShader: `${LIVE_LIGHT} varying vec3 vN, vW, vL; varying vec2 vUv;
+        void main(){
+          float g = hidden(0.08); if (g <= 0.01) discard;
+          float r = length(vL.xz);
+          float ring = smoothstep(0.68, 0.85, r) * smoothstep(1.0, 0.94, r);
+          float pulse = 0.55 + 0.45 * sin(time * 6.0);
+          float a = (ring * 0.85 + 0.14 * step(r, 0.85)) * pulse * g;
+          if (a < 0.01) discard;
+          gl_FragColor = vec4(vec3(0.32, 0.95, 1.0) * a, a);
+        }`,
+      ...BLEND,
+    });
+    this.aimRing = new THREE.Mesh(new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), ringMat);
+    this.aimRing.renderOrder = 4; this.aimRing.visible = false;
+    this.group.add(this.aimDots, this.aimRing);
     live.scene.add(this.group);
+  }
+
+  /** live 3D aiming arc (paint/bouncy) or ground placement ring (pad) */
+  aimPreview(origin: THREE.Vector3, dir: THREE.Vector3, show: boolean) {
+    if (!show || (this.active !== 'paint' && this.active !== 'bouncy' && this.active !== 'pad')) {
+      this.aimDots.visible = this.aimRing.visible = false;
+      return;
+    }
+    if (this.active === 'pad') {
+      this.aimDots.visible = false;
+      const px = origin.x + dir.x * 2.5, pz = origin.z + dir.z * 2.5, py = this.ph.floor(px, pz) + 0.06;
+      this.aimRing.position.set(px, py, pz);
+      this.aimRing.scale.set(1.25, 1, 1.25);
+      this.aimRing.visible = true;
+      return;
+    }
+    const paint = this.active === 'paint';
+    const spd = paint ? 22 : 26, lift = paint ? 4.2 : 2.5, grav = paint ? 14.5 : 9.81;
+    let x = origin.x + dir.x * 0.7, y = origin.y + dir.y * 0.7, z = origin.z + dir.z * 0.7;
+    const vx = dir.x * spd, vy0 = dir.y * spd + lift, vz = dir.z * spd;
+    let count = 0, landX = x, landY = y, landZ = z, landed = false;
+    for (let i = 1; i <= ARC_DOTS; i++) {
+      const t = i * 0.095;
+      const px = x + vx * t, py = y + vy0 * t - 0.5 * grav * t * t, pz = z + vz * t;
+      const fy = this.ph.floor(px, pz);
+      if (py <= fy + 0.08) { landX = px; landY = fy + 0.06; landZ = pz; landed = true; break; }
+      const sc = 1.15 - i * 0.04;
+      _m.compose(_v.set(px, py, pz), _q, _s.set(sc, sc, sc));
+      this.aimDots.setMatrixAt(count++, _m);
+    }
+    this.aimDots.count = count;
+    this.aimDots.visible = count > 0;
+    if (count > 0) this.aimDots.instanceMatrix.needsUpdate = true;
+    this.aimRing.visible = landed;
+    if (landed) { this.aimRing.position.set(landX, landY, landZ); this.aimRing.scale.set(0.65, 1, 0.65); }
   }
 
   show(on: boolean) { this.group.visible = on; }
@@ -96,7 +166,8 @@ export class Gadgets {
 
     if (this.active === 'cannon') {
       const blastAt = origin.clone().addScaledVector(dir, 4.4);
-      this.wreck.blast(blastAt.x, blastAt.y, blastAt.z, 13.5, 115, this.sandbox.getBodies());
+      const rad = 13.5 + this.cannonLv * 5, str = 115 * (1 + this.cannonLv * 0.4);
+      this.wreck.blast(blastAt.x, blastAt.y, blastAt.z, rad, str, this.sandbox.getBodies());
       // Gently startle nearby pedestrians aside without touching them
       const yaw = Math.atan2(dir.x, dir.z);
       const room = (x: number, z: number) => this.levels.free(x, this.levels.ground(x, z, 0), z, 0.25);
@@ -303,20 +374,21 @@ export class Gadgets {
     }
 
     // 4. Spring Jump Pads (work for player on foot AND any driven vehicle!)
+    const padBoost = 1 + this.padLv * 0.28;
     for (const pad of this.pads) {
       pad.cd = Math.max(0, pad.cd - dt);
       if (pad.cd > 0) continue;
       if (ride) {
         const bp = ride.body.pos;
         if (Math.hypot(bp.x - pad.pos.x, bp.z - pad.pos.z) < 2.25 && Math.abs(bp.y - pad.pos.y) < 1.2) {
-          ride.launch(ride.car ? 13.5 : 11.5, 4.5);
+          ride.launch((ride.car ? 13.5 : 11.5) * padBoost, 4.5 * padBoost);
           pad.cd = 0.85;
           this.marks.puff(2, pad.pos.x, pad.pos.y + 0.3, pad.pos.z, 18, 4.5, 0.025, 0.6);
           this.marks.puff(5, pad.pos.x, pad.pos.y + 0.3, pad.pos.z, 10, 2.5, 0.35, 0.45);
           this.noise.boing();
         }
       } else if (Math.hypot(playerPos.x - pad.pos.x, playerPos.z - pad.pos.z) < 1.45 && Math.abs(playerPos.y - pad.pos.y) < 0.9) {
-        jumpVy = 12.2;
+        jumpVy = 12.2 * padBoost;
         pad.cd = 0.75;
         this.marks.puff(2, pad.pos.x, pad.pos.y + 0.25, pad.pos.z, 14, 3.8, 0.02, 0.5);
         this.noise.boing();
