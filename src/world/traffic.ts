@@ -11,9 +11,13 @@ const MAX = 90, near2 = 46 * 46, close2 = 13 * 13;
 
 /** pieces only some vehicles have */
 const HAS = /* glsl */ `uniform float winter; bool has(float e, float seed, float on){ return e < 0.5 ? true : e < ${G(EXTRA.fiveSpokes + 0.5)} ? seed < 0.5 : e < ${G(EXTRA.tenSpokes + 0.5)} ? seed >= 0.5 : e < ${G(EXTRA.box + 0.5)} ? fract(seed * 11.3) < 0.28 : e < ${G(EXTRA.basket + 0.5)} ? fract(seed * 17.7) < 0.32 : e < ${G(EXTRA.parked + 0.5)} ? on < 0.5 : winter > 0.5 && fract(seed * 23.1) < 0.6; }`;
-const vertexShader = /* glsl */ `${HAS} attribute vec3 zone; attribute vec2 hub; attribute vec4 place, paint, state; varying vec3 vL, vN, vW, vZ; varying vec2 vHub; varying vec4 vPaint, vState; varying vec2 vSC;
+const vertexShader = /* glsl */ `${HAS} attribute vec3 zone; attribute vec2 hub; attribute vec4 place, paint, state, lie, sway; varying vec3 vL, vN, vW, vZ; varying vec2 vHub; varying vec4 vPaint, vState; varying vec2 vSC;
+  vec3 pitched(vec3 q, float a){ float c = cos(a), s = sin(a); return vec3(q.x, q.y * c - q.z * s, q.y * s + q.z * c); } vec3 rolled(vec3 q, float a){ float c = cos(a), s = sin(a); return vec3(q.x * c - q.y * s, q.x * s + q.y * c, q.z); }
   void main(){ vec3 p = position, n = normal; vL = p; vZ = zone; vHub = hub; vPaint = paint; vState = state;
     if (zone.x > 4.5 && zone.x < 6.5) { float a = state.x / hub.x, c = cos(a), s = sin(a); vec2 q = p.yz - hub; p.yz = hub + vec2(q.x * c - q.y * s, q.x * s + q.y * c); n.yz = vec2(n.y * c - n.z * s, n.y * s + n.z * c); }
+    if (zone.x > 4.5 && zone.x < 6.5 || abs(zone.x - 11.0) < 0.1) { if (lie.z != 0.0 && hub.y > 0.0) { float c = cos(lie.z), s = sin(lie.z); vec2 o = vec2(sign(p.x) * 0.70, hub.y), q = p.xz - o; p.xz = o + vec2(q.x * c + q.y * s, q.y * c - q.x * s); n.xz = vec2(n.x * c + n.z * s, n.z * c - n.x * s); } } // front wheels turn with the steering
+    else if (sway != vec4(0.0)) { p = pitched(rolled(p - vec3(0.0, 0.45, 0.0), sway.y), sway.x) + vec3(0.0, 0.45 + sway.z, 0.0); n = pitched(rolled(n, sway.y), sway.x); }
+    if (lie.x != 0.0 || lie.y != 0.0) { p = pitched(rolled(p, lie.y), lie.x); n = pitched(rolled(n, lie.y), lie.x); }
     float c = cos(place.w), s = sin(place.w); mat3 R = mat3(c, 0.0, -s, 0.0, 1.0, 0.0, s, 0.0, c); vSC = vec2(s, c); vN = R * n; vW = R * p + place.xyz; gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.0);
     if (zone.x > 5.5 && abs(zone.x - 12.0) > 0.5 && abs(zone.x - 33.0) > 0.5 && !has(zone.z, state.z, mod(state.w, 2.0))) gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }`;
 
@@ -172,7 +176,7 @@ const bikeShader = /* glsl */ `${LIVE_LIGHT} ${SHINE} ${PLATE} varying vec3 vL, 
 
 export type Kind = 0 | 1 | 2 | 3 | 4; // sedan, suv, van, ridden e-bike, parked e-bike
 type Lane = { pts: THREE.Vector3[]; len: number[]; total: number; list: Vehicle[] };
-export type Vehicle = { kind: Kind; half: number; at: number; off: number; v: number; want: number; brake: number; roll: number; paint: THREE.Vector4; seed: number; flags: number; pos: THREE.Vector3; yaw: number; lane: Lane | null };
+export type Vehicle = { kind: Kind; half: number; at: number; off: number; v: number; want: number; brake: number; roll: number; paint: THREE.Vector4; seed: number; flags: number; pos: THREE.Vector3; yaw: number; lane: Lane | null; /** how it lies on the ground: pitch, roll, angle of the front wheels */ lie?: THREE.Vector4; /** and its body on the springs: pitch, roll, rise */ sway?: THREE.Vector4; /** knocked out of its place: others drive round it */ astray?: boolean };
 type Fleet = { meshes: THREE.Mesh[]; attrs: THREE.InstancedBufferAttribute[][]; count: number[] };
 
 /** what people here drive: mostly white, black, grey and silver; share, colour, how metallic */
@@ -192,7 +196,7 @@ export class Traffic {
       const mat = new THREE.ShaderMaterial({ uniforms, vertexShader, fragmentShader, toneMapped: false, side: THREE.DoubleSide }), f: Fleet = { meshes: [], attrs: [], count: [] };
       for (const src of geos) {
         const g = new THREE.InstancedBufferGeometry(); for (const [k, a] of Object.entries(src.attributes)) g.setAttribute(k, a as THREE.BufferAttribute);
-        const attrs = ['place', 'paint', 'state'].map(k => { const a = new THREE.InstancedBufferAttribute(new Float32Array(MAX * 4), 4); a.setUsage(THREE.DynamicDrawUsage); g.setAttribute(k, a); return a; }); g.instanceCount = 0;
+        const attrs = ['place', 'paint', 'state', 'lie', 'sway'].map(k => { const a = new THREE.InstancedBufferAttribute(new Float32Array(MAX * 4), 4); a.setUsage(THREE.DynamicDrawUsage); g.setAttribute(k, a); return a; }); g.instanceCount = 0;
         const m = new THREE.Mesh(g, mat); m.frustumCulled = false; m.renderOrder = 1; this.group.add(m); f.meshes.push(m); f.attrs.push(attrs); f.count.push(0);
       }
       this.fleets.push(f);
@@ -252,12 +256,14 @@ export class Traffic {
   /** walker: where a visitor stands; nobody drives into him. ride: what he sits in, half its length and width */
   update(dt: number, cam: THREE.PerspectiveCamera, night: number, walker: THREE.Vector3 | null = null, ride: { body: { yaw: number }; half: number; wide: number } | null = null) {
     dt = Math.min(dt, 0.1);
+    const strays = this.all.filter(v => v.astray && !v.lane && (!ride || v !== ride.body));
     for (const l of this.lanes) {
       const n = l.list.length; l.list.sort((a, b) => a.at - b.at);
       for (let i = 0; i < n; i++) {
         const c = l.list[i], f = l.list[(i + 1) % n]; let gap = f.at - c.at - f.half - c.half, dv = c.v - f.v; if (i === n - 1) gap += l.total;
         if (walker && walker.y < 4) { const dx = walker.x - c.pos.x, dz = walker.z - c.pos.z, fx = Math.sin(c.yaw), fz = Math.cos(c.yaw), t = ride ? ride.body.yaw - c.yaw : 0, co = Math.abs(Math.cos(t)), si = Math.abs(Math.sin(t)), long = ride ? ride.half * co + ride.wide * si : 0, broad = ride ? ride.half * si + ride.wide * co : 0,
           along = dx * fx + dz * fz, ahead = along - c.half - 1 - long, side = Math.abs(dx * fz - dz * fx); if (along > 0 && ahead < 40 && side < (c.kind > 2 ? 0.9 : ride ? 1.35 : 1.6) + broad && ahead < gap) { gap = Math.max(ahead, 0.3); dv = c.v; } }
+        for (const v of strays) { const dx = v.pos.x - c.pos.x, dz = v.pos.z - c.pos.z, fx = Math.sin(c.yaw), fz = Math.cos(c.yaw), along = dx * fx + dz * fz, ahead = along - c.half - v.half - 0.6; if (along > 0 && ahead < 40 && Math.abs(dx * fz - dz * fx) < (c.kind > 2 ? 0.4 : 1.0) + (v.kind > 2 ? 0.6 : 1.1) && ahead < gap) { gap = Math.max(ahead, 0.3); dv = c.v; } } // knocked into the road
         const want = (c.kind > 2 ? 1.6 : 2.6) + Math.max(0, c.v * 1.35 + c.v * dv / 3.9), a = THREE.MathUtils.clamp(1.3 * (1 - (c.v / c.want) ** 4 - (want / Math.max(gap, 0.2)) ** 2), -6, 1.3);
         c.v = Math.max(0, c.v + a * dt); c.brake += ((a < -0.7 ? 1 : 0) - c.brake) * Math.min(1, dt * 8); c.at += c.v * dt; c.roll += c.v * dt; if (c.at > l.total) c.at -= l.total;
         c.yaw = this.on(l, c.at, c.pos); c.pos.x -= Math.cos(c.yaw) * c.off; c.pos.z += Math.sin(c.yaw) * c.off; c.pos.y = 0.012;
@@ -267,7 +273,7 @@ export class Traffic {
     const put = (mesh: THREE.InstancedMesh, i: number, c: Vehicle, w: number, len: number, fwd: number, y: number, k: number) => { mesh.setMatrixAt(i, this.m.makeRotationY(c.yaw + Math.PI).scale(this.sc.set(w, 1, len)).setPosition(c.pos.x + Math.sin(c.yaw) * fwd, c.pos.y + y, c.pos.z + Math.cos(c.yaw) * fwd)); mesh.geometry.attributes.tone.setX(i, k); };
     for (const c of this.all) {
       const d2 = c.pos.distanceToSquared(cam.position); if (d2 > this.reach * this.reach || (c.kind > 2 && d2 > 190 * 190)) continue; this.ball.center.copy(c.pos).y += 0.8; this.ball.radius = d2 < 4900 ? 7 : 3; if (!this.seen.intersectsSphere(this.ball)) continue;
-      const f = this.fleets[c.kind], lod = d2 < close2 ? 0 : d2 < near2 ? 1 : 2, i = f.count[lod]; if (i >= MAX) continue; f.count[lod]++; const [a, b, s] = f.attrs[lod]; a.setXYZW(i, c.pos.x, c.pos.y, c.pos.z, c.yaw); b.setXYZW(i, c.paint.x, c.paint.y, c.paint.z, c.paint.w); s.setXYZW(i, c.roll, c.brake, c.seed, c.flags); const car = c.kind < 3;
+      const f = this.fleets[c.kind], lod = d2 < close2 ? 0 : d2 < near2 ? 1 : 2, i = f.count[lod]; if (i >= MAX) continue; f.count[lod]++; const [a, b, s, l, w] = f.attrs[lod]; if (c.lie) l.setXYZW(i, c.lie.x, c.lie.y, c.lie.z, 0); else l.setXYZW(i, 0, 0, 0, 0); if (c.sway) w.setXYZW(i, c.sway.x, c.sway.y, c.sway.z, 0); else w.setXYZW(i, 0, 0, 0, 0); a.setXYZW(i, c.pos.x, c.pos.y, c.pos.z, c.yaw); b.setXYZW(i, c.paint.x, c.paint.y, c.paint.z, c.paint.w); s.setXYZW(i, c.roll, c.brake, c.seed, c.flags); const car = c.kind < 3;
       if (d2 < 150 * 150 && shade < MAX * 3) put(this.blob, shade++, c, car ? CARS[c.kind].W + 0.45 : 0.7, car ? c.half * 2 + 0.5 : 2, 0, 0.022, car ? 1 : 0.55);
       if (night > 0.02 && c.flags & 1 && beam < MAX * 3) put(this.beams, beam++, c, car ? 5.6 : 2.2, car ? 17 : 7, car ? c.half + 8.4 : 4.4, 0.045, car ? 1 : 0.45);
     }

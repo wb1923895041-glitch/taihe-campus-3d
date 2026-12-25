@@ -32,6 +32,10 @@ SOFTWARE.
 
 沥青等扫描贴图来自 https://polyhaven.com ，CC0。
 
+## Rapier 物理引擎
+
+`public/physics.js` 是 https://github.com/dimforge/rapier.js 0.19.3（`@dimforge/rapier3d-compat`）原样打包，Apache License 2.0，许可全文见 https://www.apache.org/licenses/LICENSE-2.0 。
+
 ## npm 依赖
 
 three.js、three-mesh-bvh、EZ-Tree 均为 MIT，许可全文随各自的 npm 包提供。

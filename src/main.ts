@@ -38,6 +38,7 @@ import type { Cell } from './world/plan';
 import { furnish } from './world/furn';
 import { KIT } from './world/shell';
 import { Play } from './game/play';
+import { loadEngine } from './game/physics';
 import { MISSIONS } from './game/missions';
 import './game/game.css';
 
@@ -153,8 +154,9 @@ function warmRooms() {
 async function startPlay() {
   if (busy || play?.on || !people.ready || !roofs) return;
   busy = true; setTour(false); flight = null; dodge.set(0, 0, 0); await fade(true, '正在进入校园…'); while (!enter) await nextFrame(); await nextFrame();
+  const engine = play ? null : await loadEngine().catch(e => { console.warn('physics not available', e); return null; });
   walkLevels(); if (mode === 'walk') walker.stop(); setMode('walk');
-  play ??= new Play({ camera, dom: R.renderer.domElement, live: R.live, people, traffic: traffic!, levels: levels!, grid: ground(), roofs, enter, hour: () => env.hour, setTime: h => { timeAnim = null; setTime(h); }, season: s => { applySeason(s); env.setTime(env.hour); }, leave: stopPlay, look: p => { if (p) R.setPlay(p); return R.play; } });
+  play ??= new Play({ camera, dom: R.renderer.domElement, live: R.live, people, traffic: traffic!, levels: levels!, grid: ground(), roofs, enter, hour: () => env.hour, setTime: h => { timeAnim = null; setTime(h); }, season: s => { applySeason(s); env.setTime(env.hour); }, leave: stopPlay, engine, look: p => { if (p) R.setPlay(p); return R.play; } });
   if (PHONE) setTimeout(() => lighten(world), 2500); R.setBrisk(true); reflection.every = 3; enter.rest = 5;
   play.start(); warmRooms(); camera.updateMatrixWorld(); enter.update(camera, true); if (!sound.on) $('#sound').classList.toggle('on', sound.toggle()); busy = false; await fade(false);
 }
@@ -232,7 +234,7 @@ async function build() {
   // the campus can already be looked at; its people and the insides of its buildings follow
   const pause = (ms: number) => new Promise(r => setTimeout(r, ms));
   await pause(400); await people.load(R.live).then(() => { slim(people.group); populate(people, world); return warm(R, people.group, false); }).catch(e => console.warn('people not available', e)); took('people');
-  ($('#play') as HTMLButtonElement).textContent = '正在准备教室…'; await pause(200); await loadRooms().catch(e => console.warn('rooms not available', e)); took('rooms');
+  ($('#play') as HTMLButtonElement).textContent = '正在准备教室…'; await pause(200); await loadRooms().catch(e => console.warn('rooms not available', e)); took('rooms'); void loadEngine().then(() => took('physics')).catch(() => {});
   const b = $('#play') as HTMLButtonElement; if (people.ready && enter) { b.disabled = false; b.textContent = '开始游戏'; if (location.hash === '#play') void startPlay(); } else b.remove();
 }
 async function loadRooms() {

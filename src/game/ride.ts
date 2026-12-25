@@ -11,14 +11,22 @@ import { CARS } from '../world/vehicles';
 export type Pedals = { go: number; steer: number; stop: boolean; /** does not go faster than this by itself */ most?: number };
 const discs = (v: Vehicle, x = v.pos.x, z = v.pos.z, yaw = v.yaw): [number, number, number][] => { const car = v.kind < 3, r = car ? 0.98 : 0.3, o = car ? [-1.4, 0, 1.4] : [-0.45, 0.45]; return o.map(k => [x + Math.sin(yaw) * k, z + Math.cos(yaw) * k, r]); };
 export class Ride {
-  v = 0; private wheel = 0; private aside = 1; readonly car: boolean; readonly half: number; readonly wide: number; private rim: [number, number][] = []; private held = 0; private tried = 0; private fails = 0; private from = [0, 0]; private out: [number, number, number, number][] = []; yielding = false; bump = 0;
-  constructor(readonly body: Vehicle, private grid: Grid, private levels: Levels, private people: People, private traffic: Traffic) {
+  v = 0; private wheel = 0; protected aside = 1; readonly car: boolean; readonly half: number; readonly wide: number; protected rim: [number, number][] = []; private held = 0; private tried = 0; private fails = 0; private from = [0, 0]; protected out: [number, number, number, number][] = []; yielding = false; bump = 0;
+  constructor(readonly body: Vehicle, protected grid: Grid, protected levels: Levels, protected people: People, protected traffic: Traffic) {
     this.car = body.kind < 3; const c = CARS[Math.min(body.kind, 2)]; this.half = this.car ? c.L / 2 : 0.88; this.wide = this.car ? c.W / 2 : 0.3;
     const w = this.wide + 0.02, h = this.half, n = this.car ? 6 : 3; for (let i = 0; i <= n; i++) for (const s of [-1, 1]) this.rim.push([s * w * (i === 0 || i === n ? 0.8 : 1), -h + 2 * h * i / n]); this.rim.push([0, h], [0, -h]);
   }
   get top() { return this.car ? 23 : 9.8; }
   private solid(x: number, z: number) { if (!this.grid.blocked(x, z)) return this.levels.open(x, 0, z) !== 'out'; return this.car || bridgeDeck(x, z) === null; }
   fits(x: number, z: number, yaw: number) { const s = Math.sin(yaw), c = Math.cos(yaw); for (const [a, b] of this.rim) if (this.solid(x + a * c + b * s, z - a * s + b * c)) return false; return true; }
+
+  /** held fast for longer than that: it works its way out by going to and fro, as one would in a narrow yard */
+  protected stuck(dt: number, p: Pedals) {
+    const b = this.body; if (!p.go || p.stop || this.yielding || Math.hypot(b.pos.x - this.from[0], b.pos.z - this.from[1]) > 0.5) { this.held = 0; this.from = [b.pos.x, b.pos.z]; } else this.held += dt; if (!p.go || p.stop || this.yielding) { this.out = []; this.fails = this.tried = 0; } else if (this.held > 0.8 && !this.out.length && (this.tried -= dt) < 0) { this.out = this.shunt(p); if (!this.out.length) this.out = this.shunt(p, true); this.fails = this.out.length ? 0 : Math.min(6, this.fails + 1); this.tried = 0.5 + this.fails; }
+  }
+  /** the player gets out */
+  end() {}
+  halt() { this.v = 0; }
 
   update(dt: number, p: Pedals) {
     const b = this.body, top = Math.min(this.top, p.most ?? 99), pull = this.car ? 5.2 : 3.6; let v = this.v; this.bump = 0;
@@ -32,8 +40,7 @@ export class Ride {
       const most = Math.sqrt(2 * 8.5 * Math.max(0, ahead)); if (v > most) { v = most; this.yielding = true; } if (ahead < 3 && v < 2.5) this.people.aside(q, Math.sign(off) || 1, b.yaw, dt); }
     // an e-bike turns by a steady 75° a second at most, however fast it goes; the bars come back quicker than they turn in
     const want = p.steer * (this.car ? 0.62 / (1 + (Math.abs(v) / 8.5) ** 1.6) : Math.min(0.6, Math.atan(1.25 * 1.3 / Math.max(0.5, Math.abs(v))))); this.wheel += (want - this.wheel) * Math.min(1, dt * (this.car ? 7 : Math.abs(want) < Math.abs(this.wheel) || want * this.wheel < 0 ? 11 : 5.5));
-    // held fast for longer than that: it works its way out by going to and fro, as one would in a narrow yard
-    if (!p.go || p.stop || this.yielding || Math.hypot(b.pos.x - this.from[0], b.pos.z - this.from[1]) > 0.5) { this.held = 0; this.from = [b.pos.x, b.pos.z]; } else this.held += dt; if (!p.go || p.stop || this.yielding) { this.out = []; this.fails = this.tried = 0; } else if (this.held > 0.8 && !this.out.length && (this.tried -= dt) < 0) { this.out = this.shunt(p); this.fails = this.out.length ? 0 : Math.min(6, this.fails + 1); this.tried = 0.5 + this.fails; }
+    this.stuck(dt, p);
     if (this.out.length) { this.wriggle(dt); return; }
     const base = this.car ? 2.72 : 1.25, n = Math.max(1, Math.ceil(Math.abs(v) * dt / 0.16)), h = dt / n;
     // slow with its nose to something: it first turns until there is room to go on, instead of nudging the same spot
@@ -61,8 +68,8 @@ export class Ride {
       for (const m of [1, 3, 8, 20]) for (const [u, l] of [[-dir, 0], [0, s], [0, -s], [-dir, s], [-dir, -s]]) { const x = b.pos.x + (f * u + c * l) * step * m, z = b.pos.z + (c * u - f * l) * step * m; if (this.fits(x, z, yaw)) { b.pos.x = x; b.pos.z = z; b.yaw = yaw; return; } }
     }
   }
-  /** the moves that lead to a place with room to go on: short bends forwards and backwards, or a turn on the spot; each is x, z, heading, direction */
-  private shunt(p: Pedals): [number, number, number, number][] {
+  /** the moves that lead to a place with room to go on: short bends forwards and backwards, or (pivot) a turn on the spot, which a car only makes when nothing else helps; each is x, z, heading, direction */
+  private shunt(p: Pedals, pivot = !this.car): [number, number, number, number][] {
     const b = this.body, dir = Math.sign(p.go), first = Math.sign(p.steer * p.go) || this.aside, near = this.traffic.all.filter(v => v !== b && Math.hypot(v.pos.x - b.pos.x, v.pos.z - b.pos.z) < 9), was = this.gap(near, b.pos.x, b.pos.z, b.yaw);
     const free = (x: number, z: number, yaw: number) => this.fits(x, z, yaw) && (!near.length || this.gap(near, x, z, yaw) >= Math.min(0, was) - 0.01), step = 0.3, bend = step / (this.car ? 2.4 : 1), far = this.car ? 4 : 2.4;
     const ahead = (x: number, z: number, yaw: number) => { let d = 0; while (d < far && free(x + Math.sin(yaw) * (d + 0.25) * dir, z + Math.cos(yaw) * (d + 0.25) * dir, yaw)) d += 0.25; return d; };
@@ -70,7 +77,7 @@ export class Ride {
     const all: At[] = [{ x: b.pos.x, z: b.pos.z, yaw: b.yaw, d: dir, from: null }], seen = new Set([key(b.pos.x, b.pos.z, b.yaw)]); let best: At | null = null, most = 0.9;
     for (let i = 0; i < all.length && i < 1100; i++) {
       const a = all[i], t = most + 0.4, room = i && free(a.x + Math.sin(a.yaw) * t * dir, a.z + Math.cos(a.yaw) * t * dir, a.yaw) ? ahead(a.x, a.z, a.yaw) : 0; if (room > most + 0.3) { best = a; most = room; } if (most >= far) break;
-      for (const [d, t] of [[dir, first], [dir, 0], [dir, -first], [-dir, -first], [-dir, 0], [-dir, first], [0, first], [0, -first]]) {
+      for (const [d, t] of [[dir, first], [dir, 0], [dir, -first], [-dir, -first], [-dir, 0], [-dir, first], ...(pivot ? [[0, first], [0, -first]] : [])]) {
         const yaw = a.yaw + t * (d ? bend : 0.12), m = a.yaw + t * (d ? bend / 2 : 0), x = a.x + Math.sin(m) * step * d, z = a.z + Math.cos(m) * step * d; if (Math.abs(x - b.pos.x) > 6 || Math.abs(z - b.pos.z) > 6) continue;
         const k = key(x, z, yaw); if (seen.has(k) || !free(x, z, yaw)) continue; seen.add(k); all.push({ x, z, yaw, d, from: a });
       }
@@ -78,7 +85,7 @@ export class Ride {
     const way: [number, number, number, number][] = []; for (let a = best; a?.from; a = a.from) way.unshift([a.x, a.z, a.yaw, a.d]); return way;
   }
   /** along those moves */
-  private wriggle(dt: number) {
+  protected wriggle(dt: number) {
     const b = this.body, x0 = b.pos.x, z0 = b.pos.z; let left = dt; while (left > 1e-4 && this.out.length) {
       const [x, z, yaw] = this.out[0], dx = x - b.pos.x, dz = z - b.pos.z, da = Math.atan2(Math.sin(yaw - b.yaw), Math.cos(yaw - b.yaw)), l = Math.hypot(dx, dz), need = Math.max(l / (this.car ? 1.9 : 1.5), Math.abs(da) / 1.6), k = Math.min(1, left / Math.max(need, 1e-6)); if (l > 0.8) { this.out = []; break; } // pushed off
       b.pos.x += dx * k; b.pos.z += dz * k; b.yaw += da * k; left -= need; if (k >= 1) this.out.shift(); }
