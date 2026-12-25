@@ -75,6 +75,23 @@ export const oldFelt: Patch = (sh) => after(sh, `
       diffuseColor.rgb *= 1.0 - 0.16 * (1.0 - smoothstep(0.012, 0.03 + w, abs(fract(s) - 0.5)));
       vec2 pc = floor(q / vec2(3.1, 2.3)); if (snowHash(pc + 5.0) > 0.93) { vec2 f = abs(fract(q / vec2(3.1, 2.3)) - 0.5); if (max(f.x, f.y) < 0.34) diffuseColor.rgb = mix(diffuseColor.rgb, snowHash(pc) > 0.5 ? vec3(0.055) : vec3(0.36, 0.37, 0.38), 0.75); }
     }`);
+/** Hand-made tiles that have lost their glaze: washed-out red, soot down the slope, grey lichen. */
+export const oldTile: Patch = (sh) => after(sh, `
+    { float n = agF(vSnowP.xz * 0.6 + vSnowP.y), f = agF(vSnowP.xz * vec2(5.0, 2.6) + vSnowP.y * 3.0), h = snowHash(floor(vec2(vSnowP.x * 2.94, vSnowP.y * 2.4 + vSnowP.z * 2.4)));
+      diffuseColor.rgb *= (0.74 + 0.46 * h) * (0.72 + 0.56 * n); float l = dot(diffuseColor.rgb, vec3(0.3, 0.55, 0.15)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(l) * vec3(1.06, 1.02, 0.98) + 0.012, 0.22 + 0.45 * smoothstep(0.45, 0.75, f));
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.045, 0.042, 0.038), 0.62 * smoothstep(0.50, 0.78, n * 0.55 + f * 0.45)); }`);
+/** Old grey clay and brick: black where the rain stands, dusty in between. */
+export const sooty: Patch = (sh) => after(sh, `
+    { float n = agF(vSnowP.xz * 0.9 + vSnowP.y * 1.3), f = agF(vec2(vSnowP.x + vSnowP.z, vSnowP.y) * vec2(6.0, 3.0)); diffuseColor.rgb *= (0.60 + 0.80 * n) * (0.76 + 0.5 * f); }`);
+/** Oil paint on timber after years of sun: chalky, dusty, dirt in the lower corners. */
+export const fadedPaint: Patch = (sh) => after(sh, `
+    { float al = vSnowP.x + vSnowP.z, n = agF(vec2(al, vSnowP.y) * 1.3), f = agF(vec2(al * 7.0, vSnowP.y * 1.6)), l = dot(diffuseColor.rgb, vec3(0.3, 0.55, 0.15)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(l) * vec3(1.03, 1.0, 0.96), 0.24 + 0.24 * n); diffuseColor.rgb *= (0.68 + 0.42 * n) * (0.88 + 0.22 * f); }`);
+/** Old brick of the hall: uneven courses, soot under the eaves, damp and pale salts near the ground. */
+export const oldBrick: Patch = (sh) => after(sh, `
+    if (abs(vSnowN.y) < 0.5) { ${AL} float y = vSnowP.y, big = agF(vec2(al, y) * 0.33 + side), mid = agF(vec2(al, y) * 1.4 + 7.0), fine = agF(vec2(al * 5.0, y * 6.0));
+      diffuseColor.rgb *= (0.66 + 0.62 * big) * (0.80 + 0.40 * mid) * (0.88 + 0.24 * fine); diffuseColor.rgb *= 1.0 - 0.45 * smoothstep(4.0, 5.7, y + mid * 0.8);
+      float salt = smoothstep(0.52, 0.70, mid * 0.6 + fine * 0.4) * smoothstep(2.6, 1.7, y) * smoothstep(0.5, 1.2, y); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.33, 0.31, 0.28), 0.5 * salt);
+      diffuseColor.rgb *= mix(vec3(0.52, 0.50, 0.46), vec3(1.0), smoothstep(0.3, 1.5, y + big - 0.4)); }`);
 /** Glazed tiles: every tile fired a little differently, soot and moss in the valleys, dull runs, a few bare spots. */
 export const agedGlaze: Patch = (sh) => after(sh, `
     { ${SLOPE} float n = agF(vSnowP.xz * 0.55 + vSnowP.y), fine = agF(vec2(ac * 4.0, down * 3.0)); vec2 tc = vec2(floor(ac * 4.0), floor(length(vec2(down, vSnowP.y)) * 3.0)); float far = clamp(fwidth(ac) * 9.0 - 0.4, 0.0, 1.0), h = snowHash(tc);

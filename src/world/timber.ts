@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { mat4 } from '../core/batch';
 import { std } from '../core/materials';
+import { patch } from './teachmats';
+import { fadedPaint } from './aging';
 import { canvas, toTex } from '../core/textures';
 import { lathe } from './stone';
 
@@ -121,7 +123,7 @@ export const dragonPanel = memo(() => {
   for (const e of [-1, 1]) { g.lineWidth = 12; g.beginPath(); g.moveTo(e * 18, -34); g.quadraticCurveTo(e * 30, -66, e * 54, -84); g.moveTo(e * 30, -60); g.lineTo(e * 28, -84); g.stroke(); }
   const oval = (x: number, y: number, a: number, b: number, f: string) => { g.beginPath(); g.ellipse(x, y, a, b, 0, 0, TAU); g.fillStyle = f; g.fill(); }; oval(0, -4, 51, 45, TAN); oval(0, -4, 45, 39, RED); oval(0, 34, 42, 29, TAN); oval(0, 32, 37, 24, RED); oval(0, 47, 24, 8, TAN);
   for (const e of [-1, 1]) { oval(e * 21, -10, 14, 11, TAN); oval(e * 19, -9, 6, 6.5, RED); oval(e * 12, 23, 5, 4, TAN); g.strokeStyle = RED; g.lineWidth = 6; g.beginPath(); g.moveTo(e * 26, 26); g.bezierCurveTo(e * 62, 20, e * 58, 58, e * 88, 44); g.stroke(); } g.restore();
-  return std({ map: toTex(c, { wrap: false }), roughness: 0.45, snow: 0 });
+  return patch(std({ map: toTex(c, { wrap: false }), roughness: 0.45, snow: 0 }), 'fadedpaint', fadedPaint);
 });
 
 /** Painted beam of the east gate, one bay wide: blue, teal and white zigzags at both ends, a flower, a long cartouche in the middle. `box`: the short field beside the name board */
@@ -134,7 +136,7 @@ export const gateBeam = memo(() => {
         for (const [x, w, f] of [[22, 16, '#efe7cc'], [44, 18, '#2747a6'], [66, 10, '#efe7cc'], [262, 14, '#efe7cc'], [284, 18, '#2747a6'], [306, 12, '#7fd0d2']] as [number, number, string][]) { g.strokeStyle = f; g.lineWidth = w; g.beginPath(); for (let k = 0; k <= 4; k++) g.lineTo(x + (k % 2 ? 26 : 0), H * k / 4); g.stroke(); }
         flower(172, M, 52, '#e6c94f', '#3b7f58'); g.restore(); }
       g.fillStyle = '#e8c65a'; g.beginPath(); g.moveTo(350, M); g.lineTo(390, 26); g.lineTo(W - 390, 26); g.lineTo(W - 350, M); g.lineTo(W - 390, H - 26); g.lineTo(390, H - 26); g.fill(); g.fillStyle = '#d98aa0'; g.beginPath(); g.moveTo(364, M); g.lineTo(396, 36); g.lineTo(W - 396, 36); g.lineTo(W - 364, M); g.lineTo(W - 396, H - 36); g.lineTo(396, H - 36); g.fill(); scrolls(412, W - 400, '#f3e08a'); }
-    g.fillStyle = '#d9b84f'; g.fillRect(0, 0, W, 7); g.fillRect(0, H - 7, W, 7); return std({ map: toTex(c, { wrap: false }), roughness: 0.55, snow: 0 }); };
+    g.fillStyle = '#d9b84f'; g.fillRect(0, 0, W, 7); g.fillRect(0, H - 7, W, 7); return patch(std({ map: toTex(c, { wrap: false }), roughness: 0.55, snow: 0 }), 'fadedpaint', fadedPaint); };
   return { side: make(1024, false), mid: make(1024, true) };
 });
 /** The gate's braces: pink and blue scrolls on red with a gold and green edge; laid out over the outline of `wing` */
@@ -143,10 +145,10 @@ const bracePaint = memo(() => {
   const path = () => { g.beginPath(); pts.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath(); };
   for (const [w, f] of [[62, '#e2c25a'], [40, '#3f9d84'], [16, '#efe7cc']] as [number, string][]) { path(); g.strokeStyle = f; g.lineWidth = w; g.stroke(); }
   for (const [x, y, r, f] of [[70, 82, 34, '#3550b8'], [78, 190, 30, '#d98aa8'], [170, 70, 30, '#d98aa8'], [180, 128, 24, '#3550b8'], [270, 68, 26, '#7a55b0'], [350, 58, 20, '#d98aa8'], [430, 40, 14, '#e2c25a']] as [number, number, number, string][]) for (const [w, k] of [[15, '#efe0b0'], [9, f]] as [number, string][]) { g.strokeStyle = k; g.lineWidth = w; g.beginPath(); for (let t = 0; t <= 1; t += 0.05) g.lineTo(x + Math.cos(t * 8) * r * (1 - t * 0.8), y + Math.sin(t * 8) * r * (1 - t * 0.8)); g.stroke(); }
-  return std({ map: toTex(c), roughness: 0.55, snow: 0 });
+  return patch(std({ map: toTex(c), roughness: 0.55, snow: 0 }), 'fadedpaint', fadedPaint);
 });
 /** Boards between the bracket sets (垫栱板): red, with a gold flame */
-export const flameBoard = memo(() => { const { c, g } = canvas(128, 128); g.fillStyle = '#5e1f1a'; g.fillRect(0, 0, 128, 128); for (const [k, f] of [[1, '#a8763c'], [0.78, '#7c2a20'], [0.5, '#b0843f'], [0.3, '#2a5a4a']] as [number, string][]) { g.fillStyle = f; g.beginPath(); g.moveTo(64, 112 - 96 * k); g.bezierCurveTo(64 + 16 * k, 112 - 50 * k, 64 + 58 * k, 112 - 34 * k, 64 + 50 * k, 112); g.lineTo(64 - 50 * k, 112); g.bezierCurveTo(64 - 58 * k, 112 - 34 * k, 64 - 16 * k, 112 - 50 * k, 64, 112 - 96 * k); g.fill(); } return std({ map: toTex(c), roughness: 0.6, snow: 0 }); });
+export const flameBoard = memo(() => { const { c, g } = canvas(128, 128); g.fillStyle = '#5e1f1a'; g.fillRect(0, 0, 128, 128); for (const [k, f] of [[1, '#a8763c'], [0.78, '#7c2a20'], [0.5, '#b0843f'], [0.3, '#2a5a4a']] as [number, string][]) { g.fillStyle = f; g.beginPath(); g.moveTo(64, 112 - 96 * k); g.bezierCurveTo(64 + 16 * k, 112 - 50 * k, 64 + 58 * k, 112 - 34 * k, 64 + 50 * k, 112); g.lineTo(64 - 50 * k, 112); g.bezierCurveTo(64 - 58 * k, 112 - 34 * k, 64 - 16 * k, 112 - 50 * k, 64, 112 - 96 * k); g.fill(); } return patch(std({ map: toTex(c), roughness: 0.6, snow: 0 }), 'fadedpaint', fadedPaint); });
 
 /** Tube through rings of different size, for figures: every ring a point and two half-widths (sideways, up). */
 export function limb(rings: [number, number, number, number, number?][], sides = 12, steps = 5) {

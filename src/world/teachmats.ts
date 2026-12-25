@@ -113,11 +113,17 @@ export const curtainGlass = (zone: Zone, hex = 0x5c6f70) => memo(`curtain_${zone
 
 export const darkPane = (zone: Zone) => memo('pane_' + zone, () => refl(std({ color: 0x0c1012, roughness: 0.07, metalness: 0, envMapIntensity: 2.4, snow: 0 }), zone));
 export const alu = () => memo('alu_white', () => std({ color: 0xe9ebea, roughness: 0.42, metalness: 0.15, envMapIntensity: 0.9, snow: 0.1 }));
-export const chrome = () => memo('chrome', () => refl(std({ color: 0xd6d8da, roughness: 0.2, metalness: 1, envMapIntensity: 1, snow: 0.3 }), 'court'));
-export const goldBall = () => memo('goldball', () => refl(std({ color: 0xe0a53a, roughness: 0.16, metalness: 1, envMapIntensity: 1.1, snow: 0 }), 'court'));
+/** Brushed steel after years in the open: grey, streaked, water marks, hardly any mirror. */
+export const dullSteel = () => memo('dullsteel', () => refl(patch(std({ color: 0x74716c, roughness: 0.56, metalness: 0.7, envMapIntensity: 0.7, snow: 0.3 }), 'dullsteel', (sh) => {
+  sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+    { vec3 q = vSnowP; float br = snowNoise(vec2(q.x * 3.0 + q.z * 5.0, q.y * 46.0)), cl = snowNoise(q.zy * 1.7 + q.x) * 0.6 + snowNoise(q.zy * 5.3 - q.x) * 0.4, dr = snowNoise(vec2(q.z * 11.0 + q.x * 9.0, q.y * 0.9));
+      diffuseColor.rgb *= (0.90 + 0.14 * br) * (0.74 + 0.40 * cl); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.20, 0.17, 0.145), 0.42 * smoothstep(0.58, 0.90, dr * 0.6 + cl * 0.4)); if (vSnowN.y < -0.1) diffuseColor.rgb *= 0.6; }`)
+    .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n    roughnessFactor = clamp(roughnessFactor + 0.24 * (snowNoise(vSnowP.zy * 3.1 + vSnowP.x) - 0.4), 0.3, 0.9);`);
+}), 'court'));
+export const goldBall = () => memo('goldball', () => refl(std({ color: 0xa8843c, roughness: 0.42, metalness: 0.85, envMapIntensity: 0.9, snow: 0 }), 'court'));
 export const redGranite = () => memo('redgranite', () => {
-  const S = 256, { c, g } = canvas(S); noiseFill(g, S, S, [56, 30, 27], [80, 42, 37], 16, 4, 3, 1.2); seed(8); speckle(g, S, S, 5000, ['#2a100c', '#b98a7c', '#6b2a22'], 0.4, 1.2, 0.7);
-  return std({ map: toTex(c), roughness: 0.42, envMapIntensity: 1, snow: 0.8 });
+  const S = 256, { c, g } = canvas(S); noiseFill(g, S, S, [44, 33, 32], [62, 47, 45], 16, 4, 3, 1.2); seed(8); speckle(g, S, S, 5000, ['#221816', '#8f7f78', '#4f3a36'], 0.4, 1.2, 0.6);
+  return std({ map: toTex(c), roughness: 0.55, envMapIntensity: 0.9, snow: 0.8 });
 });
 export const groove = () => memo('groove', () => std({ color: 0x3c3b3a, roughness: 0.95, envMapIntensity: 0.5, snow: 0 }));
 export const slabWhite = () => memo('slabwhite', () => patch(std({ map: paintTex().map, color: 0xcfcdc6, roughness: 0.8, envMapIntensity: 0.8, snow: 0.5 }), 'wall', weatherWall));

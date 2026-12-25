@@ -5,7 +5,7 @@ import { std, phys, globalUniforms } from '../core/materials';
 import { T } from '../core/textures';
 import { wx, wz } from './layout';
 import { tmats } from './traditional';
-import { stones, block, boulder, lathe } from './stone';
+import { stones, bridgeStones, block, boulder, lathe } from './stone';
 import { waterUniforms } from '../core/water';
 import { hexPavilion, corridorRun, twinPavilion } from './classical';
 
@@ -222,52 +222,35 @@ function bridge(b: Batch, x0: number, z0: number, x1: number, z1: number) {
   for (let i = 0; i <= N; i++) { const u = -len / 2 + (i / N) * len; shape.lineTo(u, deckY(u)); }
   shape.lineTo(len / 2, base);
   shape.closePath();
-  // three arches: a big one in the centre, two smaller
-  const arches = [[0, 3.5], [-7.4, 2.2], [7.4, 2.2]];
-  for (const [ac, r] of arches) {
-    if (Math.abs(ac) + r > len / 2 - 1) continue;
-    const top = deckY(ac) - 0.7;
-    const springY = top - r;
-    const h = new THREE.Path();
-    h.moveTo(ac - r, base + 0.05);
-    h.lineTo(ac - r, springY);
-    h.absarc(ac, springY, r, Math.PI, 0, true);
-    h.lineTo(ac + r, base + 0.05);
-    h.closePath();
-    shape.holes.push(h);
-  }
-  const geo = new THREE.ExtrudeGeometry(shape, { depth: width, bevelEnabled: false, curveSegments: 18 });
+  // three arches, flatter than half circles and springing at the water, measured on the photograph: [middle, half the opening, height above the water]
+  const arches = [[0, 3.76, 2.68], [-7.13, 2.38, 1.52], [7.13, 2.38, 1.52]].map(([ac, w, h]) => { const r = (w * w + h * h) / (2 * h); return { ac, w, r, cy: WATER_Y + h - r }; });
+  for (const { ac, w, r, cy } of arches) { const h = new THREE.Path(), a = Math.asin((WATER_Y - cy) / r); h.moveTo(ac - w, base + 0.05); h.lineTo(ac - w, WATER_Y); h.absarc(ac, cy, r, Math.PI - a, a, true); h.lineTo(ac + w, base + 0.05); h.closePath(); shape.holes.push(h); }
+  const geo = new THREE.ExtrudeGeometry(shape, { depth: width, bevelEnabled: false, curveSegments: 36 });
   geo.translate(0, 0, -width / 2);
-  const S = stones(), marble = S.marble;
-  const F = mat4(cx, 0, cz, ry);
-  b.add(geo, S.granite, F, { uv: 'box', uvScale: 1.2, uvRot: ry });
-  // rings of cut stones round the arches, standing a little proud, with a carved key stone
-  for (const [ac, r] of arches) {
-    const spring = deckY(ac) - 0.7 - r, n = Math.round(r * 4.4) | 1;
-    for (let i = 0; i < n; i++) { const a0 = Math.PI * i / n + 0.006 / r, a1 = Math.PI * (i + 1) / n - 0.006 / r, key = i === n >> 1, ro = r + (key ? 0.56 : 0.42), sh = new THREE.Shape(); sh.absarc(ac, spring, r - 0.03, a0, a1, false); sh.absarc(ac, spring, ro, a1, a0, true); const g = new THREE.ExtrudeGeometry(sh, { depth: width + (key ? 0.26 : 0.14), bevelEnabled: false, curveSegments: 3 }); g.translate(0, 0, -(width + (key ? 0.26 : 0.14)) / 2); b.add(g, marble, F, { uv: 'box', uvScale: 1.2, uvRot: ry }); }
-  }
-  // string course under the balustrade
-  for (let i = 0; i < 48; i++) { const u0 = -len / 2 + len * i / 48, u1 = u0 + len / 48, y0 = deckY(u0), y1 = deckY(u1), sl = Math.atan2(y1 - y0, u1 - u0); b.add(new THREE.BoxGeometry(Math.hypot(u1 - u0, y1 - y0) - 0.01, 0.16, width + 0.34), marble, F.clone().multiply(mat4((u0 + u1) / 2, (y0 + y1) / 2 - 0.07, 0, 0, 1, 1, 1, 0, sl)), { uv: 'box', uvScale: 1.2, uvRot: ry }); }
-  // balustrade: posts with lotus caps + panels following the deck
-  const red = std({ color: 0xc0261c, roughness: 0.5, snow: 0 });
-  // posts with lotus-bud heads; between them a hand rail on small vases over a panel with a carved frame (寻杖栏板)
-  const bud = lathe([[0.001, 0.40], [0.030, 0.385], [0.070, 0.33], [0.098, 0.25], [0.105, 0.18], [0.090, 0.115], [0.066, 0.085], [0.066, 0.07], [0.112, 0.055], [0.118, 0.035], [0.105, 0.015], [0.105, 0]], 16), vase = lathe([[0.05, 0.22], [0.062, 0.20], [0.034, 0.165], [0.030, 0.14], [0.066, 0.085], [0.066, 0.05], [0.04, 0.015], [0.055, 0]], 10);
-  const flute: THREE.BufferGeometry[] = []; void flute; const top = new THREE.CapsuleGeometry(0.062, 1, 4, 10).rotateZ(Math.PI / 2);
+  const c = Math.cos(ry), sn = Math.sin(ry), num = (v: number) => v.toFixed(4), S = bridgeStones(`(0.35 + ${num(rise)} * pow(max(0.0, sin(3.14159265 * clamp(((q.x - (${num(cx)})) * ${num(c)} - (q.z - (${num(cz)})) * ${num(sn)}) / ${num(len)} + 0.5, 0.0, 1.0))), 2.6))`), cut = S.cut;
+  const F = mat4(cx, 0, cz, ry), box = { uv: 'box' as const, uvScale: 1.2, uvRot: ry };
+  b.add(geo, S.ashlar, F, { uv: 'box', uvScale: 2.4, uvRot: ry });
+  // broad rings of cut stones round the arches, a little proud of the wall; they meet at the narrow piers
+  arches.forEach(({ ac, r, cy }, k) => {
+    const a = Math.asin((WATER_Y - 0.25 - cy) / r), n = k ? 13 : 19, d = width + (k ? 0.12 : 0.16);
+    for (let i = 0; i < n; i++) { const t = Math.PI - 2 * a, a0 = a + t * i / n + 0.004 / r, a1 = a + t * (i + 1) / n - 0.004 / r, sh = new THREE.Shape(); sh.absarc(ac, cy, r - 0.02, a0, a1, false); sh.absarc(ac, cy, r + 0.56, a1, a0, true); const g = new THREE.ExtrudeGeometry(sh, { depth: d, bevelEnabled: false, curveSegments: 4 }); g.translate(0, 0, -d / 2); b.add(g, S.ring, F, box); }
+  });
+  // string course under the balustrade: a slab that stands out over a smaller one
+  for (let i = 0; i < 48; i++) { const u0 = -len / 2 + len * i / 48, u1 = u0 + len / 48, y0 = deckY(u0), y1 = deckY(u1), sl = Math.atan2(y1 - y0, u1 - u0), l = Math.hypot(u1 - u0, y1 - y0); for (const [h, w, y] of [[0.17, 0.36, -0.06], [0.12, 0.18, -0.20]]) b.add(new THREE.BoxGeometry(l + (w > 0.3 ? -0.008 : 0.01), h, width + w), cut, F.clone().multiply(mat4((u0 + u1) / 2, (y0 + y1) / 2 + y, 0, 0, 1, 1, 1, 0, sl)), box); }
+  // balustrade as in the photograph: plain square posts with flat heads, nearly solid slabs with two slots below the hand rail
+  const red = std({ color: 0x9c3a34, roughness: 0.6, snow: 0 });
   for (const s of [-1, 1]) {
     const z = s * (width / 2 - 0.02), step = 1.6;
     for (let u = -len / 2 + 0.3; u <= len / 2 - 0.3; u += step) {
-      const y = deckY(u), Q = (x: number, yy: number, w: number, h: number, d: number, m: THREE.Material = marble) => b.add(new THREE.BoxGeometry(w, h, d), m, F.clone().multiply(mat4(x, yy, z)), { uv: 'box', uvScale: 1.2, uvRot: ry });
-      Q(u, y + 0.50, 0.20, 1.06, 0.20); Q(u, y + 0.08, 0.25, 0.16, 0.25); for (const e of [-1, 1]) { b.add(new THREE.BoxGeometry(0.12, 0.62, 0.02), S.granite, F.clone().multiply(mat4(u, y + 0.56, z + e * 0.104)), { uv: 'box', uvScale: 1.2, uvRot: ry, cast: false }); }
-      Q(u, y + 1.045, 0.235, 0.04, 0.235); b.add(bud, marble, F.clone().multiply(mat4(u, y + 1.06, z)), { uv: 'box', uvScale: 1.2 });
-      if (u + step > len / 2 - 0.3) continue; const slope = Math.atan2(deckY(u + step) - y, step), ym = (y + deckY(u + step)) / 2, L = step / Math.cos(slope) - 0.21, P = F.clone().multiply(mat4(u + step / 2, ym, z, 0, 1, 1, 1, 0, slope)), A = (x: number, yy: number, w: number, h: number, d: number, m: THREE.Material = marble) => b.add(new THREE.BoxGeometry(w, h, d), m, P.clone().multiply(mat4(x, yy, 0)), { uv: 'box', uvScale: 1.2, uvRot: ry });
-      A(0, 0.055, L, 0.11, 0.17); A(0, 0.32, L, 0.42, 0.085, S.granite); A(0, 0.505, L, 0.07, 0.125); A(0, 0.145, L, 0.07, 0.125); for (const e of [-1, 0, 1]) A(e * (L / 2 - 0.035), 0.325, e ? 0.07 : 0.06, 0.30, 0.125);
-      for (const e of [-0.36, 0, 0.36]) b.add(vase, marble, P.clone().multiply(mat4(e * L, 0.54, 0, 0, 1, 1, 0.8)), { uv: 'box', uvScale: 1.2 });
-      b.add(top, marble, P.clone().multiply(mat4(0, 0.81, 0, 0, L - 0.10, 1, 1)), { uv: 'box', uvScale: 1.2 });
-      for (const e of [-1, 1]) for (const f of [-1, 1]) b.add(new THREE.TorusGeometry(0.085, 0.014, 6, 18), marble, P.clone().multiply(mat4(e * L / 4, 0.325, f * 0.045)), { uv: 'box', uvScale: 1.2, cast: false }); // a round flower on every panel
+      const y = deckY(u), Q = (yy: number, w: number, h: number) => b.add(new THREE.BoxGeometry(w, h, w), cut, F.clone().multiply(mat4(u, y + yy, z)), box);
+      Q(0.53, 0.21, 1.10); Q(1.095, 0.17, 0.05); Q(1.175, 0.225, 0.13);
+      if (u + step > len / 2 - 0.3) continue; const slope = Math.atan2(deckY(u + step) - y, step), ym = (y + deckY(u + step)) / 2, L = step / Math.cos(slope) - 0.2, P = F.clone().multiply(mat4(u + step / 2, ym, z, 0, 1, 1, 1, 0, slope)), A = (x: number, yy: number, w: number, h: number, d: number) => b.add(new THREE.BoxGeometry(w, h, d), cut, P.clone().multiply(mat4(x, yy, 0)), box);
+      A(0, 0.06, L, 0.12, 0.19); A(0, 0.35, L, 0.48, 0.10); A(0, 0.79, L, 0.15, 0.15); for (const [x, w] of [[-L / 2 + 0.09, 0.18], [0, 0.16], [L / 2 - 0.09, 0.18]]) A(x, 0.655, w, 0.14, 0.10); // the slots are what is left open
+      for (const e of [-1, 1]) A(0, 0.35, L - 0.26, 0.30, 0.10 + (e > 0 ? 0.025 : 0.02));
     }
   }
-  // red name plaque on the crown (as in the photos)
-  for (const s of [-1, 1]) b.add(new THREE.BoxGeometry(0.9, 0.4, 0.04), red, F.clone().multiply(mat4(0, deckY(0) + 0.32, s * (width / 2 + 0.10))), { cast: false });
+  // red sign on the crown (as in the photos)
+  for (const s of [-1, 1]) b.add(new THREE.BoxGeometry(1.0, 0.44, 0.03), red, F.clone().multiply(mat4(0, deckY(0) + 0.52, s * (width / 2 + 0.11))), { cast: false });
   // landing steps at both ends
-  for (const s of [-1, 1]) b.add(new THREE.BoxGeometry(3, 0.35, width + 0.6), marble, F.clone().multiply(mat4(s * (len / 2 + 1.2), 0.17, 0)), { uv: 'box', uvScale: 2.4, uvRot: ry });
+  for (const s of [-1, 1]) b.add(new THREE.BoxGeometry(3, 0.35, width + 0.6), cut, F.clone().multiply(mat4(s * (len / 2 + 1.2), 0.17, 0)), { uv: 'box', uvScale: 2.4, uvRot: ry });
 }

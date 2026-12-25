@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { std } from '../core/materials';
 import { canvas, toTex, heightToNormal } from '../core/textures';
+import { patch } from './teachmats';
 
 /* Stone work for the lake, the bridge and the fountain. Joints, chips and dirt are in the colour map, because the relit
    picture takes its shape from the geometry and only its colour from the material. */
@@ -33,6 +34,30 @@ let made: { rubble: THREE.Material; granite: THREE.Material; marble: THREE.Mater
 export function stones() {
   if (made) return made; const r = rubble(), g = dressed([205, 200, 190], 0.20), m = dressed([236, 232, 222], 0.05, 1), w = dressed([200, 178, 150], 0.18), k = dressed([168, 164, 154], 0.16, 1.6);
   return (made = { rubble: std({ map: r.map, normalMap: r.normal, roughness: 0.95 }), granite: std({ map: g.map, normalMap: g.normal, roughness: 0.75 }), marble: std({ map: m.map, normalMap: m.normal, roughness: 0.5 }), warm: std({ map: w.map, normalMap: w.normal, roughness: 0.55 }), rock: std({ map: k.map, normalMap: k.normal, roughness: 0.95, vertexColors: false }), brass: std({ color: 0x9a7a3c, roughness: 0.35, metalness: 0.7 }), dark: std({ color: 0x23272a, roughness: 0.6 }) });
+}
+
+/** Coursed ashlar: long blocks in 0.3 m courses, every one a different grey-brown, pale worn joints; one tile = 2.4 m */
+function ashlar() {
+  const rows = 8; return paint(1024, (u, v) => {
+    const y = v * rows + (vnoise(u, v, 24, 61) - 0.5) * 0.05, r = Math.floor(y), n = 3 + (hash(wrap(r, rows), 5, 9) > 0.5 ? 1 : 0), x = u * n + hash(wrap(r, rows), 1, 9) + (vnoise(u, v, 24, 62) - 0.5) * 0.03, i = wrap(Math.floor(x), n), fx = x - Math.floor(x), fy = y - r;
+    const ex = Math.min(fx, 1 - fx) * 2.4 / n, ey = Math.min(fy, 1 - fy) * 2.4 / rows, e = THREE.MathUtils.smoothstep(Math.min(ex, ey), 0.004, 0.022), id = hash(i, wrap(r, rows), 71), warm = hash(i, wrap(r, rows), 72), f = fractal(u, v, 10, 5, 73), p = hash(Math.floor(u * 1024), Math.floor(v * 1024), 74);
+    const l = (0.80 + 0.20 * id) * (0.66 + 0.66 * f) * (0.93 + 0.14 * p), j = 0.62 + 0.5 * vnoise(u, v, 40, 75), m = (a: number, k: number) => a * l * e + k * j * (1 - e); return [m(117 + 5 * warm, 98), m(115, 95), m(112 - 3 * warm, 90), e * 0.85 + f * 0.15];
+  });
+}
+/** What the water and the rain do to the bridge. top: GLSL height of the deck at vSnowP. */
+export function bridgeStones(top: string) {
+  const a = ashlar(), d = dressed([180, 173, 164], 0.16), wear = (rail: boolean) => (sh: any) => {
+    sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+    { vec3 q = vSnowP; float al = q.x + q.z * 0.1, n1 = snowNoise(vec2(al, q.y) * 0.7 + q.z), n2 = snowNoise(vec2(al * 2.9, q.y * 2.3) + 9.0), n3 = snowNoise(vec2(al * 9.0, q.y * 7.0) + 4.0), run = snowNoise(vec2(al * 5.5, q.y * 0.5) + 31.0), top = ${top}, n = n1 * 0.5 + n2 * 0.32 + n3 * 0.18;
+      diffuseColor.rgb *= 0.74 + 0.48 * n;
+      ${rail ? `float low = 1.0 - smoothstep(0.02, 0.18, q.y - top + 0.20 * n2 - 0.16); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.075, 0.070, 0.064), 0.86 * low * smoothstep(0.26, 0.46, n)); /* soot along the foot of the balustrade, eaten into scallops */
+      diffuseColor.rgb *= 1.0 - 0.30 * smoothstep(0.52, 0.74, run) * smoothstep(0.0, 0.5, top + 0.95 - q.y);`
+    : `float under = 1.0 - smoothstep(0.0, 0.75 + 0.9 * run, top - 0.2 - q.y); diffuseColor.rgb *= 1.0 - 0.46 * under; /* damp below the string course, running down */`}
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.30, 0.285, 0.25), 0.22 * smoothstep(0.62, 0.80, n)); /* pale lime */
+      float tide = q.y + 0.55; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.31, 0.175, 0.075), 0.55 * (1.0 - smoothstep(0.10, 0.62 + 0.5 * run, tide)) * smoothstep(0.32, 0.66, run * 0.6 + n2 * 0.4)); /* rust-brown marks above the water */
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.070, 0.072, 0.050), 0.80 * (1.0 - smoothstep(0.05, 0.13 + 0.10 * n2, tide))); }`);
+  };
+  return { ashlar: patch(std({ map: a.map, normalMap: a.normal, roughness: 0.92, envMapIntensity: 0.8 }), 'bridgeA', wear(false)), cut: patch(std({ map: d.map, normalMap: d.normal, roughness: 0.85, envMapIntensity: 0.8 }), 'bridgeC', wear(true)), ring: patch(std({ map: d.map, normalMap: d.normal, color: 0xf2e9e6, roughness: 0.85, envMapIntensity: 0.8 }), 'bridgeA', wear(false)) };
 }
 
 /** One block of a kerb: a profile [outwards, up] pulled from one mitred joint to the next, open joint `gap` wide. */
