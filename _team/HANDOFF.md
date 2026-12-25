@@ -183,3 +183,16 @@
 - `photoproject.ts` 的 `shade()` 只读用得到的那张阴影图；天空像素不再逐张查实景图；天空最后画。
 - 量每帧代价：在页面加载前包住 `WebGL2RenderingContext.prototype` 的 draw 函数和 `multiDrawArraysWEBGL`，数调用次数和三角形；云端没有显卡，耗时只能新旧对照着看，每段后面用 `readPixels` 等它画完（`gl.finish()` 不会等）。
 - 天空现在最后画。湖面倒影在别人的画面中途画自己那张图，画完交还画布时没说是立方体的哪一面，之后画的东西全落到第一面上：旧版的反射里因此漏了几栋楼，那几扇玻璃映的是天，所以偏蓝；拍全以后映出对面的灰楼，偏灰是对的。`teachmats.ts` 的 `Probes.update` 已补上“哪一面”，以后再加立方体拍摄（CubeCamera）也要这样做。
+
+## 人物（2026-12-25）
+
+- 学生和老师换成动漫风：头、脸、头发取自 VRoid 样本人物（CC0），校服、手、骨架和动作仍是原来的 Rocketbox（MIT）。来源和授权依据见 THIRD_PARTY.md。**校服样式是编的**，沿用原来的藏青配白，没有核对过。
+- `people.ts` 的编号：0、1 男生，2、3、4、7 女生，5 男老师，6 女老师。选学生用 `BOYS`、`GIRLS`、`pupil()`，不要再写“小于 5 是学生”。男生只有两张脸，近处容易看出重复。
+- 重做 `public/people.js`（要 numpy、PIL、scipy；第一步输入的旧文件不在工作区，用 `git show 791aac9:public/people.js` 取）：
+  1. `python3 scripts/people/anime.py <madjin/vrm-samples 目录> <旧 people.js> <临时目录>`
+  2. `node scripts/people/lods.mjs <临时目录>`
+- 三档细节，离镜头 4.2 米和 13 米换档（`GRADES`）；半透明的发梢、眉毛、睫毛只在前两档画。调面数改 `lods.mjs` 的 `GRADES`。
+- 表情和小动作在 `People.lively`：眨眼、说话张嘴、微笑、看同伴或看来人、换站姿、两人轮流说话、头发摆动。`crowd.ts` 的 `pair` 用 `mate` 登记谁和谁一起走或站着聊。
+- 物理引擎用到的 `startle`、`leap`、`tip`、`aside`、`hero` 都保留；改着色器时别丢掉实例上的倾斜。
+- `build.mjs`、`textures.py`、`view.html` 对应旧格式：前两个会生成旧人物，`view.html` 打不开新文件。`addclip.mjs` 只改动作，仍可用于新文件（未重新试过）。
+

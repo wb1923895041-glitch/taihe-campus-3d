@@ -91,8 +91,8 @@ def people():
     for clips in d['clips'].values():
         for c in clips.values():
             if 'q' in c: c['dq'] = runs(c.pop('q'), np.int16, nb * 4); c['dp'] = runs(c.pop('p'), np.float32, 3)
-    for b in d['bodies']:
-        for k in ('img', 'nm'): b[k] = jpeg('data:image/jpeg;base64,' + b[k])[23:]
+    for c in d['cloth'].values(): # heads are webp already
+        for k in ('img', 'nm'): c[k] = jpeg('data:image/jpeg;base64,' + c[k])[23:]
     B = d['bodies']; h = len(B) // 2; d['bodies'] = B[:h]
     write('people', 'window.__PEOPLE=' + json.dumps(d, separators=(',', ':')) + ';'); write('people_2', 'window.__PEOPLE2=' + json.dumps(B[h:], separators=(',', ':')) + ';')
 
