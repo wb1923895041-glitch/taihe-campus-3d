@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { wx, wz } from './layout';
 import { shorePoints } from './lake';
 import { BOYS, GIRLS, makeRoute, type People, type Pose } from './people';
-import { Grid } from '../core/walk';
+import { Grid, heights } from '../core/walk';
 
 /* Who is about on the campus between lessons. Ways follow the paths of the model; how many people walk there is made up. */
 const BOY = 0, GIRL = 1, MR = 2, MS = 3; // kinds; which face is drawn by lot
@@ -16,7 +16,9 @@ export function populate(P: People, world: THREE.Object3D) {
   // the merged meshes are big: collect once every triangle that could be a floor, in a coarse table
   const FAR = 470, cell = 2, table = new Map<number, number[]>(), T: number[] = [], key = (i: number, j: number) => (i + 5000) * 10000 + j + 5000; const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
   for (const o of solid) o.traverse(q => { const m = q as THREE.Mesh; if (!m.isMesh || (m as any).isInstancedMesh || m.name === 'lake' || m.name === 'mirror') return; const p = m.geometry.attributes.position, ix = m.geometry.index, n = ix ? ix.count : p.count;
-    for (let t = 0; t < n; t += 3) { a.fromBufferAttribute(p, ix ? ix.getX(t) : t).applyMatrix4(m.matrixWorld); b.fromBufferAttribute(p, ix ? ix.getX(t + 1) : t + 1).applyMatrix4(m.matrixWorld); c.fromBufferAttribute(p, ix ? ix.getX(t + 2) : t + 2).applyMatrix4(m.matrixWorld);
+    const high = heights(p, m.matrixWorld); for (let t = 0; t < n; t += 3) { const ia = ix ? ix.getX(t) : t, ib = ix ? ix.getX(t + 1) : t + 1, ic = ix ? ix.getX(t + 2) : t + 2;
+      if (high) { const ha = high(ia), hb = high(ib), hc = high(ic); if ((ha > 3.5 && hb > 3.5 && hc > 3.5) || (ha < -0.1 && hb < -0.1 && hc < -0.1)) continue; }
+      a.fromBufferAttribute(p, ia).applyMatrix4(m.matrixWorld); b.fromBufferAttribute(p, ib).applyMatrix4(m.matrixWorld); c.fromBufferAttribute(p, ic).applyMatrix4(m.matrixWorld);
       const lo = Math.min(a.y, b.y, c.y), hi = Math.max(a.y, b.y, c.y); if (lo > 3.5 || hi < -0.1 || Math.max(a.x, b.x, c.x) < -FAR || Math.min(a.x, b.x, c.x) > FAR) continue; const area = (b.x - a.x) * (c.z - a.z) - (c.x - a.x) * (b.z - a.z); if (Math.abs(area) < 0.02 || hi - lo > 1.2) continue;
       const id = T.length; T.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z); const i0 = Math.floor(Math.max(-FAR, Math.min(a.x, b.x, c.x)) / cell), i1 = Math.floor(Math.min(FAR, Math.max(a.x, b.x, c.x)) / cell), j0 = Math.floor(Math.max(-FAR, Math.min(a.z, b.z, c.z)) / cell), j1 = Math.floor(Math.min(FAR, Math.max(a.z, b.z, c.z)) / cell);
       for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) { const k = key(i, j); let l = table.get(k); if (!l) table.set(k, (l = [])); l.push(id); } } }); void ray; void down;
