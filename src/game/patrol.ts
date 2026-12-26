@@ -37,10 +37,10 @@ export class Patrol {
   }
 
   /** other rounds every time: `along` is the way he will go, `from` where he starts; most of them walk near the way, none stands about at its start */
-  begin(from: XZ = [1e9, 0], along: XZ[] = []) {
+  begin(from: XZ = [1e9, 0], along: XZ[] = [], most = 6, /** by chance: how freely the rounds are chosen */ wild = 90) {
     this.end(); this.spots = this.hold = 0;
     const off = ([x, z]: XZ) => along.reduce((m, p) => Math.min(m, Math.hypot(p[0] - x, p[1] - z)), 999), mid = (r: (typeof ROUNDS)[number]): XZ => [wx((r[1][0] + r[2][0]) / 2), wz((r[1][1] + r[2][1]) / 2)];
-    const order = ROUNDS.map((r, i) => ({ i, k: (along.length ? off(mid(r)) : 0) + Math.random() * 90 })).sort((a, b) => a.k - b.k).slice(0, 6);
+    const order = ROUNDS.map((r, i) => ({ i, k: (along.length ? off(mid(r)) : 0) + Math.random() * wild })).sort((a, b) => a.k - b.k).slice(0, most);
     for (const { i } of order) {
       const w = this.spawn(i); let best = 0, bd = -1; // somewhere on the round, turned either way, but well away from him
       for (let n = 0; n < 8; n++) { const at = Math.floor(Math.random() * w.round.length), d = Math.min(45, Math.hypot(w.round[at][0] - from[0], w.round[at][1] - from[1])); if (d > bd) { bd = d; best = at; } }
