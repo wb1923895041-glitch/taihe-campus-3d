@@ -19,11 +19,11 @@ Object.assign(WHO, {
 const GOLD = 0.75, SILVER = 0.875;
 /** gold, silver, bronze in seconds */
 export const marksOf = (m: Mission): [number, number, number] | undefined => m.medals ?? (m.legs ? [Math.floor(m.limit! * GOLD), Math.floor(m.limit! * SILVER), m.limit!] : undefined);
-/** the same job with other places: so many are drawn from all there are, and the seconds follow from how far apart they lie */
-export function draw(m: Mission): Mission {
+/** the same job with other places: so many are drawn from all there are, and the seconds follow from how far apart they lie. `far`: metres along the way through these places */
+export function draw(m: Mission, far: (stops: Spot[]) => number): Mission {
   const s = m.steps[0]; if (s?.do !== 'collect' || !s.pick) return m; const l = s.at.map((_, i) => i); for (let i = l.length - 1; i > 0; i--) { const k = Math.floor(Math.random() * (i + 1)); [l[i], l[k]] = [l[k], l[i]]; }
-  const on = l.slice(0, s.pick), secs = (a: Spot, b: Spot) => Math.hypot(a[0] - b[0], a[1] - b[1]) * 1.35 / 4.6 + 5, legs: number[] = [], rest = on.map(i => s.at[i]), end = m.steps[1]; let here = m.start;
-  while (rest.length) { rest.sort((a, b) => secs(here, a) - secs(here, b)); const to = rest.shift()!; legs.push(Math.ceil(secs(here, to) + (s.gust ?? 0) / s.pick * 5)); here = to; } legs[0] += 10; if (end?.do === 'go') legs.push(Math.ceil(secs(here, end.to)));
+  const on = l.slice(0, s.pick), off = (a: Spot, b: Spot) => Math.hypot(a[0] - b[0], a[1] - b[1]), secs = (a: Spot, b: Spot) => far([a, b]) / 4.4 + 5, legs: number[] = [], rest = on.map(i => s.at[i]), end = m.steps[1]; let here = m.start;
+  while (rest.length) { rest.sort((a, b) => off(here, a) - off(here, b)); const to = rest.shift()!; legs.push(Math.ceil(secs(here, to) + (s.gust ?? 0) / s.pick * 5)); here = to; } legs[0] += 10; if (end?.do === 'go') legs.push(Math.ceil(secs(here, end.to)));
   return { ...m, legs, limit: legs.reduce((a, b) => a + b, 0), steps: [{ ...s, at: on.map(i => s.at[i]), names: s.names && on.map(i => s.names![i]), rush: s.rush && Math.round(secs(m.start, s.at[on[0]]) + s.rush) }, ...m.steps.slice(1)] };
 }
 

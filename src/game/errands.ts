@@ -17,8 +17,8 @@ let before = '';
 /** `far`: metres along the way through these places */
 export function errand(base: Mission, streak: number, far: (stops: Spot[]) => number): Mission {
   const pick = <T,>(l: T[]) => l[Math.floor(Math.random() * l.length)], load = pick(LOADS.filter(l => l.name !== before)); before = load.name;
-  const from = pick(DOORS.filter(d => Math.hypot(d[1][0] - base.start[0], d[1][1] - base.start[1]) > 25)), to = pick(DOORS.filter(d => Math.hypot(d[1][0] - from[1][0], d[1][1] - from[1][1]) > 70)), way = far([base.start, from[1], to[1]]);
-  const limit = Math.ceil((way / 4.5 * (load.rush ?? 1) + 10 + (load.stars ? 25 : 0)) / 5) * 5, half = Math.round(limit * 0.5), credit = Math.round((14 + way / 22) * (1 + 0.2 * Math.min(5, streak)) * (load.rush || load.stars ? 1.25 : 1));
+  const from = pick(DOORS.filter(d => Math.hypot(d[1][0] - base.start[0], d[1][1] - base.start[1]) > 25)), to = pick(DOORS.filter(d => Math.hypot(d[1][0] - from[1][0], d[1][1] - from[1][1]) > 70)), there = far([base.start, from[1]]), way = there + far([from[1], to[1]]);
+  const limit = Math.ceil((way / 4.3 * (load.rush ?? 1) + 10 + (load.stars ? 25 : 0)) / 5) * 5, half = Math.round(limit * (there + 20) / (way + 40)), credit = Math.round((14 + way / 22) * (1 + 0.2 * Math.min(5, streak)) * (load.rush || load.stars ? 1.25 : 1));
   return { ...base, made: true, name: `临时委托 · ${load.name}`, brief: `${load.brief}${streak ? `　连续完成 ${streak} 单，报酬 +${20 * Math.min(5, streak)}%` : ''}`, limit, legs: [half, limit - half], cargo: load.cargo, credit, bonus: load.bonus, steps: [
     { do: 'go', to: from[1], say: `到${from[0]}取${load.name}` }, ...(load.stars ? [{ do: 'alarm', stars: load.stars, say: '保安注意到你手里的袋子了！' } as const] : []), { do: 'go', to: to[1], say: `把${load.name}送到${to[0]}` }] };
 }
