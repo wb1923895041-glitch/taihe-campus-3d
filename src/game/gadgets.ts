@@ -14,10 +14,10 @@ import { GROUP, IS, type Physics } from './physics';
 import type { Sandbox } from './sandbox';
 import type { Wreck } from './wreck';
 
-/* What the player carries: an air cannon that can be charged, bouncing balls, paint, spring pads, fireworks, and a Slot-7 Gravity Beam.
-   Each has a second use on the right mouse button. They move vehicles, loose things and sandbox structures; people are never struck, only startled aside.
+/* What the player carries: an air cannon that can be charged, bouncing balls, paint, spring pads and fireworks. Each has a second use on the
+   right mouse button. They move vehicles, loose things and the structures of sandbox.ts; people are never struck, only startled aside.
    Upstairs there is no ground of the physics engine: there balls, paint and pads keep to the floors and walls of Levels. */
-export type GadgetId = 'none' | 'cannon' | 'bouncy' | 'paint' | 'pad' | 'firework' | 'gravity';
+export type GadgetId = 'none' | 'cannon' | 'bouncy' | 'paint' | 'pad' | 'firework';
 export type GadgetSpec = { id: GadgetId; key: string; name: string; icon: string; desc: string; /** what the right button does */ alt: string; cd: number };
 export const GADGETS: GadgetSpec[] = [
   { id: 'none', key: '1', name: '徒手', icon: '✋', desc: '自由漫步与驾驶', alt: '', cd: 0 },
@@ -26,7 +26,6 @@ export const GADGETS: GadgetSpec[] = [
   { id: 'paint', key: '4', name: '彩绘球', icon: '🎨', desc: '往墙上、车上、箱子上泼颜料，按住连发', alt: '换颜色', cd: 0.24 },
   { id: 'pad', key: '5', name: '弹射板', icon: '⚡', desc: '人、车、球和箱子碰到都会弹起来，最多放四块', alt: '全部收回', cd: 0.6 },
   { id: 'firework', key: '6', name: '烟花筒', icon: '🎆', desc: '飞过楼顶再炸开，有七种花样，夜里最好看', alt: '摆一场烟花', cd: 0.7 },
-  { id: 'gravity', key: '7', name: '引力枪', icon: '🧲', desc: '隔空吸起停放车辆、路障或巨块并电磁抛射（滚轮调远近）', alt: '轻放物体', cd: 0.25 },
 ];
 /** paint: name and display colour; the last is a new colour every time */
 const PALETTE: [string, string][] = [['随机', ''], ['大红', '#e8283c'], ['橙', '#ff8a1c'], ['明黄', '#ffd21f'], ['草绿', '#35b84b'], ['天蓝', '#2196f3'], ['紫', '#8e44d8'], ['粉', '#ff6fae'], ['白', '#f4f4f0']];
@@ -38,7 +37,7 @@ type Ring = { mesh: THREE.Mesh; dir: THREE.Vector3; age: number; life: number };
 type Ball = { body: RigidBody | null; pos: THREE.Vector3; vel: THREE.Vector3; /** floor it bounces on inside a building, null outside */ lvl: number | null; mesh: THREE.Mesh; prevV: THREE.Vector3; age: number; hue: number };
 type Paint = { mesh: THREE.Mesh; pos: THREE.Vector3; vel: THREE.Vector3; color: THREE.Color; snow: boolean; age: number; lvl: number | null };
 type Pad = { mesh: THREE.Mesh; pos: THREE.Vector3; cd: number; pop: number; roof: boolean };
-const _v = new THREE.Vector3(), _n = new THREE.Vector3(), _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _upY = new THREE.Vector3(0, 1, 0);
+const _v = new THREE.Vector3(), _n = new THREE.Vector3(), _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3();
 const ARC_DOTS = 14, FLY = { bouncy: { v: 26, lift: 2.5, g: 9.81 }, paint: { v: 24, lift: 3.6, g: 14.5 } } as const;
 /** what a flying ball of paint can hit besides walls: vehicles and whatever has been stacked up */
 const TARGETS = ((IS.toy << 16) | IS.car | IS.bike | IS.junk) >>> 0;
@@ -49,8 +48,6 @@ export class Gadgets {
   /** upgrade levels from Campus Phone */
   cannonLv = 0;
   padLv = 0;
-  /** optional extra dynamic bodies (e.g. 4-5 star roadblocks) */
-  extraBodies: () => RigidBody[] = () => [];
   private group = new THREE.Group();
   private rings: Ring[] = [];
   private balls: Ball[] = [];
@@ -58,10 +55,6 @@ export class Gadgets {
   private pads: Pad[] = [];
   readonly sky: Fireworks; private splats: Splats; private painted = new Map<Vehicle, THREE.Vector4>(); private colour = 0;
   /** the cannon fills while the button is held, 0…1; -1 when it is not held */ charge = -1; private held = false;
-  /** Slot 7 Gravity Beam held rigid body (never a pedestrian) */
-  private gravHeld: RigidBody | null = null;
-  private holdDist = 7.2;
-  private beamMesh!: THREE.Mesh;
   private cd = 0;
   private hueSeq = 0;
   private ballGeo = new THREE.SphereGeometry(0.24, 16, 12);
@@ -126,26 +119,7 @@ export class Gadgets {
     });
     this.aimRing = new THREE.Mesh(new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), ringMat);
     this.aimRing.renderOrder = 4; this.aimRing.visible = false;
-    // 3D glowing cyan-violet tractor beam for Slot 7 Gravity Gun
-    const beamMat = new THREE.ShaderMaterial({
-      uniforms: { ...live.uniforms },
-      vertexShader: VERT,
-      fragmentShader: `${LIVE_LIGHT} varying vec2 vUv;
-        void main(){
-          float g = hidden(0.06); if (g <= 0.01) discard;
-          float wave = 0.55 + 0.45 * sin(vUv.y * 28.0 - time * 14.0);
-          float core = smoothstep(0.5, 0.0, abs(vUv.x - 0.5));
-          vec3 col = mix(vec3(0.55, 0.25, 1.35), vec3(0.22, 0.96, 1.45), wave) * (0.8 + core * 1.1);
-          float a = (0.35 + core * 0.55) * g;
-          gl_FragColor = vec4(film(col) * a, a);
-        }`,
-      ...BLEND,
-    });
-    const beamGeo = new THREE.CylinderGeometry(0.11, 0.22, 1, 10, 1, true);
-    beamGeo.translate(0, 0.5, 0);
-    this.beamMesh = new THREE.Mesh(beamGeo, beamMat);
-    this.beamMesh.renderOrder = 5; this.beamMesh.visible = false;
-    this.group.add(this.aimDots, this.aimRing, this.beamMesh);
+    this.group.add(this.aimDots, this.aimRing);
     // one of each stands by unseen, so that the first shot has nothing to prepare
     const spare = [this.glowMat('#ffffff'), this.padMat()].map(m => { const q = new THREE.Mesh(this.ballGeo, m); q.visible = false; return q; }); this.group.add(...spare);
     this.splats = new Splats(this.group, live); this.sky = new Fireworks(live, roofs, noise);
@@ -176,75 +150,8 @@ export class Gadgets {
     return { lvl: f, n };
   }
 
-  get isHolding() { return !!(this.gravHeld && this.gravHeld.isValid() && this.gravHeld.isEnabled()); }
-  adjustHoldDist(delta: number) { this.holdDist = THREE.MathUtils.clamp(this.holdDist + delta, 4.2, 16.5); }
-
-  private pickGravityTarget(origin: THREE.Vector3, dir: THREE.Vector3): RigidBody | null {
-    let best: RigidBody | null = null, bestScore = 1e9;
-    const scan = (list: RigidBody[]) => {
-      for (const b of list) {
-        if (!b.isEnabled()) continue;
-        const p = b.translation();
-        const dx = p.x - origin.x, dy = p.y - origin.y, dz = p.z - origin.z;
-        const dist = Math.hypot(dx, dy, dz);
-        if (dist < 1.2 || dist > 26) continue;
-        const dot = (dx * dir.x + dy * dir.y + dz * dir.z) / dist;
-        if (dot < 0.72) continue;
-        const score = dist * (1.35 - dot);
-        if (score < bestScore) { bestScore = score; best = b; }
-      }
-    };
-    scan(this.sandbox.getBodies());
-    scan(this.extraBodies());
-    scan(this.ph.getLooseBodies());
-    for (const ball of this.balls) if (ball.body) scan([ball.body]);
-    return best;
-  }
-
-  /** live 3D aiming arc (paint/bouncy), placement ring (pad), or Gravity Beam target lock & levitation */
+  /** live 3D aiming arc (paint/bouncy) or ground placement ring (pad) */
   aimPreview(origin: THREE.Vector3, dir: THREE.Vector3, show: boolean) {
-    if (this.gravHeld) {
-      if (!show || this.active !== 'gravity' || !this.gravHeld.isValid() || !this.gravHeld.isEnabled()) {
-        this.releaseGravity();
-      } else {
-        const p = this.gravHeld.translation();
-        const tx = origin.x + dir.x * this.holdDist;
-        const tz = origin.z + dir.z * this.holdDist;
-        const ty = Math.max(this.ph.floor(tx, tz) + 1.2, origin.y + dir.y * this.holdDist + 0.6);
-        this.gravHeld.wakeUp();
-        const vx = THREE.MathUtils.clamp((tx - p.x) * 8.5, -24, 24);
-        const vy = THREE.MathUtils.clamp((ty - p.y) * 8.5, -24, 24);
-        const vz = THREE.MathUtils.clamp((tz - p.z) * 8.5, -24, 24);
-        this.gravHeld.setLinvel({ x: vx, y: vy, z: vz }, true);
-        const av = this.gravHeld.angvel();
-        this.gravHeld.setAngvel({ x: av.x * 0.85, y: av.y * 0.85 + 0.08, z: av.z * 0.85 }, true);
-        // Stretch glowing beam from player hand to held rigid body
-        const start = _v.copy(origin).addScaledVector(dir, 0.75);
-        const diff = _n.set(p.x - start.x, p.y - start.y, p.z - start.z);
-        const len = Math.max(0.4, diff.length());
-        this.beamMesh.position.copy(start);
-        this.beamMesh.quaternion.setFromUnitVectors(_upY, diff.normalize());
-        this.beamMesh.scale.set(1, len, 1);
-        this.beamMesh.visible = true;
-      }
-    } else {
-      this.beamMesh.visible = false;
-    }
-
-    if (show && this.active === 'gravity' && !this.gravHeld) {
-      this.aimDots.visible = false;
-      const cand = this.pickGravityTarget(origin, dir);
-      if (cand) {
-        const p = cand.translation();
-        this.aimRing.position.set(p.x, Math.max(this.ph.floor(p.x, p.z) + 0.08, p.y - 0.5), p.z);
-        this.aimRing.scale.set(1.45, 1, 1.45);
-        this.aimRing.visible = true;
-      } else {
-        this.aimRing.visible = false;
-      }
-      return;
-    }
-
     if (!show || (this.active !== 'paint' && this.active !== 'bouncy' && this.active !== 'pad')) {
       this.aimDots.visible = this.aimRing.visible = false;
       return;
@@ -275,19 +182,12 @@ export class Gadgets {
     if (landed) { this.aimRing.position.set(landX, landY, landZ); this.aimRing.scale.set(0.65, 1, 0.65); }
   }
 
-  releaseGravity() {
-    this.gravHeld = null;
-    this.beamMesh.visible = false;
-  }
+  show(on: boolean) { this.group.visible = on; this.sky.show(on); }
 
-  show(on: boolean) { this.group.visible = on; this.sky.show(on); if (!on) this.releaseGravity(); }
-
-  select(id: GadgetId) { if (id !== 'gravity') this.releaseGravity(); this.active = id; this.letGo(); }
+  select(id: GadgetId) { this.active = id; this.letGo(); }
   cycle(dir: number) {
     const i = GADGETS.findIndex(g => g.id === this.active);
     this.active = GADGETS[(i + dir + GADGETS.length) % GADGETS.length].id;
-    if (this.active !== 'gravity') this.releaseGravity();
-    this.letGo();
     return this.active;
   }
 
@@ -319,14 +219,12 @@ export class Gadgets {
     if (this.active === 'bouncy') { this.ball(origin, dir); this.noise.boing(); return { fired: true, kick: 0.3 }; }
     if (this.active === 'paint') { this.throwPaint(origin, dir, winter); return { fired: true, kick: 0.15 }; }
     if (this.active === 'pad') return this.lay(origin, dir);
-    if (this.active === 'gravity') return this.gravityFire(origin, dir);
     if (this.storey(origin.x, origin.y, origin.z) !== null) { this.cd = 0; return { fired: false, kick: 0, note: '屋里不能放烟花，到外面空一点的地方去' }; }
     this.sky.launch(origin.x + dir.x * 0.8, origin.y, origin.z + dir.z * 0.8, Math.atan2(dir.x, dir.z)); return { fired: true, kick: 0.3 };
   }
   /** the right button */
   alt(origin: THREE.Vector3, dir: THREE.Vector3): Note {
     const no = { fired: false, kick: 0 }; if (this.active === 'none') return no;
-    if (this.active === 'gravity') { if (this.gravHeld) { this.releaseGravity(); return { ...no, note: '🧲 已轻放目标物体' }; } return no; }
     if (this.active === 'paint') { this.colour = (this.colour + 1) % PALETTE.length; return { ...no, note: this.colour ? `颜料：<b style="color:${PALETTE[this.colour][1]}">${PALETTE[this.colour][0]}</b>` : '颜料：每次换一种颜色' }; }
     if (this.active === 'pad') { const n = this.pads.length; for (const p of this.pads) this.lift(p); this.pads = []; return { ...no, note: n ? `收回了 ${n} 块弹射板` : '还没有放弹射板' }; }
     if (this.cd > 0) return no;
@@ -336,31 +234,6 @@ export class Gadgets {
     this.cd = 1; const l = Math.hypot(dir.x, dir.z) || 1; this.sky.battery(origin.x + dir.x / l * 4, origin.y - 1.1, origin.z + dir.z / l * 4, Math.atan2(dir.x, dir.z)); return { fired: true, kick: 0.1, note: '一场烟花开始了，抬头看，最后有惊喜' };
   }
 
-  private gravityFire(origin: THREE.Vector3, dir: THREE.Vector3): Note {
-    if (this.gravHeld && this.gravHeld.isValid() && this.gravHeld.isEnabled()) {
-      // Electromagnetic rail-throw! Launch held vehicle/block forward at high speed
-      const b = this.gravHeld;
-      const speed = 28 + this.cannonLv * 6;
-      b.wakeUp();
-      b.setLinvel({ x: dir.x * speed, y: Math.max(3.5, dir.y * speed + 4.5), z: dir.z * speed }, true);
-      b.setAngvel({ x: (Math.random() - 0.5) * 6, y: (Math.random() - 0.5) * 6, z: (Math.random() - 0.5) * 6 }, true);
-      const p = b.translation();
-      this.marks.puff(2, p.x, p.y, p.z, 16, 5.2, 0.05, 0.65);
-      this.releaseGravity();
-      this.noise.cannon();
-      return { fired: true, kick: 0.75, note: '⚡ 电磁抛射发射！' };
-    }
-    const best = this.pickGravityTarget(origin, dir);
-    if (best) {
-      this.gravHeld = best;
-      this.holdDist = THREE.MathUtils.clamp(Math.hypot(best.translation().x - origin.x, best.translation().z - origin.z), 5.5, 10.5);
-      best.wakeUp();
-      this.noise.slowMo(true);
-      return { fired: true, kick: 0.25, note: '🧲 已引力锁定！滚轮调远近 · 左键电磁抛射 · 右键轻放' };
-    }
-    return { fired: false, kick: 0, note: '准星对准高亮光环内的车辆、路障或沙盒巨块再按左键抓取' };
-  }
-
   /** pushes (way 1) or draws (way -1) what lies in front, and only that */
   private gust(o: THREE.Vector3, dir: THREE.Vector3, far: number, strength: number, way: 1 | -1) {
     const push = (b: RigidBody, cap: number, light: number) => {
@@ -368,7 +241,7 @@ export class Gadgets {
       if (way < 0 && d < 2.6) return; const dv = Math.min(cap, strength * light * (1 - d / far) ** 0.9 * (0.45 + 0.55 * ahead) / Math.max(1, Math.sqrt(b.mass()))), u = b.linvel(), a = way > 0 ? 0.65 : 0, x = dir.x * a + dx / d * (1 - a), z = dir.z * a + dz / d * (1 - a);
       b.wakeUp(); b.setLinvel({ x: u.x * 0.4 + x * dv * way, y: Math.max(u.y, 0) + dv * (way > 0 ? 0.30 : 0.34), z: u.z * 0.4 + z * dv * way }, true); const s = dv * 0.5; b.setAngvel({ x: (Math.random() - 0.5) * s, y: (Math.random() - 0.5) * s, z: (Math.random() - 0.5) * s }, true);
     };
-    if (way > 0) for (const l of this.ph.loose.values()) push(l.body, 11.5, 3.2); for (const t of this.ph.toys) push(t.body, 22, 1); for (const b of this.sandbox.getBodies()) push(b, 16, 1.25); for (const b of this.extraBodies()) push(b, 16, 1.25); for (const b of this.balls) if (b.body) push(b.body, 22, 1);
+    if (way > 0) for (const l of this.ph.loose.values()) push(l.body, 11.5, 3.2); for (const t of this.ph.toys) push(t.body, 22, 1); for (const b of this.sandbox.getBodies()) push(b, 16, 1.25); for (const b of this.balls) if (b.body) push(b.body, 22, 1);
   }
   private cannon(origin: THREE.Vector3, dir: THREE.Vector3, k: number): Note {
     const blastAt = origin.clone().addScaledVector(dir, 4.4), up = 1 + this.cannonLv * 0.4, full = k > 0.97;
@@ -424,7 +297,6 @@ export class Gadgets {
   }
 
   clear() {
-    this.releaseGravity();
     for (const r of this.rings) { this.group.remove(r.mesh); (r.mesh.material as THREE.Material).dispose(); }
     this.rings = [];
     this.wipe();

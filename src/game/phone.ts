@@ -1,16 +1,15 @@
 import type { Album, Shot } from './album';
 import { RADIO_NAMES } from './fx';
-import { ICON, svgIcon, type IconName } from './icons';
+import { ICON, type IconName } from './icons';
 import { FEATS, FLAMES, GLOWS, starRow, starsFor, type Flair } from './feats';
 import type { Spot } from './missions';
 import type { XZ } from './nav';
-import { RACES, type RaceId } from './race';
 import { topSpeed } from './ride';
 import { rigOf } from './rigs';
 
 /* The campus terminal (B): a big enamel plate like the ones beside the school's doors, blue rim, white face. Eight pages: overview, map,
-   jobs, garage (incl. "太和号" helicopter & 3D showroom), tuning (120Hz Sim/Comfort + F9 TITAN PRO Studio + 6 upgrades),
-   campus (time, season, weather, radio, GT Racing League, 300-drone Festival, 《太和风暴》 campaign), album, career. */
+   jobs, garage, tuning, campus (time, season, weather, radio), album, career. It only shows and asks; everything that happens is done by play.ts.
+   The world stands still while it is open. Mouse, or keys alone: Q/E or 1-8 pages, arrows or WASD from button to button, Enter to press, B to close. */
 
 export type Upgrades = { turbo: number; tires: number; drift: number; air: number; cannon: number; pad: number };
 export type CareerStats = {
@@ -24,13 +23,10 @@ export type CareerStats = {
   /** most stars he got away from; jobs done unseen */
   escaped: number;
   ghost: number;
-  /** Project TITAN aerial rings & GT races won */
-  skyRings: number;
-  racesWon: number;
 };
 
 export const DEFAULT_UPGRADES = (): Upgrades => ({ turbo: 0, tires: 0, drift: 0, air: 0, cannon: 0, pad: 0 });
-export const DEFAULT_STATS = (): CareerStats => ({ bestJump: 0, bestDrift: 0, nearMiss: 0, destroyed: 0, goals: 0, photos: 0, maxCombo: 1, escaped: 0, ghost: 0, skyRings: 0, racesWon: 0 });
+export const DEFAULT_STATS = (): CareerStats => ({ bestJump: 0, bestDrift: 0, nearMiss: 0, destroyed: 0, goals: 0, photos: 0, maxCombo: 1, escaped: 0, ghost: 0 });
 
 export const PAINTS: { name: string; hex: string }[] = [
   { name: '烈焰红', hex: '#c81d25' },
@@ -44,7 +40,7 @@ export const PAINTS: { name: string; hex: string }[] = [
 export type CarKind = 5 | 6 | 1 | 0 | 4;
 /** pull, grip: as in drive.ts, for the bars */
 export const GARAGE_CARS: { kind: CarKind; name: string; desc: string; cost: number }[] = [
-  { kind: 5, name: 'GT 跑车', desc: '最快的一辆，冲飞坡和 GT 竞速就靠它', cost: 15 },
+  { kind: 5, name: 'GT 跑车', desc: '最快的一辆，冲飞坡就靠它', cost: 15 },
   { kind: 6, name: '校园巴士', desc: '又重又长，撞得开，转弯要提前', cost: 15 },
   { kind: 1, name: '越野 SUV', desc: '车身又高又软，比轿车稍慢，转弯会侧倾', cost: 10 },
   { kind: 0, name: '家用轿车', desc: '不起眼，但校内外都好开', cost: 0 },
@@ -53,21 +49,21 @@ export const GARAGE_CARS: { kind: CarKind; name: string; desc: string; cost: num
 
 /** at: what a level is worth, from the numbers in drive.ts, gadgets.ts */
 export const UPGRADE_SPECS: { key: keyof Upgrades; name: string; icon: IconName; desc: string; costs: [number, number]; at: [string, (lv: number) => string][] }[] = [
-  { key: 'turbo', name: '涡轮增压', icon: 'turbo', desc: '平时加速和极速都提高，氮气喷得更久、推力更足。', costs: [40, 80], at: [['极速', lv => `${100 + lv * 5}%`], ['满罐能喷', lv => `${((1 + lv * 0.35) / 0.34).toFixed(1)} 秒`], ['氮气推力', lv => `${Math.round((3.4 + lv * 0.95) / 3.4 * 100)}%`]] },
-  { key: 'tires', name: '赛事轮胎', icon: 'tyre', desc: '过弯更稳，雨天和雪天也抓得住路面，提升空气下压力。', costs: [35, 70], at: [['干地抓地', lv => `${100 + lv * 14}%`], ['雨天抓地', lv => `${Math.round((0.74 + lv * 0.10) * (1 + lv * 0.14) * 100)}%`]] },
+  { key: 'turbo', name: '涡轮增压', icon: 'turbo', desc: '平时加速和极速都提高，氮气喷得更久、推力更足。', costs: [40, 80], at: [['极速', lv => `${100 + lv * 5}%`], ['满罐能喷', lv => `${((1 + lv * 0.35) / 0.34).toFixed(1)} 秒`], ['氮气推力', lv => `${Math.round((3.2 + lv * 0.9) / 3.2 * 100)}%`]] },
+  { key: 'tires', name: '赛事轮胎', icon: 'tyre', desc: '过弯更稳，雨天和雪天也抓得住路面。', costs: [35, 70], at: [['干地抓地', lv => `${100 + lv * 14}%`], ['雨天抓地', lv => `${Math.round((0.72 + lv * 0.10) * (1 + lv * 0.14) * 100)}%`]] },
   { key: 'drift', name: '漂移套件', icon: 'drift', desc: '甩尾时掉速更少，弯划得更紧。点一下空格甩尾，松开后按住油门一直漂。', costs: [35, 70], at: [['漂移掉速', lv => `${100 - lv * 22}%`], ['转弯力', lv => `${100 + lv * 8}%`]] },
   { key: 'air', name: '空中姿态', icon: 'jump', desc: '腾空时翻得更快，松手后更快摆正。空中按住空格，W S 空翻，A D 侧滚。', costs: [35, 70], at: [['空翻一圈', lv => `${(6.283 / (6.4 + lv * 1.1)).toFixed(2)} 秒`], ['摆正速度', lv => `${100 + lv * 50}%`]] },
-  { key: 'cannon', name: '空气炮/引力超频', icon: 'cannon', desc: '气浪更宽更猛，引力枪电磁抛射速度同步飙升（对应 2 号与 7 号）。', costs: [45, 90], at: [['气浪半径', lv => `${13.5 + lv * 5} 米`], ['引力抛速', lv => `${28 + lv * 6} m/s`]] },
+  { key: 'cannon', name: '空气炮超频', icon: 'cannon', desc: '气浪更宽更猛，对应道具栏的 2 号。', costs: [45, 90], at: [['气浪半径', lv => `${13.5 + lv * 5} 米`], ['推力', lv => `${100 + lv * 40}%`]] },
   { key: 'pad', name: '弹射板强化', icon: 'pad', desc: '人和车都弹得更高，对应道具栏的 5 号。', costs: [40, 80], at: [['弹起速度', lv => `${100 + lv * 28}%`]] },
 ];
 
 export const TELEPORTS: { name: string; spot: Spot }[] = [
   { name: '西大门', spot: [58, 335.5] },
-  { name: '西门奇观工地', spot: [-14, 342] },
+  { name: '西门爆破场', spot: [-4, 336] },
   { name: '状元湖', spot: [136, 320] },
   { name: '综合楼', spot: [197, 266] },
   { name: '集会广场', spot: [272, 344] },
-  { name: '北运动场停机坪', spot: [336, 122] },
+  { name: '新运动场', spot: [336, 122] },
   { name: '东大门', spot: [374, 262] },
 ];
 
@@ -97,8 +93,6 @@ export const ACHIEVEMENTS: Achievement[] = [
   { id: 'drift', icon: 'drift', name: '秋名山车神', desc: '一次连续漂移超过 35 米', at: s => [s.bestDrift, 35], unit: '米' },
   { id: 'miss', icon: 'miss', name: '刀尖舞者', desc: '极限擦车 8 次', at: s => [s.nearMiss, 8], unit: '次' },
   { id: 'wreck', icon: 'wreck', name: '拆迁大队长', desc: '拆掉 40 块构件', at: s => [s.destroyed, 40], unit: '块' },
-  { id: 'sky', icon: 'jump', name: '云端飞侠', desc: '累计穿越 5 道金色空中飞环', at: s => [s.skyRings, 5], unit: '道' },
-  { id: 'race', icon: 'flag', name: '国泰车王', desc: '赢得 1 场校园 GT 竞速冠军', at: s => [s.racesWon, 1], unit: '场' },
   { id: 'runner', icon: 'guard', name: '金蝉脱壳', desc: '被三星以上追赶时成功脱身', at: s => [s.escaped, 3], unit: '星' },
   { id: 'ghost', icon: 'flag', name: '来无影去无踪', desc: '一次都没被发现，完成逃课大作战', at: s => [s.ghost, 1], unit: '次' },
   { id: 'photo', icon: 'camera', name: '校园摄影师', desc: '用拍照模式存下 1 张照片', at: s => [s.photos, 1], unit: '张' },
@@ -114,12 +108,8 @@ export type PhoneHost = {
   clock(): string; where(): string;
   jobs(): JobLine[]; /** what the line at the foot of the screen says */ now(): { name: string; text: string } | null; track(id: string): void; drop(): void;
   /** draws the plan of the campus and tells where things lie on it */ map(c: HTMLCanvasElement): { at: (p: XZ) => XZ; spot: (x: number, y: number) => XZ }; place(s: Spot): XZ; me(): XZ; away(p: XZ): number; guide(p: XZ, name: string): void; teleport(s: Spot, name: string): void;
-  riding(): number | null; summon(kind: CarKind, cost: number): void; summonHeli(): void; setPaint(hex: string): void; preview(c: HTMLCanvasElement, kind: CarKind, paint: string, yaw: number): void;
+  /** the helicopter, and the drones over the lake */ heli(): void; drones(on?: boolean): boolean; riding(): number | null; summon(kind: CarKind, cost: number): void; setPaint(hex: string): void; preview(c: HTMLCanvasElement, kind: CarKind, paint: string, yaw: number): void;
   buyUpgrade(key: keyof Upgrades, cost: number): void;
-  assistMode(): 'sim' | 'comfort'; toggleAssist(): void; openStudio(): void;
-  festivalOn(): boolean; toggleFestival(): void;
-  raceActive(): boolean; startRace(id: RaceId): void; stopRace(): void; startCampaign(): void;
-  onTabRender?: (root: HTMLElement) => void;
   hour(): number; setHour(h: number): void; season(): Season; setSeason(s: Season): void; /** the kinds of weather on offer in this season, and the one there is */ weathers(): { id: string; name: string; off?: boolean }[]; weather(id?: string): string; radio(n?: number): number; sound(on?: boolean): boolean;
   repair(): void; photo(): void; apologize(): void; close(): void;
   /** frogs and their family met since the page was opened: how many, out of how many (0: nobody yet) */ met(): { frogs: [number, number]; family: [number, number] };
@@ -127,7 +117,7 @@ export type PhoneHost = {
   /** best results of the challenges; colours opened by their stars */ feats(): Record<string, number>; flair(): Flair; setFlair(part: keyof Flair, i: number): void;
 };
 
-const TABS = [['home', '总览', 'home'], ['map', '地图', 'map'], ['jobs', '任务', 'flag'], ['cars', '车库', 'car'], ['tune', '改装', 'wrench'], ['campus', '盛典', 'sun'], ['album', '相册', 'camera'], ['career', '生涯', 'medal']] as const satisfies readonly (readonly [string, string, IconName])[];
+const TABS = [['home', '总览', 'home'], ['map', '地图', 'map'], ['jobs', '任务', 'flag'], ['cars', '车库', 'car'], ['tune', '改装', 'wrench'], ['campus', '环境', 'sun'], ['album', '相册', 'camera'], ['career', '生涯', 'medal']] as const satisfies readonly (readonly [string, string, IconName])[];
 export type Tab = typeof TABS[number][0];
 const HOURS: [string, number][] = [['清晨', 6.4], ['下午', 14], ['黄昏', 17.2], ['夜晚', 20.2]], SEASONS: [Season, string][] = [['summer', '盛夏'], ['autumn', '金秋'], ['winter', '瑞雪']];
 const safe = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
@@ -152,7 +142,7 @@ export class CampusPhone {
       <nav class="ph-rail"><h2>校园终端</h2>${TABS.map(([id, name, icon], i) => `<button type="button" data-tab="${id}">${ICON[icon]}<span>${name}</span><kbd>${i + 1}</kbd></button>`).join('')}<p class="ph-now"></p></nav>
       <header class="ph-head"><h3></h3><span class="ph-credit">学分 <b></b></span><button type="button" class="ph-x" data-do="close" aria-label="关闭终端">${ICON.close}</button></header>
       <div class="ph-body"></div>
-      <footer class="ph-foot"><p class="ph-note" role="status"></p><p class="ph-keys"><kbd>Q</kbd><kbd>E</kbd> 换页 <kbd>方向键</kbd> 移动 <kbd>回车</kbd> 确定 <kbd>F9</kbd> 物理调校 <kbd>B</kbd> 关闭</p></footer>
+      <footer class="ph-foot"><p class="ph-note" role="status"></p><p class="ph-keys"><kbd>Q</kbd><kbd>E</kbd> 换页 <kbd>方向键</kbd> 移动 <kbd>回车</kbd> 确定 <kbd>B</kbd> 关闭</p></footer>
     </div></div>`;
     this.root = t.content.firstElementChild as HTMLElement; this.body = this.root.querySelector('.ph-body')!;
     this.root.addEventListener('click', e => {
@@ -177,7 +167,6 @@ export class CampusPhone {
   say(html: string) { const n = this.root.querySelector<HTMLElement>('.ph-note')!; n.innerHTML = html; clearTimeout(this.noteT); if (html) this.noteT = window.setTimeout(() => { n.innerHTML = ''; }, 4200); }
   go(tab: Tab) {
     this.tab = tab; this.sure = false; this.body.scrollTop = 0; this.body.innerHTML = ''; this.render(); if (tab === 'cars') this.swing(); if (tab === 'album') void this.load();
-    this.host.onTabRender?.(this.root);
     this.root.querySelector<HTMLElement>(`[data-tab=${tab}]`)!.focus({ preventScroll: true });
   }
 
@@ -222,19 +211,14 @@ export class CampusPhone {
       case 'paint': h.setPaint(arg); break;
       case 'flame': case 'glow': h.setFlair(act, +arg); break;
       case 'summon': h.summon(this.car, GARAGE_CARS.find(c => c.kind === this.car)!.cost); if (!this.open) return; break;
-      case 'heli': h.summonHeli(); if (!this.open) return; break;
       case 'up': { const u = UPGRADE_SPECS.find(u => u.key === arg)!; h.buyUpgrade(u.key, u.costs[h.upgrades()[u.key]]); break; }
-      case 'assist': h.toggleAssist(); break;
-      case 'studio': h.openStudio(); return;
-      case 'festival': h.toggleFestival(); break;
-      case 'race': h.startRace(arg as RaceId); return;
-      case 'abortRace': h.stopRace(); break;
-      case 'camp': h.startCampaign(); return;
       case 'hour': h.setHour(+arg); break;
       case 'season': h.setSeason(arg as Season); break;
       case 'weather': h.weather(arg); break;
       case 'radio': h.radio(+arg); break;
       case 'sound': h.sound(arg === '1'); break;
+      case 'heli': return h.heli();
+      case 'drones': h.drones(!h.drones()); break;
       case 'repair': h.repair(); break;
       case 'photo': return h.photo();
       case 'sorry': h.apologize(); break;
@@ -267,12 +251,12 @@ export class CampusPhone {
       <section class="ph-task">${task}</section>
       ${stars ? `<section class="ph-alarm">${ICON.guard}<p><b>保安正在找你，${stars} 星</b>躲开他们的视线，或者花 20 学分认错。</p>${btn('sorry', '认错，20 学分', { off: h.credit() < 20 })}</section>` : ''}
       <section class="ph-log"><h4>最近发生</h4>${this.log.length ? `<ol>${this.log.slice(0, stars ? 4 : 6).map(l => `<li><time>${l.at}</time>${l.text}</li>`).join('')}</ol>` : '<p class="ph-none">还没有记录。做任务、玩特技、升级改装后，会记在这里。</p>'}</section>
-      <section class="ph-quick"><h4>马上去做</h4>${btn('tab:cars', `${ICON.car}叫一辆车`)}${btn('heli', `${svgIcon('heli', 18)}召唤「太和号」直升机`)}${btn('camp', `${svgIcon('zap', 18)}开启《太和风暴》主线`)}${btn('studio', `${svgIcon('sliders', 18)}物理与光影调校台 (F9)`)}${btn('festival', `${svgIcon('sparkles', 18)}${h.festivalOn() ? '关闭 300 架无人机盛典' : '开启状元湖无人机盛典'}`)}${btn('photo', `${ICON.camera}打开拍照模式`)}${btn('repair', `${ICON.broom}复原撞坏的东西`)}</section>`;
+      <section class="ph-quick"><h4>马上去做</h4>${btn('tab:cars', `${ICON.car}叫一辆车`)}${btn('heli', `${ICON.jump}叫直升机来`)}${btn('tab:map', `${ICON.map}传送到别处`)}${btn('photo', `${ICON.camera}打开拍照模式`)}${btn('repair', `${ICON.broom}复原撞坏的东西`)}</section>`;
   }
 
   private map() {
     const h = this.host, p = this.pick, busy = !!h.now();
-    const card = p ? `<h4>${safe(p.name)}</h4><p>离你 ${far(h.away(p.p))}${p.job ? '，任务起点' : ''}</p>${p.spot ? btn('teleport', '云端俯冲传送', { cls: 'main' }) : ''}${btn('guide', '黄线带路', { off: busy, cls: p.spot ? '' : 'main' })}${busy ? '<small>做任务时，黄线只指向任务地点。</small>' : ''}` : '<h4>想去哪里？</h4><p>在图上点一个地点，或者从下面选。点空地可以让黄线带路。</p>';
+    const card = p ? `<h4>${safe(p.name)}</h4><p>离你 ${far(h.away(p.p))}${p.job ? '，任务起点' : ''}</p>${p.spot ? btn('teleport', '传送过去', { cls: 'main' }) : ''}${btn('guide', '黄线带路', { off: busy, cls: p.spot ? '' : 'main' })}${busy ? '<small>做任务时，黄线只指向任务地点。</small>' : ''}` : '<h4>想去哪里？</h4><p>在图上点一个地点，或者从下面选。点空地可以让黄线带路。</p>';
     return `<div class="ph-chart"><canvas id="ph-map"></canvas></div><aside><section class="ph-pick">${card}</section><div class="ph-scroll ph-places">${TELEPORTS.map((t, i) => btn('pick:' + i, `${ICON.pin}<span>${t.name}</span><small>${far(h.away(h.place(t.spot)))}</small>`, { on: p?.spot === t.spot })).join('')}</div></aside>`;
   }
   /** the plan with its pins. Drawn twice: the names on it keep clear of the pins, and those are only placed once the scale is known */
@@ -298,9 +282,9 @@ export class CampusPhone {
     return `<div class="ph-list">${GARAGE_CARS.map(q => btn('car:' + q.kind, `<canvas data-car="${q.kind}"></canvas><span>${q.name}</span><small>${q.cost ? q.cost + ' 学分' : '免费'}</small>`, { on: q === c })).join('')}</div>
       <div class="ph-stand"><canvas id="ph-car" title="按住拖动可以转"></canvas><h4>${c.name}</h4><p>${c.desc}</p>
       <dl>${figure('氮气极速', top / 170, Math.round(top) + ' km/h')}${figure('加速', pull / 19.5)}${figure('抓地', grip / 1.65)}</dl>
-      <div class="ph-paints"><span>车漆</span>${PAINTS.map(p => btn('paint:' + p.hex, `<i style="background:${p.hex}"></i>`, { on: p.hex === paint, label: p.name })).join('')}<small>${PAINTS.find(p => p.hex === paint)?.name ?? ''}${on !== null ? '，正在开的车与直升机会立刻换上' : ''}</small></div>
+      <div class="ph-paints"><span>车漆</span>${PAINTS.map(p => btn('paint:' + p.hex, `<i style="background:${p.hex}"></i>`, { on: p.hex === paint, label: p.name })).join('')}<small>${PAINTS.find(p => p.hex === paint)?.name ?? ''}${on !== null ? '，正在开的车会立刻换上' : ''}</small></div>
       ${this.flair()}
-      <div class="ph-row">${btn('summon', short > 0 ? `学分不够，还差 ${short}` : `叫到身边${c.cost ? `，${c.cost} 学分` : ''}`, { cls: 'main', off: short > 0 })}${btn('heli', '🚁 召唤「太和号」直升机（免费）')}<small>停在你前方的空地上，走近按 F 登车/起飞。</small></div></div>`;
+      <div class="ph-row">${btn('summon', short > 0 ? `学分不够，还差 ${short}` : `叫到身边${c.cost ? `，${c.cost} 学分` : ''}`, { cls: 'main', off: short > 0 })}<small>停在你前方的空地上，走近按 F 上车。</small></div></div>`;
   }
   private stars3() { const f = this.host.feats(); return FEATS.reduce((n, q) => n + starsFor(q, f[q.id]), 0); }
   /** colours of the nitro flame and of the light underneath */
@@ -319,27 +303,23 @@ export class CampusPhone {
   }
 
   private tune() {
-    const h = this.host, up = h.upgrades(), credit = h.credit(), sim = h.assistMode() === 'sim';
-    const titanHead = `<div class="ph-titan-bar"><b>120Hz 车辆动力学与电控实验室</b>${btn('assist', sim ? '🔥 拟真赛道模式（SIM）· 点此切舒适' : '🛡️ 辅助舒适模式（COMFORT）· 点此切拟真', { on: sim })}${btn('studio', '🎛️ 打开 TITAN PRO 实时调校台 (F9)', { cls: 'main' })}</div>`;
-    return titanHead + UPGRADE_SPECS.map(u => { const lv = up[u.key], full = lv >= 2, cost = full ? 0 : u.costs[lv], short = cost - credit;
+    const h = this.host, up = h.upgrades(), credit = h.credit();
+    return UPGRADE_SPECS.map(u => { const lv = up[u.key], full = lv >= 2, cost = full ? 0 : u.costs[lv], short = cost - credit;
       return `<section>${ICON[u.icon]}<div><h4>${u.name}</h4><p>${u.desc}</p></div><span class="ph-level" role="img" aria-label="${lv} 级，最高 2 级"><i class="${lv > 0 ? 'on' : ''}"></i><i class="${lv > 1 ? 'on' : ''}"></i></span>
         <dl>${u.at.map(([n, f]) => `<div><dt>${n}</dt><dd>${f(lv)}${full ? '' : `<em>升级后 ${f(lv + 1)}</em>`}</dd></div>`).join('')}</dl>${btn('up:' + u.key, full ? '已满级' : short > 0 ? `还差 ${short} 学分` : `升到 ${lv + 1} 级，${cost} 学分`, { cls: 'main', off: full || short > 0 })}</section>`; }).join('');
   }
 
   private campus() {
-    const h = this.host, t = h.hour(), s = h.season(), sky = h.weather(), radio = h.radio(), sound = h.sound(), stars = h.stars(), fest = h.festivalOn(), racing = h.raceActive();
+    const h = this.host, t = h.hour(), s = h.season(), sky = h.weather(), radio = h.radio(), sound = h.sound(), stars = h.stars();
     const group = (name: string, inner: string, hint = '') => `<section><h4>${name}</h4><div class="ph-seg">${inner}</div>${hint ? `<small>${hint}</small>` : ''}</section>`;
-    const races = RACES.map(r => btn('race:' + r.id, `${r.storm ? '⚡' : '🏁'} ${r.name} (+${r.credit})`)).join('') + (racing ? btn('abortRace', '🛑 退出当前 GT 赛', { cls: 'warn' }) : '');
     return `<section class="ph-hour"><h4>时辰</h4><output>${oclock(t)}</output><input id="ph-hour" type="range" min="5.4" max="21" step="0.1" value="${t}" aria-label="时辰"><div class="ph-seg">${HOURS.map(([n, v]) => btn('hour:' + v, n, { on: Math.abs(v - t) < 0.35 })).join('')}</div></section>
       ${group('时节', SEASONS.map(([k, n]) => btn('season:' + k, n, { on: k === s })).join(''), '换季时画面会停一两秒。')}
-      ${group('天气', h.weathers().map(w => btn('weather:' + w.id, w.name, { on: w.id === sky, off: w.off })).join(''), s === 'winter' ? '瑞雪时节不下雨，路面有雪会打滑。' : '雷阵雨会打闪打雷并产生侧风，路面湿滑更易漂移。')}
-      ${group('校园 GT 竞速联赛（真实实体碰撞）', races, '3 条全校园赛道 + 碳纤维拱门 + 3 台 AI 跑车同场竞速。')}
+      ${group('天气', h.weathers().map(w => btn('weather:' + w.id, w.name, { on: w.id === sky, off: w.off })).join(''), s === 'winter' ? '瑞雪时节不下雨，路面有雪会打滑。' : '下雨时路面湿滑，更容易漂移。')}
       ${group('车载电台', RADIO_NAMES.map((n, i) => btn('radio:' + i, i ? n : '关闭', { on: i === radio })).join(''), '上车后播放，开车时按 C 换台。')}
       ${group('声音', btn('sound:1', '开', { on: sound }) + btn('sound:0', '关', { on: !sound }))}
-      <section class="ph-serve">${svgIcon('sparkles', 22)}<p><b>状元湖 300 架无人机夜空盛典</b>夜空编队拼出 1938 / 太和 / 双星环 / 璀璨飞翼与烟花矩阵。</p>${btn('festival', fest ? '关闭盛典' : '开启盛典', { cls: fest ? 'warn' : 'main' })}</section>
-      <section class="ph-serve">${svgIcon('zap', 22)}<p><b>《太和风暴》4 章史诗主线</b>极速入场 → 雷暴天网 → 引力奇观 → 云端无人机盛典。</p>${btn('camp', '立即出发', { cls: 'main' })}</section>
-      <section class="ph-serve">${ICON.broom}<p><b>复原校园与沙盒奇观</b>撞坏的墙、路灯、36 块多米诺、七层巨塔和砖屋全部恢复原样。</p>${btn('repair', '全部复原')}</section>
-      <section class="ph-serve">${ICON.guard}<p><b>向保安认错</b>${stars ? `现在有 ${stars} 星，认错后保安与巡逻直升机不再追你。` : '现在没有保安在找你。'}</p>${btn('sorry', '认错，20 学分', { off: !stars || h.credit() < 20 })}</section>`;
+      <section class="ph-serve">${ICON.flag}<p><b>无人机表演</b>300 架无人机在状元湖上空排出图案，开始时会调到晚上。</p>${btn('drones', h.drones() ? '结束表演' : '开始表演')}</section>
+      <section class="ph-serve">${ICON.broom}<p><b>复原校园</b>撞坏的墙、路灯、脚手架和砖屋全部恢复原样。</p>${btn('repair', '全部复原')}</section>
+      <section class="ph-serve">${ICON.guard}<p><b>向保安认错</b>${stars ? `现在有 ${stars} 星，认错后保安不再追你。` : '现在没有保安在找你。'}</p>${btn('sorry', '认错，20 学分', { off: !stars || h.credit() < 20 })}</section>`;
   }
   /** while the slider moves only what depends on it is written anew */
   private hour() { const t = this.host.hour(); this.body.querySelector('.ph-hour output')!.textContent = oclock(t); this.root.querySelector('.ph-now b')!.textContent = this.host.clock(); HOURS.forEach(([, v]) => { const b = this.body.querySelector(`[data-do="hour:${v}"]`), on = Math.abs(v - t) < 0.35; b?.classList.toggle('on', on); b?.setAttribute('aria-pressed', String(on)); }); }
@@ -355,7 +335,7 @@ export class CampusPhone {
 
   private career() {
     const h = this.host, st = h.stats(), up = h.upgrades(), r = this.rank(), met = h.met(), at = RANKS.findIndex(q => q.name === r.name), pets = (n: [number, number]) => n[1] ? `${n[0]} / ${n[1]}` : '还没遇到';
-    const facts = [['完成任务', `${h.doneCount()} / ${h.jobs().length}`], ['GT 冠军', `${st.racesWon} 次`], ['空中飞环', `${st.skyRings} 道`], ['最高飞跃', `${st.bestJump.toFixed(1)} 米`], ['最长漂移', `${Math.round(st.bestDrift)} 米`], ['极限擦车', `${st.nearMiss} 次`], ['拆毁构件', `${st.destroyed} 块`], ['最高连击', `${st.maxCombo} 连`], ['拍下照片', `${st.photos} 张`], ['遇到奶蛙', pets(met.frogs)]];
+    const facts = [['完成任务', `${h.doneCount()} / ${h.jobs().length}`], ['最高飞跃', `${st.bestJump.toFixed(1)} 米`], ['最长漂移', `${Math.round(st.bestDrift)} 米`], ['极限擦车', `${st.nearMiss} 次`], ['拆毁构件', `${st.destroyed} 块`], ['最高连击', `${st.maxCombo} 连`], ['足球进球', `${st.goals} 个`], ['拍下照片', `${st.photos} 张`], ['遇到奶蛙', pets(met.frogs)], ['遇到奶家人', pets(met.family)]];
     return `<section class="ph-ranks"><ol>${RANKS.map((q, i) => `<li class="${i < at ? 'past' : i === at ? 'on' : ''}"><i></i><b>${q.name}</b><small>${q.need} 分</small></li>`).join('')}</ol><p>${r.next ? `现在 ${Math.floor(r.score)} 分，再得 ${Math.ceil(r.next.need - r.score)} 分升级。` : `现在 ${Math.floor(r.score)} 分，已经是最高等级。`}学分、完成的任务和改装都算分，花掉学分不会降级。</p></section>
       <dl class="ph-facts">${facts.map(([a, b]) => `<div><dt>${a}</dt><dd>${b}</dd></div>`).join('')}</dl>
       <section class="ph-feats"><h4>特技挑战<small>${this.stars3()} / ${FEATS.length * 3} 星，每颗新星 15 学分，星数在车库里解锁火焰和底灯</small></h4>${FEATS.map(q => { const v = h.feats()[q.id], s = starsFor(q, v), next = q.goals[s]; return `<div title="${q.tip}"><b>${q.name}</b><i>${starRow(s)}</i><small>${v === undefined ? '还没试过' : `最好 ${v} ${q.unit}`}${next ? `，${s + 1} 星要 ${next} ${q.unit}` : ''}</small></div>`; }).join('')}</section>

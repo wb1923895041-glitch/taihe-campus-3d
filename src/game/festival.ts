@@ -4,9 +4,7 @@ import { wx, wz } from '../world/layout';
 import type { Noises } from './fx';
 import type { Marks } from './marks';
 
-/* Phase E: 300-Drone Coordinated Night Sky Light Show + Automated Lakeside Fireworks Matrix.
-   Floats 56-86 m over Zhuangyuan Lake & Main Plaza, smoothly morphing across 4 iconic formations:
-   "1938" -> "太和" -> "双星环" -> "璀璨飞翼" in a single InstancedMesh draw call! */
+/* 300 lit drones above the lake at night: they rise, draw one figure after another and shoot fireworks between them. Brought over from PR 53. One draw call. */
 
 const COUNT = 300;
 const VERT = /* glsl */ `attribute vec4 tint; varying vec4 vT; varying vec3 vW; void main(){ vT = tint; vec4 w = modelMatrix * instanceMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`;
@@ -127,7 +125,7 @@ export class Festival {
   private t = 0;
   private fwT = 0;
   private center = new THREE.Vector3(wx(185), 68, wz(315));
-  readonly formNames = ['1938 · 建校荣光', '太和中学 · 星空书画', '双星轨道 · 科技星环', '璀璨飞翼 · 太和腾飞'];
+  readonly formNames = ['1938', '太和', '星环', '飞翼'];
 
   constructor(private live: LivePass, private marks: Marks | null, private noise: Noises) {
     this.forms = [

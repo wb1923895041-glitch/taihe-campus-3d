@@ -4,12 +4,16 @@ import type { Roofs } from '../core/roofs';
 import { wx, wz } from '../world/layout';
 import type { Noises } from './fx';
 import type { Marks } from './marks';
-import { sampleWind3D } from './noise_field';
 
-/* Phase A: Vertical Airspace Revolution — Flyable "太和号" Light Turbine Helicopter,
-   High-Altitude Freefall / Wingsuit Glide / 3D Parachute Canopy, and 12 Golden Sky Rings. */
+/* The helicopter, the parachute and wingsuit, and twelve rings in the sky. Brought over from PR 53 (feat/project-titan-120hz); the flying is pure
+   arithmetic without three's scene, so that it can be tried without a browser. Who sits in it and what the camera does is in sky.ts. */
 
 const _gust = { x: 0, y: 0, z: 0 };
+
+/** gusts: a few slow waves laid over one another, never the same twice in a flight */
+function sampleWind3D(x: number, y: number, z: number, t: number, k: number, out: { x: number; y: number; z: number }) {
+  out.x = (Math.sin(x * 0.021 + t * 0.7) + Math.sin(z * 0.034 - t * 1.1 + 2) * 0.6) * 3.2 * k; out.y = Math.sin(x * 0.027 + z * 0.019 + t * 1.3) * 1.4 * k; out.z = (Math.sin(z * 0.023 + t * 0.8 + 4) + Math.sin(y * 0.05 + t * 0.9) * 0.6) * 3.2 * k;
+}
 
 export type SkyMode = null | 'freefall' | 'wingsuit' | 'chute';
 
@@ -35,7 +39,7 @@ export type ChopperState = {
   wallHit: number;   // horizontal building collision impact impulse (>0 on contact)
 };
 
-export const HELIPAD: [number, number] = [349.3, 74.9]; // North Sports Ground center
+export const HELIPAD: [number, number] = [318, 106]; // open ground west of the running track, clear of the stacks of boxes
 export const SKY_RINGS: { sx: number; sy: number; alt: number; yaw: number; name: string }[] = [
   { sx: 349, sy: 108, alt: 22, yaw: 0, name: '运动场南起飞环' },
   { sx: 349, sy: 44, alt: 36, yaw: 0, name: '运动场北高空环' },
@@ -78,10 +82,11 @@ export function stepChopper(
 
   if (piloted && canFly) {
     // Intuitive GTA-style flight: A/D banks & carve-turns smoothly, Q/E adds crisp rudder spin
-    st.yaw += (inp.yaw * 1.65 - inp.strafe * 0.92) * h;
+    st.yaw += (inp.yaw * 1.3 - inp.strafe * 0.8) * h;
     const s = Math.sin(st.yaw), c = Math.cos(st.yaw);
-    const fx = s * inp.pitch + c * inp.strafe * 0.55;
-    const fz = c * inp.pitch - s * inp.strafe * 0.55;
+    // to the right of whoever looks along +z lies -x
+    const fx = s * inp.pitch - c * inp.strafe * 0.35;
+    const fz = c * inp.pitch + s * inp.strafe * 0.35;
     st.vel.x += fx * accel * h;
     st.vel.z += fz * accel * h;
     // Vertical thrust with automatic hover stability + real Ground-Effect Lift Cushion (< 7m AGL)
@@ -99,7 +104,7 @@ export function stepChopper(
     }
     // Visual fuselage pitch/roll banking
     const tPitch = THREE.MathUtils.clamp(inp.pitch * 0.28 + (st.boosting ? 0.08 : 0), -0.35, 0.36);
-    const tRoll = THREE.MathUtils.clamp(-inp.strafe * 0.38 - inp.yaw * 0.16 + _gust.x * 0.012, -0.46, 0.46);
+    const tRoll = THREE.MathUtils.clamp(inp.strafe * 0.38 - inp.yaw * 0.16 + _gust.x * 0.012, -0.46, 0.46);
     st.pitch += (tPitch - st.pitch) * (1 - Math.exp(-h * 6));
     st.roll += (tRoll - st.roll) * (1 - Math.exp(-h * 6));
   } else {
@@ -186,22 +191,22 @@ export function stepSkydive(
   const s = Math.sin(yaw), c = Math.cos(yaw);
   if (mode === 'freefall') {
     vel.y = Math.max(-34, vel.y - 16 * h);
-    vel.x += (s * fwd + c * side) * 14 * h;
-    vel.z += (c * fwd - s * side) * 14 * h;
+    vel.x += (s * fwd - c * side) * 14 * h;
+    vel.z += (c * fwd + s * side) * 14 * h;
     vel.x *= Math.exp(-h * 0.9);
     vel.z *= Math.exp(-h * 0.9);
   } else if (mode === 'wingsuit') {
     const cruise = fwd > 0 ? 30 : fwd < 0 ? 16 : 23;
     const sink = fwd > 0 ? -7.2 : fwd < 0 ? -3.4 : -4.8;
-    const tx = s * cruise + c * side * 12;
-    const tz = c * cruise - s * side * 12;
+    const tx = s * cruise - c * side * 12;
+    const tz = c * cruise + s * side * 12;
     vel.x += (tx - vel.x) * (1 - Math.exp(-h * 3.5));
     vel.z += (tz - vel.z) * (1 - Math.exp(-h * 3.5));
     vel.y += (sink - vel.y) * (1 - Math.exp(-h * 4.2));
   } else {
     const spd = fwd > 0 ? 12.5 : fwd < 0 ? 2.5 : 6.5;
-    const tx = s * spd + c * side * 6;
-    const tz = c * spd - s * side * 6;
+    const tx = s * spd - c * side * 6;
+    const tz = c * spd + s * side * 6;
     vel.x += (tx - vel.x) * (1 - Math.exp(-h * 4.5));
     vel.z += (tz - vel.z) * (1 - Math.exp(-h * 4.5));
     vel.y += (-3.8 - vel.y) * (1 - Math.exp(-h * 6.5));
@@ -657,6 +662,7 @@ export class Flight {
     playerYaw: number,
     skyMode: SkyMode,
     wind = 0,
+    side = 0,
   ): { hitRing: string | null; allCleared: boolean; wallHit: number } {
     this.animT += dt;
     stepChopper(this.state, dt, inp, piloted, (x, z) => this.floorAt(x, z), wind, this.animT);
@@ -683,13 +689,13 @@ export class Flight {
     if (skyMode === 'chute') {
       this.chuteGroup.position.copy(playerPos);
       this.chuteGroup.rotation.order = 'YXZ';
-      this.chuteGroup.rotation.set(0.08, playerYaw, -inp.strafe * 0.22);
+      this.chuteGroup.rotation.set(0.08, playerYaw, side * 0.22);
     }
     this.wingsuitGroup.visible = skyMode === 'wingsuit';
     if (skyMode === 'wingsuit') {
       this.wingsuitGroup.position.copy(playerPos);
       this.wingsuitGroup.rotation.order = 'YXZ';
-      this.wingsuitGroup.rotation.set(0.42 + inp.pitch * 0.16, playerYaw, -inp.strafe * 0.35);
+      this.wingsuitGroup.rotation.set(0.12 + inp.pitch * 0.1, playerYaw, side * 0.35);
     }
 
     // Sky rings rotation & fly-through detection (synced to simDt for slow-mo & pause)
@@ -701,6 +707,7 @@ export class Flight {
       const r = this.rings[i];
       if (r.cd > 0) r.cd = Math.max(0, r.cd - dt);
       r.mat.uniforms.uCool.value = r.cd > 0 ? 1 : 0;
+      r.mesh.visible = piloted || skyMode !== null;
       r.mesh.position.y = SKY_RINGS[i].alt + Math.sin(this.animT * 2.0 + i) * 0.45;
       if (r.cd <= 0 && (piloted || skyMode !== null) && checkPos.distanceTo(r.pos) < hitR) {
         r.cd = 22;

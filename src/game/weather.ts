@@ -81,9 +81,6 @@ export class Weather {
 
   /** it is wet underfoot: tyres hold less */
   get slick() { return !this.winter && waterUniforms.soaked.value > 0.35; }
-  /** active thunderstorm state & lightning flash strength for TITAN wind/HUD integration */
-  get isStorm() { return this.kind === 'storm'; }
-  get flash() { return Math.max(this.boltK.value, this.lit); }
   /** what of it stands in the sky right now */ get shows() { return { bow: this.bowK.value, bolt: this.boltK.value }; }
   private get now() { return KINDS.find(k => k.id === this.kind)!; }
   set(id: WeatherId) {
@@ -92,7 +89,6 @@ export class Weather {
     this.flashAt = 2.5 + Math.random() * 2;
   }
   cycle() { this.set(KINDS[(KINDS.indexOf(this.now) + 1) % KINDS.length].id); return this.kind; }
-  toggleStorm() { this.set(this.kind === 'storm' ? 'clear' : 'storm'); return this.kind === 'storm'; }
 
   /** dt: seconds of the game. still: the drops hang in the air (photo mode). calm: the player likes it quiet, lightning is dimmed */
   update(dt: number, cam: THREE.Camera, winter: boolean, sun: THREE.Vector3, night: number, calm: boolean, still = false) {
