@@ -918,7 +918,7 @@ export class FighterJet {
           vec3 tailC = vec3(1.7, 0.55, 0.12);
           vec3 col = mix(rootC, tailC, smoothstep(0.1, 0.7, t)) * (0.55 + 0.6 * diamonds);
           float edge = smoothstep(0.0, 0.08, t) * pow(1.0 - t, 1.3); // gone well before the tip
-          edge *= 0.75 * g; gl_FragColor = vec4(film(col * 1.6) * edge, edge * 0.5); // light added over what is behind it
+          edge *= 0.75 * g; gl_FragColor = vec4(film(col * 0.8) * edge, edge * 0.5); // light added over what is behind it
         }`,
       side: THREE.DoubleSide,
       depthWrite: false,
