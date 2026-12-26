@@ -17,18 +17,19 @@ export type Step = { /** only where the player decided so before, see 'choose' *
   | { do: 'alarm'; stars: number; say: string }                                       // from here on the guards are after him
   | { do: 'fact'; title: string; text: string }
   // those of the story, see life.ts; `lines` are said on the way there or, with 'talk', in a scene of their own
-  | { do: 'talk'; to: Spot | 'van' | /** who was caught up with */ 'runner'; who: string; say: string; lines: Line[] }
+  | { do: 'talk'; to: Spot | 'van' | /** who was caught up with */ 'runner'; who: string; /** and who else stands there */ with?: string[]; say: string; lines: Line[] }
   | { do: 'pick'; to: Spot; foot: Spot; who: string[]; say: string; lines: Line[] }        // stop beside them, they get in
   | { do: 'drop'; to: Spot; r?: number; say: string; lines: Line[]; /** fireworks */ show?: boolean }
   | { do: 'lead'; to: Spot; from: Spot; who: string[]; say: string; lines: Line[] }        // they come along on foot
   | { do: 'tail'; far: number; say: string; lines: Line[] }
   | { do: 'heli'; say: string }                                                         // at the controls of the helicopter
-  | { do: 'rings'; count: number; say: string }                                        // flown through, or fallen through
+  | { do: 'rings'; count: number; say: string; lines?: Line[] }                                        // flown through, or fallen through
   | { do: 'race'; course: Course; n: number; pace: number[]; /** at least this place */ need: number; say: string }
   // those of the story that thrill, see plot.ts
   | { do: 'hear'; say: string; lines: Line[] }                                            // go on listening
   | { do: 'choose'; key: string; ask: string; sec: number; say: string; lines?: Line[]; /** the last one when the time runs out */ options: { text: string; value: string; lines: Line[] }[] }
   | { do: 'close'; ahead: number; far: number; pace: number; /** seconds right behind it */ hold: number; say: string; lines: Line[]; beats: { at: number; surge: number; lines: Line[] }[]; end: Line[] }
+  | { do: 'shake'; /** seconds out of his sight */ hold: number; say: string; lines: Line[]; end: Line[] }                                 // a car that follows
   | { do: 'flee'; who: string; from?: Spot; ways: Spot[]; /** he starts to run when one is that near */ head: number; shout: string[]; goal: string; say: string; lines?: Line[] }
   | { do: 'rest'; say?: string });                                                               // teachers and guards go off their rounds
 /** something extra to see to. calm: no star; gentle: at most so many knocks with a vehicle; ghost: never found out; quick: done in so many seconds */
