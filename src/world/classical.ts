@@ -305,11 +305,11 @@ export function huaxilou(b0: Batch, o: { x: number; z: number }) {
   const plaster = std({ color: 0xe9e4d8, roughness: 0.9 });
   const P = 0.45, brick = hallBrick();
   // --- the hall itself: brick piers left and right of a recessed timber bay, 歇山 roof (photographs) ---
-  const W = 13, D = 10.4, H = 5.2, fz = o.z + D / 2, bay = 4.8, back = 0.9, pier = (W - bay) / 2, bz = fz - back;
+  const W = 13, D = 7.8, H = 5.2, fz = o.z + D / 2, bay = 4.8, back = 0.9, pier = (W - bay) / 2, bz = fz - back;
   b0.add(new THREE.BoxGeometry(W + 0.5, P, D + 0.7), mats.stone, mat4(o.x, P / 2, o.z + 0.1), { uv: 'box', uvScale: 2.4 });
   b0.add(new THREE.BoxGeometry(W, H, D - back), brick, mat4(o.x, P + H / 2, o.z - back / 2), { uv: 'box', uvScale: 1.2 });
   for (const e of [-1, 1]) b0.add(new THREE.BoxGeometry(pier, H, back + 0.02), brick, mat4(o.x + e * (bay + pier) / 2, P + H / 2, fz - back / 2), { uv: 'box', uvScale: 1.2 });
-  hipGable(b0, { x: o.x, y: P + H + 0.08, z: o.z, w: W + 2.0, d: D + 2.0, rise: 3.9, skirt: 2.0, lift: 0.75 });
+  hipGable(b0, { x: o.x, y: P + H + 0.08, z: o.z, w: W + 2.0, d: D + 2.0, rise: 3.2, skirt: 2.4, lift: 0.35 });
   const timber = std({ color: 0x3a2d2b, roughness: 0.75, snow: 0 }), doorRed = std({ color: 0x4d3936, roughness: 0.7, snow: 0 }), hole = std({ color: 0x17120f, roughness: 0.9, snow: 0 }), rim = std({ color: 0x857c6c, roughness: 0.9 }), wire = std({ color: 0x4a4238, roughness: 0.7, snow: 0 });
   // the walls carry on up to the underside of the roof, which rises inward: without this the loft and its white gables show from the lane
   b0.add(new THREE.BoxGeometry(W - 0.3, 0.42, D - back - 0.15), brick, mat4(o.x, P + H + 0.21, o.z - back / 2), { uv: 'box', uvScale: 1.2 });
@@ -336,7 +336,7 @@ export function huaxilou(b0: Batch, o: { x: number; z: number }) {
   // --- low flat-roofed ranges ---
   const glass = std({ color: 0x1f2826, roughness: 0.25, metalness: 0.4, snow: 0 });
   const range = (x0: number, x1: number, D2: number, porch: boolean) => {
-    const LW = x1 - x0, lx = (x0 + x1) / 2, LH = 3.7, lz = o.z - 1.4, front = lz + D2 / 2;
+    const LW = x1 - x0, lx = (x0 + x1) / 2, LH = 3.7, lz = o.z - 0.9, front = lz + D2 / 2;
     b0.add(new THREE.BoxGeometry(LW + 0.4, P, D2 + 0.6), mats.stone, mat4(lx, P / 2, lz), { uv: 'box', uvScale: 2.4 });
     const wallD = porch ? D2 - 1.9 : D2;
     b0.add(new THREE.BoxGeometry(LW, LH, wallD), mats.greyBrick, mat4(lx, P + LH / 2, lz - (D2 - wallD) / 2), { uv: 'box', uvScale: 1.2 });
@@ -365,25 +365,30 @@ export function huaxilou(b0: Batch, o: { x: number; z: number }) {
     b0.add(new THREE.BoxGeometry(LW + 0.3, 0.3, D2 + 0.3), mats.greyBrick, mat4(lx, y + 0.15, lz), { uv: 'box', uvScale: 1.2 });
     b0.add(new THREE.BoxGeometry(LW - 0.2, 0.12, D2 - 0.6), felt, mat4(lx, y + 0.95, lz - 0.2), { uv: 'box', uvScale: 4 });
     b0.add(new THREE.BoxGeometry(LW, 0.7, D2 - 0.4), mats.greyBrick, mat4(lx, y + 0.6, lz - 0.2), { uv: 'box', uvScale: 1.2 });
-    skirt(b0, lx, y + 0.12, front + 0.62, LW + 0.9, 0, 1.5);
-    const end = x0 < o.x ? x0 : x1, sd = x0 < o.x ? -1 : 1;
-    skirt(b0, end + sd * 0.62, y + 0.12, lz, D2 + 0.9, sd * Math.PI / 2, 1.5);
+    const end = x0 < o.x ? x0 : x1, sd = x0 < o.x ? -1 : 1, back = lz - D2 / 2 - 0.2, inner = x0 < o.x ? x1 : x0, tip = end + sd * 0.62, eave = front + 0.62;
+    skirt(b0, (tip + inner) / 2, y + 0.12, eave, Math.abs(tip - inner), 0, 1.5, sd);
+    skirt(b0, tip, y + 0.12, (eave + back) / 2, eave - back, sd * Math.PI / 2, 1.5, -sd);
+    // the hip where the two strips meet, and a low wall along the back of the roof
+    b0.add(new THREE.CylinderGeometry(0.13, 0.13, Math.hypot(1.5, 1.5, 0.95), 10), mats.ridge.glazedOrange, new THREE.Matrix4().compose(new THREE.Vector3(tip - sd * 0.75, y + 0.72, eave - 0.75), new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(-sd * 1.5, 0.95, -1.5).normalize()), new THREE.Vector3(1, 1, 1)));
+    b0.add(new THREE.BoxGeometry(LW, 0.55, 0.2), mats.greyBrick, mat4(lx, y + 1.2, lz - D2 / 2 + 0.1), { uv: 'box', uvScale: 1.2 }); b0.add(new THREE.BoxGeometry(LW + 0.1, 0.08, 0.32), mats.stone, mat4(lx, y + 1.5, lz - D2 / 2 + 0.1), { cast: false });
   };
   range(o.x - W / 2 - 20, o.x - W / 2 - 0.2, 7.2, true);
   range(o.x + W / 2 + 0.2, o.x + W / 2 + 15, 6.4, false);
 }
 
-/** Single sloping strip of orange tiles (eave of a flat-roofed range): lower edge at (x, y, z), rising inward. */
-function skirt(b: Batch, x: number, y: number, z: number, len: number, ry: number, run: number) {
-  const mats = tmats(), rise = 0.95, sl = Math.hypot(run, rise), a = Math.atan2(rise, run);
-  const F = mat4(x, y, z, ry);
+/** Single sloping strip of orange tiles (eave of a flat-roofed range): lower edge at (x, y, z), rising inward. hip: at its left (-1) or right (1) end it meets another strip and is cut along the hip. */
+function skirt(b: Batch, x: number, y: number, z: number, len: number, ry: number, run: number, hip: number) {
+  const mats = tmats(), rise = 0.95, sl = Math.hypot(run, rise), a = Math.atan2(rise, run), F = mat4(x, y, z, ry);
   const at = (u: number, v: number, dy = 0, rx = 0) => F.clone().multiply(mat4(u, (v / sl) * rise + dy, -(v / sl) * run, 0, 1, 1, 1, rx));
-  b.add(new THREE.BoxGeometry(len, 0.14, sl), mats.roof.glazedOrange, at(0, sl / 2, 0, a), { uvScale: [len, sl] });
+  const slab = new THREE.BoxGeometry(len, 0.14, sl), p = slab.attributes.position;
+  for (let i = 0; i < p.count; i++) if (p.getZ(i) < 0 && p.getX(i) * hip > 0) p.setX(i, p.getX(i) - hip * run);
+  slab.computeVertexNormals(); b.add(slab, mats.roof.glazedOrange, at(0, sl / 2, 0, a), { uvScale: [len, sl] });
   for (let u = -len / 2 + 0.16; u < len / 2; u += 0.32) {
-    b.add(new THREE.CylinderGeometry(0.075, 0.075, sl, 8), mats.ridge.glazedOrange, at(u, sl / 2, 0.1, a + Math.PI / 2));
+    const l = sl * Math.min(1, (len / 2 - u * hip) / run); if (l < 0.12) continue;
+    b.add(new THREE.CylinderGeometry(0.075, 0.075, l, 8), mats.ridge.glazedOrange, at(u, l / 2, 0.1, a + Math.PI / 2));
     b.add(new THREE.CylinderGeometry(0.1, 0.1, 0.05, 12), mats.ridge.glazedOrange, at(u, 0, 0.08, Math.PI / 2), { cast: false });
   }
-  b.add(new THREE.BoxGeometry(len + 0.1, 0.3, 0.3), mats.ridge.glazedOrange, at(0, sl, 0.12));
+  b.add(new THREE.BoxGeometry(len - run, 0.2, 0.24), mats.ridge.glazedOrange, at(-hip * run / 2, sl, 0.1));
   b.add(new THREE.BoxGeometry(len, 0.2, 0.1), mats.ridge.glazedOrange, at(0, 0.03, -0.1), { cast: false });
 }
 

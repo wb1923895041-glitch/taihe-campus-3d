@@ -4,6 +4,7 @@ import { patch } from './teachmats';
 import { oldFelt, fadedSheet, agedGlaze } from './aging';
 import { std, globalUniforms } from '../core/materials';
 import { seed, rand, rr, pick, T } from '../core/textures';
+import { rowAt, goOn } from '../core/random';
 import { tower, bmats, building, hipRoof, towerDetail } from './buildings';
 import { CAMPUS_POLY, wx, wz } from './layout';
 import { StreetFronts } from './shops';
@@ -25,7 +26,7 @@ const HIGH: [number, number, number, number, number][] = [
 ];
 const MID: [number, number, number, number, number, string][] = [
   [156, 176, 186, 220, 6, 'cityC'], [196, 187, 220, 206, 1, 'cityA'], [226, 214, 262, 230, 4, 'cityD'], [224, 240, 262, 254, 4, 'cityB'], [226, 162, 262, 182, 3, 'cityB'],
-  [226, 186, 262, 206, 4, 'cityD'], [268, 234, 321, 245.5, 6, 'dorm'], [326, 232, 348, 245, 3, 'cityB'], [350, 224, 395, 237, 6, 'dorm'], [326, 200, 392, 212, 5, 'cityC'],
+  [226, 186, 262, 206, 4, 'cityD'], [268, 224.6, 321.6, 237.4, 6, 'dorm'], [326, 232, 348, 245, 3, 'ghost'], [349.4, 225.2, 395, 237, 6, 'dorm'], [326, 200, 392, 212, 5, 'cityC'],
   [340, 170, 378, 181, 3, 'cityB'], [382, 166, 398, 176, 2, 'cityD'], [82, 246, 110, 259, 3, 'cityD'], [52, 245, 78, 257, 3, 'cityD'],
 ];
 
@@ -145,24 +146,25 @@ export function buildCity(root: THREE.Group) {
   const TOWN = PAL.slice(0, 8); // the ninth is the white of the flats beside the north lane
   const fronts = new StreetFronts(near), houses: [Box, number, number][] = [], ledge = patch(std({ color: 0x6f6c66, roughness: 0.92 }), 'felt', oldFelt);
   const put = (bx: Box, floors: number, style: string, _roofKind?: 'blue' | 'red' | 'grey' | 'flat', resi = style !== 'shop') => {
-    placed.push(bx);
+    if (style !== 'ghost') placed.push(bx);
     const [sx0, sy0, sx1, sy1] = bx;
     const x = wx((sx0 + sx1) / 2), z = wz((sy0 + sy1) / 2), w = sx1 - sx0, d = sy1 - sy0;
     const H = floors * (style === 'shop' ? 4 : 3);
-    const target = Math.hypot(x, z) > 560 ? far : near;
+    const ghost = style === 'ghost', target = ghost ? new Batch() : Math.hypot(x, z) > 560 ? far : near; // a ghost only draws its random numbers, so that the rest of the town stays as it was
     const body = new THREE.BoxGeometry(w, H, d), uv = body.attributes.uv, nor = body.attributes.normal; for (let i = 0; i < uv.count; i++) { const len = Math.abs(nor.getX(i)) > 0.5 ? d : w; uv.setXY(i, uv.getX(i) * len, len); }
     target.add(body, style === 'dorm' ? PAL[8] : pick(TOWN), mat4(x, H / 2, z));
     if (target === near) houses.push([bx, floors, H]);
     target.add(crate(w + 0.4, 0.8, d + 0.4), target === near ? ledge : silTop, mat4(x, H + 0.4, z), { cast: false });
     if (floors > 10) target.add(crate(w * 0.4, 3.6, d * 0.45), silTop, mat4(x, H + 1.8, z), { cast: false });
-    if (target !== near) return;
+    if (target !== near && !ghost) return;
     // pitched blue steel / red tile roofs on the old low-rise town, as in the aerial footage
-    if (_roofKind && _roofKind !== 'flat' && floors <= 5) hipRoof(near, roofs[_roofKind], x, H + 0.8, z, w + 0.6, d + 0.6, Math.min(w, d) * 0.22);
-    else towerDetail(near, x, z, w, d, floors, style === 'shop' ? 4 : 3, resi, 0, style === 'dorm');
+    if (_roofKind && _roofKind !== 'flat' && floors <= 5) hipRoof(target, roofs[_roofKind], x, H + 0.8, z, w + 0.6, d + 0.6, Math.min(w, d) * 0.22);
+    else towerDetail(target, x, z, w, d, floors, style === 'shop' ? 4 : 3, resi, 0, style === 'dorm');
   };
 
   for (const [a, b2, c, d, f] of HIGH) put([a, b2, c, d], f, pick(['cityA', 'cityA', 'cityC']));
   for (const [a, b2, c, d, f, st] of MID) put([a, b2, c, d], f, st, f <= 3 ? pick(['blue', 'grey']) : 'flat');
+  { const at = rowAt(); put([328, 225.2, 349, 237], 6, 'dorm', 'flat'); goOn(at); } // the west half of the second block of flats beside the lane (satellite tile): white and six storeys like the first
   // east six-storey slabs (rows E–W)
   for (let y = 20; y <= 320; y += 44) for (const [x0, x1] of [[423, 466], [471, 512]]) if (!hit([x0, y - 6, x1, y + 6])) put([x0, y - 6, x1, y + 6], 6, pick(['cityA', 'cityD']), 'flat');
   // the row of houses on the west side of 国泰路, facing the school: joined blocks of differing height with a lane now and then
