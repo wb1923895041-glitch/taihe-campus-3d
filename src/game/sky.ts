@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { wx, wz } from '../world/layout';
 import type { Someone } from '../world/people';
 import { PatrolChopper } from './chopper';
+import { Beacon } from './fx';
 import { Festival } from './festival';
 import { Flight, HELIPAD, SKY_RINGS, stepSkydive, type SkyMode } from './flight';
 import type { Noises } from './fx';
@@ -15,24 +16,41 @@ import type { World } from './play';
 export type SkyHost = {
   w: World; noise: Noises; marks: Marks | null; pos: THREE.Vector3; hero: () => Someone;
   toast: (t: string, s?: number) => void; /** he stands there again, on his own feet */ land: (x: number, z: number, yaw: number) => void;
-  /** flown through a ring; all twelve of them */ ring: (name: string, all: boolean) => void; landed: (how: 'chute' | 'wingsuit') => void;
+  /** flown through a ring, or past it on a course; all twelve of them */ ring: (name: string, all: boolean, missed: boolean) => void;
+  /** down again: metres beside the middle of the target, metres flown low over the ground with the wingsuit */ landed: (how: 'chute' | 'wingsuit', miss: number, low: number) => void; /** for the middle of the screen */ live: (t: string) => void;
   /** by how much the view goes round towards something, never fast, see play.ts */ round: (to: number, dt: number) => number; steady: () => boolean;
 };
 export type Stick = { go: number; side: number; yaw: number; lift: number; fast: boolean };
 const NOTHING: Stick = { go: 0, side: 0, yaw: 0, lift: 0, fast: false }, turn = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
 
+/** where a target to land on may lie: open ground without trees */
+const FIELDS: [number, number][] = [[349, 88], [349, 40], [284, 344], [172, 330], [60, 330], [-20, 330], [349, 180]];
+/** lower than that over ground and roofs counts as flying low; there the parachute opens by itself */
+const LOW = 15, OPEN = 5;
+
 export class Sky {
+  /** the target on the ground */ target: THREE.Vector3 | null = null; private rim: Beacon; private eye: Beacon; private low = 0; private lowT = 0; private from: { p: THREE.Vector3; v: THREE.Vector3; yaw: number } | null = null;
   readonly flight: Flight; readonly show: Festival; private guard: PatrolChopper;
   /** at the controls */ flying = false; /** out in the air */ mode: SkyMode = null; yaw = 0; speed = 0;
   private vel = new THREE.Vector3(); private T = 0; private lit = 0; private y = 0; private arm = 0; private _p = new THREE.Vector3();
-  constructor(private h: SkyHost) { const w = h.w; this.flight = new Flight(w.live, w.roofs, h.marks, h.noise); this.show = new Festival(w.live, h.marks, h.noise); this.guard = new PatrolChopper(w.live, null); }
+  constructor(private h: SkyHost) { const w = h.w; this.flight = new Flight(w.live, w.roofs, h.marks, h.noise); this.show = new Festival(w.live, h.marks, h.noise); this.guard = new PatrolChopper(w.live, null); this.rim = new Beacon(w.live); this.eye = new Beacon(w.live); }
+  /** a target there, or none */
+  aimAt(p: THREE.Vector3 | null) { this.target = p; if (!p) { this.rim.off(); this.eye.off(); return; } this.rim.at(p.x, p.y, p.z, 7, 1.2, '#ff5a4d'); this.eye.at(p.x, p.y, p.z, 2.2, 26, '#ffcf3f'); }
+  /** one that can be reached from here, rather ahead than behind */
+  private choose() {
+    const p = this.h.pos, high = this.high; let best: THREE.Vector3 | null = null, bd = 1e9;
+    for (const [a, b] of FIELDS) { const [x, z] = this.h.w.levels.nearestFree(wx(a), 0, wz(b), 0.3), d = Math.hypot(x - p.x, z - p.z), off = Math.abs(turn(this.yaw, Math.atan2(x - p.x, z - p.z))), k = Math.abs(d - high * 2.2) + off * high * 0.5 + (d > high * 4 ? 1e3 : 0); if (k < bd) { bd = k; best = new THREE.Vector3(x, this.h.w.people.ground(x, z, 0.4), z); } }
+    return best;
+  }
+  /** jumps once more from where he jumped */
+  again() { const f = this.from; if (!f || this.flying) return false; this.mode = 'freefall'; this.h.pos.copy(f.p); this.vel.copy(f.v); this.yaw = f.yaw; this.y = f.p.y; this.low = 0; if (this.kept) this.aimAt(this.kept); this.h.noise.chute(); return true; } private kept: THREE.Vector3 | null = null;
   /** neither on foot nor in a vehicle */ get on() { return this.flying || !!this.mode; }
   /** above the ground, metres */ get high() { return Math.max(0, this.h.pos.y - this.floor(this.h.pos.x, this.h.pos.z)); }
   get near() { return !this.on && this.flight.nearChopper(this.h.pos.x, this.h.hero().pos.y, this.h.pos.z); }
 
   open(on: boolean) { this.reset(); this.flight.resetPad(); this.flight.show(on); if (!on) { this.show.setActive(false); this.guard.update(0, 0, this.h.pos, true); } }
   /** out of the air at once: a job is taken up again, somebody goes elsewhere, the game ends */
-  reset() { this.flying = false; this.mode = null; this.h.noise.rotor(0); this.h.noise.wind(0); const hero = this.h.hero(); if (hero) hero.tip = undefined; }
+  reset() { this.flying = false; this.mode = null; this.aimAt(null); this.h.live(''); this.h.noise.rotor(0); this.h.noise.wind(0); const hero = this.h.hero(); if (hero) hero.tip = undefined; }
   /** it comes and stands in front of him; false: no room */
   summon(yaw: number): boolean {
     const p = this.h.pos; for (let i = 0; i < 240; i++) { const a = i * 2.39996, d = Math.sqrt(i) * 1.6, x = p.x + Math.sin(yaw) * 11 + Math.cos(a) * d, z = p.z + Math.cos(yaw) * 11 + Math.sin(a) * d; if (Math.hypot(x - p.x, z - p.z) < 7 || !this.room(x, z)) continue; this.flight.summon(x, z, yaw + Math.PI / 2); this.h.marks?.puff(2, x, 1, z, 18, 3.8, 0.025, 0.55); return true; } return false;
@@ -43,16 +61,16 @@ export class Sky {
     return w.traffic.all.every(v => Math.hypot(v.pos.x - x, v.pos.z - z) > 6.5) && w.people.list.every(s => Math.hypot(s.pos.x - x, s.pos.z - z) > 5.5);
   }
 
-  board() { this.flying = true; this.mode = null; const s = this.flight.state; this.yaw = s.yaw; this.y = s.pos.y; this.arm = 6; this.h.noise.ping(); this.h.toast('<b>空格</b> 上升　<b>C</b> 下降　<b>W S</b> 前后　<b>A D</b> 转弯　<b>Q E</b> 原地转　<b>Shift</b> 加速　高处按 <b>F</b> 跳伞', 8); }
+  board(quiet = false) { this.flying = true; this.mode = null; const s = this.flight.state; this.yaw = s.yaw; this.y = s.pos.y; this.arm = 6; if (quiet) return; this.h.noise.ping(); this.h.toast('<b>空格</b> 上升　<b>C</b> 下降　<b>W S</b> 前后　<b>A D</b> 转弯　<b>Q E</b> 原地转　<b>Shift</b> 加速　高处按 <b>F</b> 跳伞', 8); }
   /** F: down on the ground he gets out, high up he jumps */
   leave() {
     const st = this.flight.state, high = this.flight.state.agl; if (high > 1.2 && high < 14) { this.h.toast('降到地面才能下机，升到 14 米以上可以跳伞', 2.6); return; } const x = st.pos.x + Math.cos(st.yaw) * 2.8, z = st.pos.z - Math.sin(st.yaw) * 2.8;
     if (high <= 1.2) { if (this.floor(st.pos.x, st.pos.z) > 0.6) { this.h.toast('楼顶没有出口，换一块平地再下机', 2.6); return; } const at = this.beside(x, z, 7); if (!at) { this.h.toast('这里站不住人，换个地方降落', 2.6); return; } this.flying = false; this.h.noise.rotor(0); this.h.noise.wind(0); this.h.land(at[0], at[1], st.yaw); return; }
-    this.flying = false; this.mode = 'freefall'; this.h.pos.set(x, st.pos.y - 0.6, z); this.vel.copy(st.vel).multiplyScalar(0.6); this.vel.y = Math.min(-2, this.vel.y); this.yaw = st.yaw; this.y = this.h.pos.y; this.h.noise.chute(); this.h.toast('<b>空格</b> 展开滑翔翼，再按一次打开降落伞　<b>W A S D</b> 控制方向', 5);
+    this.flying = false; this.mode = 'freefall'; this.h.pos.set(x, st.pos.y - 0.6, z); this.vel.copy(st.vel).multiplyScalar(0.6); this.vel.y = Math.min(-2, this.vel.y); this.yaw = st.yaw; this.y = this.h.pos.y; this.low = 0; this.from = { p: this.h.pos.clone(), v: this.vel.clone(), yaw: this.yaw }; this.kept = this.target; if (!this.target) { this.aimAt(this.choose()); this.kept = this.target; } this.h.noise.chute(); this.h.toast('落到<b>红圈</b>里，越靠近金色中心分越高　<b>空格</b> 滑翔翼，再按一次降落伞', 5);
   }
   /** space bar in the air */
   press() { if (!this.mode) return; const to = this.mode === 'freefall' && this.high > 24 ? 'wingsuit' : this.mode === 'chute' && this.high > 24 ? 'wingsuit' : 'chute'; if (to !== this.mode) this.deploy(to); }
-  private deploy(to: 'wingsuit' | 'chute') { this.mode = to; this.h.noise.chute(); this.h.toast(to === 'chute' ? '降落伞打开了，<b>W</b> 快一点，<b>S</b> 慢一点' : '滑翔翼展开了，<b>W</b> 俯冲加速，<b>S</b> 抬头减速', 2.4); }
+  private deploy(to: 'wingsuit' | 'chute') { this.mode = to; this.h.noise.chute(); this.h.toast(to === 'chute' ? '降落伞打开了，<b>W</b> 快一点，<b>S</b> 慢一点' : '滑翔翼：<b>W</b> 俯冲攒速度，<b>S</b> 拉起来把速度换成高度。贴着楼顶飞能得分', 3.6); }
   private floor(x: number, z: number) { return this.flight.floorAt(x, z); }
   /** open ground near there where somebody can stand, never in a house */
   private beside(x: number, z: number, far: number): XZ | null {
@@ -70,16 +88,17 @@ export class Sky {
     }
     if (this.flying) { h.pos.copy(st.pos); this.yaw = st.yaw; this.speed = st.speed; const hero = h.hero(); hero.pos.set(st.pos.x, -50, st.pos.z); h.noise.rotor(0.35 + st.rpm * 0.65, st.rpm * (st.boosting ? 1 : 0.72)); h.noise.wind(THREE.MathUtils.clamp((st.speed - 14) / 36, 0, 0.85)); }
     else if (this.mode) this.fall(dt, q, gale);
-    if (hit.hitRing) h.ring(hit.hitRing, hit.allCleared);
+    if (hit.hitRing) h.ring(hit.hitRing, hit.allCleared, hit.missed);
     this.show.update(dt); const g = this.guard.update(dt, this.on ? 0 : stars, h.pos, indoors); if (g.active) h.noise.rotor(THREE.MathUtils.clamp(0.45 - g.dist * 0.004, 0.1, 0.35), 0.85); else if (!this.on && this.lit >= 0) h.noise.rotor(st.rpm > 0.1 ? st.rpm * 0.3 * THREE.MathUtils.clamp(1 - st.pos.distanceTo(h.pos) / 60, 0, 1) : 0, st.rpm);
     this.lit = g.illuminated ? this.lit + dt : 0; return this.lit > 1.2;
   }
   private fall(dt: number, q: Stick, gale: number) {
     const h = this.h, p = h.pos, x = p.x, z = p.z; this.yaw -= q.side * dt * (this.mode === 'chute' ? 1.1 : 0.9); stepSkydive(this.mode!, p, this.vel, this.yaw, q.go, q.side * 0.4, dt, gale, this.T);
     if (this.floor(p.x, p.z) > p.y + 0.6) { const fx = this.floor(p.x, z) > p.y + 0.6, fz = this.floor(x, p.z) > p.y + 0.6; if (fx || !fz) { p.x = x; this.vel.x *= -0.3; } if (fz || !fx) { p.z = z; this.vel.z *= -0.3; } } // a wall
-    const ground = Math.max(this.floor(p.x, p.z), h.w.people.ground(p.x, p.z, 0.4)), high = p.y - ground; if ((this.mode === 'freefall' && high < 26) || (this.mode === 'wingsuit' && high < 9)) this.deploy('chute');
+    const ground = Math.max(this.floor(p.x, p.z), h.w.people.ground(p.x, p.z, 0.4)), high = p.y - ground; if ((this.mode === 'freefall' && high < 26) || (this.mode === 'wingsuit' && high < OPEN)) this.deploy('chute');
+    if (this.mode === 'wingsuit' && high < LOW) { this.low += this.vel.length() * dt; this.lowT = 1.2; } else this.lowT -= dt; h.live(this.lowT > 0 && this.low > 5 ? `贴地滑翔 ${Math.round(this.low)} 米` : '');
     const hero = h.hero(), prone = this.mode !== 'chute'; hero.clip = prone ? 'run' : 'idle'; hero.phase = 0.3; hero.rate = 0; hero.yaw = this.yaw; hero.tip = { x: prone ? 1.25 : 0, y: q.side * (prone ? 0.35 : 0.12) }; hero.pos.copy(p); this.speed = this.vel.length(); h.noise.rotor(0); h.noise.wind(this.mode === 'freefall' ? 1 : this.mode === 'wingsuit' ? 0.78 : 0.3);
-    if (high > 0.12) return; const how = this.mode === 'wingsuit' ? 'wingsuit' : 'chute', roof = this.floor(p.x, p.z) > 0.6, at = this.beside(p.x, p.z, 60) ?? [wx(HELIPAD[0]), wz(HELIPAD[1])]; this.mode = null; hero.tip = undefined; h.noise.wind(0); h.land(at[0], at[1], this.yaw); h.landed(how); if (roof || Math.hypot(at[0] - p.x, at[1] - p.z) > 6) h.toast('那里站不住人，已把你送到旁边的平地上', 3);
+    if (high > 0.12) return; const how = this.mode === 'wingsuit' ? 'wingsuit' : 'chute', roof = this.floor(p.x, p.z) > 0.6, miss = this.target ? Math.hypot(this.target.x - p.x, this.target.z - p.z) : 99, low = Math.round(this.low), at = this.beside(p.x, p.z, 60) ?? [wx(HELIPAD[0]), wz(HELIPAD[1])]; this.mode = null; this.aimAt(null); h.live(''); hero.tip = undefined; h.noise.wind(0); h.land(at[0], at[1], this.yaw); h.landed(how, miss, low); if (roof || Math.hypot(at[0] - p.x, at[1] - p.z) > 6) h.toast('那里站不住人，已把你送到旁边的平地上', 3);
   }
 
   /** the camera behind the machine or behind him. It keeps the horizon level, does not zoom and does not shake; `look` is where the mouse has turned it */

@@ -102,7 +102,7 @@ export const earned = (a: Achievement, s: CareerStats, u: Upgrades) => { const [
 
 export type Season = 'summer' | 'autumn' | 'winter';
 /** on: being done now; open: can be started; done: finished once; shut: another one comes first */
-export type JobLine = { id: string; name: string; brief: string; credit: number; limit?: number; medals?: [number, number, number]; steps: string[]; state: 'on' | 'open' | 'done' | 'shut'; /** seconds */ best: number; first?: string; away: number; at: XZ; spot: Spot };
+export type JobLine = { id: string; name: string; brief: string; credit: number; limit?: number; medals?: [number, number, number]; steps: string[]; state: 'on' | 'open' | 'done' | 'shut'; /** seconds */ best: number; first?: string; away: number; at: XZ; spot: Spot; /** a contest, see trial.ts */ trial?: { best: string; medal: string; goals: string } | null };
 export type PhoneHost = {
   credit(): number; score(): number; doneCount(): number; upgrades(): Upgrades; stats(): CareerStats; paint(): string; stars(): number;
   clock(): string; where(): string;
@@ -123,7 +123,7 @@ const HOURS: [string, number][] = [['清晨', 6.4], ['下午', 14], ['黄昏', 1
 const safe = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 const mins = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`, far = (d: number) => d < 1000 ? `${Math.round(d)} 米` : `${(d / 1000).toFixed(1)} 公里`;
 const oclock = (h: number) => { const m = Math.round(h * 60); return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; };
-const medalOf = (j: JobLine) => { if (!j.medals || j.state !== 'done') return ''; const k = j.medals.findIndex(q => j.best <= q); return k < 0 ? '' : ['金牌', '银牌', '铜牌'][k]; };
+const medalOf = (j: JobLine) => { if (j.trial) return j.trial.medal; if (!j.medals || j.state !== 'done') return ''; const k = j.medals.findIndex(q => j.best <= q); return k < 0 ? '' : ['金牌', '银牌', '铜牌'][k]; };
 /** a button: what it does goes into data-do, `on` marks the chosen one of several */
 const btn = (what: string, text: string, o: { cls?: string; on?: boolean; off?: boolean; label?: string } = {}) => `<button type="button" data-do="${what}"${o.cls || o.on ? ` class="${o.cls ?? ''}${o.on ? ' on' : ''}"` : ''}${o.on !== undefined ? ` aria-pressed="${o.on}"` : ''}${o.off ? ' disabled' : ''}${o.label ? ` aria-label="${o.label}" title="${o.label}"` : ''}>${text}</button>`;
 const bar = (k: number) => `<span class="ph-line"><i style="width:${Math.round(Math.min(1, Math.max(0, k)) * 100)}%"></i></span>`;
@@ -270,7 +270,7 @@ export class CampusPhone {
   private jobs() {
     const all = this.host.jobs(), order = { on: 0, open: 1, done: 2, shut: 3 }, list = [...all].sort((a, b) => order[a.state] - order[b.state]), j = list.find(j => j.id === this.job) ?? list[0]; this.job = j.id; const busy = all.some(q => q.state === 'on');
     const mark = (q: JobLine) => q.state === 'on' ? '进行中' : q.state === 'done' ? medalOf(q) || '已完成' : q.state === 'shut' ? '未解锁' : `${q.credit} 学分`;
-    const facts = [['奖励', j.state === 'done' ? `再做一次得 ${Math.round(j.credit / 4)} 学分` : `${j.credit} 学分`], ...(j.limit ? [['限时', mins(j.limit)]] : []), ...(j.medals ? [['奖牌', `金 ${mins(j.medals[0])}，银 ${mins(j.medals[1])}，铜 ${mins(j.medals[2])}`]] : []), ...(j.state === 'done' && (j.limit || j.medals) ? [['最好成绩', `${mins(j.best)}${medalOf(j) ? '，' + medalOf(j) : ''}`]] : []), ...(j.state === 'on' ? [] : [['起点', `离你 ${far(j.away)}`]])];
+    const facts = [['奖励', j.state === 'done' ? `再做一次得 ${Math.round(j.credit / 4)} 学分` : `${j.credit} 学分`], ...(j.limit ? [['限时', mins(j.limit)]] : []), ...(j.trial ? [['奖牌', j.trial.goals], ...(j.trial.best ? [['最好成绩', `${j.trial.best}${j.trial.medal ? '，' + j.trial.medal : ''}`]] : [])] : j.medals ? [['奖牌', `金 ${mins(j.medals[0])}，银 ${mins(j.medals[1])}，铜 ${mins(j.medals[2])}`]] : []), ...(!j.trial && j.state === 'done' && (j.limit || j.medals) ? [['最好成绩', `${mins(j.best)}${medalOf(j) ? '，' + medalOf(j) : ''}`]] : []), ...(j.state === 'on' ? [] : [['起点', `离你 ${far(j.away)}`]])];
     const acts = j.state === 'on' ? btn('close', '继续任务', { cls: 'main' }) + btn('drop', '放弃任务') : j.state === 'shut' ? `<p class="ph-none">先完成“${safe(j.first ?? '')}”，这件任务就会解锁。</p>` : btn('track:' + j.id, '黄线带路', { cls: 'main', off: busy }) + btn('visit:' + j.id, '传送到起点', { off: busy }) + (busy ? '<small>手上的任务做完或放弃后再接。</small>' : '<small>走进光圈按 E 开始。</small>');
     return `<div class="ph-scroll ph-list">${list.map(q => btn('job:' + q.id, `${ICON[q.state === 'shut' ? 'lock' : q.state === 'done' ? 'check' : 'flag']}<span>${safe(q.name)}</span><small>${mark(q)}</small>`, { on: q === j, cls: q.state })).join('')}</div>
       <article class="ph-scroll"><h4>${safe(j.name)}</h4><p>${safe(j.brief)}</p><dl>${facts.map(([a, b]) => `<div><dt>${a}</dt><dd>${b}</dd></div>`).join('')}</dl><ol>${j.steps.map(s => `<li>${safe(s)}</li>`).join('')}</ol><div class="ph-row">${acts}</div></article>`;

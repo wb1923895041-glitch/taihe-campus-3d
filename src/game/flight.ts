@@ -196,13 +196,17 @@ export function stepSkydive(
     vel.x *= Math.exp(-h * 0.9);
     vel.z *= Math.exp(-h * 0.9);
   } else if (mode === 'wingsuit') {
-    const cruise = fwd > 0 ? 30 : fwd < 0 ? 16 : 23;
-    const sink = fwd > 0 ? -7.2 : fwd < 0 ? -3.4 : -4.8;
+    // height is turned into speed in a dive, and speed back into height by pulling up, for as long as it lasts
+    const v = Math.hypot(vel.x, vel.z);
+    const cruise = v + THREE.MathUtils.clamp((fwd > 0 ? 40 : fwd < 0 ? 15 : 23) - v, (fwd < 0 ? -8 : -3) * h, 10 * h);
+    const sink = fwd > 0 ? -14 : fwd < 0 ? (v > 17 ? (v - 17) * 0.55 - 1 : -3.4) : -4.8;
     const tx = s * cruise - c * side * 12;
     const tz = c * cruise + s * side * 12;
     vel.x += (tx - vel.x) * (1 - Math.exp(-h * 3.5));
     vel.z += (tz - vel.z) * (1 - Math.exp(-h * 3.5));
-    vel.y += (sink - vel.y) * (1 - Math.exp(-h * 4.2));
+    const l = Math.hypot(vel.x, vel.z);
+    if (l > 1) { vel.x *= cruise / l; vel.z *= cruise / l; } // turning costs no speed
+    vel.y += (sink - vel.y) * (1 - Math.exp(-h * 2.6));
   } else {
     const spd = fwd > 0 ? 12.5 : fwd < 0 ? 2.5 : 6.5;
     const tx = s * spd - c * side * 6;
@@ -242,6 +246,9 @@ export class Flight {
   private padX = wx(HELIPAD[0]);
   private padZ = wz(HELIPAD[1]);
   ringsHit = new Set<number>();
+  /** on a course: these rings in that order, only the next one counts; null: any of them, in any order */
+  private course: number[] | null = null;
+  private at = 0;
 
   constructor(private live: LivePass, private roofs: Roofs, private marks: Marks | null, private noise: Noises) {
     this.state = {
@@ -621,6 +628,15 @@ export class Flight {
     }
   }
 
+  /** the rings of a course, each of them turned the way one comes from; `from`: where it starts */
+  setCourse(order: number[] | null, from?: THREE.Vector3) {
+    this.course = order; this.at = 0;
+    this.rings.forEach((r, i) => { r.cd = 0; r.mesh.scale.setScalar(1); r.mesh.rotation.y = SKY_RINGS[i].yaw; });
+    let p = from; if (order && p) for (const i of order) { const q = this.rings[i].pos; this.rings[i].mesh.rotation.y = Math.atan2(q.x - p.x, q.z - p.z); p = q; }
+  }
+  /** the next ring of the course */
+  get nextRing(): THREE.Vector3 | null { return this.course && this.at < this.course.length ? this.rings[this.course[this.at]].pos : null; }
+
   setPaint(hex: string) { this.paintUniform.value.set(hex); }
   show(on: boolean) { this.group.visible = on; }
 
@@ -663,7 +679,7 @@ export class Flight {
     skyMode: SkyMode,
     wind = 0,
     side = 0,
-  ): { hitRing: string | null; allCleared: boolean; wallHit: number } {
+  ): { hitRing: string | null; allCleared: boolean; wallHit: number; /** flown past beside the next ring of the course */ missed: boolean } {
     this.animT += dt;
     stepChopper(this.state, dt, inp, piloted, (x, z) => this.floorAt(x, z), wind, this.animT);
     this.rotorAngle += dt * (2.5 + this.state.rpm * 26);
@@ -701,26 +717,35 @@ export class Flight {
     // Sky rings rotation & fly-through detection (synced to simDt for slow-mo & pause)
     let hitRing: string | null = null;
     let allCleared = false;
+    let missed = false;
+    const up = piloted || skyMode !== null;
     const checkPos = piloted ? this.state.pos : playerPos;
     const hitR = piloted ? 6.5 : 5.8;
     for (let i = 0; i < this.rings.length; i++) {
       const r = this.rings[i];
       if (r.cd > 0) r.cd = Math.max(0, r.cd - dt);
       r.mat.uniforms.uCool.value = r.cd > 0 ? 1 : 0;
-      r.mesh.visible = piloted || skyMode !== null;
+      const turn = this.course ? this.course.indexOf(i) - this.at : 0;
+      r.mesh.visible = up && (!this.course || turn === 0 || turn === 1);
+      if (this.course) { r.mat.uniforms.uCool.value = turn ? 1 : 0; r.mesh.scale.setScalar(turn ? 1.2 : 1.6); }
       r.mesh.position.y = SKY_RINGS[i].alt + Math.sin(this.animT * 2.0 + i) * 0.45;
-      if (r.cd <= 0 && (piloted || skyMode !== null) && checkPos.distanceTo(r.pos) < hitR) {
-        r.cd = 22;
+      if (this.course && turn) continue;
+      const near = checkPos.distanceTo(r.pos), yaw = r.mesh.rotation.y;
+      const past = !!this.course && near < 32 && (checkPos.x - r.pos.x) * Math.sin(yaw) + (checkPos.z - r.pos.z) * Math.cos(yaw) > 5;
+      if (r.cd <= 0 && up && (near < hitR * (this.course ? 1.55 : 1) || past)) {
+        missed = near >= hitR * 1.55;
+        r.cd = this.course ? 0 : 22;
+        if (this.course) this.at++;
         hitRing = r.name;
-        this.ringsHit.add(i);
+        if (!this.course) this.ringsHit.add(i);
         if (this.ringsHit.size === this.rings.length) {
           allCleared = true;
           this.ringsHit.clear();
         }
-        this.marks?.puff(2, r.pos.x, r.pos.y, r.pos.z, 20, 6.5, 0.05, 0.8);
-        this.noise.ring();
+        if (!missed) { this.marks?.puff(2, r.pos.x, r.pos.y, r.pos.z, 20, 6.5, 0.05, 0.8); this.noise.ring(); }
+        if (this.course) break;
       }
     }
-    return { hitRing, allCleared, wallHit: this.state.wallHit };
+    return { hitRing, allCleared, wallHit: this.state.wallHit, missed };
   }
 }

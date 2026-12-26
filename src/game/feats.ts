@@ -3,7 +3,7 @@ import { RAMPS } from './sandbox';
 
 /* Challenges that stand about the place and can be tried again and again: how far off a ramp, how fast past a point, how long sideways, how many pins.
    Each keeps the best result and gives one to three stars; the stars open colours for the nitro flame and the light under the car. */
-export type Feat = { id: string; kind: 'jump' | 'speed' | 'drift' | 'bowl'; name: string; unit: string; x: number; z: number; r: number; /** one, two, three stars */ goals: [number, number, number]; tip: string };
+export type Feat = { id: string; kind: 'jump' | 'speed' | 'drift' | 'bowl' | /** these two are done from the air, wherever one jumps */ 'land' | 'glide'; name: string; unit: string; x: number; z: number; r: number; /** one, two, three stars */ goals: [number, number, number]; tip: string };
 const at = (sx: number, sy: number) => ({ x: wx(sx), z: wz(sy) });
 /** from the end of the lane, looking north, to the pins */
 export const LANE = { sx: 326, from: 128, pins: 74 };
@@ -14,7 +14,11 @@ export const FEATS: Feat[] = [
   { id: 'drift0', kind: 'drift', name: '操场漂移圈', unit: '米', ...at(366, 112), r: 17, goals: [20, 45, 80], tip: '进圈后点空格甩尾，松开后按住油门一直漂' },
   { id: 'drift1', kind: 'drift', name: '国泰路漂移段', unit: '米', ...at(14, 385), r: 24, goals: [15, 30, 50], tip: '看准车流空当再甩尾' },
   { id: 'bowl', kind: 'bowl', name: '巨型保龄球', unit: '个', ...at(LANE.sx, LANE.pins), r: 6, goals: [6, 9, 10], tip: '开车从南边冲过来，撞倒十个瓶子。越正中倒得越多' },
+  { id: 'land', kind: 'land', name: '定点跳伞', unit: '分', ...at(0, 0), r: 0, goals: [40, 70, 92], tip: '从直升机上跳下来，落到红圈正中' },
+  { id: 'glide', kind: 'glide', name: '贴地滑翔', unit: '米', ...at(0, 0), r: 0, goals: [60, 150, 300], tip: '展开滑翔翼，离地面或楼顶不到 15 米往前飞' },
 ];
+/** those that have a place of their own */
+export const PLACED = FEATS.filter(f => f.kind !== 'land' && f.kind !== 'glide');
 export const starsFor = (f: Feat, v: number | undefined) => v === undefined ? 0 : f.goals.filter(g => v >= g - 1e-6).length;
 export const starRow = (n: number) => '★'.repeat(n) + '☆'.repeat(3 - n);
 
