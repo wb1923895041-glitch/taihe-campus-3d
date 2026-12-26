@@ -345,7 +345,7 @@ export class Play {
   }
   private drones(on: boolean) {
     const c = this.sky.show.center; this.sky.show.setActive(on, this.pos.x, this.pos.z); if (!on) return; if (this.w.hour() < 19.2) this.w.setTime(20.2); if (this.weather.kind !== 'clear') this.weather.set('clear');
-    const far = Math.hypot(c.x - this.pos.x, c.z - this.pos.z); if (!this.sky.on) { this.look = Math.atan2(this.pos.x - c.x, this.pos.z - c.z); this.tilt = Math.min(0.75, Math.atan2(c.y - 8, far)); this.idleLook = 0; }
+    const far = Math.hypot(c.x - this.pos.x, c.z - this.pos.z); if (!this.sky.on && !this.life.film) { this.look = Math.atan2(this.pos.x - c.x, this.pos.z - c.z); this.tilt = Math.min(0.75, Math.atan2(c.y - 8, far)); this.idleLook = 0; }
     let shut = far > 190; for (let k = 4; k < far - 30 && !shut; k += 3) shut = this.w.roofs.at(this.pos.x + (c.x - this.pos.x) * k / far, this.pos.z + (c.z - this.pos.z) * k / far) > this.pos.y + 2 + (c.y - 14) * k / far;
     if (shut && !this.job && !this.sky.on) this.guide(this.place([185, 366]), '湖边'); // houses stand in between: the way to where one sees it
     this.toast(`${shut ? '无人机从状元湖上升起来了，这里看不全，跟着黄线到湖边看' : '无人机从状元湖上升起来了'}<br><small>放一枚烟花，它们会跟着变成烟花的颜色</small>`, 5);
