@@ -11,24 +11,35 @@ import type { People, Someone } from '../world/people';
 import type { Traffic, Vehicle } from '../world/traffic';
 import { carSpec, isCar } from '../world/vehicles';
 import { Beacon, Noises, RADIO_NAMES, Things } from './fx';
+import { celebrateAchievement, celebrateGrandFinale, celebrateRaceWin } from './celebrate';
+import { Cinema, type CutShot } from './cinema';
+import { PatrolChopper } from './chopper';
+import { Festival } from './festival';
+import { Flight, SKY_RINGS, stepSkydive, type SkyMode } from './flight';
 import { GADGETS, Gadgets, type GadgetId } from './gadgets';
+import { GADGET_ICON_MAP, svgIcon } from './icons';
 import { Indoors } from './indoors';
 import { CityMap, type Blip } from './map';
 import { MISSIONS, READY, type Mission, type Spot, type Step } from './missions';
 import { Nav, type XZ } from './nav';
+import { sampleCameraShake } from './noise_field';
 import { Patrol } from './patrol';
 import { ACHIEVEMENTS, CampusPhone, DEFAULT_STATS, DEFAULT_UPGRADES, rankFor, type CareerStats, type Upgrades } from './phone';
 import { Drive } from './drive';
 import { G, type Engine, Physics } from './physics';
-import { Ride } from './ride';
+import { RACES, RaceLeague, type RaceId, type RaceStatus } from './race';
+import { Ride, type AssistMode } from './ride';
 import { RAMPS, Sandbox } from './sandbox';
+import { TitanStudio, type StudioPhysicsParams, type VisualParams } from './studio';
 import { Toys } from './toys';
+import { UiMotion } from './ui_motion';
 import { Weather } from './weather';
 import { Wreck } from './wreck';
 
-/* The campus as an open world: a pupil seen from behind, e-bikes, sedans, sports cars and a campus bus to drive,
-   destructible sandbox structures, stunt ramps, physics gadgets, dynamic rain weather, 1-5 star security chases,
-   focus slow-motion, near-miss combos, in-game Campus Smartphone progression, freeze-time photo mode, and jobs to do.
+/* The campus as an open world (Project TITAN): ground vehicles, flyable helicopter & wingsuit/parachute,
+   3-circuit AI GT Racing League, 3-5 star searchlight patrol helicopter & smashable roadblocks,
+   7-slot physics gadgets incl. Gravity Beam, megastructure domino/7-story tower sandbox,
+   3D thunderstorm lightning, 300-drone night sky light show, GTA cloud-zoom camera, and 4-chapter campaign.
    There is no fighting in it and nobody can be run over: people jump aside. */
 export type World = {
   camera: THREE.PerspectiveCamera; dom: HTMLElement; live: LivePass; people: People; traffic: Traffic; levels: Levels; grid: Grid; roofs: Roofs;
@@ -41,8 +52,11 @@ export type World = {
   /** weight and collisions; without them driving falls back to the simple model in ride.ts */ engine: Engine | null;
   /** all that stands on the campus, and what to do when some of it was broken off */ scene: THREE.Object3D; changed: () => void;
   /** how the picture is drawn: asks, or sets it */ look: (p?: PlayLook) => PlayLook;
+  /** live HDR bloom & film grade controls for TITAN PRO Studio (Tweakpane) */
+  getVisuals?: () => VisualParams;
+  setVisuals?: (v: Partial<VisualParams>) => void;
 };
-type Saved = { credit: number; done: Record<string, number>; who: number; up: Upgrades; paint: string; stats: CareerStats; achs: string[] };
+type Saved = { credit: number; done: Record<string, number>; who: number; up: Upgrades; paint: string; assist: AssistMode; stats: CareerStats; achs: string[] };
 const el = (html: string) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild as HTMLElement; };
 const clock = (s: number) => `${Math.floor(Math.max(0, s) / 60)}:${String(Math.floor(Math.max(0, s) % 60)).padStart(2, '0')}`;
 const turnTo = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
@@ -64,10 +78,16 @@ export class Play {
   /** feet of the figure; floorY and side as for the walker */
   readonly pos = new THREE.Vector3(); floorY = 0; side = 1; walked = 0;
   ride: Ride | null = null; job: Mission | null = null; step = 0; time = 0;
+  /** Project TITAN airspace & events state */
+  flying = false; skyMode: SkyMode = null; private skyVel = new THREE.Vector3();
+  private raceStatus: RaceStatus | null = null; private dispatchT = 0; private lastRaceWin: RaceId | null = null;
   private yaw = 0; private look = 0; private tilt = -0.16; private away = 1; private arm = 3.4; private idleLook = 9; private hero!: Someone; private head = new THREE.Vector3(); private speed = 0;
   /** on foot: speed over the ground, height of the feet, how fast they rise */ private vx = 0; private vz = 0; private vy = 0; private air = false; private dip = 0;
   readonly phys: Physics | null = null; readonly toys: Toys | null = null; readonly wreck: Wreck | null = null;
   readonly sandbox: Sandbox | null = null; readonly gadgets: Gadgets | null = null; readonly weather: Weather;
+  readonly flight: Flight; readonly race: RaceLeague; readonly chopper: PatrolChopper; readonly cinema: Cinema; readonly festival: Festival;
+  private motion = new UiMotion();
+  private studio!: TitanStudio;
   private shake = 0;
   /** how far the view turns with the mouse or a finger */
   private feel = mouseFeel();
@@ -100,6 +120,7 @@ export class Play {
       who: raw.who ?? BOY,
       up: { ...DEFAULT_UPGRADES(), ...(raw.up ?? {}) },
       paint: raw.paint ?? '#c81d25',
+      assist: raw.assist === 'comfort' ? 'comfort' : 'sim',
       stats: { ...DEFAULT_STATS(), ...(raw.stats ?? {}) },
       achs: Array.isArray(raw.achs) ? raw.achs : [],
     };
@@ -114,7 +135,24 @@ export class Play {
       this.wreck.onBreak = (kind, weight) => this.onVandal(kind, weight, true);
       this.sandbox.onBreak = (name, weight) => this.onVandal(name, weight, false);
     }
+    this.flight = new Flight(w.live, w.roofs, this.wreck?.marks ?? null, this.noise);
+    this.flight.setPaint(this.saved.paint);
+    this.race = new RaceLeague(w.live, w.traffic, w.people, this.wreck?.marks ?? null, this.noise);
+    this.chopper = new PatrolChopper(w.live, this.phys);
+    this.cinema = new Cinema(this.noise);
+    this.festival = new Festival(w.live, this.wreck?.marks ?? null, this.noise);
+    if (this.gadgets) this.gadgets.extraBodies = () => this.chopper.getRoadblockBodies();
+
     this.ui = this.build();
+    this.studio = new TitanStudio({
+      getHour: () => this.w.hour(),
+      setHour: h => this.w.setTime(h),
+      getVisuals: () => this.w.getVisuals?.() ?? { bloomStrength: 0.22, bloomThreshold: 3.2, contrast: 1.14, saturation: 1.12, vignette: 0.32, warmth: 0, exposure: 1 },
+      setVisuals: v => this.w.setVisuals?.(v),
+      applyPhysics: (p: StudioPhysicsParams) => this.applyStudioPhysics(p),
+      onPresetToast: msg => this.toast(msg, 3.2),
+    });
+    this.ui.append(this.studio.root);
     this.phone = new CampusPhone({
       credit: () => this.saved.credit,
       doneCount: () => Object.keys(this.saved.done).length,
@@ -123,14 +161,29 @@ export class Play {
       stats: () => this.saved.stats,
       paint: () => this.saved.paint,
       stars: () => this.stars,
-      raining: () => this.w.rain(),
+      assistMode: () => this.saved.assist,
+      weatherMode: () => !this.w.rain() ? 'clear' : this.weather.storm ? 'storm' : 'rain',
+      festivalOn: () => this.festival.active,
+      raceActive: () => this.race.active,
       clockText: () => { const m = Math.round(this.w.hour() * 60); return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; },
       summon: (kind, cost) => this.summonCar(kind, cost),
+      summonHeli: () => this.summonHeli(),
       setPaint: hex => this.applyPaint(hex),
       buyUpgrade: (key, cost) => this.buyUpgrade(key, cost),
+      toggleAssist: () => {
+        this.saved.assist = this.saved.assist === 'sim' ? 'comfort' : 'sim';
+        this.save(); this.applyUpgrades(); this.noise.ping();
+        this.toast(this.saved.assist === 'sim' ? '🏎️ 已切换至拟真赛道模式（强重心转移 + 后驱甩尾）' : '🛡️ 已切换至辅助舒适模式（强力 ABS + TCS）', 2.6);
+      },
+      openStudio: () => { this.setPhone(false); this.setStudio(!this.studio.open); },
+      onTabRender: root => this.motion.cascadePhoneCards(root),
       teleport: (spot, name) => this.teleportTo(spot, name),
-      toggleRain: () => { const next = !this.w.rain(); this.w.rain(next); this.toast(next ? '🌧️ 雷阵雨已开启' : '☀️ 天气转晴', 2.4); },
-      repairWorld: () => { this.wreck?.tidy(); this.sandbox?.tidy(); this.gadgets?.clear(); this.noise.repair(); this.toast('🔧 沙盒与校园设施已全部复原！', 2.6); },
+      startRace: id => this.launchRace(id),
+      stopRace: () => { this.race.stop(); this.raceStatus = null; this.phys?.syncRivals([]); this.noise.ping(); this.toast('🏁 已退出当前 GT 赛事', 2.2); },
+      startCampaign: () => this.launchCampaign(),
+      cycleWeather: () => this.cycleWeather(),
+      toggleFestival: () => this.toggleFestival(),
+      repairWorld: () => { this.wreck?.tidy(); this.sandbox?.tidy(); this.gadgets?.clear(); this.noise.repair(); this.toast('🔧 巨型多米诺、七层巨塔与校园设施已全部复原！', 2.8); },
       openPhoto: () => { this.setPhone(false); this.setPhotoMode(true); },
       apologize: () => this.apologizeClear(),
       close: () => this.setPhone(false),
@@ -162,45 +215,104 @@ export class Play {
   /** whatever stood by a starting ring and was ridden off is put back when the job is taken up again */
   private restock(m: Mission) { const [x, z] = this.place(m.start); for (const h of this.homes) if (!(h.v.flags & 1) && Math.hypot(h.x - x, h.z - z) < 16 && Math.hypot(h.v.pos.x - x, h.v.pos.z - z) > 16) { h.v.pos.set(h.x, Math.max(0.012, this.w.people.ground(h.x, h.z, 0.4)), h.z); h.v.yaw = h.yaw; h.v.v = 0; h.v.lie?.set(0, 0, 0, 0); h.v.hurt = undefined; h.v.astray = false; this.phys?.moved(h.v); } }
   private mount() {
+    if (this.skyMode) return;
+    if (this.flight.nearChopper(this.pos.x, this.hero.pos.y, this.pos.z)) {
+      if (this.job?.sneak) { this.toast('开直升机太显眼了，走着溜出去', 2.5); return; }
+      this.flying = true; this.skyMode = null; this.halt(); this.away = Math.max(this.away, 1); this.idleLook = 9;
+      this.look = this.flight.state.yaw + Math.PI;
+      this.noise.ping();
+      this.toast('🚁 已登机「太和号」：<b>空格</b> 爬升 · <b>C</b> 下降 · <b>WASD</b> 飞行 · <b>Q/E</b> 偏航 · <b>Shift</b> 涡轴加力 · 高空按 <b>F</b> 跳伞！', 7);
+      return;
+    }
     const v = this.nearest(); if (!v) return; if (this.job?.sneak) { this.toast('骑车太显眼了，走着溜出去', 2.5); return; } v.astray = false;
     this.ride = this.phys ? new Drive(v, this.w.grid, this.w.levels, this.w.people, this.w.traffic, this.phys) : new Ride(v, this.w.grid, this.w.levels, this.w.people, this.w.traffic);
     this.applyUpgrades();
     v.flags |= 1; this.rush = this.brake = false; this.away = Math.max(this.away, 1); this.idleLook = 9; this.wasAir = false; this.driftBank = 0; this.noise.ping(); this.route();
     this.toast(this.fingers ? '摇杆<b>向上</b>前进　点<b>氮气</b>极速冲刺　点右上角<b>专注</b>慢动作' : this.ride.car ? '<b>W S</b> 油门刹车　<b>N</b> 氮气　<b>X</b> 焦点慢动作　<b>空格</b> 漂移　<b>L</b> 远光　<b>G</b> 瞬修　<b>C</b> 电台　<b>B</b> 终端' : '<b>W S</b> 加速刹车　<b>A D</b> 转向　<b>N / Shift</b> 加速　<b>X</b> 慢动作　<b>F</b> 下车', 6.5);
   }
+  private exitChopper() {
+    if (!this.flying) return;
+    const st = this.flight.state;
+    const groundY = this.flight.floorAt(st.pos.x, st.pos.z);
+    const alt = st.pos.y - groundY;
+    this.flying = false;
+    this.noise.rotor(0);
+    if (alt >= 5.0) {
+      // High-altitude bailout -> skydiving!
+      this.pos.set(st.pos.x + Math.cos(st.yaw) * 2.2, st.pos.y - 0.6, st.pos.z - Math.sin(st.yaw) * 2.2);
+      this.hero.pos.copy(this.pos);
+      this.floorY = 0;
+      this.skyMode = 'freefall';
+      this.skyVel.copy(st.vel).multiplyScalar(0.6);
+      this.skyVel.y = Math.min(-2, this.skyVel.y);
+      this.yaw = st.yaw;
+      this.noise.chuteOpen();
+      this.toast('🪂 高空跳伞！按 <b>空格</b> 切换翼装滑翔 / 开降落伞，<b>WASD</b> 控向！', 5.5);
+    } else {
+      const [x, z] = this.w.levels.nearestFree(st.pos.x + Math.cos(st.yaw) * 3.0, groundY, st.pos.z - Math.sin(st.yaw) * 3.0, 0.35);
+      const y = Math.max(groundY, this.w.levels.ground(x, z, groundY));
+      this.pos.set(x, y, z); this.hero.pos.set(x, y, z); this.floorY = y; this.halt();
+      this.toast('🚁 已安全离开直升机', 2);
+    }
+  }
   private dismount(force = false) {
+    if (this.flying) { this.exitChopper(); return true; }
     const r = this.ride; if (!r || (!force && Math.abs(r.v) > 2.2)) { if (r) this.toast('先停稳再下车', 2); return false; } const b = r.body, L = this.w.levels, s = Math.sin(b.yaw), c = Math.cos(b.yaw);
     for (const [a, f] of [[r.wide + 0.55, 0], [-r.wide - 0.55, 0], [r.wide + 0.9, -1], [-r.wide - 0.9, -1], [0, -r.half - 0.7], [0, r.half + 0.7]]) { const x = b.pos.x + c * a + s * f, z = b.pos.z - s * a + c * f; const y = L.ground(x, z, Math.max(0, b.pos.y)); if (!L.free(x, y, z, 0.24)) continue; this.pos.set(x, y, z); this.floorY = y; this.leaveRide(r); return true; }
     this.toast('这里太窄，下不了车', 2); return false;
   }
-  private leaveRide(r: Ride) { r.v = r.body.v = r.body.brake = 0; r.body.flags &= ~1; r.end(); this.hero.tip = undefined; this.halt(); this.ride = null; this.rush = this.brake = false; this.yaw = r.body.yaw; this.noise.drive(null, 0, 0); this.noise.nitro(false); this.$('#g-rush').style.opacity = '0'; }
+  private leaveRide(r: Ride) { r.v = r.body.v = r.body.brake = 0; r.body.flags &= ~1; r.end(); this.hero.tip = undefined; this.halt(); this.ride = null; this.rush = this.brake = false; this.yaw = r.body.yaw; this.noise.drive(null, 0, 0); this.noise.nitro(false); this.setRush('0'); }
 
   /** standing still, both feet on the ground */
   private halt() { this.vx = this.vz = this.vy = this.speed = this.dip = 0; this.air = false; }
 
   /* ---- starting and stopping ---- */
   start(at: Spot = [58, 335.5], who = this.saved.who) {
-    this.saved.who = who; this.save(); this.on = true; this.paused = false; this.setPhotoMode(false); this.setPhone(false); this.setSlowMo(false, true); this.focus = 1; this.combo = 0; this.comboT = 0; this.hitStopT = 0; this.timeScale = 1; this.calm(); if (PHONE) this.touching(); document.body.classList.add('playing'); this.ui.hidden = false; this.noise.start();
+    this.saved.who = who; this.save(); this.on = true; this.paused = false; this.flying = false; this.skyMode = null;
+    this.setPhotoMode(false); this.setPhone(false); this.setSlowMo(false, true); this.cinema.clear(); this.race.stop(); this.raceStatus = null;
+    this.focus = 1; this.combo = 0; this.comboT = 0; this.hitStopT = 0; this.timeScale = 1; this.calm(); if (PHONE) this.touching(); document.body.classList.add('playing'); this.ui.hidden = false; this.noise.start();
     if (!this.hero || this.hero.body !== who) this.hero = this.w.people.make(who, { pose: 'idle', clip: 'idle', size: SIZE, glasses: false, tint: 0.5 }, 77); this.w.people.hero = this.hero;
     const [x, z] = this.w.levels.nearestFree(wx(at[0]), 0, wz(at[1]), 0.3); this.pos.set(x, 0, z); this.floorY = 0; this.halt();
     this.clearWanted(); this.applyUpgrades();
     this.phys?.settle(x, z); this.phys?.tidy(); this.toys?.show(true); this.wreck?.tidy(); this.wreck?.show(true); this.sandbox?.tidy(); this.sandbox?.show(true); this.gadgets?.clear(); this.gadgets?.show(true);
+    this.flight.resetPad(); this.flight.show(true);
     this.yaw = Math.PI / 2; this.look = -Math.PI / 2; this.tilt = -0.14; this.idleLook = 0; this.head.set(0, 0, 0); this.marks(); this.syncGadgetUI(); this.steer(0.001); this.lead(8);
-    this.title('太和中学', !this.saved.done.first ? '按 B 打开校园终端叫车改装；西门外与北操场还有物理爆破与飞车挑战！' : this.next ? '跟着黄线去下一件事，按 B 打开校园终端改装与传送' : '任务都做完了！试试焦点慢动作 (X)、极限擦车连击与满级物理改装');
-    this.toast(this.fingers ? '点右上角<b>终端</b>叫车/改装/传送　点<b>专注</b>开慢动作　底部切<b>趣味道具</b>' : '<b>B</b> 校园终端(叫车/改装/传送)　<b>X</b> 焦点慢动作　<b>1-6/Tab</b> 物理道具　<b>F</b> 上车　<b>K</b> 拍照', 9);
+    this.motion.setCredit(this.$('#g-credit'), this.saved.credit);
+    this.setStudio(false);
+    this.title('太和中学 · Project TITAN', '按 B 打开终端：召唤直升机与超跑、开赛 GT 联赛、开启 300 架无人机夜空盛典 · F9 打开 PRO 调校台！');
+    this.toast(this.fingers ? '点右上角<b>终端</b>呼叫直升机/GT竞速/无人机秀　底部切<b>引力枪</b>' : '<b>B</b> TITAN 终端 · <b>F9</b> PRO 物理与画质调校台 · <b>7</b> 引力枪 · <b>X</b> 慢动作 · <b>F</b> 登机/上车', 9);
   }
   stop() {
     if (this.ride) this.leaveRide(this.ride);
-    this.setPhotoMode(false); this.setPhone(false); this.setSlowMo(false, true); this.timeScale = 1; this.clearWanted(); this.cancel(); this.on = false;
-    this.toys?.show(false); this.wreck?.tidy(); this.wreck?.show(false); this.sandbox?.tidy(); this.sandbox?.show(false); this.gadgets?.clear(); this.gadgets?.show(false);
+    this.flying = false; this.skyMode = null; this.race.stop(); this.raceStatus = null; this.phys?.syncRivals([]); this.cinema.clear(); this.festival.setActive(false); this.chopper.clearRoadblocks();
+    this.setPhotoMode(false); this.setPhone(false); this.setStudio(false); this.setSlowMo(false, true); this.timeScale = 1; this.clearWanted(); this.cancel(); this.on = false;
+    this.toys?.show(false); this.wreck?.tidy(); this.wreck?.show(false); this.sandbox?.tidy(); this.sandbox?.show(false); this.gadgets?.clear(); this.gadgets?.show(false); this.flight.show(false);
     this.w.people.hero = null; this.w.people.keep.r = 0; this.beacon.off(); this.starts.forEach(b => b.off()); this.showMap(false); this.menu(false); this.setWheel(false);
-    this.ui.hidden = true; document.body.classList.remove('playing', 'slowmo'); this.noise.stop(); if (document.pointerLockElement) document.exitPointerLock();
+    this.ui.hidden = true; document.body.classList.remove('playing', 'slowmo', 'cinema'); this.noise.stop(); if (document.pointerLockElement) document.exitPointerLock();
   }
   private save() { try { localStorage.setItem(KEY, JSON.stringify(this.saved)); } catch { /* private window */ } }
 
-  /* ---- Campus Phone & Progression ---- */
+  /* ---- Campus Phone, TITAN PRO Studio & Project TITAN Command Handlers ---- */
+  private setStudio(on: boolean) {
+    this.studio.show(on);
+    if (on && document.pointerLockElement) { this.locked = false; document.exitPointerLock(); }
+  }
+  private applyStudioPhysics(p: StudioPhysicsParams) {
+    this.phys?.setGravity(p.gravity);
+    if (this.ride instanceof Drive) {
+      this.ride.gripScale = p.gripScale;
+      this.ride.downforceScale = p.downforceScale;
+    }
+  }
   private applyUpgrades() {
-    if (this.ride) this.ride.tuning = { turbo: this.saved.up.turbo, tires: this.saved.up.tires };
+    if (this.ride) {
+      this.ride.tuning = { turbo: this.saved.up.turbo, tires: this.saved.up.tires };
+      this.ride.assistMode = this.saved.assist;
+      if (this.ride instanceof Drive && this.studio) {
+        this.ride.gripScale = this.studio.physics.gripScale;
+        this.ride.downforceScale = this.studio.physics.downforceScale;
+      }
+    }
     if (this.gadgets) { this.gadgets.cannonLv = this.saved.up.cannon; this.gadgets.padLv = this.saved.up.pad; }
   }
   private checkAchievements() {
@@ -213,6 +325,7 @@ export class Play {
         this.saved.credit += 25;
         newly = true;
         this.noise.unlock();
+        celebrateAchievement();
         this.toast(`🏆 成就解锁：<b>${a.icon} ${a.name}</b>（奖励 +25 学分）`, 4.5);
       }
     }
@@ -220,9 +333,10 @@ export class Play {
   }
   private setPhone(on: boolean) {
     if (on === this.phone.open) return;
-    if (on && (!this.on || this.photoMode)) return;
+    if (on && (!this.on || this.photoMode || this.cinema.active)) return;
     if (on) { this.menu(false); this.showMap(false); this.setWheel(false); this.calm(); if (document.pointerLockElement) { this.locked = false; document.exitPointerLock(); } }
     this.phone.show(on);
+    if (on) this.motion.openPhone(this.phone.root);
     this.syncGadgetUI();
   }
   private setSlowMo(on: boolean, silent = false) {
@@ -232,10 +346,21 @@ export class Play {
     document.body.classList.toggle('slowmo', on);
     if (!silent) this.noise.slowMo(on);
   }
+  private summonHeli() {
+    if (this.flying) { this.toast('你已经在驾驶「太和号」直升机了！', 2); return; }
+    if (this.ride) this.dismount(true);
+    const sx = Math.sin(this.yaw), cz = Math.cos(this.yaw);
+    const hx = this.pos.x + sx * 9.5, hz = this.pos.z + cz * 9.5;
+    this.flight.summon(hx, hz, this.yaw);
+    this.noise.repair();
+    this.wreck?.marks.puff(2, hx, this.flight.state.pos.y + 1.2, hz, 22, 5.5, 0.04, 0.7);
+    this.setPhone(false);
+    this.toast('🚁 「太和号」涡轴直升机已空降至前方空地（靠近按 <b>F</b> 登机起飞！）', 4);
+  }
   private summonCar(kind: 5 | 6 | 1 | 0 | 4, cost: number) {
     if (this.saved.credit < cost) { this.toast('学分不足，多做任务或特技赚学分吧', 2.5); return; }
+    if (this.flying) this.exitChopper();
     if (this.ride) this.dismount(true);
-    // Reuse a non-driven vehicle of same kind, or spawn a fresh one via traffic.park
     const existing = this.w.traffic.all.find(v => !(v.flags & 1) && !v.lane && v.kind === kind && v !== this.ride?.body);
     const yaw = this.yaw;
     const v = existing ?? this.w.traffic.park(kind, this.pos.x, this.pos.z, yaw, this.saved.paint);
@@ -262,13 +387,14 @@ export class Play {
   }
   private applyPaint(hex: string) {
     this.saved.paint = hex; this.save();
+    this.flight.setPaint(hex);
     if (this.ride) {
       const c = new THREE.Color(hex).convertLinearToSRGB();
       this.ride.body.paint.set(c.r, c.g, c.b, this.ride.body.kind === 5 ? 0.72 : 0.28);
       this.wreck?.marks.puff(2, this.pos.x, this.pos.y + 1, this.pos.z, 12, 3, 0.02, 0.4);
     }
     this.noise.ping();
-    this.toast('🎨 专属车漆已应用！', 2);
+    this.toast('🎨 专属涂装已同步至座驾与直升机！', 2);
   }
   private buyUpgrade(key: keyof Upgrades, cost: number) {
     if (this.saved.up[key] >= 2 || this.saved.credit < cost) return;
@@ -280,21 +406,96 @@ export class Play {
     this.checkAchievements();
     this.toast(`⚙️ 物理改装升级成功！（Lv.${this.saved.up[key]}）`, 3);
   }
-  private teleportTo(spot: Spot, name: string) {
+  private teleportTo(spot: Spot, name: string, after?: () => void) {
+    const [tx, tz] = this.w.levels.nearestFree(wx(spot[0]), 0, wz(spot[1]), 0.35);
+    const ty = this.w.levels.ground(tx, tz, 3);
+    const from = this.pos.clone();
+    this.setPhone(false);
+    this.cinema.cloudZoom(from, new THREE.Vector3(tx, ty, tz), () => {
+      if (this.flying) { this.flying = false; this.noise.rotor(0); }
+      this.skyMode = null;
+      if (this.ride) this.leaveRide(this.ride);
+      this.pos.set(tx, ty, tz); this.hero.pos.set(tx, ty, tz); this.floorY = ty; this.halt(); this.head.set(0, 0, 0);
+      this.phys?.settle(tx, tz);
+      this.route();
+    }, () => {
+      this.noise.ping();
+      this.toast(`☁️ 已高空俯冲抵达 <b>${name}</b>`, 2.6);
+      after?.();
+    });
+  }
+  private launchRace(id: RaceId) {
+    this.setPhone(false);
+    if (this.flying) { this.flying = false; this.noise.rotor(0); }
+    this.skyMode = null;
     if (this.ride) this.leaveRide(this.ride);
-    const [x, z] = this.w.levels.nearestFree(wx(spot[0]), 0, wz(spot[1]), 0.35);
-    const y = this.w.levels.ground(x, z, 3);
-    this.pos.set(x, y, z); this.floorY = y; this.halt(); this.head.set(0, 0, 0);
-    this.phys?.settle(x, z);
-    this.setPhone(false); this.noise.ping(); this.route();
-    this.toast(`🧭 已传送至 <b>${name}</b>`, 2.4);
+    this.clearWanted();
+    const spec = RACES.find(r => r.id === id) ?? RACES[0];
+    if (spec.night) this.w.setTime(21.2);
+    if (spec.storm) { this.w.rain(true); this.weather.storm = true; }
+    const startGrid = this.race.start(id);
+    const from = this.pos.clone();
+    this.cinema.cloudZoom(from, new THREE.Vector3(startGrid.x, 0.4, startGrid.z), () => {
+      const car = this.w.traffic.all.find(v => !(v.flags & 1) && !v.lane && v.kind === 5)
+        ?? this.w.traffic.park(5, startGrid.x, startGrid.z, startGrid.yaw, this.saved.paint);
+      car.pos.set(startGrid.x, Math.max(0.02, this.w.people.ground(startGrid.x, startGrid.z, 0.4)), startGrid.z);
+      car.yaw = startGrid.yaw; car.v = 0; car.lie?.set(0, 0, 0, 0); car.hurt = undefined;
+      const c = new THREE.Color(this.saved.paint).convertLinearToSRGB();
+      car.paint.set(c.r, c.g, c.b, 0.76);
+      if (spec.night) car.flags |= 4;
+      this.phys?.moved(car);
+      this.pos.copy(car.pos); this.floorY = 0; this.yaw = startGrid.yaw; this.look = startGrid.yaw + Math.PI;
+      this.ride = this.phys ? new Drive(car, this.w.grid, this.w.levels, this.w.people, this.w.traffic, this.phys) : new Ride(car, this.w.grid, this.w.levels, this.w.people, this.w.traffic);
+      this.applyUpgrades();
+      car.flags |= 1;
+      this.phys?.settle(car.pos.x, car.pos.z);
+    }, () => {
+      this.title(spec.name, `${spec.desc} · 贴近前车可触发尾流加速！`);
+    });
+  }
+  private launchCampaign() {
+    this.setPhone(false);
+    const chapters = ['camp1', 'camp2', 'camp3', 'camp4'];
+    const nextId = chapters.find(id => !(id in this.saved.done)) ?? 'camp1';
+    const m = MISSIONS.find(q => q.id === nextId)!;
+    // Allow launching chapter directly from TITAN terminal
+    this.teleportTo(m.start, m.name, () => this.begin(m));
+  }
+  private cycleWeather() {
+    if (!this.w.rain()) {
+      this.w.rain(true); this.weather.storm = false;
+      this.toast('🌧️ 天象切换：细雨模式（路面湿滑）', 2.6);
+    } else if (!this.weather.storm) {
+      this.weather.storm = true;
+      this.toast('⛈️ 天象升级：狂风暴雨 + 3D 闪电滚雷！', 3.2);
+    } else {
+      this.w.rain(false); this.weather.storm = false;
+      this.toast('☀️ 天象切换：晴朗万里', 2.4);
+    }
+  }
+  private toggleFestival() {
+    const next = !this.festival.active;
+    this.festival.setActive(next);
+    if (next) {
+      if (this.w.hour() > 6.5 && this.w.hour() < 18.5) this.w.setTime(20.6);
+      this.noise.unlock();
+      this.toast('🎆 状元湖 300 架无人机夜空盛典已开启！抬头仰望湖面上空！', 4.5);
+    } else {
+      this.toast('无人机编队已安全返航', 2.4);
+    }
+  }
+  private showDispatch(msg: string) {
+    const el = this.$('#g-dispatch');
+    el.textContent = `📡 校园安保调度：${msg}`;
+    el.classList.add('on');
+    this.dispatchT = 4.6;
   }
   private apologizeClear() {
     if (this.stars <= 0 || this.saved.credit < 20) return;
     this.saved.credit -= 20; this.save();
     this.clearWanted();
     this.noise.pass();
-    this.toast('🙏 已向保安诚恳说明情况，校园通缉已解除！', 3);
+    this.toast('🙏 已向保安诚恳说明情况，通缉与路障已全部解除！', 3);
   }
 
   /* ---- jobs ---- */
@@ -316,7 +517,10 @@ export class Play {
   begin(m: Mission) {
     if (m.limit && this.w.enter.coming() !== null && m.steps.some(s => s.do === 'room')) { this.toast(`这件事要赶时间，而${this.wait()}`, 3); return; }
     this.clearWanted();
-    if (m.id === 'wreck') { this.sandbox?.tidy(); this.wreck?.tidy(); }
+    if (m.id === 'wreck' || m.id === 'camp3') { this.sandbox?.tidy(); this.wreck?.tidy(); }
+    if (m.id === 'camp3') { this.selectGadget('gravity'); }
+    if (m.id === 'camp4') { this.flight.resetPad(); }
+    this.lastRaceWin = null;
     this.job = m; this.time = 0; this.running = !!(m.limit || m.medals); this.pin = this.next = this.again = null; this.ready = [this.pos.x, this.pos.z]; this.restock(m); this.marks(); this.title(m.name, m.brief); this.noise.ping(); if (m.sneak) { this.patrol.begin(); this.noise.bell(); } this.aim(0);
   }
   private matchRide(what: 'bike' | 'car' | 'sport' | 'bus' | 'any', kind: number) {
@@ -334,7 +538,16 @@ export class Play {
     if (s.do === 'room') { const c = this.w.enter.find(s.id, s.kind, s.f); if (c) { const p = new THREE.Vector3(c.L - 1.0, 0, -c.D + 1.0).applyMatrix4(c.m), [x, z] = this.w.levels.nearestFree(p.x, c.y, p.z, 0.26); this.goal = { x, z, y: c.y, r: 1.0 }; this.inner = new Indoors(this.w.levels, this.goal); this.beacon.at(x, c.y, z, 1.0, 1.9); } }
     if (s.do === 'collect') for (const at of s.at) { const [x, z] = this.place(at), y = Math.max(this.w.levels.ground(x, z, 3), this.w.people.ground(x, z)); this.left.push({ x, z, mesh: this.things.put(x, y, z) }); }
     if (s.do === 'stunt') { const x = wx(349), z = wz(96); this.beacon.at(x, this.w.people.ground(x, z), z, 4.5, 4.5, '#ff8a2a'); }
-    if (s.do === 'wreck') { const x = wx(-18), z = wz(324); this.beacon.at(x, this.w.people.ground(x, z), z, 6, 4, '#ff6b35'); }
+    if (s.do === 'wreck') { const x = wx(-28), z = wz(340); this.beacon.at(x, this.w.people.ground(x, z), z, 6, 4.5, '#ff6b35'); }
+    if (s.do === 'race') { this.launchRace(s.id); }
+    if (s.do === 'evade') {
+      this.w.setTime(21.4); this.w.rain(true); this.weather.storm = true;
+      this.addWanted(68, '雷暴天网行动启动！冲破路障、摆脱巡逻直升机探照灯！');
+    }
+    if (s.do === 'flyring') {
+      const p = this.flight.state.pos;
+      this.beacon.at(p.x, p.y, p.z, 5.5, 5, '#38bdf8');
+    }
     this.route(); this.say();
   }
   private say() {
@@ -342,7 +555,8 @@ export class Play {
     const body = !s || s.do === 'fact' ? ''
       : stairs && s.do === 'room' ? `${s.say}　<b>沿黄线${up > 0 ? '上' : '下'}楼</b>`
       : s.do === 'collect' ? `${s.say}　${s.at.length - this.left.length} / ${s.at.length}`
-      : s.do === 'stunt' || s.do === 'wreck' ? `${s.say}　<b>${Math.min(s.count, this.missionProg)} / ${s.count}</b>`
+      : s.do === 'stunt' || s.do === 'wreck' || s.do === 'flyring' ? `${s.say}　<b>${Math.min(s.count, this.missionProg)} / ${s.count}</b>`
+      : s.do === 'evade' ? `${s.say}　<b>${this.stars > 0 ? `${this.stars}★ 追捕中` : '即将脱险'}</b>`
       : (this.fingers ? s.say.replace('按 F', '点“上车”') : s.say) + far;
     this.put('#g-task', body);
   }
@@ -351,8 +565,10 @@ export class Play {
     if (m.limit && this.time > m.limit) { this.noise.fail(); if (m.id === 'bell') this.noise.bell(); this.failed('时间到', `“${m.name}”没有完成，可以马上重来`); return; }
     if (s.do === 'ride') { if (this.ride && this.matchRide(s.what, this.ride.body.kind)) { if (m.medals) { this.running = true; this.time = 0; } this.aim(this.step + 1); } else if (this.ride && this.toastT <= 0) this.toast(s.what === 'sport' ? '这一件要开跑车' : s.what === 'bus' ? '这一件要开校园巴士' : s.what === 'car' ? '这一件要开车' : '这一件要骑电动车', 2); return; }
     if (s.do === 'collect') { for (const c of [...this.left]) if (Math.hypot(c.x - this.pos.x, c.z - this.pos.z) < 1.3) { this.things.take(c.mesh); this.left.splice(this.left.indexOf(c), 1); this.noise.ping(); this.route(); this.say(); } if (!this.left.length) this.aim(this.step + 1); return; }
-    if (s.do === 'stunt' || s.do === 'wreck') { if (this.missionProg >= s.count) { this.noise.ping(); this.aim(this.step + 1); } return; }
-    const g = this.goal; if (!g || Math.hypot(g.x - this.pos.x, g.z - this.pos.z) > g.r || Math.abs(g.y - this.floorY) > 1.6) return;
+    if (s.do === 'stunt' || s.do === 'wreck' || s.do === 'flyring') { if (this.missionProg >= s.count) { this.noise.ping(); this.aim(this.step + 1); } return; }
+    if (s.do === 'race') { if (this.lastRaceWin === s.id) { this.lastRaceWin = null; this.aim(this.step + 1); } return; }
+    if (s.do === 'evade') { if (this.stars === 0 && !this.ready) { this.noise.pass(); this.aim(this.step + 1); } return; }
+    const g = this.goal; if (!g || Math.hypot(g.x - this.pos.x, g.z - this.pos.z) > g.r || Math.abs(g.y - this.floorY) > (this.flying || this.skyMode ? 12 : 1.6)) return;
     if (s.do === 'go' && s.ride && !this.ride) { this.toast('要骑车或开车过来', 2); return; } this.noise.ping(); this.aim(this.step + 1);
   }
   private finish() {
@@ -361,11 +577,25 @@ export class Play {
     this.saved.done[m.id] = first ? t : Math.min(best, t); this.saved.credit += pay; this.save(); this.noise.pass(); const timed = m.medals || m.limit;
     this.title('任务完成', `${medal ? medal + '　' : ''}${timed ? '用时 ' + clock(t) + '　' : ''}学分 +${pay}`); this.job = null; this.goal = null; this.inner = this.ready = null; this.way = []; this.beacon.off(); this.put('#g-task', ''); this.patrol.end(); this.marks(); this.lead();
     this.checkAchievements();
-    const fresh = MISSIONS.filter(q => q.needs === m.id); if (first && fresh.length) setTimeout(() => this.on && !this.job && this.toast(`新任务：${fresh.map(q => q.name).join('、')}　${this.fingers ? '点小地图' : '按 <b>M</b> '}看地图`, 6), 4200); else if (first && MISSIONS.every(q => q.id in this.saved.done)) setTimeout(() => this.on && !this.job && this.toast('所有任务都完成了！蓝色光圈可以再做一次，也可以按 B 改装满配载具', 8), 4200);
+    if (m.id === 'camp4') {
+      // Grand Finale: Night sky 300-Drone Light Show + 3-shot Letterbox Cinema Flyby + Confetti Salvos!
+      this.w.setTime(20.8); this.w.rain(false); this.weather.storm = false;
+      this.festival.setActive(true);
+      celebrateGrandFinale();
+      const shots: CutShot[] = [
+        { from: [wx(100), 16, wz(375)], to: [wx(145), 34, wz(345)], look: [wx(185), 62, wz(315)], dur: 4.5, caption: '《太和风暴》终章 · 状元湖 300 架无人机夜空盛典点亮太和中学！' },
+        { from: [wx(260), 42, wz(370)], to: [wx(220), 68, wz(265)], look: [wx(185), 68, wz(315)], dur: 4.5, caption: '从 1938 到今天 —— 求真 · 务实 · 奋进，太和传奇由你书写！' },
+        { from: [wx(130), 82, wz(225)], to: [wx(185), 48, wz(375)], look: [wx(185), 55, wz(315)], dur: 4.0, caption: '按空格可随时跳过过场 · 终端可随时重温无人机灯光秀与全部挑战' },
+      ];
+      this.cinema.playCutscene(shots, () => this.toast('👑 恭喜通关《太和风暴》全四章！你已成为真正的「太和传奇」！', 7));
+      return;
+    }
+    celebrateAchievement();
+    const fresh = MISSIONS.filter(q => q.needs === m.id); if (first && fresh.length) setTimeout(() => this.on && !this.job && this.toast(`新章节/任务解锁：${fresh.map(q => q.name).join('、')}　按 <b>B</b> 终端或 <b>M</b> 地图查看`, 6.5), 4200); else if (first && MISSIONS.every(q => q.id in this.saved.done)) setTimeout(() => this.on && !this.job && this.toast('所有任务都完成了！蓝色光圈可以再做一次，也可以按 B 改装满配载具', 8), 4200);
   }
-  cancel() { this.job = this.next = this.again = null; this.goal = this.pin = null; this.inner = this.ready = null; this.way = []; this.running = false; this.missionProg = 0; this.things.clear(); this.left = []; this.beacon.off(); this.put('#g-task', ''); this.patrol.end(); if (this.on) this.marks(); }
+  cancel() { this.job = this.next = this.again = null; this.goal = this.pin = null; this.inner = this.ready = null; this.way = []; this.running = false; this.missionProg = 0; this.things.clear(); this.left = []; this.beacon.off(); this.put('#g-task', ''); this.patrol.end(); if (this.race.active) { this.race.stop(); this.raceStatus = null; this.phys?.syncRivals([]); } if (this.on) this.marks(); }
   private target(): XZ | null { if (this.goal) return [this.goal.x, this.goal.z]; if (this.left.length) { const c = this.left.reduce((a, b) => Math.hypot(a.x - this.pos.x, a.z - this.pos.z) < Math.hypot(b.x - this.pos.x, b.z - this.pos.z) ? a : b); return [c.x, c.z]; } return this.pin; }
-  private indoors() { return !this.ride && !!this.w.levels.where(this.pos.x, this.floorY + 0.1, this.pos.z); }
+  private indoors() { return !this.ride && !this.flying && !this.skyMode && !!this.w.levels.where(this.pos.x, this.floorY + 0.1, this.pos.z); }
   private route() {
     const t = this.inner?.door ?? this.target(); this.wayAt = 0; if (this.inner && this.indoors()) { this.way = this.inner.way(this.pos.x, this.pos.z, this.floorY) ?? []; return; }
     this.way = t ? this.nav.route(this.pos.x, this.pos.z, t[0], t[1], !!this.ride) : [];
@@ -376,7 +606,7 @@ export class Play {
     this.wayAt += dt; if (bd > 14 && this.wayAt > 1.5 && this.floorY < 1) this.route(); if (this.pin && !this.job && Math.hypot(this.pin[0] - this.pos.x, this.pin[1] - this.pos.z) < 5) { if (!this.next) this.toast('到了', 2); this.pin = this.next = null; this.way = []; }
   }
 
-  /* ---- 1-5 star campus security chase ---- */
+  /* ---- 1-5 star campus security chase (ground + 3-5 star searchlight chopper & roadblocks) ---- */
   private onVandal(label: string, weight: number, campusProp: boolean) {
     if (!this.on || this.job?.sneak) return;
     this.saved.stats.destroyed += weight;
@@ -393,7 +623,7 @@ export class Play {
     }
     this.save();
     this.checkAchievements();
-    if (this.job?.id === 'wreck') return; // demolition mission is officially authorized!
+    if (this.job?.id === 'wreck' || this.job?.id === 'camp3') return; // demolition missions are officially authorized!
     const gain = (campusProp ? 14 : 5) * weight;
     this.addWanted(gain, campusProp ? '破坏校园设施引起保安注意！' : `${label} 坍塌！`);
   }
@@ -407,6 +637,9 @@ export class Play {
       this.seenByGuard = true;
       this.patrol.setWanted(this.stars, this.pos.x, this.pos.z);
       if (this.whistleCd <= 0) { this.noise.whistle(); this.whistleCd = 3; }
+      if (next >= 5) this.showDispatch('五星最高警戒！全城路障合围 + 高空探照机全速锁控！');
+      else if (next === 4) this.showDispatch('四星封锁：国泰路与东西大门已部署物理防撞路障！');
+      else if (next === 3) this.showDispatch('三星空域支援：安保巡逻直升机已升空开启高空探照灯！');
       this.toast(note ? `${note}（通缉 ${this.stars}★，躲开视线或按 B 认错解除）` : `校园安保警觉升级：${this.stars}★`, 3.5);
     } else if (this.stars > 0) {
       this.evadeT = Math.max(this.evadeT, 9 + this.stars * 2.5);
@@ -415,6 +648,8 @@ export class Play {
   private clearWanted() {
     this.stars = 0; this.wantedScore = 0; this.evadeT = 0; this.seenByGuard = false;
     if (this.patrol.wantedMode) this.patrol.end();
+    this.chopper.clearRoadblocks();
+    this.$('#g-siren')?.classList.remove('on');
   }
 
   /* ---- gadgets, combos & stunts ---- */
@@ -429,11 +664,13 @@ export class Play {
     const box = this.$('#g-stunt');
     box.innerHTML = `${label} +${pay} 学分<small>${detail}</small>`;
     box.classList.add('on');
+    this.motion.popStunt(box);
     this.stuntT = 2.6;
     if (this.combo >= 2) {
       const c = this.$('#g-combo');
       c.textContent = `🔥 x${this.combo} 连击加成 (+${Math.round((this.combo - 1) * 35)}%)`;
       c.classList.add('on');
+      this.motion.popCombo(c);
     }
     if (countForJob && this.job?.steps[this.step]?.do === 'stunt') {
       this.missionProg++;
@@ -461,13 +698,32 @@ export class Play {
       }
     }
   }
+  private _aimO = new THREE.Vector3(); private _aimD = new THREE.Vector3();
+  private lastFlash = '0'; private lastRush = '0'; private lastCap = '';
+  private setFlash(v: string) { if (v !== this.lastFlash) { this.lastFlash = v; this.$('#g-flash').style.opacity = v; } }
+  private setRush(v: string) { if (v !== this.lastRush) { this.lastRush = v; this.$('#g-rush').style.opacity = v; } }
   private aimOriginDir() {
     const cam = this.w.camera;
-    const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(cam.quaternion).normalize();
+    const dir = this._aimD.set(0, 0, -1).applyQuaternion(cam.quaternion).normalize();
     const origin = this.ride
-      ? new THREE.Vector3(this.pos.x, this.pos.y + 1.55, this.pos.z).addScaledVector(dir, 0.8)
-      : new THREE.Vector3(this.pos.x, this.hero.pos.y + 1.42, this.pos.z).addScaledVector(dir, 0.4);
+      ? this._aimO.set(this.pos.x, this.pos.y + 1.55, this.pos.z).addScaledVector(dir, 0.8)
+      : this._aimO.set(this.pos.x, this.hero.pos.y + 1.42, this.pos.z).addScaledVector(dir, 0.4);
     return { origin, dir };
+  }
+  private recoverRaceCar() {
+    if (!this.race.active || !this.ride) return false;
+    const spot = this.race.recoverySpot();
+    if (!spot) return false;
+    const b = this.ride.body;
+    b.pos.set(spot.x, Math.max(0.03, this.w.people.ground(spot.x, spot.z, 0.4)), spot.z);
+    b.yaw = spot.yaw; b.v = 0; b.lie?.set(0, 0, 0, 0); b.hurt = undefined;
+    this.ride.halt();
+    this.ride.repair();
+    this.phys?.moved(b);
+    this.pos.copy(b.pos); this.yaw = spot.yaw; this.look = spot.yaw + Math.PI;
+    this.noise.repair();
+    this.toast('🏁 已快速复位回赛道！', 2);
+    return true;
   }
   private fireGadget() {
     if (!this.gadgets || this.gadgets.active === 'none') return;
@@ -498,8 +754,12 @@ export class Play {
   private setWheel(on: boolean) {
     if (on && (!this.gadgets || this.paused || this.mapOpen || this.photoMode || this.phone.open)) return;
     this.wheelOpen = on;
-    this.$('#g-wheel').hidden = !on;
-    if (on && document.pointerLockElement) { this.locked = false; document.exitPointerLock(); }
+    const wheel = this.$('#g-wheel');
+    wheel.hidden = !on;
+    if (on) {
+      if (document.pointerLockElement) { this.locked = false; document.exitPointerLock(); }
+      this.motion.openWheel(wheel);
+    }
     this.syncGadgetUI();
   }
 
@@ -580,44 +840,147 @@ export class Play {
     if (this.slowMoOn) {
       this.focus = Math.max(0, this.focus - dt * 0.22);
       if (this.focus <= 0.02) this.setSlowMo(false);
-    } else if (!this.paused && !this.phone.open) {
+    } else if (!this.paused && !this.phone.open && !this.cinema.active) {
       this.focus = Math.min(1, this.focus + dt * 0.065);
     }
-    const wantScale = this.paused || this.phone.open ? 0 : this.hitStopT > 0 ? 0.18 : this.slowMoOn ? 0.38 : 1;
+    const baseScale = this.studio?.physics.timeScaleOverride ?? 1;
+    const wantScale = this.paused || this.phone.open ? 0 : this.hitStopT > 0 ? 0.18 : this.slowMoOn ? 0.38 : baseScale;
     this.timeScale += (wantScale - this.timeScale) * (1 - Math.exp(-dt * 14));
     const simDt = dt * this.timeScale;
     this.simTime += simDt;
 
     this.things.update(t);
-    this.weather.update(simDt || dt * 0.1, this.w.camera.position, this.w.rain() && this.w.getSeason() !== 'winter', this.indoors());
+    this.weather.update(simDt || dt * 0.1, this.w.camera.position, this.w.rain() && this.w.getSeason() !== 'winter', this.indoors(), k => this.noise.thunder(k));
+    this.setFlash(this.weather.flash > 0.02 ? (this.weather.flash * 0.55).toFixed(2) : '0');
+    this.festival.update(simDt || dt * 0.3);
+
+    // Cinema director (GTA 3-step cloud-zoom or letterbox cutscene) owns camera while active
+    if (this.cinema.update(dt, this.w.camera)) {
+      this.gadgets?.aimPreview(this.pos, this.pos, false);
+      if (this.cinema.caption !== this.lastCap) {
+        this.lastCap = this.cinema.caption;
+        this.$('#g-cin-bot').innerHTML = this.lastCap ? `${this.lastCap}<small>按 空格 / Esc 跳过</small>` : '';
+      }
+      return;
+    }
+
     if (this.paused || this.phone.open) { this.gadgets?.aimPreview(this.pos, this.pos, false); this.steer(dt); return; }
 
-    // Combo decay
+    // Combo & dispatch decay
     if (this.comboT > 0) {
       this.comboT -= dt;
       if (this.comboT <= 0) { this.combo = 0; this.$('#g-combo').classList.remove('on'); }
     }
+    if (this.dispatchT > 0 && (this.dispatchT -= dt) <= 0) this.$('#g-dispatch').classList.remove('on');
 
     const k = this.keys, has = (...c: string[]) => c.some(x => k.has(x));
     let f = (has('KeyW', 'ArrowUp') ? 1 : 0) - (has('KeyS', 'ArrowDown') ? 1 : 0), s = (has('KeyD', 'ArrowRight') ? 1 : 0) - (has('KeyA', 'ArrowLeft') ? 1 : 0), fast = has('ShiftLeft', 'ShiftRight') || this.rush, gain = 1;
-    const boost = has('KeyN') || (fast && (this.rush || !this.onCampus() || !!this.job?.open));
-    for (const q of this.touch.values()) if (q.walk) { const l = Math.hypot(q.dx, q.dy); if (l > 7) { const k = Math.min(1, l / RING) / l; if (this.ride) { const w = q.dx * k; s += Math.sign(w) * Math.max(0, Math.abs(w) - 0.12) / 0.88; f += q.dy > l * 0.5 ? -q.dy * k : l * k; } else { f -= q.dy * k; s += q.dx * k; gain = Math.min(1, l / RING); } fast ||= l > RING * 1.7; } }
+    const boost = has('KeyN') || (fast && (this.rush || !this.onCampus() || !!this.job?.open || this.race.active));
+    for (const q of this.touch.values()) if (q.walk) { const l = Math.hypot(q.dx, q.dy); if (l > 7) { const k = Math.min(1, l / RING) / l; if (this.ride || this.flying) { const w = q.dx * k; s += Math.sign(w) * Math.max(0, Math.abs(w) - 0.12) / 0.88; f += q.dy > l * 0.5 ? -q.dy * k : l * k; } else { f -= q.dy * k; s += q.dx * k; gain = Math.min(1, l / RING); } fast ||= l > RING * 1.7; } }
     if (this.phys) { this.phys.slippery = this.w.live.uniforms.winter.value > 0; this.phys.wetRoad = this.w.rain() && this.w.getSeason() !== 'winter'; }
     const x0 = this.pos.x, z0 = this.pos.z;
-    if (this.ride) {
-      this.drive(simDt, THREE.MathUtils.clamp(f, -1, 1), THREE.MathUtils.clamp(s, -1, 1), has('Space') || this.brake, fast, boost);
+
+    // Step GT Racing League (if active) before driving so countdown can hold the grid
+    let holdStart = false;
+    if (this.race.active) {
+      const rr = this.race.update(simDt, this.pos, this.yaw, this.ride ? Math.abs(this.ride.v) : 0);
+      this.phys?.syncRivals(this.race.getActiveRivals());
+      this.raceStatus = rr.status;
+      holdStart = rr.countdownHold;
+      if (rr.status.slipstream > 0.08 && this.ride) {
+        this.ride.nitro = Math.min(1, this.ride.nitro + simDt * 0.18 * rr.status.slipstream);
+        if (this.ride instanceof Drive) this.ride.v += rr.status.slipstream * 3.8 * simDt;
+      }
+      if (rr.event?.type === 'lap') this.toast(`🏁 进入第 <b>${rr.event.lap} / ${rr.status.laps}</b> 圈！`, 2.5);
+      if (rr.event?.type === 'finish') {
+        const sp = rr.status.spec!;
+        const rank = rr.event.rank;
+        const pay = rank === 1 ? sp.credit : rank === 2 ? Math.round(sp.credit * 0.6) : rank === 3 ? Math.round(sp.credit * 0.35) : 25;
+        this.saved.credit += pay;
+        if (rank === 1) { this.saved.stats.racesWon++; this.lastRaceWin = sp.id; }
+        this.save(); this.checkAchievements();
+        this.noise.pass();
+        celebrateRaceWin(rank === 1);
+        this.title(rank === 1 ? '🏆 GT 联赛夺冠！' : `🏁 完赛 · 第 ${rank} 名`, `${sp.name} 用时 ${clock(rr.event.time)} · 学分 +${pay}`);
+        setTimeout(() => { if (this.race.phase === 'done') { this.race.stop(); this.raceStatus = null; this.phys?.syncRivals([]); } }, 4500);
+      }
+    } else {
+      if (this.raceStatus) this.phys?.syncRivals([]);
+      this.raceStatus = null;
+    }
+
+    // Step player movement: Flying Helicopter / Skydiving-Wingsuit-Parachute / Driving / On Foot
+    const baseWind = this.w.rain() && this.w.getSeason() !== 'winter' ? (this.weather.storm ? 1 : 0.35) : 0.08;
+    const wind = baseWind * (this.studio?.physics.windScale ?? 1);
+    const chopperInp = {
+      lift: (has('Space') ? 1 : 0) - (has('KeyC', 'ControlLeft', 'ControlRight') ? 1 : 0),
+      pitch: THREE.MathUtils.clamp(f, -1, 1),
+      strafe: THREE.MathUtils.clamp(s, -1, 1),
+      yaw: (has('KeyQ') ? 1 : 0) - (has('KeyE') ? 1 : 0),
+      boost: fast || has('KeyN'),
+    };
+    const fl = this.flight.update(simDt, this.flying, chopperInp, this.hero.pos, this.yaw, this.skyMode, wind);
+    if (fl.wallHit > 1.8 && this.flying) this.shake = Math.max(this.shake, Math.min(0.85, fl.wallHit / 14));
+    if (fl.hitRing) {
+      this.saved.stats.skyRings++;
+      const st = this.job?.steps[this.step];
+      if (st?.do === 'flyring') { this.missionProg++; this.say(); }
+      this.awardStunt('✨ 穿越空中飞环！', fl.hitRing, 15, false);
+      if (fl.allCleared) {
+        this.saved.credit += 120; this.save();
+        this.noise.unlock();
+        celebrateGrandFinale();
+        this.title('👑 空域大满贯！', '穿越全部 12 道校园金色飞环 · 巨额奖励 +120 学分！');
+      }
+    }
+
+    if (this.flying) {
+      const st = this.flight.state;
+      this.pos.copy(st.pos); this.floorY = st.pos.y; this.yaw = st.yaw; this.speed = st.speed;
+      this.hero.pos.set(st.pos.x, -50, st.pos.z);
+      this.phys?.step(simDt, st.pos.x, st.pos.z, this.hero.pos);
+      this.noise.rotor(0.35 + st.rpm * 0.65, st.rpm * (st.boosting ? 1 : 0.72));
+      this.noise.wind(THREE.MathUtils.clamp((st.speed - 14) / 36, 0, 0.85));
+      const rushA = THREE.MathUtils.clamp((st.speed * 3.6 - 90) / 70 + (st.boosting ? 0.3 : 0), 0, 0.8);
+      this.setRush(rushA > 0.02 ? rushA.toFixed(2) : '0');
+    } else if (this.skyMode) {
+      const turnYaw = Math.atan2(-Math.sin(this.look), -Math.cos(this.look));
+      this.yaw += turnTo(this.yaw, turnYaw) * (1 - Math.exp(-simDt * 6));
+      stepSkydive(this.skyMode, this.pos, this.skyVel, this.yaw, f, s, simDt, wind, this.simTime);
+      const groundY = Math.max(this.flight.floorAt(this.pos.x, this.pos.z), this.w.people.ground(this.pos.x, this.pos.z, 0.4));
+      this.hero.pos.copy(this.pos); this.hero.yaw = this.yaw; this.hero.clip = 'run'; this.hero.phase = 0.35;
+      this.floorY = this.pos.y; this.speed = this.skyVel.length();
+      this.noise.rotor(0);
+      this.noise.wind(this.skyMode === 'freefall' ? 1 : this.skyMode === 'wingsuit' ? 0.78 : 0.3);
+      const rushA = this.skyMode === 'freefall' ? 0.78 : this.skyMode === 'wingsuit' ? 0.55 : 0;
+      this.setRush(rushA > 0.02 ? rushA.toFixed(2) : '0');
+      if (this.pos.y <= groundY + 0.12) {
+        const landedMode = this.skyMode;
+        this.pos.y = groundY; this.hero.pos.y = groundY; this.floorY = groundY > 0.3 ? groundY : 0;
+        this.skyMode = null; this.halt(); this.dip = 0.22;
+        this.noise.wind(0); this.noise.bump(4);
+        this.setRush('0');
+        this.awardStunt('🪂 精准空降！', landedMode === 'chute' ? '完美开伞着陆' : '极限翼装着陆', 12, false);
+      }
+      this.phys?.step(simDt, this.pos.x, this.pos.z, this.hero.pos);
+    } else if (this.ride) {
+      this.noise.rotor(0); this.noise.wind(0);
+      this.drive(simDt, holdStart ? 0 : THREE.MathUtils.clamp(f, -1, 1), holdStart ? 0 : THREE.MathUtils.clamp(s, -1, 1), holdStart || has('Space') || this.brake, fast, !holdStart && boost);
       this.nearMissCheck(this.ride);
-    } else this.run(simDt, f, s, fast, gain);
+    } else {
+      this.noise.rotor(0); this.noise.wind(0);
+      this.run(simDt, f, s, fast, gain);
+    }
 
     const activeDrive = this.ride instanceof Drive ? this.ride : null;
     this.wreck?.update(simDt, this.pos.x, this.pos.z, activeDrive);
     this.sandbox?.update(simDt, this.pos.x, this.pos.z);
     if (this.gadgets) {
       const gres = this.gadgets.update(simDt, this.pos, activeDrive);
-      if (gres.jumpVy > 0 && !this.ride) { this.air = true; this.vy = gres.jumpVy; }
+      if (gres.jumpVy > 0 && !this.ride && !this.flying && !this.skyMode) { this.air = true; this.vy = gres.jumpVy; }
     }
-    this.noise.updateRadio(dt, !!this.ride?.car);
-    this.walked += this.ride ? 0 : Math.hypot(this.pos.x - x0, this.pos.z - z0);
+    this.noise.updateRadio(dt, !!this.ride?.car || this.flying);
+    this.walked += this.ride || this.flying || this.skyMode ? 0 : Math.hypot(this.pos.x - x0, this.pos.z - z0);
     if (this.toys) {
       this.toys.update(simDt, this.pos.x, this.pos.z);
       if (this.toys.scored) {
@@ -630,10 +993,10 @@ export class Play {
     if (this.job?.sneak) this.sneak(simDt);
     this.jobUpdate(simDt); this.follow(simDt);
     this.steer(dt);
-    // Live 3D aim trajectory / jump-pad ring preview
+    // Live 3D aim trajectory / jump-pad ring / Gravity Beam tractor preview
     if (this.gadgets) {
       const { origin, dir } = this.aimOriginDir();
-      this.gadgets.aimPreview(origin, dir, !this.wheelOpen && !this.mapOpen);
+      this.gadgets.aimPreview(origin, dir, !this.wheelOpen && !this.mapOpen && !this.flying && !this.skyMode);
     }
     this.draw(dt);
   }
@@ -660,14 +1023,30 @@ export class Play {
   meet(n: number, all: number) { if (this.on) this.toast(n === 1 ? `遇到奶蛙了！校园里一共 ${all} 只　${n} / ${all}<br><small>网友二创形象，非商业使用，与奶龙官方和学校无关。模型：lanlanyangyang，CC BY-NC 4.0，有简化</small>` : n < all ? `又遇到一只奶蛙　${n} / ${all}` : `${all} 只奶蛙全都找到了！`, n === 1 ? 7 : 3); }
   /** one of the family of 奶蛙 (naifamily.ts), the first time */
   greet(name: string, about: string, n: number, all: number) { if (this.on) this.toast(`遇到${name}了！${about}<br><small>奶家人 ${n} / ${all}${n === 1 ? '　网友二创形象，非商业使用，与奶龙官方和学校无关。模型：sheepbooy，CC BY-NC 4.0，有简化' : n === all ? '　全都找到了！' : ''}</small>`, n === 1 ? 7 : 4); }
-  private jump() { if (this.ride || this.air) return; this.air = true; this.vy = 3.2; }
+  private jump() {
+    if (this.flying) return;
+    if (this.skyMode) {
+      this.skyMode = this.skyMode === 'freefall' ? 'wingsuit' : this.skyMode === 'wingsuit' ? 'chute' : 'wingsuit';
+      this.noise.chuteOpen();
+      this.toast(this.skyMode === 'chute' ? '🪂 降落伞已展开！精准控向着陆' : '🦅 翼装滑翔模式！高速俯冲穿梭校园', 2.4);
+      return;
+    }
+    if (this.ride) return;
+    if (this.air && this.hero.pos.y - this.w.people.ground(this.pos.x, this.pos.z, 0.4) > 5.5) {
+      this.skyMode = 'chute'; this.skyVel.set(this.vx, this.vy, this.vz); this.pos.y = this.hero.pos.y; this.air = false;
+      this.noise.chuteOpen(); this.toast('🪂 紧急开伞！', 2);
+      return;
+    }
+    if (this.air) return;
+    this.air = true; this.vy = 3.2;
+  }
   /** a ball at his feet goes where he looks */
-  private kick() { const t = this.ride ? null : this.toys?.near(this.hero.pos); if (!t) return false; const v = this.toys!.kick(t, -Math.sin(this.look), -Math.cos(this.look), this.speed); this.noise.bump(v * 0.12); return true; }
+  private kick() { const t = this.ride || this.flying || this.skyMode ? null : this.toys?.near(this.hero.pos); if (!t) return false; const v = this.toys!.kick(t, -Math.sin(this.look), -Math.cos(this.look), this.speed); this.noise.bump(v * 0.12); return true; }
   /** inside the school it keeps to the limit by itself unless Shift/N is held */
   private drive(dt: number, go: number, turn: number, stop: boolean, fast: boolean, boost: boolean) {
     const r = this.ride!, d = r instanceof Drive ? r : null;
     if (d) this.wreck?.ahead(dt, d);
-    r.update(dt, { go, steer: -turn, stop, boost, most: fast || boost || this.job?.open || !this.onCampus() ? undefined : LIMIT - 0.5 });
+    r.update(dt, { go, steer: -turn, stop, boost, most: fast || boost || this.job?.open || this.race.active || !this.onCampus() ? undefined : LIMIT - 0.5 });
     if (r.bump > 1.5) this.noise.bump(r.bump);
     if (d) {
       this.shake = Math.max(this.shake, d.jolt, d.boosting ? 0.14 : 0);
@@ -701,8 +1080,8 @@ export class Play {
     if (r.yielding && r.v < 1 && this.toastT <= 0) this.toast('前面有人，等一等或者绕过去', 1.5);
     this.pos.copy(r.body.pos); this.floorY = r.body.pos.y > 0.3 ? r.body.pos.y : 0; this.yaw = r.body.yaw; this.speed = Math.abs(r.v);
     const kmh = Math.abs(r.v) * 3.6;
-    const rushAlpha = THREE.MathUtils.clamp((kmh - 82) / 68 + (r.boosting ? 0.32 : 0), 0, 0.85);
-    this.$('#g-rush').style.opacity = rushAlpha > 0.02 ? rushAlpha.toFixed(2) : '0';
+    const rushAlpha = THREE.MathUtils.clamp((kmh - 82) / 68 + (r.boosting ? 0.32 : 0) + (this.raceStatus?.slipstream ?? 0) * 0.35, 0, 0.88);
+    this.setRush(rushAlpha > 0.02 ? rushAlpha.toFixed(2) : '0');
     const h = this.hero; h.clip = 'ride'; h.rate = 0; h.phase = 0; h.yaw = r.body.yaw; h.pos.copy(r.body.pos); h.tip = r.body.lie; if (r.car) h.pos.y = -50;
     const kp = this.w.people.keep; kp.x = this.pos.x; kp.z = this.pos.z; kp.r = r.car ? Math.max(2.5, r.half + 0.5) : 1;
     this.noise.drive(r.car ? 'car' : 'bike', r.v, Math.max(0, go) + (r.boosting ? 0.5 : 0), r.body.kind === 5, r.body.kind === 6);
@@ -719,25 +1098,28 @@ export class Play {
   }
   private guards(dt: number) {
     this.whistleCd = Math.max(0, this.whistleCd - dt);
-    if (this.job?.sneak) return;
+    if (this.job?.sneak || this.race.active) { this.chopper.update(dt, 0, this.pos, true); this.$('#g-siren').classList.remove('on'); return; }
     const r = this.ride, c = !!r && this.onCampus(), quick = !!r && c && !this.job?.open && Math.abs(r.v) > LIMIT;
     if (quick) this.addWanted(dt * 7.5, '校内超速，保安正在赶来！');
     else if (this.stars === 0) this.wantedScore = Math.max(0, this.wantedScore - dt * 3);
+    const ch = this.chopper.update(dt, this.stars, this.pos, this.indoors());
+    this.$('#g-siren').classList.toggle('on', ch.illuminated);
+    if (ch.active && !this.flying) this.noise.rotor(THREE.MathUtils.clamp(0.45 - ch.dist * 0.004, 0.1, 0.35), 0.85);
     if (this.stars <= 0) return;
     const res = this.patrol.updateWanted(dt, this.pos, this.floorY, this.stars, !!r, r ? r.v : 0);
-    this.seenByGuard = res.seen;
-    if (res.seen) {
+    this.seenByGuard = res.seen || ch.illuminated;
+    if (this.seenByGuard) {
       this.evadeT = 10 + this.stars * 3;
     } else {
       this.evadeT -= dt;
       if (this.evadeT <= 0) {
         this.clearWanted();
         this.noise.pass();
-        this.toast('成功甩掉巡逻保安！通缉已解除', 3.5);
+        this.toast('成功甩掉地面安保与高空探照机！通缉已解除', 3.8);
         return;
       }
     }
-    if (res.caught) {
+    if (res.caught && !this.flying && !this.skyMode) {
       const cost = Math.min(this.saved.credit, 10 + this.stars * 5);
       this.saved.credit -= cost; this.save();
       const s0 = this.stars;
@@ -750,31 +1132,43 @@ export class Play {
 
   /* ---- camera ---- */
   private steer(dt: number) {
-    const cam = this.w.camera, r = this.ride, first = !this.away, inside = !r && !!this.w.levels.where(this.pos.x, this.floorY + 0.1, this.pos.z); this.idleLook += dt;
-    if (r && (first || this.idleLook > 0.7) && Math.abs(r.v) > 0.8) this.look += turnTo(this.look, r.body.yaw + (r.v < -0.8 && r.car ? 0 : Math.PI)) * (1 - Math.exp(-dt * (first ? 6.5 : 3.4)));
-    const base = r && !r.car ? this.hero.pos.y : r ? r.body.pos.y : this.floorY < 0.05 ? this.hero.pos.y : this.floorY;
-    const up = !r && this.air ? Math.max(0, this.hero.pos.y - (this.floorY < 0.05 ? this.w.people.ground(this.pos.x, this.pos.z, 0.4) : this.floorY)) : 0;
+    const cam = this.w.camera, r = this.ride, fl = this.flying, sky = !!this.skyMode, first = !this.away, inside = !r && !fl && !sky && !!this.w.levels.where(this.pos.x, this.floorY + 0.1, this.pos.z); this.idleLook += dt;
+    if (fl && (first || this.idleLook > 1.2)) this.look += turnTo(this.look, this.flight.state.yaw + Math.PI) * (1 - Math.exp(-dt * 2.8));
+    else if (r && (first || this.idleLook > 0.7) && Math.abs(r.v) > 0.8) this.look += turnTo(this.look, r.body.yaw + (r.v < -0.8 && r.car ? 0 : Math.PI)) * (1 - Math.exp(-dt * (first ? 6.5 : 3.4)));
+    const base = fl ? this.flight.state.pos.y : sky ? this.pos.y : r && !r.car ? this.hero.pos.y : r ? r.body.pos.y : this.floorY < 0.05 ? this.hero.pos.y : this.floorY;
+    const up = !r && !fl && !sky && this.air ? Math.max(0, this.hero.pos.y - (this.floorY < 0.05 ? this.w.people.ground(this.pos.x, this.pos.z, 0.4) : this.floorY)) : 0;
     const carSeatY = r?.car ? (r.body.kind === 6 ? 2.18 : r.body.kind === 5 ? 1.06 : 1.28) : 1.5;
-    const tall = (r ? (first ? carSeatY : r.car ? (r.body.kind === 6 ? 2.35 : 1.55) : 1.5) : first ? 1.6 : 1.48) - this.dip;
+    const tall = (fl ? (first ? 1.55 : 2.2) : sky ? 1.5 : r ? (first ? carSeatY : r.car ? (r.body.kind === 6 ? 2.35 : 1.55) : 1.5) : first ? 1.6 : 1.48) - this.dip;
     const goal = new THREE.Vector3(this.pos.x, Math.max(base, 0) + (this.floorY < 0.05 ? 0 : up) + tall, this.pos.z);
-    if (first && r?.car) {
+    if (first && fl) {
+      goal.x += Math.sin(this.flight.state.yaw) * 1.45;
+      goal.z += Math.cos(this.flight.state.yaw) * 1.45;
+    } else if (first && r?.car) {
       const foff = r.body.kind === 6 ? r.half * 0.72 : r.half * 0.12;
       goal.x += Math.sin(r.body.yaw) * foff;
       goal.z += Math.cos(r.body.yaw) * foff;
     }
-    if (this.head.distanceToSquared(goal) > 25) this.head.copy(goal); this.head.x = goal.x; this.head.z = goal.z; this.head.y += (goal.y - this.head.y) * (1 - Math.exp(-dt * (first ? 20 : 12)));
+    if (this.head.distanceToSquared(goal) > 49) this.head.copy(goal); this.head.x = goal.x; this.head.z = goal.z; this.head.y += (goal.y - this.head.y) * (1 - Math.exp(-dt * (first ? 20 : 12)));
     const q = new THREE.Euler(this.tilt, this.look, 0, 'YXZ'), back = new THREE.Vector3(0, 0, 1).applyEuler(q), right = new THREE.Vector3(1, 0, 0).applyEuler(q);
-    let reach = r ? (r.car ? (r.body.kind === 6 ? 9.2 : 6.4) : 3.9) : inside ? 2.3 : 3.2; if (this.away === 2) reach *= 1.55; if (first) reach = 0;
-    const from = this.head.clone(); if (!r && !first) { const o = inside ? 0.22 : 0.34, p = new THREE.Vector3(); let w = 0; while (w < o && this.clear(p.copy(from).addScaledVector(right, w + 0.2))) w += 0.04; w = Math.min(w, o); this.beside = w < this.beside ? w : this.beside + (w - this.beside) * (1 - Math.exp(-dt * 5)); from.addScaledVector(right, this.beside); }
-    let far = 0; const p = new THREE.Vector3(); while (far < reach) { p.copy(from).addScaledVector(back, far + 0.12 + 0.2); if (!this.clear(p)) break; far += 0.12; } far = Math.min(far, reach);
-    if (r && !first) { const up2 = Math.max(0, 0.75 - far / reach) * (r.car ? 2.4 : 1.1); this.lift += (up2 - this.lift) * (1 - Math.exp(-dt * 6)); if (this.lift > 0.02 && this.clear(p.copy(from).setY(from.y + this.lift + 0.2))) from.y += this.lift; } else this.lift = 0;
+    let reach = fl ? 12.5 : sky ? 6.2 : r ? (r.car ? (r.body.kind === 6 ? 9.2 : 6.4) : 3.9) : inside ? 2.3 : 3.2; if (this.away === 2) reach *= 1.5; if (first) reach = 0;
+    const from = this.head.clone(); if (!r && !fl && !sky && !first) { const o = inside ? 0.22 : 0.34, p = new THREE.Vector3(); let w = 0; while (w < o && this.clear(p.copy(from).addScaledVector(right, w + 0.2))) w += 0.04; w = Math.min(w, o); this.beside = w < this.beside ? w : this.beside + (w - this.beside) * (1 - Math.exp(-dt * 5)); from.addScaledVector(right, this.beside); }
+    let far = 0;
+    if (fl || sky) { far = reach; }
+    else { const p = new THREE.Vector3(); while (far < reach) { p.copy(from).addScaledVector(back, far + 0.12 + 0.2); if (!this.clear(p)) break; far += 0.12; } far = Math.min(far, reach); }
+    if (r && !first) { const up2 = Math.max(0, 0.75 - far / reach) * (r.car ? 2.4 : 1.1); this.lift += (up2 - this.lift) * (1 - Math.exp(-dt * 6)); const p = new THREE.Vector3(); if (this.lift > 0.02 && this.clear(p.copy(from).setY(from.y + this.lift + 0.2))) from.y += this.lift; } else this.lift = 0;
     this.arm = far < this.arm ? far : this.arm + (far - this.arm) * (1 - Math.exp(-dt * 4)); if (first) this.arm = 0;
-    cam.position.copy(from).addScaledVector(back, this.arm); if (first && !r?.car) cam.position.add(new THREE.Vector3(-Math.sin(this.look), 0, -Math.cos(this.look)).multiplyScalar(0.12)); cam.quaternion.setFromEuler(q);
-    if (this.shake > 0.01) { const k = this.shake, n = (f: number) => Math.sin(this.frame * f) * Math.cos(this.frame * f * 0.37 + 1); cam.rotateX(n(1.9) * 0.022 * k); cam.rotateZ(n(2.3) * 0.028 * k); cam.position.y += n(2.9) * 0.05 * k; this.shake *= Math.exp(-dt * 6); }
-    let fov = (r ? (first ? 62 : 56) + Math.min(15, Math.abs(r.v) * 0.55) + (r.boosting ? 7 : 0) : 54) + (!r && this.speed > 4 ? 3 : 0);
+    cam.position.copy(from).addScaledVector(back, this.arm); if (first && !r?.car && !fl) cam.position.add(new THREE.Vector3(-Math.sin(this.look), 0, -Math.cos(this.look)).multiplyScalar(0.12)); cam.quaternion.setFromEuler(q);
+    if (this.shake > 0.01) {
+      const sh = sampleCameraShake(this.shake, this.simTime || this.frame * 0.016);
+      cam.rotateX(sh.pitch); cam.rotateY(sh.yaw); cam.rotateZ(sh.roll); cam.position.y += sh.dy;
+      this.shake *= Math.exp(-dt * 5.2);
+    }
+    let fov = fl ? 62 + Math.min(14, this.flight.state.speed * 0.25) + (this.flight.state.boosting ? 6 : 0)
+      : sky ? (this.skyMode === 'chute' ? 58 : 70)
+      : (r ? (first ? 62 : 56) + Math.min(15, Math.abs(r.v) * 0.55) + (r.boosting ? 7 : 0) : 54) + (!r && this.speed > 4 ? 3 : 0);
     if (cam.aspect < 1) fov = Math.max(fov, Math.min(84, THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(fov * 0.4)) / cam.aspect))));
     if (Math.abs(cam.fov - fov) > 0.05) { cam.fov += (fov - cam.fov) * (1 - Math.exp(-dt * 5)); cam.updateProjectionMatrix(); } cam.updateMatrixWorld();
-    this.gone = this.arm < (this.gone ? 0.85 : 0.7); this.w.people.hero = first || (this.gone && !r) || r?.car ? null : this.hero;
+    this.gone = this.arm < (this.gone ? 0.85 : 0.7); this.w.people.hero = first || (this.gone && !r && !sky) || r?.car || fl ? null : this.hero;
   }
   private clear(p: THREE.Vector3) {
     if (p.y < 0.25) return false; const o = this.w.levels.open(p.x, this.floorY, p.z); if (!o) return false; if (o === 'in') return this.w.levels.view(p.x, this.floorY, p.z, p.y - this.floorY);
@@ -787,7 +1181,7 @@ export class Play {
   /* ---- screen ---- */
   private put(sel: string, html: string) { if (this.text.get(sel) === html) return; this.text.set(sel, html); const e = this.$(sel); e.innerHTML = html; e.classList.toggle('empty', !html); }
   private toast(html: string, sec = 3) { this.put('#g-toast', html); this.toastT = sec; }
-  private title(a: string, b: string) { this.$('#g-big b').textContent = a; this.$('#g-big span').textContent = b; this.$('#g-big').classList.add('on'); this.ui.classList.add('titled'); this.bigT = Math.max(4.6, 2 + b.length * 0.13); }
+  private title(a: string, b: string) { const big = this.$('#g-big'); big.querySelector('b')!.textContent = a; big.querySelector('span')!.textContent = b; big.classList.add('on'); this.motion.popTitle(big); this.ui.classList.add('titled'); this.bigT = Math.max(4.6, 2 + b.length * 0.13); }
   private fact(a: string, b: string) { this.$('#g-fact b').textContent = a; this.$('#g-fact span').textContent = b; const f = this.$('#g-fact'); f.classList.add('on'); clearTimeout(+(f.dataset.t ?? 0)); f.dataset.t = String(setTimeout(() => f.classList.remove('on'), 11000)); }
   private where(): string {
     const w = this.w.levels.where(this.pos.x, this.floorY + 0.1, this.pos.z); if (w) return `${w.plan.hull.name}　${FLOORS[w.cell.f]}楼${w.cell.name || w.cell.board ? '　' + (w.cell.name || w.cell.board) : ''}`;
@@ -798,8 +1192,15 @@ export class Play {
       x: v.pos.x, z: v.pos.z,
       kind: v.kind === 5 ? 'sport' : v.kind === 6 ? 'bus' : isCar(v.kind) ? 'car' : 'bike',
     }));
+    if (!this.flying) out.push({ x: this.flight.state.pos.x, z: this.flight.state.pos.z, kind: 'heli' });
+    if (this.chopper.active) out.push({ x: this.chopper.pos.x, z: this.chopper.pos.z, kind: 'chopper' });
+    if (this.flying || this.skyMode) for (const r of SKY_RINGS) out.push({ x: wx(r.sx), z: wz(r.sy), kind: 'ring' });
+    if (this.raceStatus?.active) {
+      for (const rv of this.raceStatus.rivals) out.push({ x: rv.x, z: rv.z, kind: 'rival' });
+      if (this.raceStatus.nextGate) out.push({ x: this.raceStatus.nextGate[0], z: this.raceStatus.nextGate[1], kind: 'goal' });
+    }
     for (const r of RAMPS) out.push({ x: wx(r.sx), z: wz(r.sy), kind: 'ramp' });
-    out.push({ x: wx(-18), z: wz(324), kind: 'wreck' }, { x: wx(349), z: wz(75), kind: 'wreck' });
+    out.push({ x: wx(-28), z: wz(340), kind: 'wreck' }, { x: wx(349), z: wz(75), kind: 'wreck' });
     if (!this.job) for (const m of MISSIONS) if (this.open(m) && !(m.id in this.saved.done)) { const [x, z] = this.place(m.start); out.push({ x, z, kind: 'start' }); }
     for (const c of this.left) out.push({ x: c.x, z: c.z, kind: 'item' });
     for (const w of this.patrol.list) out.push({ x: w.pos.x, z: w.pos.z, kind: 'watch', yaw: w.body.yaw });
@@ -812,17 +1213,35 @@ export class Play {
     if (this.bigT > 0 && (this.bigT -= dt) <= 0) { this.$('#g-big').classList.remove('on'); this.ui.classList.remove('titled'); }
     if (this.stuntT > 0 && (this.stuntT -= dt) <= 0) this.$('#g-stunt').classList.remove('on');
     if (this.again && (this.againT -= dt) <= 0) this.again = null;
-    if (this.frame % 2) this.map.small(this.$('#g-map canvas') as HTMLCanvasElement, this.pos.x, this.pos.z, this.look, this.yaw + Math.PI, this.ride?.car ? 1.0 : this.ride ? 1.35 : this.inner && this.indoors() ? 5 : 1.8, this.way, this.blips());
+    if (this.frame % 2) this.map.small(this.$('#g-map canvas') as HTMLCanvasElement, this.pos.x, this.pos.z, this.look, this.yaw + Math.PI, this.flying ? 0.62 : this.ride?.car ? 1.0 : this.ride ? 1.35 : this.inner && this.indoors() ? 5 : 1.8, this.way, this.blips());
     // Smooth Focus bar update
     const fw = this.$('#g-focus-wrap');
     fw.classList.toggle('on', this.slowMoOn);
     (this.$('#g-focus-bar i') as HTMLElement).style.width = `${Math.round(this.focus * 100)}%`;
     if (this.frame % 4) return;
-    this.say(); const r = this.ride, a = this.again, m = this.near(), v = r ? null : this.nearest(), ball = !r && !v && !m ? this.toys?.near(this.hero.pos) : null;
-    this.put('#g-place', this.where()); this.put('#g-credit', String(this.saved.credit));
+    this.say(); const r = this.ride, fl = this.flying, sky = this.skyMode, a = this.again, m = this.near(), nearHeli = !r && !fl && !sky && this.flight.nearChopper(this.pos.x, this.hero.pos.y, this.pos.z), v = r || fl || sky || nearHeli ? null : this.nearest(), ball = !r && !fl && !sky && !nearHeli && !v && !m ? this.toys?.near(this.hero.pos) : null;
+    this.put('#g-place', this.festival.active && !this.indoors() ? `${this.where()} · 🎆 ${this.festival.currentLabel}` : this.where());
+    this.motion.rollCredit(this.$('#g-credit'), this.saved.credit);
+    if (this.studio.open) {
+      const kmh = fl ? this.flight.state.speed * 3.6 : r ? Math.abs(r.v) * 3.6 : this.speed * 3.6;
+      const dfKg = r ? r.downforceN / 9.81 : 0;
+      const gTot = r ? Math.hypot(r.gLat, r.gLong) : 0;
+      const altM = fl ? this.flight.state.agl : this.pos.y;
+      this.studio.updateTelemetry(kmh, dfKg, gTot, altM);
+    }
     const rk = rankFor(this.saved.credit, Object.keys(this.saved.done).length, this.saved.up);
     this.put('#g-rank-tag', `${rk.badge} ${rk.name}`);
     const mins = Math.round(this.w.hour() * 60); this.put('#g-clock', `${String(Math.floor(mins / 60)).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`);
+    // GT Racing League HUD
+    const rs = this.raceStatus;
+    if (rs?.active && rs.spec) {
+      const slip = rs.slipstream > 0.12 ? '<span class="r-slip">💨 尾流加速</span>' : '';
+      const gateDist = rs.nextGate ? `<span>距下门 ${Math.round(Math.hypot(rs.nextGate[0] - this.pos.x, rs.nextGate[1] - this.pos.z))}m</span>` : '';
+      const countHtml = rs.phase === 'count' ? `<div class="r-count">${rs.countNum > 0 ? rs.countNum : 'GO!'}</div>` : '';
+      this.put('#g-race', `<div class="r-bar"><span class="r-rank">#${rs.rank}/${rs.total}</span><span>${rs.spec.name}</span><span>第 ${rs.lap}/${rs.laps} 圈</span>${gateDist}<span>${clock(rs.time)}</span>${slip}</div>${countHtml}`);
+    } else {
+      this.put('#g-race', '');
+    }
     // 1-5 star wanted or sneak alert display
     const starEl = this.$('#g-stars');
     if (this.job?.sneak) {
@@ -839,34 +1258,64 @@ export class Play {
     }
     this.put('#g-time', this.job && (this.job.limit || (this.job.medals && this.running)) ? clock(this.job.limit ? this.job.limit - this.time : this.time) : '');
     this.$('#g-time').classList.toggle('late', !!this.job?.limit && this.job.limit - this.time < 20);
-    // AAA Vehicle telemetry card
-    if (r) {
+    // AAA Cockpit Telemetry HUD: Helicopter Avionics Horizon / Skydiving / 120Hz Vehicle Dynamics Tachometer
+    if (fl) {
+      const st = this.flight.state;
+      const kmh = Math.round(st.speed * 3.6);
+      const agl = Math.max(0, Math.round(st.agl));
+      const vsi = st.vel.y;
+      const hdg = ((Math.round((-st.yaw * 180) / Math.PI) % 360) + 360) % 360;
+      const rpmPct = Math.round(THREE.MathUtils.clamp(st.rpm, 0, 1) * 100);
+      const rollDeg = Math.round((st.roll * 180) / Math.PI);
+      const pitchPx = Math.round(THREE.MathUtils.clamp(st.pitch * 32, -14, 14));
+      this.put('#g-speed', `<div class="v-tach"><div class="v-adi"><svg viewBox="0 0 54 54"><g transform="translate(27 27) rotate(${rollDeg}) translate(0 ${pitchPx})"><rect x="-40" y="-40" width="80" height="40" fill="#1d4ed8"/><rect x="-40" y="0" width="80" height="40" fill="#7c4a21"/><line x1="-30" y1="0" x2="30" y2="0" stroke="#fff" stroke-width="1.5"/></g><path d="M14 27h8l5 4 5-4h8" fill="none" stroke="#ffcf3f" stroke-width="2" stroke-linecap="round"/></svg></div><div class="v-read"><span class="v-num">${kmh}</span><span class="v-unit">km/h</span><div class="v-flags"><span class="v-flag ice">AGL ${agl}m</span><span class="v-flag ${vsi > 1 ? 'on' : vsi < -2 ? 'hot' : ''}">VSI ${vsi >= 0 ? '+' : ''}${vsi.toFixed(1)}</span><span class="v-flag">HDG ${String(hdg).padStart(3, '0')}°</span></div></div></div><div class="v-bars"><div class="v-bar v-rpm"><i style="width:${rpmPct}%"></i></div></div><div class="v-meta"><span class="v-chip on">🚁 太和号</span><span class="v-chip ${st.boosting ? 'on' : ''}">${agl > 5 ? 'F 高空跳伞' : '空格 起飞'}</span></div>`);
+    } else if (sky) {
+      const kmh = Math.round(this.speed * 3.6);
+      const alt = Math.max(0, Math.round(this.pos.y));
+      const vsi = this.skyVel.y.toFixed(1);
+      const modeName = sky === 'chute' ? '🪂 7气室冲压伞' : sky === 'wingsuit' ? '🦅 3D 翼装滑翔' : '⚡ 自由落体';
+      this.put('#g-speed', `<div class="v-head"><span class="v-gear">${sky === 'chute' ? 'P' : 'W'}</span><span><span class="v-num">${kmh}</span><span class="v-unit">km/h</span></span></div><div class="v-meta"><span class="v-chip on">${modeName}</span><span class="v-chip">ALT ${alt}m · ${vsi} m/s</span></div>`);
+    } else if (r) {
       const kmh = Math.round(Math.abs(r.v) * 3.6);
       const beam = !!(r.body.flags & 4);
-      const rpmPct = Math.round(THREE.MathUtils.clamp(r.rpm, 0, 1) * 100);
+      const rpm = THREE.MathUtils.clamp(r.rpm, 0, 1);
       const nosPct = Math.round(THREE.MathUtils.clamp(r.nitro, 0, 1) * 100);
+      const arcLen = 122.5; // 270 deg of r=26 circle
+      const dash = (rpm * arcLen).toFixed(1);
+      const rpmCol = rpm > 0.86 ? '#ef4444' : rpm > 0.65 ? '#facc15' : '#4ade80';
+      const gx = Math.round(THREE.MathUtils.clamp(r.gLat * 8, -12, 12));
+      const gy = Math.round(THREE.MathUtils.clamp(r.gLong * 8, -12, 12));
+      const sl = r.suspLoad.map(v => Math.round(THREE.MathUtils.clamp(v, 0, 1) * 100));
+      const drifting = r instanceof Drive && r.slide[1] > 1.2 && !r.airborne;
+      const aeroKg = Math.round(r.downforceN / 9.81);
       const rad = r.car ? `<span class="v-chip ${this.noise.radio > 0 ? 'on' : ''}">📻 ${this.noise.radioName}</span>` : '';
-      this.put('#g-speed', `<div class="v-head"><span class="v-gear">${r.gear}</span><span><span class="v-num">${kmh}</span><span class="v-unit">km/h</span></span></div><div class="v-bars"><div class="v-bar v-rpm"><i style="width:${rpmPct}%"></i></div><div class="v-bar v-nos"><i style="width:${nosPct}%"></i></div></div><div class="v-meta"><span class="v-chip ${beam ? 'on' : ''}">💡 ${beam ? '远光' : '车灯'}</span>${rad}</div>`);
+      const telem = r.car ? `<div class="v-telem"><div class="v-gbox" title="实时 G 值"><i class="v-gdot" style="transform:translate(${gx}px,${gy}px)"></i></div><div class="v-susp"><span>FL<div class="v-wbar"><i style="width:${sl[0]}%"></i></div></span><span>FR<div class="v-wbar"><i style="width:${sl[1]}%"></i></div></span><span>RL<div class="v-wbar"><i style="width:${sl[2]}%"></i></div></span><span>RR<div class="v-wbar"><i style="width:${sl[3]}%"></i></div></span></div></div><div class="v-flags"><span class="v-flag on">${r.drivetrain}</span><span class="v-flag ${r.absActive ? 'hot' : ''}">ABS</span><span class="v-flag ${r.tcsActive ? 'on' : ''}">TCS</span>${drifting ? '<span class="v-flag hot">DRIFT</span>' : ''}${r.airborne ? '<span class="v-flag ice">AIR GYRO</span>' : ''}${aeroKg >= 25 ? `<span class="v-flag ice">下压 ${aeroKg}kg</span>` : ''}</div>` : '';
+      this.put('#g-speed', `<div class="v-tach"><div class="v-dial"><svg viewBox="0 0 62 62"><circle cx="31" cy="31" r="26" fill="none" stroke="rgba(255,255,255,0.16)" stroke-width="5.5" stroke-dasharray="${arcLen} 200" stroke-linecap="round"/><circle cx="31" cy="31" r="26" fill="none" stroke="${rpmCol}" stroke-width="5.5" stroke-dasharray="${dash} 200" stroke-linecap="round"/></svg><span class="v-gear">${r.gear}</span></div><div class="v-read"><span class="v-num">${kmh}</span><span class="v-unit">km/h</span><div class="v-bars"><div class="v-bar v-nos"><i style="width:${nosPct}%"></i></div></div></div></div>${telem}<div class="v-meta"><span class="v-chip ${beam ? 'on' : ''}">💡 ${beam ? '远光' : '车灯'}</span>${rad}</div>`);
     } else {
       this.put('#g-speed', '');
     }
-    this.put('#g-ask', a ? `<kbd>R</kbd> 马上重来：${a.name}` : m && !r ? `<kbd>E</kbd> ${m.id in this.saved.done ? '再做一次' : '开始任务'}：${m.name}` : v ? `<kbd>F</kbd> 驾驶${vehicleLabel(v.kind)}` : ball ? '<kbd>E</kbd> 踢球' : '');
-    this.$('#g-use').textContent = a ? '重来' : r ? '下车' : m ? '接任务' : v ? '上车' : ball ? '踢球' : '';
-    if (this.fingers) { this.$('#g-run').textContent = r ? '氮气' : '冲刺'; this.$('#g-run').classList.toggle('on', this.rush); this.$('#g-stop').hidden = this.$('#g-horn').hidden = !r; this.$('#g-jump').hidden = !!r; }
+    this.put('#g-ask', a ? `<kbd>R</kbd> 马上重来：${a.name}` : m && !r && !fl ? `<kbd>E</kbd> ${m.id in this.saved.done ? '再做一次' : '开始任务'}：${m.name}` : nearHeli ? '<kbd>F</kbd> 驾驶「太和号」直升机' : v ? `<kbd>F</kbd> 驾驶${vehicleLabel(v.kind)}` : ball ? '<kbd>E</kbd> 踢球' : '');
+    this.$('#g-use').textContent = a ? '重来' : fl ? (this.flight.state.pos.y > 5 ? '跳伞' : '离机') : r ? '下车' : nearHeli ? '登机' : m ? '接任务' : v ? '上车' : ball ? '踢球' : '';
+    if (this.fingers) { this.$('#g-run').textContent = fl ? '加力' : r ? '氮气' : '冲刺'; this.$('#g-run').classList.toggle('on', this.rush); this.$('#g-stop').hidden = this.$('#g-horn').hidden = !r; this.$('#g-jump').hidden = !!r && !sky; }
   }
   private build() {
-    const barBtns = GADGETS.map(g => `<button type="button" data-g="${g.id}" title="${g.desc}"><kbd>${g.key}</kbd>${g.icon}<span>${g.name}</span></button>`).join('');
+    const barBtns = GADGETS.map(g => `<button type="button" data-g="${g.id}" title="${g.desc}"><kbd>${g.key}</kbd>${svgIcon(GADGET_ICON_MAP[g.id] ?? 'hand', 14)}<span>${g.name}</span></button>`).join('');
     const wheelBtns = GADGETS.map((g, i) => {
       const a = (i / GADGETS.length) * Math.PI * 2 - Math.PI / 2, rx = Math.round(Math.cos(a) * 114), ry = Math.round(Math.sin(a) * 114);
-      return `<button type="button" class="w-item" data-g="${g.id}" style="transform:translate(${rx}px,${ry}px)"><i>${g.icon}</i><span>${g.name}</span></button>`;
+      return `<button type="button" class="w-item" data-g="${g.id}" style="transform:translate(${rx}px,${ry}px)"><i>${svgIcon(GADGET_ICON_MAP[g.id] ?? 'hand', 24)}</i><span>${g.name}</span></button>`;
     }).join('');
     const radioBtns = RADIO_NAMES.map((n, i) => `<button data-rad="${i}">${n.replace('电台', '')}</button>`).join('');
     const u = el(`<div id="game" hidden>
       <div id="g-rush"></div>
       <div id="g-focus-fx"></div>
+      <div id="g-flash"></div>
+      <div id="g-siren"></div>
+      <div id="g-cin-top"></div><div id="g-cin-bot"></div>
+      <div id="g-race" class="empty"></div>
+      <div id="g-dispatch"></div>
       <div id="g-map"><canvas></canvas><p id="g-place"></p></div>
       <div id="g-top"><div class="g-row"><span id="g-stars"></span><span id="g-clock"></span></div><div class="g-credit"><span id="g-rank-tag"></span>学分 <b id="g-credit">0</b></div><div><span id="g-focus-wrap" title="按 X 开启焦点慢动作">⏱ 专注 <span id="g-focus-bar"><i style="width:100%"></i></span></span></div><div id="g-time"></div></div>
-      <button id="g-call" type="button" title="打开太和校园终端 (B)">📱 终端 <span class="keys">(B)</span></button>
+      <button id="g-call" type="button" title="打开太和校园终端 · TITAN (B)">${svgIcon('phone', 14)} TITAN <span class="keys">(B)</span></button>
       <div id="g-bar">${barBtns}</div>
       <div id="g-dot" hidden></div>
       <div id="g-combo"></div>
@@ -877,9 +1326,9 @@ export class Play {
       <div id="g-stick"><i></i></div>
       <div id="g-wheel" hidden><div class="w-ring"><div class="w-mid"></div>${wheelBtns}</div></div>
       <div id="g-photo" hidden><span class="p-tip"><b>拍照模式</b>（时间已冻结）· WASD/QE 飞行 · 滚轮变焦</span><button type="button" data-p="filter">滤镜：原色</button><button type="button" data-p="clean">隐藏界面 (H)</button><button type="button" class="main" data-p="snap">📸 拍照保存 (空格)</button><button type="button" data-p="exit">退出 (K)</button></div>
-      <div id="g-chart" hidden><canvas></canvas><p>点地图定一个目的地，黄线会带你过去（橙三角=飞坡，红车=跑车，金车=校巴，菱形=爆破场）<span class="keys">。按 M 关闭</span></p><button id="g-shut" type="button">关闭地图</button></div>
+      <div id="g-chart" hidden><canvas></canvas><p>点地图定目的地（蓝H=直升机，橙三角=飞坡，红车=跑车，金车=校巴，菱形=巨塔/多米诺爆破场）<span class="keys">。按 M 关闭</span></p><button id="g-shut" type="button">关闭地图</button></div>
       <div id="g-menu" hidden><section><h2>暂停</h2><div id="g-now"></div>
-        <button data-a="go" class="main">继续</button><button data-a="phone">📱 太和校园终端 (B)</button><button data-a="map">地图</button><button data-a="photo">📸 拍照模式 (K)</button><button data-a="repair">🔧 复原破坏场景与建筑</button><button data-a="drop">放弃当前任务</button><button data-a="gate">回到西大门</button><button data-a="quit">退出游戏</button>
+        <button data-a="go" class="main">继续</button><button data-a="phone">📱 太和 TITAN 终端 (B)</button><button data-a="map">地图</button><button data-a="photo">📸 拍照模式 (K)</button><button data-a="repair">🔧 复原巨塔、多米诺与校园</button><button data-a="drop">放弃当前任务/赛事</button><button data-a="gate">回到西大门</button><button data-a="quit">退出游戏</button>
         <div class="g-set"><span>时辰</span><button data-t="6.4">清晨</button><button data-t="14">下午</button><button data-t="17.2">黄昏</button><button data-t="20.2">夜晚</button></div>
         <div class="g-set"><span>时节</span><button data-s="summer">盛夏</button><button data-s="autumn">金秋</button><button data-s="winter">瑞雪</button></div>
         <div class="g-set"><span>天气</span><button data-r="0">晴朗</button><button data-r="1">雨天</button></div>
@@ -888,10 +1337,10 @@ export class Play {
         <div class="g-set"><span>画质</span><button data-q="auto">自动</button><button data-q="smooth">流畅</button><button data-q="fine">精细</button></div>
         <div class="g-set"><span>灵敏度</span><input id="g-feel" type="range" min="0.2" max="2" step="0.1" aria-label="视角灵敏度"><output></output></div>
         <div class="g-set"><span>声音</span><button data-a="mute">开</button>${document.documentElement.requestFullscreen ? '<button data-a="full">全屏</button>' : ''}</div>
-        <dl class="touch"><dt>终端</dt><dd>右上角打开：叫车、喷漆、物理改装与传送</dd><dt>专注</dt><dd>点击专注条开启焦点慢动作</dd><dt>道具栏</dt><dd>点选趣味道具，按黄色“发射”使用</dd><dt>小地图</dt><dd>点开大地图定位飞坡与挑战</dd></dl>
-        <dl class="keys"><dt>W A S D</dt><dd>移动、驾驶</dd><dt>B / X</dt><dd>校园终端(叫车/改装) / 焦点慢动作</dd><dt>N / Shift</dt><dd>氮气加速 / 冲刺</dd><dt>空格</dt><dd>跳跃 / 手刹甩尾</dd><dt>1-6 / Tab</dt><dd>切换趣味道具 / 轮盘</dd><dt>左键 / Q</dt><dd>使用当前道具</dd><dt>F / G / L</dt><dd>上下车 / 瞬修 / 远光灯</dd><dt>C / H / V</dt><dd>电台 / 喇叭 / 视角(含车内)</dd><dt>K / U / M</dt><dd>拍照模式 / 雨天 / 地图</dd></dl>
+        <dl class="touch"><dt>终端</dt><dd>右上角打开：呼叫直升机、GT竞速、雷暴与无人机秀</dd><dt>专注</dt><dd>点击专注条开启焦点慢动作</dd><dt>道具栏</dt><dd>含第 7 槽位引力磁力枪，隔空吸车砸巨塔</dd><dt>小地图</dt><dd>点开大地图定位停机坪、飞坡与挑战</dd></dl>
+        <dl class="keys"><dt>W A S D</dt><dd>移动 / 驾驶 / 直升机飞行</dd><dt>B / F9</dt><dd>TITAN 终端 / PRO 实时物理与画质调校台</dd><dt>X / 空格</dt><dd>焦点慢动作 / 跳跃・漂移・直升机爬升・跳伞</dd><dt>1-7 / Tab</dt><dd>7 槽物理道具(7=引力磁力枪，右键轻放)</dd><dt>左键 / Q</dt><dd>使用当前道具 / 直升机左偏航</dd><dt>F / G / L</dt><dd>上下车与登机跳伞 / 瞬修 / 远光灯</dd><dt>C / H / V</dt><dd>电台 / 喇叭 / 视角(含驾驶舱)</dd><dt>K / U / M</dt><dd>拍照模式 / 晴雨雷暴切换 / 地图</dd></dl>
         </section></div></div>`);
-    for (const id of ['stars', 'time', 'ask', 'task', 'toast', 'speed']) u.querySelector('#g-' + id)!.classList.add('empty');
+    for (const id of ['stars', 'time', 'ask', 'task', 'toast', 'speed', 'race']) u.querySelector('#g-' + id)!.classList.add('empty');
     document.body.append(u); return u;
   }
   private looks() {
@@ -910,11 +1359,11 @@ export class Play {
     if (on) { this.setWheel(false); this.setPhone(false); this.setSlowMo(false, true); this.looks(); }
     this.paused = on; this.calm(); this.$('#g-menu').hidden = !on;
     if (on) {
-      this.showMap(false); this.noise.drive(null, 0, 0); this.noise.nitro(false);
+      this.showMap(false); this.noise.drive(null, 0, 0); this.noise.nitro(false); this.noise.rotor(0); this.noise.wind(0);
       if (document.pointerLockElement) document.exitPointerLock();
       const n = Object.keys(this.saved.done).length, rk = rankFor(this.saved.credit, n, this.saved.up);
-      this.$('#g-now').textContent = `${rk.badge}${rk.name}　${this.job ? '任务：' + this.job.name : '自由探索'}　${n}/${MISSIONS.length}　破坏 ${this.saved.stats.destroyed}　特技 ${this.stuntsDone}`;
-      (this.$('[data-a=drop]') as HTMLButtonElement).disabled = !this.job;
+      this.$('#g-now').textContent = `${rk.badge}${rk.name}　${this.job ? '任务：' + this.job.name : this.race.active ? 'GT 竞速中' : '自由探索'}　${n}/${MISSIONS.length}　破坏 ${this.saved.stats.destroyed}　飞环 ${this.saved.stats.skyRings}`;
+      (this.$('[data-a=drop]') as HTMLButtonElement).disabled = !this.job && !this.race.active;
     }
     this.syncGadgetUI();
   }
@@ -924,12 +1373,18 @@ export class Play {
   private touching() { if (this.fingers) return; this.fingers = true; document.body.classList.add('fingers'); }
   /** the stick appears under the thumb; at rest it waits in its corner */
   private knob() { const e = this.$('#g-stick'); if (!e) return; const q = [...this.touch.values()].find(q => q.walk); e.classList.toggle('held', !!q); if (!q) { e.style.cssText = ''; (e.firstElementChild as HTMLElement).style.transform = ''; return; } const l = Math.hypot(q.dx, q.dy), k = Math.min(1, RING / (l || 1)); e.style.cssText = `left:${q.x}px;top:${q.y}px`; e.classList.toggle('far', l > RING * 1.7); (e.firstElementChild as HTMLElement).style.transform = `translate(${q.dx * k}px, ${q.dy * k}px)`; }
-  private use() { if (this.ride) this.dismount(); else this.mount(); }
+  private use() { if (this.flying) this.exitChopper(); else if (this.ride) this.dismount(); else this.mount(); }
 
   private listen() {
-    const d = this.w.dom, live = () => this.on && !this.paused && !this.mapOpen && !this.wheelOpen && !this.photoMode && !this.phone.open;
+    const d = this.w.dom, live = () => this.on && !this.paused && !this.mapOpen && !this.wheelOpen && !this.photoMode && !this.phone.open && !this.cinema.active;
     addEventListener('keydown', e => {
-      if (!this.on || ((e.target as HTMLElement).tagName === 'INPUT' && !/^(KeyP|Escape)$/.test(e.code))) return;
+      if (!this.on || ((e.target as HTMLElement).tagName === 'INPUT' && !/^(KeyP|Escape|F9)$/.test(e.code))) return;
+      if (e.code === 'F9' && !e.repeat) { e.preventDefault(); this.setStudio(!this.studio.open); return; }
+      // Allow skipping cinema cutscene or cloud-zoom anytime
+      if (this.cinema.active) {
+        if (!e.repeat && (e.code === 'Space' || e.code === 'Escape')) { e.preventDefault(); this.cinema.skip(); }
+        return;
+      }
       // Photo mode controls
       if (this.photoMode) {
         if (e.code === 'KeyK' || e.code === 'Escape') { e.preventDefault(); this.setPhotoMode(false); return; }
@@ -957,17 +1412,17 @@ export class Play {
       this.keys.add(e.code); if (/^Arrow|Space/.test(e.code)) e.preventDefault(); if (e.repeat) return;
       if (e.code === 'KeyX') this.setSlowMo(!this.slowMoOn);
       if (e.code === 'KeyF') this.use();
-      if (e.code === 'KeyR') this.retry();
-      if (e.code === 'KeyE') { const m = this.near(); if (m && !this.ride) this.begin(m); else this.kick(); }
-      if (e.code === 'KeyQ') this.fireGadget();
+      if (e.code === 'KeyR') { if (!this.recoverRaceCar()) this.retry(); }
+      if (e.code === 'KeyE' && !this.flying) { const m = this.near(); if (m && !this.ride) this.begin(m); else this.kick(); }
+      if (e.code === 'KeyQ' && !this.flying) this.fireGadget();
       if (e.code === 'Space') this.jump();
-      if (e.code === 'KeyV') { this.away = (this.away + 1) % 3; this.toast(['视角：第一人称', '视角：近距第三人称', '视角：广角第三人称'][this.away], 1.6); }
+      if (e.code === 'KeyV') { this.away = (this.away + 1) % 3; this.toast(['视角：第一人称/驾驶舱', '视角：近距第三人称', '视角：广角第三人称'][this.away], 1.6); }
       if (e.code === 'KeyH' && this.ride) { this.noise.horn(this.ride.car, this.ride.body.kind === 6); this.w.traffic.honk(this.ride.body.pos.x, this.ride.body.pos.z, this.ride.body.yaw); }
       if (e.code === 'KeyL' && this.ride) { this.ride.body.flags ^= 4; this.noise.ping(); this.toast(this.ride.body.flags & 4 ? '💡 车灯：远光已开启' : '💡 车灯：自动模式', 1.8); }
       if (e.code === 'KeyG' && this.ride) { this.ride.repair(); this.noise.repair(); this.wreck?.marks.puff(2, this.pos.x, this.pos.y + 1, this.pos.z, 16, 3.5, 0.02, 0.5); this.toast('🔧 车辆已修复，氮气补充！', 2); }
-      if (e.code === 'KeyC' && this.ride?.car) { this.noise.cycleRadio(); this.noise.ping(); this.toast(`📻 车载电台：<b>${this.noise.radioName}</b>`, 2.4); }
-      if (e.code === 'KeyU') { const next = !this.w.rain(); this.w.rain(next); this.toast(next ? '🌧️ 动态雨天已开启（路面湿滑，漂移更带感）' : '☀️ 天气转晴', 2.8); }
-      if (/^Digit[1-6]$/.test(e.code)) { const idx = +e.code[5] - 1; if (GADGETS[idx]) this.selectGadget(GADGETS[idx].id); }
+      if (e.code === 'KeyC' && this.ride?.car && !this.flying) { this.noise.cycleRadio(); this.noise.ping(); this.toast(`📻 车载电台：<b>${this.noise.radioName}</b>`, 2.4); }
+      if (e.code === 'KeyU') this.cycleWeather();
+      if (/^Digit[1-7]$/.test(e.code)) { const idx = +e.code[5] - 1; if (GADGETS[idx]) this.selectGadget(GADGETS[idx].id); }
     });
     addEventListener('keyup', e => {
       this.keys.delete(e.code);
@@ -980,6 +1435,10 @@ export class Play {
         return;
       }
       if (!live() || !this.gadgets) return;
+      if (this.gadgets.isHolding) {
+        this.gadgets.adjustHoldDist(-Math.sign(e.deltaY) * 1.15);
+        return;
+      }
       const next = this.gadgets.cycle(e.deltaY > 0 ? 1 : -1);
       this.syncGadgetUI();
       const spec = GADGETS.find(g => g.id === next);
@@ -988,11 +1447,14 @@ export class Play {
     addEventListener('blur', () => { if (this.on) this.calm(); });
     addEventListener('resize', () => { if (this.on) { this.calm(); if (this.mapOpen) this.showMap(true); } });
     document.addEventListener('visibilitychange', () => { if (document.hidden && live()) this.menu(true); });
+    d.addEventListener('contextmenu', e => {
+      if (this.on && this.gadgets?.active === 'gravity') { e.preventDefault(); this.gadgets.releaseGravity(); }
+    });
     d.addEventListener('click', e => {
       if (this.photoMode) { if (document.pointerLockElement !== d) void (d.requestPointerLock?.() as unknown as Promise<void> | undefined)?.catch?.(() => {}); return; }
       if (!live() || (e as PointerEvent).pointerType === 'touch') return;
       if (document.pointerLockElement === d) {
-        if (this.gadgets && this.gadgets.active !== 'none') this.fireGadget();
+        if (this.gadgets && this.gadgets.active !== 'none' && !this.flying) this.fireGadget();
       } else {
         void (d.requestPointerLock?.() as unknown as Promise<void> | undefined)?.catch?.(() => {});
       }

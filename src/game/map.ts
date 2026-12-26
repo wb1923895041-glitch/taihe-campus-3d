@@ -6,8 +6,8 @@ import { SIGHT } from './patrol';
 
 /* The round-the-corner map and the big one (M). Drawn once from the real outlines of the model, then only turned and moved. */
 const HALF = 470, K = 1.7, S = Math.round(HALF * 2 * K), px = (v: number) => (v + HALF) * K;
-export type Blip = { x: number; z: number; kind: 'goal' | 'start' | 'bike' | 'car' | 'sport' | 'bus' | 'ramp' | 'wreck' | 'item' | 'pin' | 'watch'; yaw?: number };
-const INK: Record<Blip['kind'], string> = { goal: '#ffcf3f', start: '#ffcf3f', bike: '#8fd3ff', car: '#8fd3ff', sport: '#ff4d4f', bus: '#f5b726', ramp: '#ff8a2a', wreck: '#d97706', item: '#8be08b', pin: '#ff6b5e', watch: '#ff5a4d' };
+export type Blip = { x: number; z: number; kind: 'goal' | 'start' | 'bike' | 'car' | 'sport' | 'bus' | 'ramp' | 'wreck' | 'item' | 'pin' | 'watch' | 'heli' | 'chopper' | 'rival' | 'ring'; yaw?: number };
+const INK: Record<Blip['kind'], string> = { goal: '#ffcf3f', start: '#ffcf3f', bike: '#8fd3ff', car: '#8fd3ff', sport: '#ff4d4f', bus: '#f5b726', ramp: '#ff8a2a', wreck: '#d97706', item: '#8be08b', pin: '#ff6b5e', watch: '#ff5a4d', heli: '#38bdf8', chopper: '#ef4444', rival: '#a855f7', ring: '#fde047' };
 
 export class CityMap {
   private base = document.createElement('canvas');
@@ -30,14 +30,16 @@ export class CityMap {
   }
   private pin(g: CanvasRenderingContext2D, x: number, y: number, b: Blip, r = 5) {
     g.beginPath();
-    if (b.kind === 'goal' || b.kind === 'start') { g.arc(x, y, r + (b.kind === 'goal' ? 1.5 : 0), 0, 7); }
-    else if (b.kind === 'car' || b.kind === 'sport') g.roundRect(x - r, y - r * 0.7, r * 2, r * 1.4, 2);
+    if (b.kind === 'goal' || b.kind === 'start' || b.kind === 'heli' || b.kind === 'chopper') { g.arc(x, y, r + (b.kind === 'goal' || b.kind === 'chopper' ? 1.8 : 0.8), 0, 7); }
+    else if (b.kind === 'ring') { g.arc(x, y, r * 0.82, 0, 7); g.lineWidth = 2.2; g.strokeStyle = INK.ring; g.stroke(); return; }
+    else if (b.kind === 'car' || b.kind === 'sport' || b.kind === 'rival') g.roundRect(x - r, y - r * 0.7, r * 2, r * 1.4, 2);
     else if (b.kind === 'bus') g.roundRect(x - r * 1.25, y - r * 0.72, r * 2.5, r * 1.44, 2);
     else if (b.kind === 'ramp') { g.moveTo(x, y - r * 1.15); g.lineTo(x + r * 1.05, y + r * 0.85); g.lineTo(x - r * 1.05, y + r * 0.85); g.closePath(); }
     else if (b.kind === 'item' || b.kind === 'wreck') { g.moveTo(x, y - r); g.lineTo(x + r, y); g.lineTo(x, y + r); g.lineTo(x - r, y); g.closePath(); }
     else g.arc(x, y, r * 0.72, 0, 7);
     g.fillStyle = INK[b.kind]; g.fill(); g.lineWidth = 1.6; g.strokeStyle = 'rgba(12,16,24,.9)'; g.stroke();
     if (b.kind === 'start') { g.fillStyle = '#1a1d24'; g.font = '700 9px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('!', x, y + 0.5); }
+    else if (b.kind === 'heli' || b.kind === 'chopper') { g.fillStyle = '#fff'; g.font = '700 9px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('H', x, y + 0.5); }
     else if (b.kind === 'wreck') { g.fillStyle = '#fff'; g.font = '700 8px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('✦', x, y + 0.5); }
   }
   private line(g: CanvasRenderingContext2D, way: XZ[], at: (x: number, z: number) => XZ, w: number) { if (way.length < 2) return; g.beginPath(); way.forEach(([x, z], i) => { const p = at(x, z); i ? g.lineTo(...p) : g.moveTo(...p); }); g.lineCap = g.lineJoin = 'round'; g.lineWidth = w; g.strokeStyle = '#ffcf3f'; g.stroke(); }

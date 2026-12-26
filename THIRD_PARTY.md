@@ -64,6 +64,12 @@ SOFTWARE.
 
 玻璃和墙皮碎块的形状由 https://github.com/dgreenheck/three-pinata 2.0.1（`@dgreenheck/three-pinata`，MIT License，作者 Daniel Greenheck）切分，未改动源码，随 `campus.js` 一起打包。
 
-## npm 依赖
+## npm 依赖与 GitHub 开源套件
 
-three.js、three-mesh-bvh、EZ-Tree、meshoptimizer 均为 MIT，许可全文随各自的 npm 包提供。
+- three.js、three-mesh-bvh、EZ-Tree、meshoptimizer（MIT）
+- [greensock/GSAP](https://github.com/greensock/GSAP)：用于 TITAN 终端、轮盘、特技连击、章节标题与学分滚动计数器弹性动效（Standard Free License）
+- [lucide-icons/lucide](https://github.com/lucide-icons/lucide)：按需 Tree-shaking 引入 HUD 道具栏、轮盘与 TITAN 终端矢量 SVG 图标（ISC License）
+- [jwagner/simplex-noise.js](https://github.com/jwagner/simplex-noise.js)：用于 3D 连续雷暴湍流风场、电影级相机 trauma² 震动与路面微起伏反馈（MIT License）
+- [cocopon/tweakpane](https://github.com/cocopon/tweakpane)：深度定制为 `TITAN PRO 物理与画质实时调校台 (F9)`（MIT License）
+- [catdad/canvas-confetti](https://github.com/catdad/canvas-confetti)：用于 GT 联赛夺冠、成就解锁、飞环大满贯与主线终章庆典粒子（ISC License）
+

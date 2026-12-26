@@ -194,5 +194,92 @@ body.slowmo #app canvas { filter: saturate(.76) contrast(1.08) brightness(.98); 
 .ph-ach span { font-size: 20px; }
 .ph-ach b { display: block; font-size: 12px; color: var(--go); }
 .ph-ach small { display: block; font-size: 10px; opacity: .8; line-height: 1.3; }
+.ph-card.ph-epic { background: linear-gradient(125deg, rgba(56, 189, 248, .22), rgba(250, 204, 21, .18)); border-color: rgba(250, 204, 21, .55); }
+
+/* Project TITAN overlays: lightning flash, 3-5 star searchlight lock, GT Race HUD, cinema letterbox */
+#g-flash { position: fixed; inset: 0; pointer-events: none; z-index: 4; background: radial-gradient(circle at 50% 20%, rgba(235, 246, 255, .95), rgba(185, 215, 255, .45)); opacity: 0; transition: opacity .04s; }
+#g-siren { position: fixed; inset: 0; pointer-events: none; z-index: 5; opacity: 0; transition: opacity .22s; }
+#g-siren.on { opacity: 1; animation: sirenEdge .75s infinite alternate; }
+@keyframes sirenEdge {
+  0% { box-shadow: inset 0 0 85px rgba(239, 68, 68, .52), inset 0 0 22px rgba(239, 68, 68, .4); }
+  100% { box-shadow: inset 0 0 85px rgba(59, 130, 246, .55), inset 0 0 22px rgba(56, 189, 248, .42); }
+}
+#g-race { position: fixed; top: calc(14px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); z-index: 12; pointer-events: none; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+#g-race.empty { display: none; }
+#g-race .r-bar { display: flex; align-items: center; gap: 12px; padding: 8px 16px; border-radius: 14px; background: rgba(10, 15, 26, .86); border: 1px solid rgba(56, 189, 248, .55); backdrop-filter: blur(10px); box-shadow: 0 8px 24px rgba(0, 0, 0, .45); color: #fff; font-size: 14px; font-weight: 700; }
+#g-race .r-rank { font-size: 22px; color: var(--go); font-variant-numeric: tabular-nums; }
+#g-race .r-slip { padding: 3px 9px; border-radius: 99px; background: rgba(56, 189, 248, .28); border: 1px solid #38bdf8; color: #7dd3fc; font-size: 12px; }
+#g-race .r-count { font-size: 64px; font-weight: 900; color: var(--go); text-shadow: 0 4px 28px rgba(250, 204, 21, .75), 0 2px 10px rgba(0, 0, 0, .85); letter-spacing: 3px; animation: countPop .45s ease-out; }
+@keyframes countPop { from { transform: scale(1.6); opacity: .2; } to { transform: scale(1); opacity: 1; } }
+#g-dispatch { position: fixed; top: calc(64px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); z-index: 11; padding: 6px 14px; border-radius: 99px; background: rgba(153, 27, 27, .85); border: 1px solid rgba(252, 165, 165, .6); color: #fff; font-size: 12px; font-weight: 700; letter-spacing: .5px; pointer-events: none; opacity: 0; transition: opacity .25s; }
+#g-dispatch.on { opacity: 1; }
+#g-cin-top, #g-cin-bot { position: fixed; left: 0; right: 0; height: 0; background: #000; z-index: 25; pointer-events: none; transition: height .42s cubic-bezier(.22, 1, .36, 1); }
+#g-cin-top { top: 0; }
+#g-cin-bot { bottom: 0; display: flex; align-items: center; justify-content: center; padding: 0 24px; color: #f8fafc; font-size: 16px; font-weight: 600; letter-spacing: .8px; text-shadow: 0 2px 8px rgba(0, 0, 0, .8); }
+body.cinema #g-cin-top { height: 9vh; }
+body.cinema #g-cin-bot { height: 11vh; }
+body.cinema #g-map, body.cinema #g-top, body.cinema #g-call, body.cinema #g-bar, body.cinema #g-speed, body.cinema #g-low { opacity: 0 !important; pointer-events: none !important; }
+#g-cin-bot small { position: absolute; right: 18px; bottom: 10px; font-size: 11px; opacity: .55; font-weight: 400; }
+
+/* Upgraded AAA Cockpit Telemetry & TITAN Phone animations */
+@keyframes phoneIn { from { opacity: 0; transform: translateY(20px) scale(.97); } to { opacity: 1; transform: none; } }
+#g-phone:not([hidden]) { animation: phoneIn .22s cubic-bezier(.22, 1, .36, 1); }
+.ph-card.ph-live { background: rgba(56, 189, 248, .16); border-color: rgba(56, 189, 248, .52); }
+.ph-card.ph-warn { background: rgba(239, 68, 68, .18); border-color: rgba(248, 113, 113, .6); }
+
+#g-speed { min-width: 226px; }
+#g-speed .v-tach { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+#g-speed .v-dial { position: relative; width: 62px; height: 62px; flex: none; }
+#g-speed .v-dial svg { width: 62px; height: 62px; transform: rotate(135deg); overflow: visible; }
+#g-speed .v-dial .v-gear { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); min-width: 26px; height: 26px; border-radius: 50%; font-size: 15px; }
+#g-speed .v-read { flex: 1; text-align: right; }
+#g-speed .v-telem { display: grid; grid-template-columns: 36px 1fr; align-items: center; gap: 8px; margin-top: 7px; padding-top: 7px; border-top: 1px solid rgba(255, 255, 255, .14); }
+#g-speed .v-gbox { position: relative; width: 34px; height: 34px; border-radius: 50%; border: 1px solid rgba(255, 255, 255, .32); background: radial-gradient(circle, rgba(56, 189, 248, .12), rgba(10, 16, 28, .6)); }
+#g-speed .v-gbox::before, #g-speed .v-gbox::after { content: ''; position: absolute; background: rgba(255, 255, 255, .18); }
+#g-speed .v-gbox::before { left: 50%; top: 3px; bottom: 3px; width: 1px; }
+#g-speed .v-gbox::after { top: 50%; left: 3px; right: 3px; height: 1px; }
+#g-speed .v-gdot { position: absolute; left: 50%; top: 50%; width: 7px; height: 7px; margin: -3.5px; border-radius: 50%; background: var(--go); box-shadow: 0 0 8px var(--go); }
+#g-speed .v-susp { display: grid; grid-template-columns: repeat(2, 1fr); gap: 3px 6px; font-size: 10px; opacity: .92; }
+#g-speed .v-wbar { height: 5px; border-radius: 3px; background: rgba(255, 255, 255, .15); overflow: hidden; }
+#g-speed .v-wbar i { display: block; height: 100%; background: linear-gradient(90deg, #38bdf8, #4ade80, #facc15); border-radius: 3px; }
+#g-speed .v-flags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; font-size: 10px; font-weight: 700; }
+#g-speed .v-flag { padding: 1px 5px; border-radius: 4px; background: rgba(255, 255, 255, .1); color: rgba(255, 255, 255, .6); }
+#g-speed .v-flag.on { background: rgba(250, 204, 21, .26); color: var(--go); }
+#g-speed .v-flag.hot { background: rgba(239, 68, 68, .35); color: #fca5a5; }
+#g-speed .v-flag.ice { background: rgba(56, 189, 248, .28); color: #7dd3fc; }
+#g-speed .v-adi { width: 54px; height: 54px; border-radius: 50%; border: 1.5px solid rgba(255, 255, 255, .45); overflow: hidden; position: relative; flex: none; background: #1e3a5f; }
+#g-speed .v-adi svg { width: 54px; height: 54px; display: block; }
+
+/* Lucide crisp vector HUD icons */
+.g-ico { display: inline-block; vertical-align: -2px; flex: none; }
+#g-bar button .g-ico { color: #e2e8f0; }
+#g-bar button.on .g-ico { color: var(--go); filter: drop-shadow(0 0 6px rgba(255, 207, 63, .55)); }
+#g-wheel .w-item i { display: grid; place-items: center; }
+#g-wheel .w-item .g-ico { width: 24px; height: 24px; }
+.ph-brand, .ph-tabs button, #g-call { display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
+
+/* Custom Taihe Glassmorphic Theme for Tweakpane TITAN PRO Studio (#g-studio) */
+#g-studio {
+  position: fixed; left: 24px; top: 24px; width: 296px; max-height: calc(100vh - 220px); overflow-y: auto;
+  z-index: 16; pointer-events: auto; border-radius: 14px;
+  border: 1.5px solid rgba(255, 207, 63, .45); box-shadow: 0 18px 46px rgba(0, 0, 0, .58);
+  backdrop-filter: blur(14px);
+  --tp-base-background-color: rgba(13, 20, 36, .92);
+  --tp-base-shadow-color: rgba(0, 0, 0, .4);
+  --tp-button-background-color: rgba(255, 207, 63, .16);
+  --tp-button-background-color-hover: rgba(255, 207, 63, .3);
+  --tp-button-background-color-active: rgba(255, 207, 63, .44);
+  --tp-button-foreground-color: #ffcf3f;
+  --tp-container-background-color: rgba(255, 255, 255, .06);
+  --tp-container-background-color-hover: rgba(255, 255, 255, .1);
+  --tp-container-foreground-color: #f8fafc;
+  --tp-groove-foreground-color: rgba(56, 189, 248, .28);
+  --tp-input-background-color: rgba(10, 16, 30, .72);
+  --tp-input-foreground-color: #7dd3fc;
+  --tp-label-foreground-color: rgba(241, 245, 249, .86);
+  --tp-monitor-background-color: rgba(10, 16, 30, .72);
+  --tp-monitor-foreground-color: #4ade80;
+}
+
 
 

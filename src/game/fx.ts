@@ -219,5 +219,75 @@ export class Noises {
     const c = this.c; if (!c) return; if (!this.rub) { if (k <= 0) return; const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(); s.buffer = this.static(c); s.loop = true; f.type = 'bandpass'; f.frequency.value = 950; f.Q.value = 7; g.gain.value = 0; s.connect(f).connect(g).connect(this.out); s.start(); this.rub = { g, f }; }
     this.rub.g.gain.setTargetAtTime(this.on ? k * 0.7 : 0, c.currentTime, 0.05); this.rub.f.frequency.setTargetAtTime(820 + k * 420, c.currentTime, 0.08);
   }
-  stop() { this.active = false; this.drive(null, 0, 0); this.nitro(false); this.skid(0); void this.c?.suspend().catch(() => {}); }
+  private rotNode: { g: GainNode; lfo: OscillatorNode; osc: OscillatorNode } | null = null;
+  private windNode: { g: GainNode; f: BiquadFilterNode } | null = null;
+  /** continuous helicopter rotor thump (level 0..1, speed 0..1) */
+  rotor(level: number, speed = 0.6) {
+    const c = this.c; if (!c) return;
+    if (!this.rotNode) {
+      if (level <= 0.01) return;
+      const s = c.createBufferSource(), f = c.createBiquadFilter(), mod = c.createGain(), lfo = c.createOscillator(), lg = c.createGain(), g = c.createGain();
+      const osc = c.createOscillator(), og = c.createGain();
+      s.buffer = this.static(c); s.loop = true; f.type = 'lowpass'; f.frequency.value = 180;
+      lfo.type = 'sine'; lfo.frequency.value = 11; lg.gain.value = 0.45; mod.gain.value = 0.55;
+      lfo.connect(lg).connect(mod.gain);
+      osc.type = 'sawtooth'; osc.frequency.value = 62; og.gain.value = 0.06;
+      g.gain.value = 0;
+      s.connect(f).connect(mod).connect(g).connect(this.out);
+      osc.connect(og).connect(g);
+      s.start(); lfo.start(); osc.start();
+      this.rotNode = { g, lfo, osc };
+    }
+    const t = c.currentTime;
+    this.rotNode.g.gain.setTargetAtTime(this.on ? level * 0.34 : 0, t, 0.08);
+    this.rotNode.lfo.frequency.setTargetAtTime(6 + speed * 11, t, 0.08);
+    this.rotNode.osc.frequency.setTargetAtTime(48 + speed * 42, t, 0.08);
+  }
+  /** rushing high-altitude air wind for skydiving / wingsuit / fast flight */
+  wind(level: number) {
+    const c = this.c; if (!c) return;
+    if (!this.windNode) {
+      if (level <= 0.01) return;
+      const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+      s.buffer = this.static(c); s.loop = true; f.type = 'bandpass'; f.frequency.value = 420; f.Q.value = 1.4; g.gain.value = 0;
+      s.connect(f).connect(g).connect(this.out); s.start();
+      this.windNode = { g, f };
+    }
+    const t = c.currentTime;
+    this.windNode.g.gain.setTargetAtTime(this.on ? level * 0.28 : 0, t, 0.08);
+    this.windNode.f.frequency.setTargetAtTime(280 + level * 680, t, 0.08);
+  }
+  /** parachute / wingsuit deploy snap */
+  chuteOpen() {
+    const c = this.c; if (!c || !this.on) return; const t = c.currentTime;
+    const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+    s.buffer = this.static(c); f.type = 'lowpass'; f.frequency.setValueAtTime(1400, t); f.frequency.exponentialRampToValueAtTime(240, t + 0.32);
+    g.gain.setValueAtTime(0.01, t); g.gain.linearRampToValueAtTime(0.45, t + 0.03); g.gain.exponentialRampToValueAtTime(0.001, t + 0.36);
+    s.connect(f).connect(g).connect(this.out); s.start(t); s.stop(t + 0.38);
+    this.bump(5);
+  }
+  /** shimmering golden sky ring chime */
+  ring() { [587.3, 880, 1174.7, 1760].forEach((f, i) => this.note(f, i * 0.05, 0.34, 0.13, 'triangle')); }
+  /** GTA V style 3-step cloud-zoom heavy bass thoom */
+  cloudZoom(step: number) {
+    const c = this.c; if (!c || !this.on) return; const t = c.currentTime;
+    const o = c.createOscillator(), g = c.createGain();
+    o.type = 'sine'; const f0 = 96 + step * 18;
+    o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(34, t + 0.26);
+    g.gain.setValueAtTime(0.32, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.28);
+    o.connect(g).connect(this.out); o.start(t); o.stop(t + 0.3);
+  }
+  /** race start countdown beep (go=true for high start tone) */
+  raceBeep(go = false) { this.note(go ? 1046.5 : 523.3, 0, go ? 0.38 : 0.16, 0.16, go ? 'triangle' : 'sine'); }
+  /** rolling thunderstorm clap */
+  thunder(intensity = 1) {
+    const c = this.c; if (!c || !this.on) return; const t = c.currentTime;
+    const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+    s.buffer = this.static(c); s.loop = true; f.type = 'lowpass'; f.frequency.setValueAtTime(220, t); f.frequency.exponentialRampToValueAtTime(55, t + 1.8);
+    g.gain.setValueAtTime(0.001, t); g.gain.linearRampToValueAtTime(0.62 * intensity, t + 0.08);
+    g.gain.exponentialRampToValueAtTime(0.18 * intensity, t + 0.7); g.gain.exponentialRampToValueAtTime(0.001, t + 2.1);
+    s.connect(f).connect(g).connect(this.out); s.start(t); s.stop(t + 2.2);
+    this.bump(8 * intensity);
+  }
+  stop() { this.active = false; this.drive(null, 0, 0); this.nitro(false); this.skid(0); this.rotor(0); this.wind(0); void this.c?.suspend().catch(() => {}); }
 }

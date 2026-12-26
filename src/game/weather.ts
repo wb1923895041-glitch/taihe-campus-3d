@@ -72,13 +72,101 @@ export class Weather {
     this.mesh.renderOrder = 5;
     this.mesh.visible = false;
     live.scene.add(this.mesh);
+
+    // Phase E: Procedural 3D jagged lightning bolt rendered in LivePass during thunderstorms
+    const boltPos = new Float32Array(28 * 2 * 3);
+    this.boltGeo = new THREE.BufferGeometry();
+    this.boltGeo.setAttribute('position', new THREE.BufferAttribute(boltPos, 3));
+    this.boltMat = new THREE.ShaderMaterial({
+      uniforms: { ...live.uniforms, uFlash: this.flashU },
+      transparent: true,
+      depthWrite: false,
+      toneMapped: false,
+      blending: THREE.CustomBlending,
+      blendSrc: THREE.OneFactor,
+      blendDst: THREE.OneMinusSrcAlphaFactor,
+      vertexShader: `void main(){ gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+      fragmentShader: `uniform float uFlash; void main(){ if (uFlash <= 0.01) discard; vec3 c = vec3(0.88, 0.95, 1.4) * (1.2 + uFlash); gl_FragColor = vec4(c * uFlash, uFlash); }`,
+    });
+    this.bolt = new THREE.LineSegments(this.boltGeo, this.boltMat);
+    this.bolt.frustumCulled = false;
+    this.bolt.renderOrder = 6;
+    this.bolt.visible = false;
+    live.scene.add(this.bolt);
   }
 
-  update(dt: number, camPos: THREE.Vector3, raining: boolean, indoor: boolean) {
+  storm = false;
+  flash = 0;
+  private boltGeo: THREE.BufferGeometry;
+  private boltMat: THREE.ShaderMaterial;
+  private bolt: THREE.LineSegments;
+  private flashU = { value: 0 };
+  private boltCd = 4.5;
+  private thunderWait = -1;
+
+  private strikeBolt(cx: number, cz: number) {
+    const ang = Math.random() * Math.PI * 2;
+    const dist = 85 + Math.random() * 140;
+    let x = cx + Math.cos(ang) * dist, y = 165, z = cz + Math.sin(ang) * dist;
+    const arr = this.boltGeo.attributes.position.array as Float32Array;
+    let idx = 0;
+    const seg = (ax: number, ay: number, az: number, bx: number, by: number, bz: number) => {
+      if (idx + 6 > arr.length) return;
+      arr[idx++] = ax; arr[idx++] = ay; arr[idx++] = az;
+      arr[idx++] = bx; arr[idx++] = by; arr[idx++] = bz;
+    };
+    for (let i = 0; i < 16; i++) {
+      const nx = x + (Math.random() - 0.5) * 14;
+      const ny = y - 10.2;
+      const nz = z + (Math.random() - 0.5) * 14;
+      seg(x, y, z, nx, ny, nz);
+      if (i % 4 === 2 && idx + 12 <= arr.length) {
+        // Forked side branch
+        const bx = nx + (Math.random() - 0.5) * 26, by = ny - 14, bz = nz + (Math.random() - 0.5) * 26;
+        seg(nx, ny, nz, bx, by, bz);
+        seg(bx, by, bz, bx + (Math.random() - 0.5) * 14, by - 11, bz + (Math.random() - 0.5) * 14);
+      }
+      x = nx; y = ny; z = nz;
+    }
+    this.boltGeo.attributes.position.needsUpdate = true;
+    this.flash = 1.0;
+    this.bolt.visible = true;
+    this.thunderWait = 0.28 + Math.random() * 0.55;
+  }
+
+  update(dt: number, camPos: THREE.Vector3, raining: boolean, indoor: boolean, onThunder?: (intensity: number) => void) {
     this.active = raining && !indoor;
-    const target = this.active ? 1 : 0;
+    const target = this.active ? (this.storm ? 1.45 : 1) : 0;
     this.strength.value += (target - this.strength.value) * (1 - Math.exp(-dt * 4));
     this.mesh.visible = this.strength.value > 0.01;
     if (this.mesh.visible) this.center.value.copy(camPos);
+
+    if (this.flash > 0) {
+      this.flash = Math.max(0, this.flash - dt * 3.4);
+      const flick = this.flash > 0.45 && this.flash < 0.65 ? 0.35 : this.flash;
+      this.flashU.value = flick;
+      this.bolt.visible = flick > 0.02 && !indoor;
+    } else {
+      this.flashU.value = 0;
+      this.bolt.visible = false;
+    }
+
+    if (this.thunderWait > 0) {
+      this.thunderWait -= dt;
+      if (this.thunderWait <= 0) {
+        this.thunderWait = -1;
+        onThunder?.(0.75 + Math.random() * 0.35);
+      }
+    }
+
+    if (this.active && this.storm) {
+      this.boltCd -= dt;
+      if (this.boltCd <= 0) {
+        this.boltCd = 5.5 + Math.random() * 6.5;
+        this.strikeBolt(camPos.x, camPos.z);
+      }
+    } else {
+      this.boltCd = Math.min(this.boltCd, 3.0);
+    }
   }
 }

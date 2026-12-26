@@ -151,6 +151,33 @@ export class Renderer {
   private near = -1;
   private occlusion() { const k = Math.round(this.photo.room.inside * 20) / 20; if (k === this.near) return; this.near = k; this.gtao.updateGtaoMaterial({ radius: THREE.MathUtils.lerp(2.2, 0.45, k), thickness: THREE.MathUtils.lerp(3, 0.6, k) }); }
 
+  getVisuals() {
+    const u = this.grade.uniforms as Record<string, { value: number }>;
+    return {
+      bloomStrength: this.bloom.strength,
+      bloomThreshold: this.bloom.threshold,
+      contrast: u.uContrast.value,
+      saturation: u.uSaturation.value,
+      vignette: u.uVignette.value,
+      warmth: u.uWarm.value,
+      exposure: this.renderer.toneMappingExposure,
+    };
+  }
+
+  setVisuals(v: Partial<ReturnType<Renderer['getVisuals']>>) {
+    const u = this.grade.uniforms as Record<string, { value: number }>;
+    if (v.bloomStrength !== undefined) this.bloom.strength = v.bloomStrength;
+    if (v.bloomThreshold !== undefined) this.bloom.threshold = v.bloomThreshold;
+    if (v.contrast !== undefined) u.uContrast.value = v.contrast;
+    if (v.saturation !== undefined) u.uSaturation.value = v.saturation;
+    if (v.vignette !== undefined) u.uVignette.value = v.vignette;
+    if (v.warmth !== undefined) u.uWarm.value = v.warmth;
+    if (v.exposure !== undefined) {
+      this.renderer.toneMappingExposure = v.exposure;
+      this.photo.light.lift = v.exposure;
+    }
+  }
+
   render(dt: number) {
     this.occlusion();
     this.gtao.blendIntensity = this.photo.enabled && this.photo.strength > 0 ? 0 : 0.85; // the relighting puts the contact shadows in itself: taken off the base picture as well, eaves and corners went black

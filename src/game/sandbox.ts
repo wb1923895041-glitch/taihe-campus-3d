@@ -244,6 +244,38 @@ export class Sandbox {
       }
     });
 
+    // 5. Phase D Megastructure: 36-piece S-curve Giant Domino Wave (west demolition arena)
+    addCluster('mega-domino', '36 块巨型弧形多米诺奇观', -28, 360, (cx, cy, cz, push) => {
+      const n = 36;
+      const colors: [number, number, number][] = [[0.94, 0.24, 0.24], [0.96, 0.62, 0.12], [0.95, 0.84, 0.16], [0.18, 0.76, 0.44], [0.16, 0.64, 0.94], [0.64, 0.34, 0.92]];
+      for (let i = 0; i < n; i++) {
+        const t = i / (n - 1);
+        const z = cz - 26 + i * 1.48;
+        const x = cx + Math.sin(t * Math.PI * 2.2) * 5.2;
+        const slope = Math.cos(t * Math.PI * 2.2) * 5.2 * (Math.PI * 2.2 / (n * 1.48));
+        const ry = Math.atan2(slope, 1);
+        push({ x, y: cy + 1.55, z, ry, w: 1.45, h: 3.1, d: 0.28, mass: 38, kind: 'domino', color: colors[i % colors.length], metal: 0.08 });
+      }
+    });
+
+    // 6. Phase D Megastructure: 7-story 18m Collapsible Mega Steel & Masonry Tower (west lot)
+    addCluster('mega-tower', '18 米七层钢构巨塔奇观', -34, 304, (cx, cy, cz, push) => {
+      const floors = 7, fH = 2.45, baseW = 5.4;
+      const steel: [number, number, number] = [0.22, 0.28, 0.38], gold: [number, number, number] = [0.92, 0.66, 0.14], brick: [number, number, number] = [0.74, 0.34, 0.22];
+      for (let f = 0; f < floors; f++) {
+        const w = Math.max(2.6, baseW - f * 0.36);
+        const y0 = cy + f * fH;
+        const postH = fH - 0.24;
+        for (const sx of [-w / 2 + 0.26, w / 2 - 0.26]) for (const sz of [-w / 2 + 0.26, w / 2 - 0.26]) {
+          push({ x: cx + sx, y: y0 + postH / 2 + 0.01, z: cz + sz, ry: 0, w: 0.44, h: postH, d: 0.44, mass: 46 - f * 4, kind: f % 2 ? 'metal' : 'brick', color: f % 2 ? steel : brick, metal: f % 2 ? 0.68 : 0.06 });
+        }
+        // Floor slab resting cleanly atop the 4 columns
+        push({ x: cx, y: y0 + postH + 0.13, z: cz, ry: 0, w: w + 0.25, h: 0.22, d: w + 0.25, mass: 52 - f * 4, kind: 'metal', color: f === floors - 1 ? gold : steel, metal: 0.72 });
+      }
+      // Golden beacon spire crown on top of floor 7
+      push({ x: cx, y: cy + floors * fH + 1.1, z: cz, ry: 0, w: 0.65, h: 2.1, d: 0.65, mass: 22, kind: 'metal', color: gold, metal: 0.85 });
+    });
+
     const g = new THREE.BoxGeometry(1, 1, 1);
     const tint = new THREE.InstancedBufferAttribute(new Float32Array(all.length * 4), 4);
     all.forEach((p, i) => tint.setXYZW(i, p.color[0], p.color[1], p.color[2], p.metal));
@@ -310,8 +342,8 @@ export class Sandbox {
       this.due = 0.3;
       for (const cl of this.clusters) {
         const d = Math.hypot(cl.cx - x, cl.cz - z);
-        if (d < 46 && this.ph.laid(cl.cx, cl.cz)) this.activate(cl, true);
-        else if (d > 95) this.activate(cl, false);
+        if (d < 64 && this.ph.laid(cl.cx, cl.cz)) this.activate(cl, true);
+        else if (d > 115) this.activate(cl, false);
       }
     }
     let dirty = false;
