@@ -279,7 +279,7 @@ export class Play {
     this.hunt.drop(); this.pardon = 0; this.applyUpgrades();
     this.phys?.settle(x, z); this.phys?.tidy(); this.toys?.show(true); this.wreck?.tidy(); this.wreck?.show(true); this.sandbox?.tidy(); this.sandbox?.show(true); this.thrills?.show(true); this.arena?.tidy(); this.arena?.show(true); this.gadgets?.clear(); this.gadgets?.show(true); this.fair?.show(true); this.life.show(true); this.sky.open(true);
     this.yaw = Math.PI / 2; this.look = -Math.PI / 2; this.tilt = -0.14; this.idleLook = 0; this.head.set(0, 0, 0); this.marks(); this.syncGadgetUI(); this.steer(0.001); this.lead(8);
-    this.title('太和中学', !this.saved.done.first ? '按 B 打开校园终端叫车改装；西门外与北操场还有物理爆破与飞车挑战！' : this.next ? '跟着黄线去下一件事，按 B 打开校园终端改装与传送' : '任务都做完了！试试焦点慢动作 (X)、极限擦车连击与满级物理改装');
+    this.title('太和中学', !this.saved.done.first ? '按 B 打开校园终端叫车改装；北操场有飞车挑战，机场有战斗机！' : this.next ? '跟着黄线去下一件事，按 B 打开校园终端改装与传送' : '任务都做完了！试试焦点慢动作 (X)、极限擦车连击与满级改装');
     this.toast(this.fingers ? '点右上角<b>终端</b>叫车/改装/传送　点<b>专注</b>开慢动作' : `<b>B</b> 校园终端(叫车/改装/传送)　<b>X</b> 焦点慢动作　${PLAIN ? '' : '<b>1-7/Tab</b> 物理道具　'}<b>F</b> 上车　<b>K</b> 拍照`, 9);
   }
   stop() {
@@ -531,7 +531,7 @@ export class Play {
     this.route(); this.say();
   }
   private say() {
-    const s = this.job?.steps[this.step], t = this.target(), up = this.inner && this.goal ? this.goal.y - this.floorY : 0, stairs = Math.abs(up) > 1.6 && this.indoors(), d = t && !stairs ? Math.hypot(t[0] - this.pos.x, t[1] - this.pos.z) : 0, far = d > 6 ? `　<small>${Math.round(d)} 米</small>` : ''; if (!this.job) { this.put('#g-task', this.life.task || (this.next ? `下一件：${this.next.name}${far}` : '')); return; }
+    const s = this.job?.steps[this.step], t = this.target(), up = this.inner && this.goal ? this.goal.y - this.floorY : 0, stairs = Math.abs(up) > 1.6 && this.indoors(), d = t && !stairs ? Math.hypot(t[0] - this.pos.x, t[1] - this.pos.z) : 0, far = d > 6 ? `　<small>${Math.round(d)} 米</small>` : ''; if (!this.job) { this.put('#g-task', this.sky.jetting ? '' : this.life.task || (this.next ? `下一件：${this.next.name}${far}` : '')); return; }
     const body = !s || s.do === 'fact' || s.do === 'rest' ? ''
       : stairs && s.do === 'room' ? `${s.say}　<b>沿黄线${up > 0 ? '上' : '下'}楼</b>`
       : s.do === 'go' && this.veil > 0 ? `线索：${s.riddle}　<b>${this.warm < 28 ? '很近了' : this.warm < 65 ? '有点近' : '还远'}${this.colder > 0.4 ? '，走远了' : this.colder < -0.4 ? '，方向对了' : ''}</b>`

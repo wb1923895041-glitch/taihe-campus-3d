@@ -679,7 +679,11 @@ export class FighterJet {
   }
 
   /** another one of these, for a friend: it stands with its nose to +z */
-  twin(): THREE.Object3D { const g = new THREE.Group(), a = this.airframe.clone(true); a.rotation.y = 0; g.add(a); return g; }
+  twin(): THREE.Object3D { this.inside(false); const g = new THREE.Group(), a = this.airframe.clone(true); a.rotation.y = 0; g.add(a); return g; }
+
+  private fromInside: THREE.Object3D[] = [];
+  /** from the pilot's seat: the gilded glass would tint the whole view, and the signs are drawn on the screen */
+  inside(on: boolean) { for (const o of this.fromInside) o.visible = !on; }
 
   toggleGear(): boolean {
     if (this.state.grounded) return true;
@@ -824,6 +828,7 @@ export class FighterJet {
     const bow2 = new THREE.Mesh(new THREE.TorusGeometry(0.60, 0.035, 8, 18, Math.PI), darkTi);
     bow2.position.set(0, 0.56, 2.55);
     this.airframe.add(canopy, bow, bow2);
+    this.fromInside = [canopy, hudGlass, mfd, helmet, visor, seatBack, headrest];
 
     // 3. NACA Airfoil Swept Delta Main Wings (12.8m wingspan) + Articulated Elevons
     for (const side of [-1, 1]) {
@@ -909,17 +914,17 @@ export class FighterJet {
           float g = hidden(0.04); if (g <= 0.01) discard;
           float t = clamp((vL.y + 2.8) / 5.6, 0.0, 1.0);
           float diamonds = pow(0.5 + 0.5 * sin(vL.y * 7.5 - time * 64.0), 2.2);
-          vec3 outerC = vec3(3.6, 1.25, 0.18);
-          vec3 innerC = vec3(0.9, 2.3, 4.4);
-          vec3 col = mix(outerC, innerC, pow(t, 1.4)) * (0.72 + 0.65 * diamonds);
-          float edge = smoothstep(0.0, 0.32, t) * (1.0 - smoothstep(0.88, 1.0, t));
-          gl_FragColor = vec4(film(col) * g, edge * 0.88 * g);
+          vec3 rootC = vec3(0.55, 0.85, 1.9);
+          vec3 tailC = vec3(1.7, 0.55, 0.12);
+          vec3 col = mix(rootC, tailC, smoothstep(0.1, 0.7, t)) * (0.55 + 0.6 * diamonds);
+          float edge = smoothstep(0.0, 0.08, t) * pow(1.0 - t, 1.3); // gone well before the tip
+          edge *= 0.75 * g; gl_FragColor = vec4(film(col * 1.6) * edge, edge * 0.5); // light added over what is behind it
         }`,
       side: THREE.DoubleSide,
       depthWrite: false,
       ...BLEND,
     });
-    const coreMat = this.pbrMat('#e0f2fe', { metal: 0.1, rough: 0.1, alpha: 0.9, emissive: 3.8 });
+    const coreMat = this.pbrMat('#e0f2fe', { metal: 0.1, rough: 0.1, alpha: 0.32, emissive: 1.5 });
     const burnRingMat = this.pbrMat('#fb923c', { metal: 0.2, rough: 0.2, emissive: 2.8 });
 
     const makeVectorNozzle = (x: number) => {
@@ -949,13 +954,13 @@ export class FighterJet {
       // Volumetric afterburner plume group (outer plasma cone + inner shock-diamond core)
       const fGrp = new THREE.Group();
       fGrp.position.z = -0.65;
-      const outerCone = new THREE.Mesh(new THREE.ConeGeometry(0.54, 5.6, 16, 1, true), flameMat);
-      outerCone.rotation.x = -Math.PI / 2;
-      outerCone.position.z = -2.8;
+      const rootCone = new THREE.Mesh(new THREE.ConeGeometry(0.54, 5.6, 16, 1, true), flameMat);
+      rootCone.rotation.x = -Math.PI / 2;
+      rootCone.position.z = -2.8;
       const innerCone = new THREE.Mesh(new THREE.ConeGeometry(0.26, 2.8, 12), coreMat);
       innerCone.rotation.x = -Math.PI / 2;
       innerCone.position.z = -1.4;
-      fGrp.add(outerCone, innerCone);
+      fGrp.add(rootCone, innerCone);
       nGrp.add(fGrp);
 
       this.airframe.add(nGrp);

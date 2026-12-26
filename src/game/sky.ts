@@ -89,7 +89,7 @@ export class Sky {
   hands() { const m = this.jet.toggleControlMode(); this.h.toast(m === 'mouse' ? '鼠标指哪飞哪，按住 <b>Alt</b> 四处看' : '键盘操纵：<b>空格 C</b> 抬头低头　<b>A D</b> 横滚　<b>Q E</b> 方向舵', 3); }
   gear() { if (this.jet.state.grounded) return; this.h.toast(this.jet.toggleGear() ? '起落架放下' : '起落架收起', 1.6); }
   private fly(dt: number, q: Stick, gale: number) {
-    const h = this.h, r = this.jet.update(dt, this.jetting, { throttle: q.go, pitch: q.pull, roll: q.side, yaw: -q.yaw, afterburner: q.fast, wheelDelta: this.wheel }, gale); this.wheel = 0; if (!this.jetting) return; const st = this.jet.state;
+    const h = this.h, r = this.jet.update(dt, this.jetting, { throttle: q.go, pitch: q.pull, roll: q.side, yaw: -q.yaw, afterburner: q.fast, wheelDelta: this.wheel }, gale); this.wheel = 0; if (!this.jetting) { this.jet.inside(false); return; } const st = this.jet.state;
     h.pos.copy(st.pos); this.yaw = st.yaw; this.speed = Math.abs(st.speed); h.hero().pos.set(st.pos.x, -50, st.pos.z); h.noise.jetEngine(0.2 + st.coreRpm * 0.8, st.reheat); h.noise.wind(THREE.MathUtils.clamp((st.speed - 45) / 180, 0, 0.8));
     if (r.brokeMach) h.feat('突破音速', `${Math.round(st.speed * 3.6)} km/h`, 10); if (r.hitRing) h.feat('穿过高空光环', r.hitRing, 12); if (r.allCleared) { this.jet.ringsHit.clear(); h.feat('八个高空光环全部穿过', '王牌飞行员', 80); } if (r.wallHit > 1) h.toast('擦到楼顶了，拉高一点', 1.6);
   }
@@ -135,7 +135,7 @@ export class Sky {
 
   /** behind the jet. The horizon stays level, except in the cockpit and, for whoever has the calm view off, when it is flown by the keys */
   private chase(dt: number, look: number, tilt: number, away: number, free: boolean): number {
-    const h = this.h, cam = h.w.camera, st = this.jet.state, e = this._e; let q = this.eyeQ, tall = 3.2, reach = away === 2 ? 28 : 20;
+    const h = this.h, cam = h.w.camera, st = this.jet.state, e = this._e; let q = this.eyeQ, tall = 3.2, reach = away === 2 ? 28 : 20; this.jet.inside(!away);
     if (!away) { cam.position.set(0, 1.12, -3.55).applyQuaternion(st.quaternion).add(st.pos); cam.quaternion.copy(st.quaternion); look = st.yaw + Math.PI; }
     else {
       const mouse = st.controlMode === 'mouse', k = 1 - Math.exp(-dt * 8.5);
