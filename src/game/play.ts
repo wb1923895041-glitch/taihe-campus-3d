@@ -559,7 +559,7 @@ export class Play {
     if (!this.on || this.job?.sneak) return;
     this.saved.stats.destroyed += weight; if (this.fair?.now) return; // a contest: that is what it is there for
     this.focus = Math.min(1, this.focus + 0.08 * weight);
-    if (weight >= 3 && !(this.job?.trial && this.sky.on)) {
+    if (weight >= 3 && (!this.job?.trial || this.job.id === 'stunt')) { // no pause and no banner against the clock
       this.hitStopT = 0.11;
       this.shake = Math.max(this.shake, 0.75);
       this.awardStunt('建筑轰塌！', label, 15, false);

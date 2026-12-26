@@ -48,7 +48,7 @@ export const MISSIONS: Mission[] = [
     trial: { kind: 'show', rule: '60 秒内拿分。连着做分数翻倍，重复动作打折。', keys: '<kbd>空格</kbd> 甩尾　腾空后按住 <kbd>空格</kbd> 加 <kbd>W A S D</kbd> 翻转　<kbd>N</kbd> 氮气', ride: 5, at: [352.4, 137], yaw: 180, goals: [1800, 1000, 400], sec: 60 },
     steps: [{ do: 'show', say: '冲上飞坡，在空中翻起来' }] },
   { id: 'fly', name: '飞越太和', brief: '开直升机按顺序穿过六个光环，再跳伞落到西大门里的靶心。', start: [318, 126], credit: 90, open: true,
-    trial: { kind: 'time', rule: '按顺序穿过六个光环，再跳伞落到靶心。正中靶心减 5 秒。', keys: '<kbd>W</kbd> 前进　<kbd>A D</kbd> 转弯　<kbd>空格 C</kbd> 升降　<kbd>Shift</kbd> 加速　<kbd>F</kbd> 跳伞', ride: 'heli', goals: [32, 42, 60] },
+    trial: { kind: 'time', rule: '按顺序穿过六个光环，再跳伞落到靶心。正中靶心减 5 秒。', keys: '<kbd>W</kbd> 前进　<kbd>A D</kbd> 转弯　<kbd>空格 C</kbd> 升降　<kbd>Shift</kbd> 加速　<kbd>F</kbd> 跳伞', ride: 'heli', goals: [34, 46, 70] },
     steps: [{ do: 'hoops', order: [0, 3, 6, 5, 4, 10], say: '穿过光环' }, { do: 'land', to: [66, 335], say: '按 F 跳伞，落到靶心' }] },
   { id: 'cup1', name: '国泰路环道杯', brief: '国泰路上跑两圈，两头掉头，和三辆车比名次。', start: [50, 330], credit: 90, open: true,
     trial: { kind: 'place', rule: '两圈，四辆车，前三名有奖牌。跟在别人车尾，氮气回得更快。', keys: '<kbd>N</kbd> 氮气　<kbd>空格</kbd> 甩尾过弯', ride: 5, road: 'few', goals: [1, 2, 3] },
