@@ -47,8 +47,8 @@ import { UiMotion } from './ui_motion';
 import { WEATHERS, Weather, type Air, type WeatherId } from './weather';
 import { AIRBASE, HIGHWAY_BOOSTS, HIGHWAY_RAMPS, WorldExpansion } from './world_ext';
 import { FighterJet, JET_RINGS } from './jet';
-import { GVision } from './gvision';
 import { Wreck } from './wreck';
+import { GVision } from './gvision';
 
 /* The campus as an open world: ground vehicles, 120Hz driving, GT racing, 1-5 star patrol chase & Pay 'n' Spray,
    9.6km ring highway, 1.6km Taihe Airbase with 6-DOF TH-20 fighter jet & helicopter, campus interiors & photo mode.
@@ -106,9 +106,10 @@ export class Play {
   private feel = mouseFeel();
   /** the camera keeps calm (see `steer`); the small map keeps north up; how fast the view swings round behind a vehicle, and how long it still waits before it draws back */
   private steady = steadyView(); private north = kept('taihe.north') === '1'; private swing = 0; private hold = 0.7; private seat: Ride | null = null; private nose = 0; private wait4 = 0; private was = new THREE.Vector3();
+  /** grey or red edges of the view under high G, see gvision.ts */ private gvision!: GVision;
   private keys = new Set<string>(); private touch = new Map<number, { x: number; y: number; dx: number; dy: number; walk: boolean }>(); private drag = false; private locked = false;
   private fingers = false; private rush = false; private brake = false; private beside = 0; private lift = 0; private gone = false;
-  private ui: HTMLElement; private gvision: GVision; private $ = <T extends HTMLElement>(s: string) => this.ui.querySelector(s) as T; private text = new Map<string, string>();
+  private ui: HTMLElement; private $ = <T extends HTMLElement>(s: string) => this.ui.querySelector(s) as T; private text = new Map<string, string>();
   readonly noise = new Noises(); private beacon: Beacon; private starts: Beacon[]; private things: Things; private map: CityMap; readonly nav: Nav; readonly patrol: Patrol;
   private phone!: CampusPhone; private album = new Album(); private stand: Showroom | null = null; private relock = false; private frogs: [number, number] = [0, 0]; private family: [number, number] = [0, 0];
   private way: XZ[] = []; private wayAt = 0; private goal: { x: number; z: number; y: number; r: number } | null = null; private pin: XZ | null = null; private inner: Indoors | null = null; private innerAt = 0; private within = false; private left: { x: number; z: number; mesh: THREE.Mesh }[] = [];
@@ -166,7 +167,6 @@ export class Play {
     this.festival = new Festival(w.live, this.wreck?.marks ?? null, this.noise);
     this.ghost = new Ghost(w.live, w.traffic);
     this.ui = this.build();
-    this.gvision = new GVision(this.ui);
     this.studio = new TitanStudio({
       getHour: () => this.w.hour(),
       setHour: h => this.w.setTime(h),
@@ -214,6 +214,7 @@ export class Play {
       taken: (c, tags, fresh) => { const at = this.where(); void this.album.add(c, at, { hour: w.hour(), weather: WEATHERS(w.getSeason() === 'winter').find(k => k.id === this.weather.kind)!.name, tags }); this.saved.stats.photos++; if (fresh.length) { this.saved.credit += fresh.length * 10; this.phone.tell(`摄影清单：拍到${fresh.join('、')}，学分 +${fresh.length * 10}`); this.noise.unlock(); } else this.phone.tell(`在${at}拍了一张照片`); this.save(); this.checkAchievements(); },
     });
     this.ui.append(this.photo.root);
+    this.gvision = new GVision(this.ui);
     this.applyUpgrades();
     this.listen();
     for (const [kind, sx, sy, deg, color] of READY) this.park(kind, sx, sy, deg / 180 * Math.PI, color);
