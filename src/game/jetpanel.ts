@@ -11,11 +11,15 @@ export type JetHudView = {
   kmh: number; mach: number; gLoad: number;
   thrLbl: string; thrFill: string;
   agl: number; gearLbl: string; gearFill: string;
+  /** angle of attack in degrees, and the climb or sink rate in m/s (both as fighter HUDs show them) */ alphaDeg: number; vsiMs: number;
   /** the four approach lights, when lined up on final */ papi: { red: number; runway: string | number; distM: number } | null;
   pullUp: boolean;
 };
 
 const GREEN = '#4ade80';
+/** When the new readouts change colour: angle of attack (degrees) turns amber, then red, near the 29° the fly-by-wire allows;
+    the climb/sink rate turns red below `lowAgl` metres when sinking faster than `hardSink` m/s, a landing that would be hard */
+export const HUD_LIMITS = { alphaAmber: 18, alphaRed: 25, lowAgl: 60, hardSink: 6 };
 
 let rungs = `<line x1="-96" y1="0" x2="-22" y2="0" stroke="${GREEN}" stroke-width="1.5" stroke-opacity="0.75"/><line x1="22" y1="0" x2="96" y2="0" stroke="${GREEN}" stroke-width="1.5" stroke-opacity="0.75"/>`;
 for (const deg of [-20, -10, 10, 20]) {
@@ -41,12 +45,14 @@ const SKELETON = `<svg viewBox="0 0 620 390">
     <text data-k="mach" x="144" y="222" font-size="11" text-anchor="end"></text>
     <text data-k="g" x="144" y="238" font-size="11" text-anchor="end"></text>
     <text data-k="thr" x="144" y="254" font-size="11" text-anchor="end"></text>
+    <text data-k="aoa" x="144" y="270" font-size="11" text-anchor="end"></text>
   </g>
   <g fill="${GREEN}" font-weight="700">
     <rect x="472" y="176" width="84" height="30" rx="3" fill="rgba(6,24,14,0.42)" stroke="${GREEN}" stroke-width="1.2"/>
     <text data-k="agl" x="550" y="197" font-size="17" text-anchor="end"></text>
     <text x="478" y="197" font-size="9" fill="#86efac">ALT</text>
     <text data-k="gear" x="476" y="222" font-size="11"></text>
+    <text data-k="vsi" x="476" y="238" font-size="11"></text>
   </g>
   <g data-k="papi" opacity="0.9"></g>
   <g data-k="warn" class="jh-warn"><rect x="248" y="274" width="124" height="22" rx="3" fill="rgba(220,38,38,0.28)" stroke="#ef4444" stroke-width="1.4"/><text x="310" y="289" fill="#fca5a5" font-size="12" font-weight="800" text-anchor="middle">PULL UP</text></g>
@@ -102,6 +108,8 @@ export class JetHud {
     this.attr('thr', 'text', v.thrLbl); this.attr('thr', 'fill', v.thrFill);
     this.attr('agl', 'text', `${v.agl}m`);
     this.attr('gear', 'text', v.gearLbl); this.attr('gear', 'fill', v.gearFill);
+    const a = Math.round(v.alphaDeg * 2) / 2; this.attr('aoa', 'text', `α ${a.toFixed(1)}°`); this.attr('aoa', 'fill', a > HUD_LIMITS.alphaRed ? '#ef4444' : a > HUD_LIMITS.alphaAmber ? '#facc15' : GREEN);
+    const vs = Math.round(v.vsiMs); this.attr('vsi', 'text', `${vs > 0 ? '▲' : vs < 0 ? '▼' : '·'} ${Math.abs(vs)} m/s`); this.attr('vsi', 'fill', v.agl < HUD_LIMITS.lowAgl && vs < -HUD_LIMITS.hardSink ? '#ef4444' : '#86efac');
     this.attr('papi', 'html', v.papi ? lights(v.papi) : '');
     this.attr('warn', 'display', v.pullUp ? 'inline' : 'none'); // the element stays, so its blinking carries on
     this.root.classList.add('on');
