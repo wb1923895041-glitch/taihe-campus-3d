@@ -47,7 +47,9 @@ import { UiMotion } from './ui_motion';
 import { WEATHERS, Weather, type Air, type WeatherId } from './weather';
 import { AIRBASE, HIGHWAY_BOOSTS, HIGHWAY_RAMPS, WorldExpansion } from './world_ext';
 import { FighterJet, JET_RINGS } from './jet';
+import { JetHud } from './jetpanel';
 import { Wreck } from './wreck';
+import { GVision } from './gvision';
 
 /* The campus as an open world: ground vehicles, 120Hz driving, GT racing, 1-5 star patrol chase & Pay 'n' Spray,
    9.6km ring highway, 1.6km Taihe Airbase with 6-DOF TH-20 fighter jet & helicopter, campus interiors & photo mode.
@@ -105,9 +107,10 @@ export class Play {
   private feel = mouseFeel();
   /** the camera keeps calm (see `steer`); the small map keeps north up; how fast the view swings round behind a vehicle, and how long it still waits before it draws back */
   private steady = steadyView(); private north = kept('taihe.north') === '1'; private swing = 0; private hold = 0.7; private seat: Ride | null = null; private nose = 0; private wait4 = 0; private was = new THREE.Vector3();
+  /** grey or red edges of the view under high G, see gvision.ts */ private gvision!: GVision;
   private keys = new Set<string>(); private touch = new Map<number, { x: number; y: number; dx: number; dy: number; walk: boolean }>(); private drag = false; private locked = false;
-  private fingers = false; private rush = false; private brake = false; private beside = 0; private lift = 0; private gone = false;
-  private ui: HTMLElement; private $ = <T extends HTMLElement>(s: string) => this.ui.querySelector(s) as T; private text = new Map<string, string>();
+  private fingers = false; private rush = false; private brake = false; private beside = 0; private lift = 0; private pull = 0; private gone = false;
+  private ui: HTMLElement; private jetHud: JetHud; private $ = <T extends HTMLElement>(s: string) => this.ui.querySelector(s) as T; private text = new Map<string, string>();
   readonly noise = new Noises(); private beacon: Beacon; private starts: Beacon[]; private things: Things; private map: CityMap; readonly nav: Nav; readonly patrol: Patrol;
   private phone!: CampusPhone; private album = new Album(); private stand: Showroom | null = null; private relock = false; private frogs: [number, number] = [0, 0]; private family: [number, number] = [0, 0];
   private way: XZ[] = []; private wayAt = 0; private goal: { x: number; z: number; y: number; r: number } | null = null; private pin: XZ | null = null; private inner: Indoors | null = null; private innerAt = 0; private within = false; private left: { x: number; z: number; mesh: THREE.Mesh }[] = [];
@@ -165,6 +168,7 @@ export class Play {
     this.festival = new Festival(w.live, this.wreck?.marks ?? null, this.noise);
     this.ghost = new Ghost(w.live, w.traffic);
     this.ui = this.build();
+    this.jetHud = new JetHud(this.$('#g-jet-hud'));
     this.studio = new TitanStudio({
       getHour: () => this.w.hour(),
       setHour: h => this.w.setTime(h),
@@ -212,6 +216,7 @@ export class Play {
       taken: (c, tags, fresh) => { const at = this.where(); void this.album.add(c, at, { hour: w.hour(), weather: WEATHERS(w.getSeason() === 'winter').find(k => k.id === this.weather.kind)!.name, tags }); this.saved.stats.photos++; if (fresh.length) { this.saved.credit += fresh.length * 10; this.phone.tell(`摄影清单：拍到${fresh.join('、')}，学分 +${fresh.length * 10}`); this.noise.unlock(); } else this.phone.tell(`在${at}拍了一张照片`); this.save(); this.checkAchievements(); },
     });
     this.ui.append(this.photo.root);
+    this.gvision = new GVision(this.ui);
     this.applyUpgrades();
     this.listen();
     for (const [kind, sx, sy, deg, color] of READY) this.park(kind, sx, sy, deg / 180 * Math.PI, color);
@@ -403,7 +408,7 @@ export class Play {
     this.setPhotoMode(false); this.setPhone(false); this.setStudio(false); this.setSlowMo(false, true); this.timeScale = 1; this.cancel(); this.clearWanted(); this.asked = null; this.$('#g-held').hidden = true; this.landed.off(); this.pellet = null; this.on = false;
     this.toys?.show(false); this.wreck?.tidy(); this.wreck?.show(false); this.arena?.show(false); this.flight.show(false); this.jet.show(false);
     this.w.people.hero = null; this.w.people.keep.r = 0; this.beacon.off(); this.starts.forEach(b => b.off()); this.showMap(false); this.menu(false);
-    this.ui.hidden = true; document.body.classList.remove('playing', 'slowmo', 'cinema'); this.noise.stop(); if (document.pointerLockElement) document.exitPointerLock();
+    this.gvision.update(99, 1, false); this.ui.hidden = true; document.body.classList.remove('playing', 'slowmo', 'cinema'); this.noise.stop(); if (document.pointerLockElement) document.exitPointerLock();
   }
   private save() { this.saved.top = this.score(); try { localStorage.setItem(KEY, JSON.stringify(this.saved)); } catch { /* private window */ } }
 
@@ -1402,6 +1407,8 @@ export class Play {
     const jumped = this.head.distanceToSquared(goal) > (jf ? 900 : 49); if (jumped) this.head.copy(goal); this.head.x = goal.x; this.head.z = goal.z; this.head.y += (goal.y - this.head.y) * (1 - Math.exp(-dt * (first || jf ? 20 : calm ? 8 : 12)));
     const q = new THREE.Euler(this.tilt, this.look, 0, 'YXZ'), back = new THREE.Vector3(0, 0, 1).applyEuler(q), right = new THREE.Vector3(1, 0, 0).applyEuler(q);
     let reach = jf ? 18.5 : fl ? 12.5 : sky ? 6.2 : r ? (r.car ? (r.body.kind === 6 ? 9.2 : 6.4) : 3.9) : inside ? 2.3 : 3.2; if (this.away === 2) reach *= 1.55; if (r instanceof Drive && r.airborne && Math.hypot(r.turned.x, r.turned.z) > 0.4) reach += 3.6; /* room to see a flip */ if (first) reach = 0;
+    // a car's camera falls back a little under acceleration and closes in under braking, so the push and the stop can be felt
+    const pullTo = r instanceof Drive && !first && !calm ? THREE.MathUtils.clamp(r.gLong, -1, 1) * (r.gLong > 0 ? 0.7 : 0.5) : 0; this.pull += (pullTo - this.pull) * (1 - Math.exp(-dt * 3)); if (!first) reach = Math.max(0.5, reach + this.pull);
     const from = this.head.clone(); if (!r && !fl && !jf && !sky && !first) { const o = inside ? 0.22 : 0.34, p = new THREE.Vector3(); let w = 0; while (w < o && this.clear(p.copy(from).addScaledVector(right, w + 0.2))) w += 0.04; w = Math.min(w, o); this.beside = w < this.beside && !calm ? w : calm && w < this.beside ? Math.max(w, Math.min(w + 0.12, this.beside + (w - this.beside) * (1 - Math.exp(-dt * 7)))) : this.beside + (w - this.beside) * (1 - Math.exp(-dt * 5)); from.addScaledVector(right, this.beside); }
     let far = 0; const p = new THREE.Vector3();
     if (jf || fl || sky) far = reach;
@@ -1450,6 +1457,8 @@ export class Play {
     return !(this.w.grid.tall(p.x, p.z) && (p.y < 2.5 || this.w.roofs.at(p.x, p.z) > p.y));
   }
   /** a point ahead of the figure: shadows are drawn finest there */
+  /** metres above the ground while flying the jet, the helicopter or the glider; 0 otherwise */
+  airHeight() { return this.jetFlying ? Math.max(0, this.jet.state.agl) : this.flying ? Math.max(0, this.flight.state.agl) : 0; }
   ahead(d: number) { return new THREE.Vector3(this.pos.x - Math.sin(this.look) * d, 0, this.pos.z - Math.cos(this.look) * d); }
 
   /* ---- screen ---- */
@@ -1494,6 +1503,7 @@ export class Play {
     return out;
   }
   private draw(dt: number) {
+    this.gvision.update(dt, this.jetFlying ? this.jet.state.gLoad : 1, this.jetFlying && !this.jet.state.grounded);
     if (this.toastT > 0 && (this.toastT -= dt) <= 0) this.put('#g-toast', '');
     if (this.bigT > 0 && (this.bigT -= dt) <= 0) { this.$('#g-big').classList.remove('on'); this.ui.classList.remove('titled'); }
     if (this.stuntT > 0 && (this.stuntT -= dt) <= 0) this.$('#g-stunt').classList.remove('on');
@@ -1503,18 +1513,11 @@ export class Play {
     if (this.frame % 2) this.map.small(this.$('#g-map canvas') as HTMLCanvasElement, this.pos.x, this.pos.z, this.north ? 0 : this.look, this.yaw + Math.PI, mapScale, this.way, this.blips());
     // 30Hz Minimal Aerospace Fighter Jet HUD (Heading, Horizon/Pitch, Projected FPM, Mouse-Aim Circle, Speed/Mach/G/THR, ALT/GEAR, Conditional PULL UP & PAPI)
     if (this.frame % 2 === 0) {
-      const jhud = this.$('#g-jet-hud');
       if (this.jetFlying) {
         const st = this.jet.state;
-        const kmh = Math.round(st.iasKmh);
-        const agl = Math.max(0, Math.round(st.agl));
-        const hdg = Math.round(st.headingDeg) % 360;
-        const rollDeg = ((-st.roll * 180) / Math.PI).toFixed(1);
         const pitchDeg = (st.pitch * 180) / Math.PI;
-        const pitchPx = (pitchDeg * 3.2).toFixed(1);
         const thrPct = Math.round(THREE.MathUtils.clamp(st.throttle, 0, 1) * 100);
-        const pullUp = !st.grounded && agl < 28 && st.vsiMs < -12;
-        const sup = st.mach >= 1.0;
+        const agl = Math.max(0, Math.round(st.agl));
 
         // Project 3D world directions into HUD SVG coordinates (620×390 centered at 310,192)
         const cam = this.w.camera;
@@ -1525,86 +1528,24 @@ export class Play {
         };
         const noseDir = _v.set(0, 0, -1).applyQuaternion(st.quaternion);
         const velDir = st.speed > 5 ? _b.copy(st.vel).divideScalar(st.speed) : noseDir;
-        const fpmPt = projDir(velDir) ?? [310, 192];
-        const aimPt = st.controlMode === 'mouse' ? (projDir(st.aimDir) ?? [310, 192]) : null;
 
-        // Minimal compass tape centered on heading
-        const cBase = Math.floor(hdg / 10) * 10;
-        let ticks = '';
-        for (let off = -30; off <= 30; off += 10) {
-          const deg = ((cBase + off) % 360 + 360) % 360;
-          const x = 310 + ((cBase + off - hdg) * 3.2);
-          if (x < 196 || x > 424) continue;
-          const lbl = deg === 0 ? 'N' : deg === 90 ? 'E' : deg === 180 ? 'S' : deg === 270 ? 'W' : String(deg / 10).padStart(2, '0');
-          ticks += `<line x1="${x.toFixed(1)}" y1="44" x2="${x.toFixed(1)}" y2="${deg % 30 === 0 ? 52 : 49}" stroke="#4ade80" stroke-width="1.2"/>`;
-          if (deg % 30 === 0) ticks += `<text x="${x.toFixed(1)}" y="39" fill="#4ade80" font-size="10.5" text-anchor="middle" font-weight="700">${lbl}</text>`;
-        }
-
-        // Minimal pitch ladder (-20..+20 deg) + horizon line
-        let rungs = `<line x1="-96" y1="0" x2="-22" y2="0" stroke="#4ade80" stroke-width="1.5" stroke-opacity="0.75"/><line x1="22" y1="0" x2="96" y2="0" stroke="#4ade80" stroke-width="1.5" stroke-opacity="0.75"/>`;
-        for (const deg of [-20, -10, 10, 20]) {
-          const y = (-deg * 3.2).toFixed(1);
-          const dash = deg < 0 ? ' stroke-dasharray="5 4"' : '';
-          const tip = deg > 0 ? 6 : -6;
-          rungs += `<path d="M-50 ${y}h26v${tip} M50 ${y}h-26v${tip}" fill="none" stroke="#4ade80" stroke-width="1.2" stroke-opacity="0.72"${dash}/>`;
-        }
-
-        // Minimal 4-light PAPI only when aligned on final approach
-        let papiSvg = '';
-        if (st.approach.active && !st.grounded) {
-          const ap = st.approach;
-          const dots = [0, 1, 2, 3].map(i => `<circle cx="${292 + i * 12}" cy="318" r="3.5" fill="${i < ap.papiRed ? '#ef4444' : '#f8fafc'}" stroke="#052e16" stroke-width="0.8"/>`).join('');
-          papiSvg = `<g opacity="0.9">${dots}<text x="310" y="333" fill="#38bdf8" font-size="9.5" font-weight="700" text-anchor="middle">RWY ${ap.runway} · ${Math.round(ap.distM)}m</text></g>`;
-        }
-
-        const warnSvg = pullUp
-          ? `<g class="jh-warn"><rect x="248" y="274" width="124" height="22" rx="3" fill="rgba(220,38,38,0.28)" stroke="#ef4444" stroke-width="1.4"/><text x="310" y="289" fill="#fca5a5" font-size="12" font-weight="800" text-anchor="middle">PULL UP</text></g>`
-          : '';
-
-        const aimSvg = aimPt
-          ? `<g transform="translate(${aimPt[0].toFixed(1)} ${aimPt[1].toFixed(1)})" stroke="#38bdf8" fill="none" stroke-width="1.5">
-              <circle r="13" stroke-opacity="0.85"/>
-              <circle r="1.5" fill="#38bdf8"/>
-            </g>`
-          : '';
-
-        const gearLbl = st.gearPos > 0.96 ? 'GEAR DN' : st.gearPos < 0.04 ? 'GEAR UP' : 'GEAR';
-        const thrLbl = st.airbrake > 0.1 ? 'BRK' : st.afterburner ? 'AB' : `THR ${thrPct}%`;
-
-        jhud.innerHTML = `<svg viewBox="0 0 620 390">
-          <defs><clipPath id="jh-clip"><rect x="184" y="84" width="252" height="206"/></clipPath></defs>
-          ${ticks}
-          <polygon points="310,53 306,59 314,59" fill="#4ade80"/>
-          <text x="310" y="72" fill="#86efac" font-size="11" font-weight="800" text-anchor="middle">${String(hdg).padStart(3, '0')}°</text>
-          <g clip-path="url(#jh-clip)"><g transform="translate(310 192) rotate(${rollDeg}) translate(0 ${pitchPx})">${rungs}</g></g>
-          <!-- Projected Flight Path Marker (-o-) -->
-          <g transform="translate(${fpmPt[0].toFixed(1)} ${fpmPt[1].toFixed(1)})" stroke="#4ade80" fill="none" stroke-width="1.75" stroke-linecap="round">
-            <circle r="5"/>
-            <line x1="-15" y1="0" x2="-5" y2="0"/><line x1="5" y1="0" x2="15" y2="0"/><line x1="0" y1="-10" x2="0" y2="-5"/>
-          </g>
-          ${aimSvg}
-          <g fill="#4ade80" font-weight="700">
-            <rect x="64" y="176" width="84" height="30" rx="3" fill="rgba(6,24,14,0.42)" stroke="#4ade80" stroke-width="1.2"/>
-            <text x="142" y="197" font-size="17" text-anchor="end">${kmh}</text>
-            <text x="70" y="197" font-size="9" fill="#86efac">KM/H</text>
-            <text x="144" y="222" font-size="11" text-anchor="end" fill="${sup ? '#facc15' : '#4ade80'}">M ${st.mach.toFixed(2)}</text>
-            <text x="144" y="238" font-size="11" text-anchor="end" fill="${st.gLoad > 6 ? '#ef4444' : st.gLoad > 4 ? '#facc15' : '#4ade80'}">${st.gLoad.toFixed(1)} G</text>
-            <text x="144" y="254" font-size="11" text-anchor="end" fill="${st.airbrake > 0.1 ? '#f87171' : st.afterburner ? '#facc15' : '#86efac'}">${thrLbl}</text>
-          </g>
-          <g fill="#4ade80" font-weight="700">
-            <rect x="472" y="176" width="84" height="30" rx="3" fill="rgba(6,24,14,0.42)" stroke="#4ade80" stroke-width="1.2"/>
-            <text x="550" y="197" font-size="17" text-anchor="end">${agl}m</text>
-            <text x="478" y="197" font-size="9" fill="#86efac">ALT</text>
-            <text x="476" y="222" font-size="11" fill="${st.gearPos > 0.04 ? '#facc15' : '#86efac'}">${gearLbl}</text>
-          </g>
-          ${papiSvg}
-          ${warnSvg}
-        </svg>`;
-        jhud.classList.add('on');
-      } else if (jhud.classList.contains('on')) {
-        jhud.classList.remove('on');
-        jhud.innerHTML = '';
-      }
+        this.jetHud.draw({
+          hdg: Math.round(st.headingDeg) % 360,
+          rollDeg: ((-st.roll * 180) / Math.PI).toFixed(1),
+          pitchPx: (pitchDeg * 3.2).toFixed(1),
+          fpm: projDir(velDir) ?? [310, 192],
+          aim: st.controlMode === 'mouse' ? (projDir(st.aimDir) ?? [310, 192]) : null,
+          kmh: Math.round(st.iasKmh), mach: st.mach, gLoad: st.gLoad,
+          thrLbl: st.airbrake > 0.1 ? 'BRK' : st.afterburner ? 'AB' : `THR ${thrPct}%`,
+          thrFill: st.airbrake > 0.1 ? '#f87171' : st.afterburner ? '#facc15' : '#86efac',
+          agl,
+          gearLbl: st.gearPos > 0.96 ? 'GEAR DN' : st.gearPos < 0.04 ? 'GEAR UP' : 'GEAR',
+          gearFill: st.gearPos > 0.04 ? '#facc15' : '#86efac',
+          alphaDeg: st.alphaDeg, vsiMs: st.vsiMs,
+          papi: st.approach.active && !st.grounded ? { red: st.approach.papiRed, runway: st.approach.runway, distM: st.approach.distM } : null,
+          pullUp: !st.grounded && agl < 28 && st.vsiMs < -12,
+        });
+      } else this.jetHud.hide();
     }
     if (this.frame % 4) return;
     this.say(); const r = this.ride, fl = this.flying, jf = this.jetFlying, sky = this.skyMode, a = this.again, m = this.near(), nearJet = !r && !fl && !jf && !sky && this.jet.nearJet(this.pos.x, this.hero.pos.y, this.pos.z), nearHeli = !r && !fl && !jf && !sky && !nearJet && this.flight.nearChopper(this.pos.x, this.hero.pos.y, this.pos.z), v = r || fl || jf || sky || nearJet || nearHeli ? null : this.nearest(), ball = !r && !fl && !jf && !sky && !nearJet && !nearHeli && !v && !m ? this.toys?.near(this.hero.pos) : null;
