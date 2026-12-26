@@ -16,13 +16,9 @@ import { celebrateAchievement, celebrateGrandFinale, celebrateRaceWin } from './
 import { Cinema, type CutShot } from './cinema';
 import { PatrolChopper } from './chopper';
 import { ChaseFleet, SPRAY_BAYS } from './chase';
-import { CAR_TOOLS, ChaosSystem } from './chaos';
-import { WorldEvents } from './events';
 import { Festival } from './festival';
 import { Flight, SKY_RINGS, stepSkydive, type SkyMode } from './flight';
-import { GADGETS, Gadgets, type GadgetId } from './gadgets';
-import { GrappleSystem } from './hook';
-import { GADGET_ICON_MAP, ICON, svgIcon } from './icons';
+import { ICON } from './icons';
 import { Indoors } from './indoors';
 import { CityMap, type Blip } from './map';
 import { errand } from './errands';
@@ -42,10 +38,9 @@ import { Pursuit, type Runner } from './pursuit';
 import { QUIZ } from './quiz';
 import { RACES, RaceLeague, type RaceId, type RaceStatus } from './race';
 import { Ride, type AssistMode } from './ride';
-import { BOOST_PADS, RAMPS, Sandbox, YARD, rampAt } from './sandbox';
+import { BOOST_PADS, RAMPS, rampAt } from './sandbox';
 import { TitanStudio, type StudioPhysicsParams, type VisualParams } from './studio';
 import { Toys } from './toys';
-import { Fair } from './fair';
 import { PhotoMode } from './photo';
 import { Tricks } from './tricks';
 import { UiMotion } from './ui_motion';
@@ -54,9 +49,8 @@ import { AIRBASE, HIGHWAY_BOOSTS, HIGHWAY_RAMPS, WorldExpansion } from './world_
 import { FighterJet, JET_RINGS } from './jet';
 import { Wreck } from './wreck';
 
-/* The campus as an open world (Project TITAN + Project GTA): ground vehicles, hijacking & high-speed bailout,
-   2-5 star red/blue patrol interceptors & Pay 'n' Spray garages, 44 chain-reaction festive barrels & car countermeasures,
-   Just-Cause grappling hook/dual-tether & jetpack, Mega Ramp & 360° vertical loop, living open-world events & NPC reactions.
+/* The campus as an open world: ground vehicles, 120Hz driving, GT racing, 1-5 star patrol chase & Pay 'n' Spray,
+   9.6km ring highway, 1.6km Taihe Airbase with 6-DOF TH-20 fighter jet & helicopter, campus interiors & photo mode.
    Strict safety invariant: zero violence, pedestrians are never struck, real school buildings stay intact. */
 export type World = {
   camera: THREE.PerspectiveCamera; gl: THREE.WebGLRenderer; dom: HTMLElement; live: LivePass; people: People; traffic: Traffic; levels: Levels; grid: Grid; roofs: Roofs;
@@ -99,11 +93,11 @@ export class Play {
   private yaw = 0; private look = 0; private tilt = -0.16; private away = 1; private arm = 3.4; private idleLook = 9; private hero!: Someone; private head = new THREE.Vector3(); private speed = 0;
   /** on foot: speed over the ground, height of the feet, how fast they rise */ private vx = 0; private vz = 0; private vy = 0; private air = false; private dip = 0; /** seconds: a jump asked for just before landing; feet sliding along something */ private hop = 0; private rub = 0;
   readonly phys: Physics | null = null; readonly toys: Toys | null = null; readonly wreck: Wreck | null = null;
-  readonly sandbox: Sandbox | null = null; readonly gadgets: Gadgets | null = null; readonly weather: Weather;
-  readonly chase: ChaseFleet | null = null; readonly chaos: ChaosSystem | null = null; readonly hook: GrappleSystem | null = null; readonly events: WorldEvents | null = null;
+  readonly weather: Weather;
+  readonly chase: ChaseFleet | null = null;
   readonly worldExt: WorldExpansion | null = null; readonly jet: FighterJet;
   readonly flight: Flight; readonly race: RaceLeague; readonly chopper: PatrolChopper; readonly cinema: Cinema; readonly festival: Festival;
-  private bustedT = 0; private slideT = 0; private boostPadCd = 0; private surfCar: Vehicle | null = null; private eventBanner = '';
+  private bustedT = 0; private boostPadCd = 0;
   private motion = new UiMotion();
   private studio!: TitanStudio;
   private shake = 0;
@@ -124,14 +118,12 @@ export class Play {
   /** focus slow-motion, hit-stop, stunt combo & near-miss tracking */
   private focus = 1; private slowMoOn = false; private hitStopT = 0;
   private combo = 0; private comboT = 0; private nearMissed = new WeakMap<Vehicle, number>(); private simTime = 0;
-  private missionProg = 0; private wreckedAt = -99;
+  private missionProg = 0;
   /** flips, slides and the challenges about the place */
   private tricks = new Tricks(); private watch = new Watch(); private arena: Arena | null = null; private ghost: Ghost;
   private stuntT = 0; private stuntsDone = 0;
-  /** gadget wheel */
-  private wheelOpen = false;
   /** photo mode state */
-  private photo!: PhotoMode; private fair: Fair | null = null;
+  private photo!: PhotoMode;
   private free = new Map<string, XZ>(); private mapOpen = false; private saved: Saved; private homes: { v: Vehicle; x: number; z: number; yaw: number }[] = []; private next: Mission | null = null;
   private again: Mission | null = null; /** slipping out is taken up again at the last place he got to */ private from: { step: number; time: number } | null = null; private againT = 0; private ready: XZ | null = null; private toastT = 0; private bigT = 0; private frame = 0; private running = false;
 
@@ -157,22 +149,11 @@ export class Play {
       this.phys = new Physics(w.engine, w.grid, w.levels, w.people, w.traffic);
       this.toys = new Toys(w.live, this.phys, w.levels, w.people);
       this.wreck = new Wreck(w.live, this.phys, w.grid, w.levels, w.people, w.traffic, w.scene, this.noise, w.changed);
-      this.sandbox = new Sandbox(w.live, this.phys, this.wreck.marks, this.noise);
-      this.gadgets = new Gadgets(w.live, this.phys, this.wreck, this.sandbox, w.people, w.levels, this.wreck.marks, this.noise, w.roofs);
       this.chase = new ChaseFleet(w.live, this.phys, w.grid, w.people, w.traffic, this.wreck.marks, this.noise);
-      this.chaos = new ChaosSystem(w.live, this.phys, this.wreck.marks, this.noise);
-      this.hook = new GrappleSystem(w.live, this.phys, w.grid, w.roofs, this.wreck.marks, this.noise);
-      this.events = new WorldEvents(w.live, this.phys, w.people, this.wreck.marks, this.noise);
       this.worldExt = new WorldExpansion(w.live, this.phys);
       w.grid.outerBlocked = (x, z) => this.worldExt!.isBlocked(x, z);
-      this.fair = new Fair(w.live, this.sandbox, this.gadgets, this.wreck.marks, this.noise, (x, z) => this.phys!.floor(x, z), {
-        pay: (n, text) => { this.saved.credit += n; this.save(); this.phone.tell(`${text}，学分 +${n}`); this.checkAchievements(); }, say: (t, s) => this.toast(t, s), title: (a, b) => this.title(a, b), select: id => { this.gadgets!.select(id); this.syncGadgetUI(); },
-        face: (x, z) => { this.look = Math.atan2(this.pos.x - x, this.pos.z - z); this.tilt = -0.05; this.idleLook = 0; }, put: (x, z) => { const [a, b] = this.w.levels.nearestFree(x, 0, z, 0.3); this.pos.set(a, 0, b); this.floorY = 0; this.halt(); },
-      });
       this.arena = new Arena(w.live, this.phys, this.wreck.marks, this.noise); this.arena.onBowl = n => this.bowled(n);
       this.wreck.onBreak = (kind, weight) => this.onVandal(kind, weight, true);
-      this.sandbox.onBreak = (name, weight) => this.onVandal(name, weight, false);
-      this.sandbox.onMore = pieces => { if (this.job?.steps[this.step]?.do === 'wreck') { this.missionProg += pieces; this.say(); } };
     }
     this.flight = new Flight(w.live, w.roofs, this.wreck?.marks ?? null, this.noise);
     this.flight.setPaint(this.saved.paint);
@@ -180,19 +161,6 @@ export class Play {
     this.jet.setPaint(this.saved.paint);
     this.race = new RaceLeague(w.live, w.traffic, w.people, this.wreck?.marks ?? null, this.noise);
     this.chopper = new PatrolChopper(w.live, this.phys);
-    if (this.gadgets) {
-      this.gadgets.extraBodies = () => [...this.chopper.getRoadblockBodies(), ...(this.chase?.getBodies() ?? []), ...(this.chaos?.getBodies() ?? [])];
-      this.gadgets.onBlast = (x, y, z, r) => { this.chaos?.igniteNear(x, y, z, r, false); };
-      this.gadgets.onHook = (mode, origin, dir) => {
-        if (!this.hook) return { ok: false, note: '' };
-        if (mode === 'zip') return this.hook.fireZip(origin, dir, this.flight.state.pos);
-        const pool = [...(this.phys?.getLooseBodies() ?? []), ...(this.chase?.getBodies() ?? []), ...(this.sandbox?.getBodies() ?? []), ...this.chopper.getRoadblockBodies()];
-        return this.hook.fireTether(origin, dir, pool);
-      };
-    }
-    if (this.chaos) {
-      this.chaos.extraBodies = () => [...this.chopper.getRoadblockBodies(), ...(this.chase?.getBodies() ?? []), ...(this.sandbox?.getBodies() ?? [])];
-    }
     this.cinema = new Cinema(this.noise);
     this.festival = new Festival(w.live, this.wreck?.marks ?? null, this.noise);
     this.ghost = new Ghost(w.live, w.traffic);
@@ -232,7 +200,7 @@ export class Play {
       onTabRender: root => this.motion.cascadePhoneCards(root),
       hour: () => this.w.hour(), setHour: h => this.w.setTime(h), season: () => this.w.getSeason(), setSeason: s => this.w.season(s), weathers: () => WEATHERS(this.w.getSeason() === 'winter'), weather: id => { if (id) this.setWeather(id as WeatherId); return this.weather.kind; },
       radio: n => n === undefined ? this.noise.radio : this.noise.setRadio(n), sound: on => { if (on !== undefined) { this.noise.on = on; this.w.sound(on); } return this.noise.on && this.w.sound(); },
-      repair: () => { this.wreck?.tidy(); this.sandbox?.tidy(); this.chaos?.tidy(); this.gadgets?.clear(); this.noise.repair(); this.toast('🔧 巨型多米诺、七层巨塔、烟花油桶与校园设施已全部复原！', 2.8); },
+      repair: () => { this.wreck?.tidy(); this.noise.repair(); this.toast('🔧 校园设施已全部复原！', 2.4); },
       photo: () => { this.setPhone(false); this.setPhotoMode(true); }, apologize: () => this.apologizeClear(), close: () => this.closePhone(),
       met: () => ({ frogs: this.frogs, family: this.family }), album: this.album,
       feats: () => this.saved.feats, flair: () => this.saved.flair, setFlair: (part, i) => this.setFlair(part, i),
@@ -240,7 +208,7 @@ export class Play {
     this.ui.append(this.phone.root);
     this.photo = new PhotoMode({
       camera: w.camera, focus: w.focus, roofs: w.roofs, noise: this.noise, capture: w.capture, hour: w.hour, setHour: w.setTime, weathers: () => WEATHERS(w.getSeason() === 'winter'), weather: id => { if (id) this.weather.set(id as WeatherId); return this.weather.kind; },
-      sky: () => ({ ...this.weather.shows, fire: this.gadgets?.sky.glow ?? 0, kind: this.weather.kind, winter: w.getSeason() === 'winter', night: w.night() }), hero: () => this.hero, riding: () => !!this.ride, feet: () => this.ride ? this.pos : this.hero.pos, exit: () => this.setPhotoMode(false),
+      sky: () => ({ ...this.weather.shows, fire: 0, kind: this.weather.kind, winter: w.getSeason() === 'winter', night: w.night() }), hero: () => this.hero, riding: () => !!this.ride, feet: () => this.ride ? this.pos : this.hero.pos, exit: () => this.setPhotoMode(false),
       taken: (c, tags, fresh) => { const at = this.where(); void this.album.add(c, at, { hour: w.hour(), weather: WEATHERS(w.getSeason() === 'winter').find(k => k.id === this.weather.kind)!.name, tags }); this.saved.stats.photos++; if (fresh.length) { this.saved.credit += fresh.length * 10; this.phone.tell(`摄影清单：拍到${fresh.join('、')}，学分 +${fresh.length * 10}`); this.noise.unlock(); } else this.phone.tell(`在${at}拍了一张照片`); this.save(); this.checkAchievements(); },
     });
     this.ui.append(this.photo.root);
@@ -274,8 +242,6 @@ export class Play {
   private restock(m: Mission) { const [x, z] = this.place(m.start); for (const h of this.homes) if (!(h.v.flags & 1) && Math.hypot(h.x - x, h.z - z) < 16 && Math.hypot(h.v.pos.x - x, h.v.pos.z - z) > 16) { h.v.pos.set(h.x, Math.max(0.012, this.w.people.ground(h.x, h.z, 0.4)), h.z); h.v.yaw = h.yaw; h.v.v = 0; h.v.lie?.set(0, 0, 0, 0); h.v.hurt = undefined; h.v.astray = false; this.phys?.moved(h.v); } }
   private mount() {
     if (this.skyMode) return;
-    this.hook?.cancelZip();
-    this.surfCar = null;
     if (this.jet.nearJet(this.pos.x, this.hero.pos.y, this.pos.z)) {
       if (this.job?.sneak) { this.toast('开战斗机太显眼了，走着溜出去', 2.5); return; }
       this.jetFlying = true; this.skyMode = null; this.halt(); this.away = Math.max(this.away, 1); this.idleLook = 9;
@@ -285,7 +251,7 @@ export class Play {
       this.jetCamPitch = this.jet.state.instructor.pitch;
       this.look = this.jet.state.yaw + Math.PI;
       this.noise.ping();
-      this.toast('✈️ 「太和苍穹号」6-DOF 飞控已启动：<b>鼠标指哪飞哪</b> · <b>W/滚轮/Shift</b> 油门加力 · <b>H</b> 切键盘直控 · <b>Z</b> 减速板 · <b>V</b> 驾驶舱视角！', 6);
+      this.toast('✈️ 鼠标指哪飞哪 · W/S/滚轮油门 · Shift加力 · G起落架 · V视角 · F离机', 5);
       return;
     }
     if (this.flight.nearChopper(this.pos.x, this.hero.pos.y, this.pos.z)) {
@@ -306,10 +272,9 @@ export class Play {
     if (hijacked) {
       this.shake = Math.max(this.shake, 0.28);
       this.addWanted(12, '🚨 当街拦车狂飙！巡逻拦截车已出动！', 2);
-      this.events?.react('siren', this.pos.x, this.pos.z);
-      this.toast(`🚗 <b>已当街接管${vehicleLabel(v.kind)}！</b> <b>J</b> 液压弹跳 · <b>Q/左键</b> 车载反制 · <b>F</b> 高速跳车！`, 4.5);
+      this.toast(`🚗 已接管${vehicleLabel(v.kind)} · <b>N</b> 氮气 · <b>空格</b> 手刹漂移 · <b>F</b> 下车`, 3.6);
     } else {
-      this.toast(this.fingers ? '摇杆前进 · 点<b>氮气</b>狂飙 · <b>发射</b>车载反制' : this.ride.car ? '<b>N</b> 氮气 · <b>J</b> 液压弹跳 · <b>Q/左键</b> 泡沫油膜/弹力雷/烟花（右键切换）· 高速按 <b>F</b> 翻滚跳车！' : '<b>W S</b> 加速 · <b>N</b> 氮气 · <b>F</b> 跳车', 4.8);
+      this.toast(this.fingers ? '摇杆前进 · 点<b>氮气</b>加速' : this.ride.car ? '<b>W S</b> 油门 · <b>空格</b> 漂移 · <b>N</b> 氮气 · <b>V</b> 视角 · <b>F</b> 下车' : '<b>W S</b> 加速 · <b>N</b> 氮气 · <b>F</b> 下车', 3.6);
     }
   }
   private exitJet() {
@@ -378,20 +343,17 @@ export class Play {
       this.pos.set(x, y, z); this.floorY = y;
       this.leaveRide(r, fastBail);
       if (fastBail) {
-        // GTA High-Speed Tactical Bailout: tuck-and-roll sideways while driverless car rockets forward!
         const rollDir = Math.sign(a) || 1;
-        this.vx = c * rollDir * 5.2 + s * Math.min(8, r.v * 0.35);
-        this.vz = -s * rollDir * 5.2 + c * Math.min(8, r.v * 0.35);
-        this.slideT = 0.72;
-        this.hitStopT = 0.14;
-        this.shake = Math.max(this.shake, 0.45);
-        this.wreck?.marks.puff(1, x, y + 0.3, z, 14, 3.8, 0.45, 0.85);
-        this.noise.bump(5);
-        this.awardStunt('💥 高速跳车翻滚！', '无人汽车导弹继续狂飙！', 25, false);
+        this.vx = c * rollDir * 4.2 + s * Math.min(6, r.v * 0.28);
+        this.vz = -s * rollDir * 4.2 + c * Math.min(6, r.v * 0.28);
+        this.dip = 0.25;
+        this.shake = Math.max(this.shake, 0.35);
+        this.wreck?.marks.puff(1, x, y + 0.3, z, 10, 3.2, 0.4, 0.75);
+        this.noise.bump(4);
       }
       return true;
     }
-    this.toast('两侧太窄，换个位置跳车', 1.8); return false;
+    this.toast('两侧太窄，换个位置下车', 1.8); return false;
   }
   private leaveRide(r: Ride, keepVel = false) {
     if (!keepVel) { r.v = r.body.v = r.body.brake = 0; }
@@ -415,32 +377,32 @@ export class Play {
   start(at: Spot = [58, 335.5], who = this.saved.who) {
     this.saved.who = who; this.save(); this.on = true; this.paused = false; this.flying = false; this.jetFlying = false; this.skyMode = null;
     this.setPhotoMode(false); this.setPhone(false); this.setSlowMo(false, true); this.cinema.clear(); this.race.stop(); this.raceStatus = null;
-    this.bustedT = 0; this.slideT = 0; this.boostPadCd = 0; this.surfCar = null; this.eventBanner = '';
+    this.bustedT = 0; this.boostPadCd = 0;
     document.body.classList.remove('busted'); this.$('#g-busted')?.classList.remove('on');
     this.focus = 1; this.combo = 0; this.comboT = 0; this.hitStopT = 0; this.timeScale = 1; this.calm(); if (PHONE) this.touching(); document.body.classList.add('playing'); this.ui.hidden = false; this.noise.start();
     if (!this.hero || this.hero.body !== who) this.hero = this.w.people.make(who, { pose: 'idle', clip: 'idle', size: SIZE, glasses: false, tint: 0.5 }, 77); this.w.people.hero = this.hero;
     const [x, z] = this.w.levels.nearestFree(wx(at[0]), 0, wz(at[1]), 0.3); this.pos.set(x, 0, z); this.floorY = 0; this.halt();
     this.clearWanted(); this.pardon = 0; this.applyUpgrades();
-    this.phys?.settle(x, z); this.phys?.tidy(); this.toys?.show(true); this.wreck?.tidy(); this.wreck?.show(true); this.sandbox?.tidy(); this.sandbox?.show(true); this.arena?.tidy(); this.arena?.show(true); this.gadgets?.clear(); this.gadgets?.show(true); this.fair?.show(true);
-    this.chase?.show(true); this.chaos?.tidy(); this.chaos?.show(true); this.hook?.show(true); this.events?.show(true); this.worldExt?.show(true);
+    this.phys?.settle(x, z); this.phys?.tidy(); this.toys?.show(true); this.wreck?.tidy(); this.wreck?.show(true); this.arena?.tidy(); this.arena?.show(true);
+    this.chase?.show(true); this.worldExt?.show(true);
     this.flight.resetPad(); this.flight.show(true);
     this.jet.resetRunway(); this.jet.show(true);
-    this.yaw = -Math.PI / 2; this.look = Math.PI / 2; this.tilt = -0.10; this.idleLook = 0; this.head.set(0, 0, 0); this.marks(); this.syncGadgetUI(); this.steer(0.001); this.lead(8);
+    this.yaw = -Math.PI / 2; this.look = Math.PI / 2; this.tilt = -0.10; this.idleLook = 0; this.head.set(0, 0, 0); this.marks(); this.steer(0.001); this.lead(8);
     this.motion.setCredit(this.$('#g-credit'), this.saved.credit);
     this.setStudio(false);
-    this.title('太和自由城 · 4.4km 环城高速 & 战机基地', '9.6km 环城超跑高速 · 1.6km 航空跑道 · 超音速隐身战斗机！');
-    this.bigT = 3.6;
-    this.toast('✈️ 按 <b>B</b> 一键直飞「太和苍穹号」隐身战斗机，或驾车冲上 9.6km 环城高速飙车！', 6);
+    this.title('太和中学 · 自由城', '9.6km 环城高速 · 1.6km 航空跑道 · TH-20 隐身战斗机');
+    this.bigT = 3.2;
+    this.toast('按 <b>B</b> 打开终端直飞战机或召唤超跑，<b>F</b> 驾驶附近载具', 4.5);
   }
   stop() {
     this.weather.stop();
     if (this.ride) this.leaveRide(this.ride);
     this.flying = false; this.jetFlying = false; this.skyMode = null; this.race.stop(); this.raceStatus = null; this.phys?.syncRivals([]); this.cinema.clear(); this.festival.setActive(false); this.chopper.clearRoadblocks();
-    this.chase?.show(false); this.chaos?.show(false); this.hook?.show(false); this.events?.show(false); this.worldExt?.show(false);
-    this.bustedT = 0; this.surfCar = null; document.body.classList.remove('busted'); this.$('#g-busted')?.classList.remove('on');
+    this.chase?.show(false); this.worldExt?.show(false);
+    this.bustedT = 0; document.body.classList.remove('busted'); this.$('#g-busted')?.classList.remove('on');
     this.setPhotoMode(false); this.setPhone(false); this.setStudio(false); this.setSlowMo(false, true); this.timeScale = 1; this.cancel(); this.clearWanted(); this.asked = null; this.$('#g-held').hidden = true; this.landed.off(); this.pellet = null; this.on = false;
-    this.toys?.show(false); this.wreck?.tidy(); this.wreck?.show(false); this.sandbox?.tidy(); this.sandbox?.show(false); this.arena?.show(false); this.gadgets?.clear(); this.gadgets?.show(false); this.fair?.show(false); this.flight.show(false); this.jet.show(false);
-    this.w.people.hero = null; this.w.people.keep.r = 0; this.beacon.off(); this.starts.forEach(b => b.off()); this.showMap(false); this.menu(false); this.setWheel(false);
+    this.toys?.show(false); this.wreck?.tidy(); this.wreck?.show(false); this.arena?.show(false); this.flight.show(false); this.jet.show(false);
+    this.w.people.hero = null; this.w.people.keep.r = 0; this.beacon.off(); this.starts.forEach(b => b.off()); this.showMap(false); this.menu(false);
     this.ui.hidden = true; document.body.classList.remove('playing', 'slowmo', 'cinema'); this.noise.stop(); if (document.pointerLockElement) document.exitPointerLock();
   }
   private save() { this.saved.top = this.score(); try { localStorage.setItem(KEY, JSON.stringify(this.saved)); } catch { /* private window */ } }
@@ -480,7 +442,6 @@ export class Play {
       }
     }
     if (this.wreck) this.wreck.flame = FLAMES[this.saved.flair.flame]?.hue ?? -1;
-    if (this.gadgets) { this.gadgets.cannonLv = this.saved.up.cannon; this.gadgets.padLv = this.saved.up.pad; }
   }
   private checkAchievements() {
     let newly = false;
@@ -500,10 +461,9 @@ export class Play {
   private setPhone(on: boolean) {
     if (on === this.phone.open) return;
     if (on && (!this.on || this.photoMode || this.cinema.active || this.asked)) return;
-    if (on) { this.menu(false); this.showMap(false); this.setWheel(false); this.calm(); this.relock = !!document.pointerLockElement; if (this.relock) { this.locked = false; document.exitPointerLock(); } }
+    if (on) { this.menu(false); this.showMap(false); this.calm(); this.relock = !!document.pointerLockElement; if (this.relock) { this.locked = false; document.exitPointerLock(); } }
     this.phone.show(on);
     if (on) this.motion.openPhone(this.phone.root);
-    this.syncGadgetUI();
   }
   private setSlowMo(on: boolean, silent = false) {
     if (on && this.focus < 0.12) on = false;
@@ -541,8 +501,8 @@ export class Play {
     this.phys?.settle(st.pos.x, st.pos.z);
     this.noise.repair();
     this.closePhone();
-    this.title('✈️ 「太和苍穹号」TH-20 跑道就绪！', 'OpenSkyFlight 240Hz 6-DOF 拟真飞控 · 鼠标指哪飞哪 · W/Shift 推满加力拉杆升空！');
-    this.toast('✈️ <b>鼠标</b>瞄准引导（<b>H</b> 切 6-DOF 直控）· <b>W/滚轮/Shift</b> 加力 · <b>Z</b> 减速板 · <b>G</b> 起落架 · <b>V</b> 驾驶舱', 6);
+    this.title('✈️ TH-20 跑道就绪', '6-DOF 拟真飞控 · 推满油门起飞');
+    this.toast('✈️ 鼠标指哪飞哪 · W/S/滚轮油门 · Shift加力 · G起落架 · V视角 · F离机', 5);
   }
   /** ahead of the player, a place where a vehicle of that kind fits: clear of walls, of other vehicles, of people and of himself */
   private standing(kind: Vehicle['kind'], spare?: Vehicle): XZ | null {
@@ -709,8 +669,7 @@ export class Play {
     if (this.stars && !from.campaign) { this.toast('保安还在找你，先甩掉他们再接任务', 3); return; }
     if (from.campaign) this.clearWanted();
     const m = this.made(from); this.slips = { stars: 0, knocks: 0, knockAt: -9 }; this.pellets = 3; this.lastRaceWin = null;
-    if (m.id === 'wreck' || m.id === 'camp3') { this.sandbox?.tidy(); this.wreck?.tidy(); }
-    if (m.id === 'camp3') { this.selectGadget('gravity'); }
+    if (m.id === 'camp3') { this.jet.resetRunway(); }
     if (m.id === 'camp4') { this.flight.resetPad(); }
     this.job = m; this.time = 0; if (m.medals && m.steps.some(s => s.do === 'ride')) this.ghost.begin(m.id); else this.ghost.stop(); this.running = !!(m.limit || m.medals || m.bonus?.kind === 'quick'); this.pin = this.next = this.again = null; this.ready = [this.pos.x, this.pos.z]; this.restock(m); this.marks(); this.title(m.name, m.brief + (m.bonus ? `　附加目标：${m.bonus.text}` : '')); this.noise.ping(); if (m.sneak) { this.clearWanted(); this.patrol.begin([this.pos.x, this.pos.z], this.plan(m)); this.noise.bell(); if (step) this.patrol.spots = 1; } this.aim(step);
   }
@@ -734,14 +693,13 @@ export class Play {
     if (s.do === 'room') { const c = this.w.enter.find(s.id, s.kind, s.f); if (c) { const p = new THREE.Vector3(c.L - 1.0, 0, -c.D + 1.0).applyMatrix4(c.m), [x, z] = this.w.levels.nearestFree(p.x, c.y, p.z, 0.26); this.goal = { x, z, y: c.y, r: 1.0 }; this.inner = new Indoors(this.w.levels, this.goal); this.beacon.at(x, c.y, z, 1.0, 1.9); } }
     if (s.do === 'collect') for (const at of s.at) { const [x, z] = this.place(at), y = Math.max(this.w.levels.ground(x, z, 3), this.w.people.ground(x, z)); this.left.push({ x, z, mesh: this.things.put(x, y, z) }); }
     if (s.do === 'stunt') { const x = wx(352.4), z = wz(96); this.goal = { x, z: wz(103), y: 0, r: 0 }; /* the line leads to the foot of it */ this.beacon.at(x, this.w.people.ground(x, z), z, 4.5, 4.5, '#ff8a2a'); }
-    if (s.do === 'wreck') { const x = wx(this.job?.id === 'camp3' ? -28 : YARD[0]), z = wz(this.job?.id === 'camp3' ? 340 : YARD[1]); this.goal = { x, z, y: 0, r: 0 }; this.beacon.at(x, this.w.people.ground(x, z), z, 6, 4.5, '#ff6b35'); }
     if (s.do === 'race') { this.launchRace(s.id); }
     if (s.do === 'evade') {
       this.w.setTime(21.4); this.weather.set('storm');
       this.wanted(s.stars, '雷暴天网行动启动！冲破路障、摆脱巡逻直升机探照灯！');
     }
     if (s.do === 'flyring') {
-      const p = this.flight.state.pos;
+      const p = this.job?.id === 'camp3' ? this.jet.state.pos : this.flight.state.pos;
       this.beacon.at(p.x, p.y, p.z, 5.5, 5, '#38bdf8');
     }
     this.route(); this.say();
@@ -775,7 +733,7 @@ export class Play {
     if (m.id === 'errand') { this.saved.streak++; more += `　已连续完成 ${this.saved.streak} 单`; } if (m.id === 'drill') { this.saved.drill = Math.min(5, this.saved.drill + 1); more += this.saved.drill < 5 ? `　下次是第 ${this.saved.drill + 1} 关` : '　五关全部通过'; }
     const quicker = this.ghost.finish(t) && !first || record; this.saved.done[m.id] = first ? t : Math.min(best, t); this.saved.credit += pay; this.save(); this.noise.pass(); const timed = m.medals || m.limit;
     this.title('任务完成', `${medal ? medal + '　' : ''}${timed ? '用时 ' + clock(t) + '　' : ''}${quicker ? '新纪录　' : ''}学分 +${pay}${more}`); this.job = null; this.hunt.kept = false; this.goal = null; this.inner = this.ready = null; this.way = []; this.beacon.off(); this.put('#g-task', ''); this.patrol.end(); this.marks(); this.lead();
-    this.phone.tell(`完成“${m.name}”${medal && medal !== '跑完全程' ? '，' + medal : ''}，学分 +${pay}`); if (m.id === 'wreck') this.wreckedAt = this.simTime; this.checkAchievements();
+    this.phone.tell(`完成“${m.name}”${medal && medal !== '跑完全程' ? '，' + medal : ''}，学分 +${pay}`); this.checkAchievements();
     if (m.id === 'camp4') {
       // Grand Finale: Night sky 300-Drone Light Show + 3-shot Letterbox Cinema Flyby + Confetti Salvos!
       this.w.setTime(20.8); this.weather.set('clear');
@@ -811,25 +769,17 @@ export class Play {
   /* ---- 1-5 star campus security chase (ground + 3-5 star searchlight chopper & roadblocks) ---- */
   private onVandal(label: string, weight: number, campusProp: boolean) {
     if (!this.on || this.job?.sneak) return;
-    this.saved.stats.destroyed += weight; if (this.fair?.now) return; // a contest: that is what it is there for
+    this.saved.stats.destroyed += weight;
     this.focus = Math.min(1, this.focus + 0.08 * weight);
     if (weight >= 3) {
       this.hitStopT = 0.11;
       this.shake = Math.max(this.shake, 0.75);
-      this.awardStunt('建筑轰塌！', label, 15, false);
-    }
-    const s = this.job?.steps[this.step];
-    if (s?.do === 'wreck') {
-      this.missionProg += weight;
-      this.say();
+      this.awardStunt('设施受损！', label, 15, false);
     }
     this.save();
     this.checkAchievements();
-    if (this.job?.id === 'wreck' || this.job?.id === 'camp3') return; // demolition missions are officially authorized!
     const gain = (campusProp ? 14 : 5) * weight;
-    if (!campusProp && !this.onCampus() && this.pos.z < wz(150)) return; // crates and dominoes between the ramps on the north field are there to be hit: no guard breaks off a challenge for them
-    if (!campusProp && this.simTime - this.wreckedAt < 12) return; // what the demolition job left still comes down
-    this.addWanted(gain, campusProp ? '破坏校园设施引起保安注意！' : `${label} 坍塌！`);
+    this.addWanted(gain, campusProp ? '破坏校园设施引起保安注意！' : `${label} 受损！`);
   }
   private addWanted(points: number, note?: string, most = 5) {
     if (this.job?.sneak || this.pardon > 0) return; // while he slips out others are about, see patrol.ts
@@ -852,7 +802,7 @@ export class Play {
   }
   /** a guard has stopped him: one question, and the fine is halved for the right answer */
   private ask(fine: number, then: (ok: boolean) => void) {
-    const q = QUIZ[Math.floor(Math.random() * QUIZ.length)], order = [0, 1, 2].sort(() => Math.random() - 0.5); this.calm(); this.setSlowMo(false, true); this.setWheel(false);
+    const q = QUIZ[Math.floor(Math.random() * QUIZ.length)], order = [0, 1, 2].sort(() => Math.random() - 0.5); this.calm(); this.setSlowMo(false, true);
     this.asked = { right: order.indexOf(0), left: 14, fine, then }; const box = this.$('#g-held'); box.hidden = false; box.querySelector('p')!.textContent = q.q; box.querySelectorAll<HTMLElement>('button').forEach((b, i) => { b.className = ''; b.innerHTML = `<kbd>${i + 1}</kbd> ${q.a[order[i]]}`; });
     box.querySelector('small')!.textContent = fine ? `答对罚 ${Math.floor(fine / 2)} 学分，答错罚 ${fine} 学分` : '你没有学分可扣，答完就让你走'; if (document.pointerLockElement) { this.locked = false; document.exitPointerLock(); }
   }
@@ -895,7 +845,7 @@ export class Play {
   private stars3() { return FEATS.reduce((n, f) => n + starsFor(f, this.saved.feats[f.id]), 0); }
   private setFlair(part: keyof Flair, i: number) { const q = (part === 'flame' ? FLAMES : GLOWS)[i]; if (!q || q.need > this.stars3()) return; this.saved.flair[part] = i; this.save(); this.applyUpgrades(); this.noise.ping(); }
 
-  /* ---- gadgets, combos & stunts ---- */
+  /* ---- combos & stunts ---- */
   private awardStunt(label: string, detail: string, basePay: number, countForJob = true) {
     this.combo = Math.min(10, this.combo + 1);
     this.comboT = 6.5;
@@ -904,7 +854,6 @@ export class Play {
     this.saved.credit += pay; this.save(); this.stuntsDone++;
     this.focus = Math.min(1, this.focus + 0.22);
     this.noise.combo(this.combo);
-    this.events?.react('stunt', this.pos.x, this.pos.z);
     const box = this.$('#g-stunt');
     box.innerHTML = `${label} +${pay} 学分<small>${detail}</small>`;
     box.classList.add('on');
@@ -942,18 +891,9 @@ export class Play {
       }
     }
   }
-  private _aimO = new THREE.Vector3(); private _aimD = new THREE.Vector3();
   private lastFlash = '0'; private lastRush = '0'; private lastCap = '';
   private setFlash(v: string) { if (v !== this.lastFlash) { this.lastFlash = v; this.$('#g-flash').style.opacity = v; } }
   private setRush(v: string) { if (v !== this.lastRush) { this.lastRush = v; this.$('#g-rush').style.opacity = v; } }
-  private aimOriginDir() {
-    const cam = this.w.camera;
-    const dir = this._aimD.set(0, 0, -1).applyQuaternion(cam.quaternion).normalize();
-    const origin = this.ride
-      ? this._aimO.set(this.pos.x, this.pos.y + 1.55, this.pos.z).addScaledVector(dir, 0.8)
-      : this._aimO.set(this.pos.x, this.hero.pos.y + 1.42, this.pos.z).addScaledVector(dir, 0.4);
-    return { origin, dir };
-  }
   private recoverRaceCar() {
     if (!this.race.active || !this.ride) return false;
     const spot = this.race.recoverySpot();
@@ -969,74 +909,17 @@ export class Play {
     this.toast('🏁 已快速复位回赛道！', 2);
     return true;
   }
-  /** the button of the gadget: down (1), held (0), up (-1); the right one (2) */
-  private trigger(how: 1 | 0 | -1 | 2) {
-    if (this.flying) return;
-    if (this.jetFlying) {
-      if (how === 1) { if (this.jet.fireSalvo()) this.shake = Math.max(this.shake, 0.25); }
-      else if (how === 2) { if (this.jet.fireFlares()) this.toast('✨ 已释放热诱干扰弹！', 1.8); }
-      return;
-    }
-    const g = this.gadgets;
-    if (this.ride instanceof Drive && this.chaos && (!g || g.active === 'none' || g.active === 'hook')) {
-      if (how === 1) {
-        const res = this.chaos.fireCarTool(this.ride);
-        if (res.fired) {
-          this.shake = Math.max(this.shake, res.shake);
-          if (res.note) this.toast(res.note, 2.6);
-        }
-      } else if (how === 2) {
-        const next = this.chaos.cycleCarTool();
-        this.noise.ping();
-        this.toast(`${next.icon} 车载反制：<b>${next.name}</b> — ${next.desc}`, 3);
-      }
-      return;
-    }
-    if (!g || g.active === 'none') return; const { origin, dir } = this.aimOriginDir(), winter = this.w.getSeason() === 'winter';
-    if (how === 2 ? !!this.fair?.now : how >= 0 && g.ready >= 1 && g.active !== 'cannon' && (how || g.repeats) && this.fair && !this.fair.shot(g.active)) return;
-    const res = how === 1 ? g.press(origin, dir, winter) : how === 0 ? g.hold(origin, dir, winter) : how === 2 ? g.alt(origin, dir) : g.release(origin, dir, winter); if (!res) return;
-    if (res.fired) this.shake = Math.max(this.shake, res.kick * 0.65); if (res.note) this.toast(res.note, 2.5);
-    if (res.hop && !this.ride && this.hero.pos.y - this.floorY < 2.2 && !this.indoors()) { this.air = true; this.vy = Math.max(this.vy, res.hop); this.hop = 0; }
-  }
-  private selectGadget(id: GadgetId) {
-    if (!this.gadgets) return;
-    this.gadgets.select(id);
-    this.syncGadgetUI();
-    const spec = GADGETS.find(g => g.id === id);
-    if (spec && id !== 'none') this.toast(`${spec.icon} <b>${spec.name}</b>：${spec.desc}<br><small>左键或 <b>Q</b> 使用　右键 ${spec.alt}</small>`, 4);
-  }
-  private syncGadgetUI() {
-    const cur = this.gadgets?.active ?? 'none';
-    this.ui.querySelectorAll<HTMLElement>('#g-bar button, #g-wheel .w-item').forEach(b => b.classList.toggle('on', b.dataset.g === cur));
-    const spec = GADGETS.find(g => g.id === cur) ?? GADGETS[0];
-    const mid = this.$('#g-wheel .w-mid');
-    if (mid) mid.innerHTML = `<b>${spec.icon} ${spec.name}</b><span>${spec.desc}</span>`;
-    this.$('#g-dot').hidden = !this.on || this.paused || this.photoMode || this.wheelOpen || this.phone.open || cur === 'none';
-    const fire = this.$('#g-fire');
-    if (fire) fire.hidden = cur === 'none';
-  }
-  private setWheel(on: boolean) {
-    if (on && (!this.gadgets || this.paused || this.mapOpen || this.photoMode || this.phone.open)) return;
-    this.wheelOpen = on;
-    const wheel = this.$('#g-wheel');
-    wheel.hidden = !on;
-    if (on) {
-      if (document.pointerLockElement) { this.locked = false; document.exitPointerLock(); }
-      this.motion.openWheel(wheel);
-    }
-    this.syncGadgetUI();
-  }
 
   private setWeather(id: WeatherId) { this.weather.set(id); const w = WEATHERS(this.w.getSeason() === 'winter').find(w => w.id === id)!; this.toast(`${w.icon} <b>${w.name}</b>　${w.desc}`, 3); }
 
   /* ---- freeze-time photo mode, see photo.ts ---- */
   private setPhotoMode(on: boolean) {
-    if (on === this.photoMode) return; if (on && this.fair?.now) { this.toast('先把这个挑战做完', 2); return; }
+    if (on === this.photoMode) return;
     this.photoMode = on; document.body.classList.toggle('photo-mode', on);
-    if (!on) { this.photo.leave(); this.keys.clear(); this.syncGadgetUI(); if (this.relock) { this.relock = false; void (this.w.dom.requestPointerLock?.() as unknown as Promise<void> | undefined)?.catch?.(() => {}); } return; }
-    this.menu(false); this.showMap(false); this.setWheel(false); this.setPhone(false); this.setSlowMo(false, true); this.calm(); this.gadgets?.aimPreview(this.pos, this.pos, false);
+    if (!on) { this.photo.leave(); this.keys.clear(); if (this.relock) { this.relock = false; void (this.w.dom.requestPointerLock?.() as unknown as Promise<void> | undefined)?.catch?.(() => {}); } return; }
+    this.menu(false); this.showMap(false); this.setPhone(false); this.setSlowMo(false, true); this.calm();
     this.noise.drive(null, 0, 0); this.noise.nitro(false); this.noise.skid(0); this.relock = !!document.pointerLockElement; if (this.relock) { this.locked = false; document.exitPointerLock(); }
-    this.photo.enter(); this.syncGadgetUI();
+    this.photo.enter();
   }
 
   /* ---- each picture ---- */
@@ -1065,7 +948,6 @@ export class Play {
 
     // Cinema director (GTA 3-step cloud-zoom or letterbox cutscene) owns camera while active
     if (this.cinema.update(dt, this.w.camera)) {
-      this.gadgets?.aimPreview(this.pos, this.pos, false);
       if (this.cinema.caption !== this.lastCap) {
         this.lastCap = this.cinema.caption;
         this.$('#g-cin-bot').innerHTML = this.lastCap ? `${this.lastCap}<small>按 空格 / Esc 跳过</small>` : '';
@@ -1075,7 +957,6 @@ export class Play {
 
     if (this.bustedT > 0 && !this.paused) {
       this.bustedT -= dt;
-      this.gadgets?.aimPreview(this.pos, this.pos, false);
       this.steer(dt);
       if (this.bustedT <= 0) {
         this.bustedT = 0;
@@ -1090,7 +971,7 @@ export class Play {
     }
 
     if (this.asked && !this.paused && (this.asked.left -= dt) <= 0) this.answer(-1);
-    if (this.paused || this.phone.open || this.asked) { this.gadgets?.aimPreview(this.pos, this.pos, false); this.steer(dt); return; }
+    if (this.paused || this.phone.open || this.asked) { this.steer(dt); return; }
 
     // Combo & dispatch decay
     if (this.comboT > 0) {
@@ -1167,11 +1048,10 @@ export class Play {
       roll: (has('KeyD', 'ArrowRight') ? 1 : 0) - (has('KeyA', 'ArrowLeft') ? 1 : 0),
       yaw: (has('KeyE') ? 1 : 0) - (has('KeyQ') ? 1 : 0),
       afterburner: fast || has('KeyN'),
-      airbrake: has('KeyZ'),
       wheelDelta: this.jetWheelDelta,
     };
     this.jetWheelDelta = 0;
-    const jr = this.jet.update(simDt, this.jetFlying, jetInp, wind, (bx, by, bz, r) => { this.chaos?.igniteNear(bx, by, bz, r, true); });
+    const jr = this.jet.update(simDt, this.jetFlying, jetInp, wind);
     if (this.jetFlying) {
       if (jr.brokeMach) {
         this.shake = Math.max(this.shake, 0.72);
@@ -1180,6 +1060,8 @@ export class Play {
       if (jr.wallHit > 1) this.shake = Math.max(this.shake, 0.65);
       if (jr.hitRing) {
         this.saved.stats.skyRings++;
+        const st = this.job?.steps[this.step];
+        if (st?.do === 'flyring') { this.missionProg++; this.say(); }
         this.awardStunt('✈️ 战机超音速穿环！', jr.hitRing, 25, false);
         if (jr.allCleared) {
           this.saved.credit += 200; this.save();
@@ -1242,10 +1124,9 @@ export class Play {
 
     const activeDrive = this.ride instanceof Drive ? this.ride : null;
     this.wreck?.update(simDt, this.pos.x, this.pos.z, activeDrive);
-    this.sandbox?.update(simDt, this.pos.x, this.pos.z, activeDrive, !this.ride && !this.flying && !this.jetFlying && !this.skyMode);
     this.arena?.update(simDt, this.pos.x, this.pos.z, this.saved.feats, this.ride?.body ?? null, GLOWS[this.saved.flair.glow]?.hue ?? -1, activeDrive, !!this.job);
 
-    // Project GTA: Campus & Ring Highway Hyper-Boost pads + exhaust backfire flames
+    // Campus & Ring Highway boost pads + exhaust backfire flames
     if (this.boostPadCd > 0) this.boostPadCd = Math.max(0, this.boostPadCd - simDt);
     if (activeDrive) {
       if (activeDrive.backfired) {
@@ -1268,7 +1149,7 @@ export class Play {
       }
     }
 
-    // Project GTA: Patrol Interceptors & Pay 'n' Spray
+    // Patrol Interceptors & Pay 'n' Spray
     if (this.chase) {
       const pvx = activeDrive ? Math.sin(this.yaw) * activeDrive.v : this.vx;
       const pvz = activeDrive ? Math.cos(this.yaw) * activeDrive.v : this.vz;
@@ -1288,53 +1169,6 @@ export class Play {
       }
     }
 
-    // Project GTA: Explosive Fireworks Barrels & Vehicle Countermeasures
-    if (this.chaos) {
-      const cRes = this.chaos.update(simDt, this.pos.x, this.pos.z, activeDrive, (x, z, r) => this.chase?.spinOut(x, z, r) ?? 0, this.chase?.getBodies() ?? []);
-      if (cRes.shake > 0) this.shake = Math.max(this.shake, cRes.shake);
-      if (cRes.blasts > 0) {
-        this.awardStunt('💥 连环礼花爆破！', `${cRes.blasts} 个烟花油桶连环引爆`, 12 * cRes.blasts, false);
-        this.events?.recordFrenzyHit(cRes.blasts);
-        if (cRes.blastPos) this.events?.react('boom', cRes.blastPos.x, cRes.blastPos.z);
-        this.addWanted(cRes.blasts * 4, '💥 校园连环爆破引来巡逻车队！', 2);
-      }
-      if (cRes.spunCars > 0) this.awardStunt('🫧 泡沫油膜反杀！', `${cRes.spunCars} 辆巡逻拦截车原地甩尾！`, 18 * cRes.spunCars, false);
-      if (cRes.mineHits > 0) this.awardStunt('🏀 弹力雷神击！', '追击车辆被弹飞至高空！', 22 * cRes.mineHits, false);
-    }
-
-    // Project GTA: Grapple Hook Zip-line, Dual-Tether & Personal Jetpack
-    if (this.hook) {
-      const onFoot = !this.ride && !this.flying && !this.jetFlying && !this.skyMode;
-      const jetHold = onFoot && has('Space') && (this.air || this.hook.jetActive) && !this.indoors();
-      const hres = this.hook.update(simDt, onFoot ? this.hero.pos : this.pos, !onFoot || !this.air, jetHold);
-      if (onFoot) {
-        if (hres.zipPull) {
-          this.vx = hres.zipPull.x; this.vy = hres.zipPull.y; this.vz = hres.zipPull.z;
-          this.air = true; this.surfCar = null;
-        } else if (this.hook.jetActive) {
-          this.air = true; this.surfCar = null;
-          this.vy = Math.min(8.5, this.vy + 22 * simDt);
-          this.events?.react('fly', this.pos.x, this.pos.z);
-        }
-        if (hres.arrived) this.awardStunt('🪝 飞索登顶！', '精准钩索滑翔抵达', 10, false);
-      }
-    }
-
-    // Project GTA: Dynamic Open-World Events & Ambient NPC Speech Bubbles
-    if (this.events) {
-      const evRes = this.events.update(simDt, this.pos.x, this.ride ? this.pos.y : this.hero.pos.y, this.pos.z, this.w.camera, !!this.job || this.race.active, !!this.ride);
-      if (evRes.banner !== undefined) this.eventBanner = evRes.banner;
-      if (evRes.toast) this.toast(evRes.toast, 4.2);
-      if (evRes.credit) { this.saved.credit += evRes.credit; this.save(); this.checkAchievements(); }
-      if (evRes.refillNitro && this.ride) this.ride.nitro = 1;
-      if (evRes.respawnBarrelsAt) this.chaos?.spawnTemporaryCluster(evRes.respawnBarrelsAt[0], evRes.respawnBarrelsAt[1]);
-      if (evRes.celebrate) celebrateAchievement();
-    }
-
-    if (this.gadgets) {
-      const gres = this.gadgets.update(simDt, this.ride ? this.pos : this.hero.pos, activeDrive); this.trigger(0); this.skyGlow(); this.fair?.quiet(!!this.job); this.fair?.update(simDt, t, this.pos); this.aimRing();
-      if (gres.jumpVy > 0 && !this.ride && !this.flying && !this.jetFlying && !this.skyMode) { this.air = true; this.vy = gres.jumpVy; }
-    }
     this.noise.slow = this.timeScale; this.noise.updateRadio(dt * (0.45 + 0.55 * this.timeScale), !!this.ride?.car || this.flying || this.jetFlying);
     this.walked += this.ride || this.flying || this.jetFlying || this.skyMode ? 0 : Math.hypot(this.pos.x - x0, this.pos.z - z0);
     if (this.toys) {
@@ -1349,70 +1183,31 @@ export class Play {
     if (this.job?.sneak) this.sneak(simDt);
     this.jobUpdate(simDt); this.follow(simDt);
     this.steer(dt);
-    // Live 3D aim trajectory / jump-pad ring / Gravity Beam tractor preview
-    if (this.gadgets) {
-      const { origin, dir } = this.aimOriginDir();
-      this.gadgets.aimPreview(origin, dir, !this.wheelOpen && !this.mapOpen && !this.flying && !this.jetFlying && !this.skyMode);
-    }
     this.draw(dt);
   }
-  /** fireworks throw their light on the campus at night */
-  private skyGlow() { const s = this.gadgets!.sky, k = s.glow * 0.16 * Math.min(1, this.w.night() * 1.5) * (this.steady ? 0.6 : 1); if (this.weather.shows.bolt || (!k && !this.glowed)) return; this.glowed = k > 0; this.w.air({ flash: k, tint: s.tint }); } private glowed = false;
-  /** the ring round the mark in the middle: how full the cannon is, or how soon the next shot is ready */
-  private aimRing() { const g = this.gadgets!, d = this.$('#g-dot'); if (d.hidden) return; const c = g.charge, k = c >= 0.05 ? c : g.ready, show = c >= 0.05 ? 1 : g.ready < 1 ? 0.6 : 0, q = `${k.toFixed(2)}|${show}|${c >= 1}`; if (q === this.ringWas) return; this.ringWas = q; d.style.setProperty('--k', String(k)); d.style.setProperty('--show', String(show)); d.style.setProperty('--ink', c >= 1 ? '#ffcf3f' : c >= 0.05 ? '#7fe3ff' : '#fff'); } private ringWas = '';
   private run(dt: number, f: number, s: number, fast: boolean, gain: number) {
-    const inside = !!this.w.levels.where(this.pos.x, this.floorY + 0.1, this.pos.z), l = Math.hypot(f, s), want = this.slideT > 0 ? 0 : l > 0.05 ? (inside ? (fast ? 3.3 : 1.75) : fast ? 5.0 : 3.1) * gain : 0, a = Math.atan2(-Math.sin(this.look) * f + Math.cos(this.look) * s, -Math.cos(this.look) * f - Math.sin(this.look) * s);
-    if (this.slideT > 0) {
-      this.slideT = Math.max(0, this.slideT - dt);
-      const drag = Math.exp(-dt * 2.2);
-      this.vx *= drag; this.vz *= drag;
-      this.dip = Math.max(this.dip, 0.28);
-    } else if (!this.hook?.zipTarget) {
+    const inside = !!this.w.levels.where(this.pos.x, this.floorY + 0.1, this.pos.z), l = Math.hypot(f, s), want = l > 0.05 ? (inside ? (fast ? 3.3 : 1.75) : fast ? 5.0 : 3.1) * gain : 0, a = Math.atan2(-Math.sin(this.look) * f + Math.cos(this.look) * s, -Math.cos(this.look) * f - Math.sin(this.look) * s);
+    {
       const dx = Math.sin(a) * want - this.vx, dz = Math.cos(a) * want - this.vz, d = Math.hypot(dx, dz), against = want && this.rub <= 0 ? Math.min(1, Math.max(0, 1 - (Math.sin(a) * this.vx + Math.cos(a) * this.vz) / (this.speed || 1)) * 1.4) * Math.min(1, this.speed) : 0, /* turning about one digs one's feet in, but not against a wall */ most = (this.air ? 2.5 : (want ? 13 + 11 * against : 16) * (!inside && this.phys?.slippery ? 0.55 : 1)) * dt, k = d > most ? most / d : 1; this.vx += dx * k; this.vz += dz * k;
     }
     this.speed = Math.hypot(this.vx, this.vz);
-    if (l > 0.05 && this.slideT <= 0) this.yaw += turnTo(this.yaw, this.speed > 1.2 ? Math.atan2(this.vx, this.vz) : a) * (1 - Math.exp(-dt * (this.rub > 0 ? 4 : 12))); this.rub -= dt; this.hop -= dt;
+    if (l > 0.05) this.yaw += turnTo(this.yaw, this.speed > 1.2 ? Math.atan2(this.vx, this.vz) : a) * (1 - Math.exp(-dt * (this.rub > 0 ? 4 : 12))); this.rub -= dt; this.hop -= dt;
     if (this.w.levels.knocked) { this.w.levels.knocked = false; this.toast(this.wait(), 2); }
     const x0 = this.pos.x, z0 = this.pos.z;
-    // Project GTA: Car-roof surfing — ride atop moving traffic cars!
-    let surfRoofY = -1;
-    let nextSurf: Vehicle | null = null;
-    if (this.floorY < 1 && !this.hook?.zipTarget) {
-      for (const v of this.w.traffic.all) {
-        if (!isCar(v.kind)) continue;
-        const dx = this.pos.x - v.pos.x, dz = this.pos.z - v.pos.z;
-        if (Math.abs(dx) > 6 || Math.abs(dz) > 6) continue;
-        const sn = Math.sin(v.yaw), cn = Math.cos(v.yaw);
-        const along = Math.abs(dx * sn + dz * cn), side = Math.abs(dx * cn - dz * sn);
-        const roofH = v.pos.y + (v.kind === 6 ? 2.65 : v.kind === 5 ? 1.32 : 1.56);
-        if (along < v.half + 0.18 && side < carSpec(v.kind).W / 2 + 0.18 && this.hero.pos.y >= roofH - 0.55 && this.hero.pos.y <= roofH + 1.1) {
-          surfRoofY = Math.max(surfRoofY, roofH);
-          nextSurf = v;
-        }
-      }
-    }
-    if (nextSurf) {
-      if (!this.surfCar && Math.abs(nextSurf.v) > 2.5) this.awardStunt('🏄 车顶冲浪！', '站上疾驰车顶自由滑行！', 14, false);
-      this.surfCar = nextSurf;
-      this.pos.x += Math.sin(nextSurf.yaw) * nextSurf.v * dt;
-      this.pos.z += Math.cos(nextSurf.yaw) * nextSurf.v * dt;
-    } else {
-      this.surfCar = null;
-    }
     if (this.speed > 0.05) { const way = this.speed * dt, n = Math.max(1, Math.ceil(way / 0.08)); for (let i = 0; i < n; i++) if (!stepOn(this.w.levels, this, this.vx * dt / n, this.vz * dt / n, [0.24, 0.2])) break; }
     const L = this.w.levels, slip = Math.hypot(this.pos.x - x0, this.pos.z - z0) * 0.8, shove = (dx: number, dz: number) => { const x = this.pos.x + dx, z = this.pos.z + dz; if (L.free(x, this.floorY, z, 0.2)) { this.pos.x = x; this.pos.z = z; this.floorY = L.ground(x, z, this.floorY); } };
     for (const g of [this.w.people.list, this.w.people.guests]) for (const q of g) { const dx = this.pos.x - q.pos.x, dz = this.pos.z - q.pos.z, d = Math.hypot(dx, dz); if (d < 0.46 && d > 1e-3 && Math.abs(q.pos.y - this.floorY) < 1 && q.pose !== 'sit') { const u = dx / d, v = dz / d, into = -(u * Math.sin(this.yaw) + v * Math.cos(this.yaw)), k = into > 0.85 ? slip : 0; if (into > 0.3 && slip > 0) this.w.people.aside(q, Math.sign(v * Math.sin(this.yaw) - u * Math.cos(this.yaw)) || 1, this.yaw, dt); if (into > 0.7 && this.speed > 4) this.w.people.startle(q, Math.sign(v * Math.sin(this.yaw) - u * Math.cos(this.yaw)) || 1, this.yaw, (x, z) => L.free(x, L.ground(x, z, q.pos.y), z, 0.25), 0.55); shove(u * (0.46 - d) - v * k, v * (0.46 - d) + u * k); } }
-    if (this.floorY < 1) for (const v of this.w.traffic.all) { if (v === this.surfCar || this.hero.pos.y > v.pos.y + 1.15) continue; const dx = this.pos.x - v.pos.x, dz = this.pos.z - v.pos.z; if (Math.abs(dx) > 5 || Math.abs(dz) > 5) continue; const sn = Math.sin(v.yaw), c = Math.cos(v.yaw), a = dx * sn + dz * c, b = dx * c - dz * sn, A = v.half + 0.22 - Math.abs(a), B = (isCar(v.kind) ? carSpec(v.kind).W / 2 : Math.abs(v.lie?.y ?? 0) > 0.6 ? 0.5 : 0.28) + 0.22 - Math.abs(b); if (A <= 0 || B <= 0) continue; if (A < B) { const m = Math.sign(a) * A, k = (b < 0 ? -1 : 1) * slip; shove(sn * m + c * k, c * m - sn * k); } else { const m = Math.sign(b) * B, k = (a < 0 ? -1 : 1) * slip * (Math.abs(Math.sin(this.yaw) * c - Math.cos(this.yaw) * sn) > 0.8 ? 1 : 0); shove(c * m + sn * k, -sn * m + c * k); } }
+    if (this.floorY < 1) for (const v of this.w.traffic.all) { if (this.hero.pos.y > v.pos.y + 1.15) continue; const dx = this.pos.x - v.pos.x, dz = this.pos.z - v.pos.z; if (Math.abs(dx) > 5 || Math.abs(dz) > 5) continue; const sn = Math.sin(v.yaw), c = Math.cos(v.yaw), a = dx * sn + dz * c, b = dx * c - dz * sn, A = v.half + 0.22 - Math.abs(a), B = (isCar(v.kind) ? carSpec(v.kind).W / 2 : Math.abs(v.lie?.y ?? 0) > 0.6 ? 0.5 : 0.28) + 0.22 - Math.abs(b); if (A <= 0 || B <= 0) continue; if (A < B) { const m = Math.sign(a) * A, k = (b < 0 ? -1 : 1) * slip; shove(sn * m + c * k, c * m - sn * k); } else { const m = Math.sign(b) * B, k = (a < 0 ? -1 : 1) * slip * (Math.abs(Math.sin(this.yaw) * c - Math.cos(this.yaw) * sn) > 0.8 ? 1 : 0); shove(c * m + sn * k, -sn * m + c * k); } }
     if (this.phys && this.floorY < 0.05) { // a ramp is walked up from its foot; its sides and its high end are in the way
       const foot = this.hero.pos.y + 0.45, high = (x: number, z: number) => (rampAt(x, z, 0.2) ?? 0) > foot;
       if (high(this.pos.x, this.pos.z) && !high(x0, z0)) { if (!high(this.pos.x, z0)) this.pos.z = z0; else if (!high(x0, this.pos.z)) this.pos.x = x0; else { this.pos.x = x0; this.pos.z = z0; } }
     }
-    const real = Math.hypot(this.pos.x - x0, this.pos.z - z0) / Math.max(dt, 1e-3); if (!this.surfCar && !this.hook?.zipTarget && real < this.speed * 0.98) { this.rub = 0.25; this.vx = (this.pos.x - x0) / Math.max(dt, 1e-3); this.vz = (this.pos.z - z0) / Math.max(dt, 1e-3); }
+    const real = Math.hypot(this.pos.x - x0, this.pos.z - z0) / Math.max(dt, 1e-3); if (real < this.speed * 0.98) { this.rub = 0.25; this.vx = (this.pos.x - x0) / Math.max(dt, 1e-3); this.vz = (this.pos.z - z0) / Math.max(dt, 1e-3); }
     const h = this.hero, clips = (this.w.people as any).bodies[h.body].clips, clip = this.air ? 'run' : real < 0.25 ? 'idle' : real < 2.3 ? 'walk' : 'run';
     if (h.clip !== clip) { h.clip = clip; h.phase = 0; } h.rate = 0; h.phase = this.air ? 0.3 : (h.phase + (clip === 'idle' ? dt / clips.idle.len : real * dt / (clips[clip].speed * h.size * clips[clip].len))) % 1; h.yaw = this.yaw;
-    const paving = Math.max(surfRoofY, this.floorY < 0.05 ? Math.max(this.w.people.ground(this.pos.x, this.pos.z, 0.4), this.phys ? rampAt(this.pos.x, this.pos.z) ?? 0 : 0) : this.floorY); let y = h.pos.y; h.pos.set(this.pos.x, y, this.pos.z); this.dip *= Math.exp(-dt * 9);
-    if (!this.air && !this.surfCar && (Math.abs(y - paving) > 2.5 || Math.hypot(x0 - this.pos.x, z0 - this.pos.z) > 2)) { y = paving; this.air = false; }
-    else if (this.air || y > paving + 0.3) { if (!this.air) { this.air = true; this.vy = 0; } if (!this.hook?.zipTarget) this.vy -= G * dt; y += this.vy * dt; if (y <= paving && this.vy < 0) { y = paving; this.air = false; this.dip = Math.min(0.18, -this.vy * 0.028); if (this.hop > 0) this.jump(); } }
+    const paving = this.floorY < 0.05 ? Math.max(this.w.people.ground(this.pos.x, this.pos.z, 0.4), this.phys ? rampAt(this.pos.x, this.pos.z) ?? 0 : 0) : this.floorY; let y = h.pos.y; h.pos.set(this.pos.x, y, this.pos.z); this.dip *= Math.exp(-dt * 9);
+    if (!this.air && (Math.abs(y - paving) > 2.5 || Math.hypot(x0 - this.pos.x, z0 - this.pos.z) > 2)) { y = paving; this.air = false; }
+    else if (this.air || y > paving + 0.3) { if (!this.air) { this.air = true; this.vy = 0; } this.vy -= G * dt; y += this.vy * dt; if (y <= paving && this.vy < 0) { y = paving; this.air = false; this.dip = Math.min(0.18, -this.vy * 0.028); if (this.hop > 0) this.jump(); } }
     else y += (paving - y) * (1 - Math.exp(-dt * 14));
     h.pos.y = y; this.phys?.step(dt, this.pos.x, this.pos.z, h.pos);
     const kp = this.w.people.keep; kp.x = this.pos.x; kp.z = this.pos.z; kp.r = 0.35;
@@ -1508,7 +1303,7 @@ export class Play {
     this.saved.credit -= fine; this.save();
     this.phone.tell(`被巡逻队拦下${fine ? `，保释金 −${fine} 学分` : ''}`);
     if (lost && this.job === job) this.failed('被拦下了', `东西被没收了，保释金 −${fine} 学分。可以马上重来`);
-    this.calm(); this.setSlowMo(false, true); this.setWheel(false);
+    this.calm(); this.setSlowMo(false, true);
     this.noise.busted();
     this.bustedT = 2.4;
     document.body.classList.add('busted');
@@ -1626,7 +1421,7 @@ export class Play {
     let fov = jf ? 64 + Math.min(22, this.jet.state.speed * 0.14) + (this.jet.state.afterburner ? 8 : 0)
       : fl ? 62 + Math.min(14, this.flight.state.speed * 0.25) + (this.flight.state.boosting ? 6 : 0)
       : sky ? (this.skyMode === 'chute' ? 58 : 70)
-      : calm ? (r && first ? 62 : 56) : (r ? (first ? 62 : 56) + speedFov + (r.boosting ? 7 : 0) : 54) + (!r && (this.speed > 4 || this.hook?.zipTarget) ? 5 : 0);
+      : calm ? (r && first ? 62 : 56) : (r ? (first ? 62 : 56) + speedFov + (r.boosting ? 7 : 0) : 54) + (!r && this.speed > 4 ? 5 : 0);
     if (cam.aspect < 1) fov = Math.max(fov, Math.min(84, THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(fov * 0.4)) / cam.aspect))));
     if (Math.abs(cam.fov - fov) > 0.05) { cam.fov += (fov - cam.fov) * (1 - Math.exp(-dt * 5)); cam.updateProjectionMatrix(); } cam.updateMatrixWorld();
     this.gone = this.arm < (this.gone ? 0.85 : 0.7); this.w.people.hero = first || (this.gone && !r && !sky) || r?.car || fl || jf ? null : this.hero;
@@ -1686,9 +1481,7 @@ export class Play {
     }
     for (const r of RAMPS) out.push({ x: wx(r.sx), z: wz(r.sy), kind: 'ramp' });
     for (const r of HIGHWAY_RAMPS) out.push({ x: r.x, z: r.z, kind: 'ramp' });
-    for (const f of FEATS) if (f.kind !== 'jump') out.push({ x: f.x, z: f.z, kind: f.kind });
-    if (!this.job) for (const f of this.fair?.spots() ?? []) out.push({ x: f.x, z: f.z, kind: 'bowl' });
-    out.push({ x: wx(-28), z: wz(340), kind: 'wreck' }, { x: wx(YARD[0]), z: wz(YARD[1]), kind: 'wreck' }, { x: wx(349), z: wz(75), kind: 'wreck' });
+    for (const f of FEATS) if (f.kind !== 'jump' && f.kind !== 'bowl') out.push({ x: f.x, z: f.z, kind: f.kind });
     if (!this.job) for (const m of MISSIONS) if (this.open(m) && !(m.id in this.saved.done)) { const [x, z] = this.place(m.start); out.push({ x, z, kind: 'start' }); }
     for (const c of this.left) out.push({ x: c.x, z: c.z, kind: 'item' });
     for (const w of this.patrol.list) out.push({ x: w.pos.x, z: w.pos.z, kind: 'watch', yaw: w.body.yaw });
@@ -1696,12 +1489,6 @@ export class Play {
     if (this.hunt.searching) out.unshift({ x: this.hunt.last[0], z: this.hunt.last[1], kind: 'search', r: this.hunt.round });
     for (const bay of SPRAY_BAYS) out.push({ x: bay.x, z: bay.z, kind: 'spray' });
     for (const ic of this.chase?.interceptors ?? []) out.push({ x: ic.v.pos.x, z: ic.v.pos.z, kind: 'interceptor', yaw: ic.v.yaw });
-    if (this.events?.current) {
-      const ev = this.events.current;
-      const ex = ev.state === 'running' && ev.finishX !== undefined ? ev.finishX : ev.x;
-      const ez = ev.state === 'running' && ev.finishZ !== undefined ? ev.finishZ : ev.z;
-      out.push({ x: ex, z: ez, kind: 'event' });
-    }
     if (this.pin) out.push({ x: this.pin[0], z: this.pin[1], kind: 'pin' });
     if (this.goal) out.push({ x: this.goal.x, z: this.goal.z, kind: 'goal' });
     return out;
@@ -1714,22 +1501,17 @@ export class Play {
     const farOut = Math.abs(this.pos.x) > 480 || Math.abs(this.pos.z) > 480;
     const mapScale = this.jetFlying ? 0.22 : this.flying ? 0.48 : this.ride?.car ? (farOut ? 0.45 : 1.0) : this.ride ? 1.35 : this.inner && this.indoors() ? 5 : farOut ? 0.85 : 1.8;
     if (this.frame % 2) this.map.small(this.$('#g-map canvas') as HTMLCanvasElement, this.pos.x, this.pos.z, this.north ? 0 : this.look, this.yaw + Math.PI, mapScale, this.way, this.blips());
-    // Smooth Focus bar update
-    const fw = this.$('#g-focus-wrap');
-    fw.classList.toggle('on', this.slowMoOn);
-    (this.$('#g-focus-bar i') as HTMLElement).style.width = `${Math.round(this.focus * 100)}%`;
-    // 30Hz Aerospace 6-DOF Holographic Fighter Jet HUD (Projected FPM, Nose Cross, Mouse-Aim Reticle, AoA & 3° ILS)
+    // 30Hz Minimal Aerospace Fighter Jet HUD (Heading, Horizon/Pitch, Projected FPM, Mouse-Aim Circle, Speed/Mach/G/THR, ALT/GEAR, Conditional PULL UP & PAPI)
     if (this.frame % 2 === 0) {
       const jhud = this.$('#g-jet-hud');
       if (this.jetFlying) {
         const st = this.jet.state;
         const kmh = Math.round(st.iasKmh);
         const agl = Math.max(0, Math.round(st.agl));
-        const vsi = Math.round(st.vsiMs);
         const hdg = Math.round(st.headingDeg) % 360;
         const rollDeg = ((-st.roll * 180) / Math.PI).toFixed(1);
         const pitchDeg = (st.pitch * 180) / Math.PI;
-        const pitchPx = (pitchDeg * 3.4).toFixed(1);
+        const pitchPx = (pitchDeg * 3.2).toFixed(1);
         const thrPct = Math.round(THREE.MathUtils.clamp(st.throttle, 0, 1) * 100);
         const pullUp = !st.grounded && agl < 28 && st.vsiMs < -12;
         const sup = st.mach >= 1.0;
@@ -1739,107 +1521,83 @@ export class Play {
         const projDir = (d: THREE.Vector3): [number, number] | null => {
           const p = _p.copy(cam.position).addScaledVector(d, 600).project(cam);
           if (p.z > 1) return null;
-          return [THREE.MathUtils.clamp(310 + p.x * 310, 178, 442), THREE.MathUtils.clamp(192 - p.y * 195, 82, 302)];
+          return [THREE.MathUtils.clamp(310 + p.x * 310, 184, 436), THREE.MathUtils.clamp(192 - p.y * 195, 88, 296)];
         };
         const noseDir = _v.set(0, 0, -1).applyQuaternion(st.quaternion);
-        const nosePt = projDir(noseDir) ?? [310, 192];
         const velDir = st.speed > 5 ? _b.copy(st.vel).divideScalar(st.speed) : noseDir;
-        const fpmPt = projDir(velDir) ?? nosePt;
+        const fpmPt = projDir(velDir) ?? [310, 192];
         const aimPt = st.controlMode === 'mouse' ? (projDir(st.aimDir) ?? [310, 192]) : null;
 
-        // Magnetic compass ticks centered on true heading (000° = N / Runway 36)
+        // Minimal compass tape centered on heading
         const cBase = Math.floor(hdg / 10) * 10;
         let ticks = '';
-        for (let off = -40; off <= 40; off += 10) {
+        for (let off = -30; off <= 30; off += 10) {
           const deg = ((cBase + off) % 360 + 360) % 360;
-          const x = 310 + ((cBase + off - hdg) * 3.4);
-          if (x < 170 || x > 450) continue;
+          const x = 310 + ((cBase + off - hdg) * 3.2);
+          if (x < 196 || x > 424) continue;
           const lbl = deg === 0 ? 'N' : deg === 90 ? 'E' : deg === 180 ? 'S' : deg === 270 ? 'W' : String(deg / 10).padStart(2, '0');
-          ticks += `<line x1="${x.toFixed(1)}" y1="42" x2="${x.toFixed(1)}" y2="${deg % 30 === 0 ? 52 : 48}" stroke="#4ade80" stroke-width="1.4"/>`;
-          if (deg % 30 === 0) ticks += `<text x="${x.toFixed(1)}" y="36" fill="#4ade80" font-size="11" text-anchor="middle" font-weight="700">${lbl}</text>`;
+          ticks += `<line x1="${x.toFixed(1)}" y1="44" x2="${x.toFixed(1)}" y2="${deg % 30 === 0 ? 52 : 49}" stroke="#4ade80" stroke-width="1.2"/>`;
+          if (deg % 30 === 0) ticks += `<text x="${x.toFixed(1)}" y="39" fill="#4ade80" font-size="10.5" text-anchor="middle" font-weight="700">${lbl}</text>`;
         }
 
-        // Pitch ladder rungs (-40..+40 deg)
-        let rungs = `<line x1="-118" y1="0" x2="-22" y2="0" stroke="#4ade80" stroke-width="1.8"/><line x1="22" y1="0" x2="118" y2="0" stroke="#4ade80" stroke-width="1.8"/>`;
-        for (const deg of [-40, -30, -20, -10, 10, 20, 30, 40]) {
-          const y = (-deg * 3.4).toFixed(1);
-          const dash = deg < 0 ? ' stroke-dasharray="6 4"' : '';
-          const tip = deg > 0 ? 7 : -7;
-          rungs += `<path d="M-64 ${y}h34v${tip} M64 ${y}h-34v${tip}" fill="none" stroke="#4ade80" stroke-width="1.35"${dash}/><text x="-70" y="${Number(y) + 4}" fill="#4ade80" font-size="10" text-anchor="end">${Math.abs(deg)}</text><text x="70" y="${Number(y) + 4}" fill="#4ade80" font-size="10" text-anchor="start">${Math.abs(deg)}</text>`;
+        // Minimal pitch ladder (-20..+20 deg) + horizon line
+        let rungs = `<line x1="-96" y1="0" x2="-22" y2="0" stroke="#4ade80" stroke-width="1.5" stroke-opacity="0.75"/><line x1="22" y1="0" x2="96" y2="0" stroke="#4ade80" stroke-width="1.5" stroke-opacity="0.75"/>`;
+        for (const deg of [-20, -10, 10, 20]) {
+          const y = (-deg * 3.2).toFixed(1);
+          const dash = deg < 0 ? ' stroke-dasharray="5 4"' : '';
+          const tip = deg > 0 ? 6 : -6;
+          rungs += `<path d="M-50 ${y}h26v${tip} M50 ${y}h-26v${tip}" fill="none" stroke="#4ade80" stroke-width="1.2" stroke-opacity="0.72"${dash}/>`;
         }
 
-        // Virtual 3° ILS Approach Guidance & 4-Light PAPI when aligned with Runway 36 / 18
-        let ilsSvg = '';
+        // Minimal 4-light PAPI only when aligned on final approach
+        let papiSvg = '';
         if (st.approach.active && !st.grounded) {
           const ap = st.approach;
-          const dx = (-ap.locDev * 44).toFixed(1);
-          const dy = (ap.glideDev * 34).toFixed(1);
-          const papiDots = [0, 1, 2, 3].map(i => `<circle cx="${292 + i * 12}" cy="332" r="3.6" fill="${i < ap.papiRed ? '#ef4444' : '#f8fafc'}" stroke="#052e16" stroke-width="0.8"/>`).join('');
-          ilsSvg = `<g opacity="0.9">
-            <line x1="264" y1="316" x2="356" y2="316" stroke="#38bdf8" stroke-width="1" stroke-dasharray="3 3"/>
-            <line x1="310" y1="292" x2="310" y2="326" stroke="#38bdf8" stroke-width="1" stroke-dasharray="3 3"/>
-            <polygon points="${310 + Number(dx)},${312 + Number(dy) * 0.35} ${315 + Number(dx)},${316 + Number(dy) * 0.35} ${310 + Number(dx)},${320 + Number(dy) * 0.35} ${305 + Number(dx)},${316 + Number(dy) * 0.35}" fill="#38bdf8"/>
-            ${papiDots}
-            <text x="310" y="347" fill="#38bdf8" font-size="9.5" font-weight="800" text-anchor="middle">ILS RWY ${ap.runway} · ${Math.round(ap.distM)}m · PAPI</text>
-          </g>`;
+          const dots = [0, 1, 2, 3].map(i => `<circle cx="${292 + i * 12}" cy="318" r="3.5" fill="${i < ap.papiRed ? '#ef4444' : '#f8fafc'}" stroke="#052e16" stroke-width="0.8"/>`).join('');
+          papiSvg = `<g opacity="0.9">${dots}<text x="310" y="333" fill="#38bdf8" font-size="9.5" font-weight="700" text-anchor="middle">RWY ${ap.runway} · ${Math.round(ap.distM)}m</text></g>`;
         }
 
         const warnSvg = pullUp
-          ? `<g class="jh-warn"><rect x="236" y="278" width="148" height="24" rx="3" fill="rgba(220,38,38,0.28)" stroke="#ef4444" stroke-width="1.6"/><text x="310" y="295" fill="#fca5a5" font-size="13" font-weight="900" text-anchor="middle">PULL UP · 拉起!</text></g>`
-          : sup
-            ? `<text x="310" y="295" fill="#facc15" font-size="13" font-weight="900" text-anchor="middle" letter-spacing="2">⚡ SUPERSONIC MACH ${st.mach.toFixed(2)}</text>`
-            : '';
+          ? `<g class="jh-warn"><rect x="248" y="274" width="124" height="22" rx="3" fill="rgba(220,38,38,0.28)" stroke="#ef4444" stroke-width="1.4"/><text x="310" y="289" fill="#fca5a5" font-size="12" font-weight="800" text-anchor="middle">PULL UP</text></g>`
+          : '';
 
         const aimSvg = aimPt
-          ? `<g transform="translate(${aimPt[0].toFixed(1)} ${aimPt[1].toFixed(1)})" stroke="#38bdf8" fill="none" stroke-width="1.6">
-              <circle r="15" stroke-dasharray="5 4" stroke-opacity="0.9"/>
-              <circle r="1.8" fill="#38bdf8"/>
+          ? `<g transform="translate(${aimPt[0].toFixed(1)} ${aimPt[1].toFixed(1)})" stroke="#38bdf8" fill="none" stroke-width="1.5">
+              <circle r="13" stroke-opacity="0.85"/>
+              <circle r="1.5" fill="#38bdf8"/>
             </g>`
           : '';
 
-        const gearLbl = st.gearPos > 0.96 ? 'GEAR DN' : st.gearPos < 0.04 ? 'GEAR UP' : 'GEAR MOV';
-        const thrLbl = st.airbrake > 0.1 ? 'AIRBRAKE' : st.afterburner ? `AB ${Math.round(st.reheat * 100)}%` : `THR ${thrPct}%`;
+        const gearLbl = st.gearPos > 0.96 ? 'GEAR DN' : st.gearPos < 0.04 ? 'GEAR UP' : 'GEAR';
+        const thrLbl = st.airbrake > 0.1 ? 'BRK' : st.afterburner ? 'AB' : `THR ${thrPct}%`;
 
         jhud.innerHTML = `<svg viewBox="0 0 620 390">
-          <defs><clipPath id="jh-clip"><rect x="170" y="74" width="280" height="220"/></clipPath></defs>
-          <line x1="170" y1="52" x2="450" y2="52" stroke="#4ade80" stroke-width="1" stroke-opacity="0.55"/>
+          <defs><clipPath id="jh-clip"><rect x="184" y="84" width="252" height="206"/></clipPath></defs>
           ${ticks}
-          <polygon points="310,53 305,61 315,61" fill="#4ade80"/>
-          <rect x="286" y="62" width="48" height="17" rx="2" fill="rgba(6,24,14,0.45)" stroke="#4ade80" stroke-width="1.2"/>
-          <text x="310" y="74" fill="#86efac" font-size="11" font-weight="800" text-anchor="middle">${String(hdg).padStart(3, '0')}°</text>
+          <polygon points="310,53 306,59 314,59" fill="#4ade80"/>
+          <text x="310" y="72" fill="#86efac" font-size="11" font-weight="800" text-anchor="middle">${String(hdg).padStart(3, '0')}°</text>
           <g clip-path="url(#jh-clip)"><g transform="translate(310 192) rotate(${rollDeg}) translate(0 ${pitchPx})">${rungs}</g></g>
-          <!-- Projected Airframe Nose Waterline Cross -->
-          <g transform="translate(${nosePt[0].toFixed(1)} ${nosePt[1].toFixed(1)})" stroke="#86efac" fill="none" stroke-width="1.4" stroke-opacity="0.72">
-            <path d="M-12 0h7l5 4l5-4h7"/>
-          </g>
-          <!-- Projected True Velocity Vector / Flight Path Marker (-o-) -->
-          <g transform="translate(${fpmPt[0].toFixed(1)} ${fpmPt[1].toFixed(1)})" stroke="#4ade80" fill="none" stroke-width="1.9" stroke-linecap="round">
-            <circle r="5.5"/>
-            <line x1="-17" y1="0" x2="-5.5" y2="0"/><line x1="5.5" y1="0" x2="17" y2="0"/><line x1="0" y1="-11" x2="0" y2="-5.5"/>
+          <!-- Projected Flight Path Marker (-o-) -->
+          <g transform="translate(${fpmPt[0].toFixed(1)} ${fpmPt[1].toFixed(1)})" stroke="#4ade80" fill="none" stroke-width="1.75" stroke-linecap="round">
+            <circle r="5"/>
+            <line x1="-15" y1="0" x2="-5" y2="0"/><line x1="5" y1="0" x2="15" y2="0"/><line x1="0" y1="-10" x2="0" y2="-5"/>
           </g>
           ${aimSvg}
           <g fill="#4ade80" font-weight="700">
-            <path d="M138 106h12v176h-12" fill="none" stroke="#4ade80" stroke-width="1.5" stroke-opacity="0.75"/>
-            <rect x="40" y="174" width="100" height="32" rx="3" fill="rgba(6,24,14,0.48)" stroke="#4ade80" stroke-width="1.5"/>
-            <text x="48" y="185" font-size="9" fill="#86efac">IAS KM/H</text>
-            <text x="132" y="201" font-size="18" text-anchor="end">${kmh}</text>
-            <text x="136" y="224" font-size="11" text-anchor="end" fill="${sup ? '#facc15' : '#4ade80'}">M ${st.mach.toFixed(2)}</text>
-            <text x="136" y="241" font-size="11" text-anchor="end" fill="${Math.abs(st.alphaDeg) > 20 ? '#fb923c' : '#4ade80'}">α ${st.alphaDeg.toFixed(1)}°</text>
-            <text x="136" y="258" font-size="11" text-anchor="end" fill="${st.gLoad > 6 ? '#ef4444' : st.gLoad > 4 ? '#facc15' : '#4ade80'}">${st.gLoad.toFixed(1)} G</text>
-            <text x="136" y="275" font-size="11" text-anchor="end" fill="${st.airbrake > 0.1 ? '#f87171' : st.afterburner ? '#facc15' : '#86efac'}">${thrLbl}</text>
+            <rect x="64" y="176" width="84" height="30" rx="3" fill="rgba(6,24,14,0.42)" stroke="#4ade80" stroke-width="1.2"/>
+            <text x="142" y="197" font-size="17" text-anchor="end">${kmh}</text>
+            <text x="70" y="197" font-size="9" fill="#86efac">KM/H</text>
+            <text x="144" y="222" font-size="11" text-anchor="end" fill="${sup ? '#facc15' : '#4ade80'}">M ${st.mach.toFixed(2)}</text>
+            <text x="144" y="238" font-size="11" text-anchor="end" fill="${st.gLoad > 6 ? '#ef4444' : st.gLoad > 4 ? '#facc15' : '#4ade80'}">${st.gLoad.toFixed(1)} G</text>
+            <text x="144" y="254" font-size="11" text-anchor="end" fill="${st.airbrake > 0.1 ? '#f87171' : st.afterburner ? '#facc15' : '#86efac'}">${thrLbl}</text>
           </g>
           <g fill="#4ade80" font-weight="700">
-            <path d="M482 106h-12v176h12" fill="none" stroke="#4ade80" stroke-width="1.5" stroke-opacity="0.75"/>
-            <rect x="480" y="174" width="100" height="32" rx="3" fill="rgba(6,24,14,0.48)" stroke="#4ade80" stroke-width="1.5"/>
-            <text x="488" y="185" font-size="9" fill="#86efac">ALT AGL</text>
-            <text x="572" y="201" font-size="18" text-anchor="end">${agl}m</text>
-            <text x="484" y="224" font-size="11">VSI ${vsi >= 0 ? '+' : ''}${vsi}</text>
-            <text x="484" y="241" font-size="11" fill="${st.gearPos > 0.04 ? '#facc15' : '#86efac'}">${gearLbl}</text>
-            <text x="484" y="258" font-size="11" fill="#38bdf8">${st.controlMode === 'mouse' ? 'MOUSE AIM' : '6DOF STICK'}</text>
-            <text x="484" y="275" font-size="11" fill="${st.smokeOn ? '#38bdf8' : '#86efac'}">SMK ${st.smokeOn ? 'ON' : 'OFF'}</text>
+            <rect x="472" y="176" width="84" height="30" rx="3" fill="rgba(6,24,14,0.42)" stroke="#4ade80" stroke-width="1.2"/>
+            <text x="550" y="197" font-size="17" text-anchor="end">${agl}m</text>
+            <text x="478" y="197" font-size="9" fill="#86efac">ALT</text>
+            <text x="476" y="222" font-size="11" fill="${st.gearPos > 0.04 ? '#facc15' : '#86efac'}">${gearLbl}</text>
           </g>
-          ${ilsSvg}
-          <text x="310" y="366" fill="#86efac" font-size="10" text-anchor="middle" opacity="0.78">TH-20 6-DOF FBW  ·  RINGS ${this.jet.ringsHit.size}/${JET_RINGS.length}</text>
+          ${papiSvg}
           ${warnSvg}
         </svg>`;
         jhud.classList.add('on');
@@ -1849,7 +1607,7 @@ export class Play {
       }
     }
     if (this.frame % 4) return;
-    this.say(); const r = this.ride, fl = this.flying, jf = this.jetFlying, sky = this.skyMode, a = this.again, m = this.near(), nearJet = !r && !fl && !jf && !sky && this.jet.nearJet(this.pos.x, this.hero.pos.y, this.pos.z), nearHeli = !r && !fl && !jf && !sky && !nearJet && this.flight.nearChopper(this.pos.x, this.hero.pos.y, this.pos.z), v = r || fl || jf || sky || nearJet || nearHeli ? null : this.nearest(), game = !r && !fl && !jf && !sky && !nearJet && !nearHeli && !m && !this.job ? this.fair?.near(this.pos) ?? null : null, ball = !r && !fl && !jf && !sky && !nearJet && !nearHeli && !v && !m && !game ? this.toys?.near(this.hero.pos) : null;
+    this.say(); const r = this.ride, fl = this.flying, jf = this.jetFlying, sky = this.skyMode, a = this.again, m = this.near(), nearJet = !r && !fl && !jf && !sky && this.jet.nearJet(this.pos.x, this.hero.pos.y, this.pos.z), nearHeli = !r && !fl && !jf && !sky && !nearJet && this.flight.nearChopper(this.pos.x, this.hero.pos.y, this.pos.z), v = r || fl || jf || sky || nearJet || nearHeli ? null : this.nearest(), ball = !r && !fl && !jf && !sky && !nearJet && !nearHeli && !v && !m ? this.toys?.near(this.hero.pos) : null;
     this.put('#g-place', this.festival.active && !this.indoors() ? `${this.where()} · 🎆 ${this.festival.currentLabel}` : this.where());
     this.motion.rollCredit(this.$('#g-credit'), this.saved.credit);
     if (this.studio.open) {
@@ -1889,32 +1647,20 @@ export class Play {
     { const m = this.job, k = !!m?.bonus && this.kept(m); this.put('#g-extra', m?.bonus ? `<s class="${k ? '' : 'lost'}">${k ? '附加目标' : '附加目标已错过'}：${m.bonus.text}</s>` : ''); }
     this.put('#g-time', this.job && (this.job.limit || (this.job.medals && this.running)) ? clock(this.job.limit ? this.job.limit - this.time : this.time) : '');
     this.$('#g-time').classList.toggle('late', !!this.job?.limit && this.job.limit - this.time < 20);
-    // AAA Cockpit Telemetry HUD: Supersonic Fighter Jet / Helicopter Avionics / Skydiving / 120Hz Vehicle Dynamics
+    // Clean Cockpit / Speedometer HUD (hidden during Jet flight because #g-jet-hud owns the flight instruments)
     if (jf) {
-      const st = this.jet.state;
-      const kmh = Math.round(st.iasKmh);
-      const agl = Math.max(0, Math.round(st.agl));
-      const hdg = Math.round(st.headingDeg) % 360;
-      const thrPct = Math.round(THREE.MathUtils.clamp(st.throttle, 0, 1) * 100);
-      const rollDeg = Math.round((-st.roll * 180) / Math.PI);
-      const pitchPx = Math.round(THREE.MathUtils.clamp(st.pitch * 26, -16, 16));
-      this.put('#g-speed', `<div class="v-tach"><div class="v-adi"><svg viewBox="0 0 54 54"><g transform="translate(27 27) rotate(${rollDeg}) translate(0 ${pitchPx})"><rect x="-40" y="-40" width="80" height="40" fill="#0c4a6e"/><rect x="-40" y="0" width="80" height="40" fill="#3f2e1d"/><line x1="-30" y1="0" x2="30" y2="0" stroke="#4ade80" stroke-width="1.5"/></g><path d="M13 27h9l5 4 5-4h9" fill="none" stroke="#4ade80" stroke-width="2" stroke-linecap="round"/></svg></div><div class="v-read"><span class="v-num">${kmh}</span><span class="v-unit">km/h</span><div class="v-flags"><span class="v-flag ${st.mach >= 1 ? 'hot' : 'on'}">M ${st.mach.toFixed(2)}</span><span class="v-flag ice">α ${st.alphaDeg.toFixed(0)}°</span><span class="v-flag ${st.gLoad > 5.5 ? 'hot' : ''}">${st.gLoad.toFixed(1)}G</span><span class="v-flag">HDG ${String(hdg).padStart(3, '0')}°</span></div></div></div><div class="v-bars"><div class="v-bar ${st.afterburner ? 'v-nos' : 'v-rpm'}"><i style="width:${thrPct}%"></i></div></div><div class="v-meta"><span class="v-chip on">✈️ ${st.controlMode === 'mouse' ? '鼠标瞄准教官' : '6-DOF 直控'}</span><span class="v-chip ${st.afterburner ? 'on' : ''}">${st.airbrake > 0.1 ? '🛑 减速板' : st.afterburner ? '🔥 加力全开' : st.grounded ? `推力 ${thrPct}%` : `ALT ${agl}m`}</span><span class="v-chip ${st.gearDown ? 'on' : ''}">${st.gearDown ? '🛞 起落架下' : '起落架收'}</span></div>`);
+      this.put('#g-speed', '');
     } else if (fl) {
       const st = this.flight.state;
       const kmh = Math.round(st.speed * 3.6);
       const agl = Math.max(0, Math.round(st.agl));
-      const vsi = st.vel.y;
-      const hdg = ((Math.round((-st.yaw * 180) / Math.PI) % 360) + 360) % 360;
       const rpmPct = Math.round(THREE.MathUtils.clamp(st.rpm, 0, 1) * 100);
-      const rollDeg = Math.round((st.roll * 180) / Math.PI);
-      const pitchPx = Math.round(THREE.MathUtils.clamp(st.pitch * 32, -14, 14));
-      this.put('#g-speed', `<div class="v-tach"><div class="v-adi"><svg viewBox="0 0 54 54"><g transform="translate(27 27) rotate(${rollDeg}) translate(0 ${pitchPx})"><rect x="-40" y="-40" width="80" height="40" fill="#1d4ed8"/><rect x="-40" y="0" width="80" height="40" fill="#7c4a21"/><line x1="-30" y1="0" x2="30" y2="0" stroke="#fff" stroke-width="1.5"/></g><path d="M14 27h8l5 4 5-4h8" fill="none" stroke="#ffcf3f" stroke-width="2" stroke-linecap="round"/></svg></div><div class="v-read"><span class="v-num">${kmh}</span><span class="v-unit">km/h</span><div class="v-flags"><span class="v-flag ice">AGL ${agl}m</span><span class="v-flag ${vsi > 1 ? 'on' : vsi < -2 ? 'hot' : ''}">VSI ${vsi >= 0 ? '+' : ''}${vsi.toFixed(1)}</span><span class="v-flag">HDG ${String(hdg).padStart(3, '0')}°</span></div></div></div><div class="v-bars"><div class="v-bar v-rpm"><i style="width:${rpmPct}%"></i></div></div><div class="v-meta"><span class="v-chip on">🚁 太和号</span><span class="v-chip ${st.boosting ? 'on' : ''}">${agl > 5 ? 'F 高空跳伞' : '空格 起飞'}</span></div>`);
+      this.put('#g-speed', `<div class="v-head"><span class="v-gear">H</span><span><span class="v-num">${kmh}</span><span class="v-unit">km/h</span></span></div><div class="v-bars"><div class="v-bar v-rpm"><i style="width:${rpmPct}%"></i></div></div><div class="v-meta"><span class="v-chip on">ALT ${agl}m</span><span class="v-chip">${agl > 5 ? 'F 跳伞' : '空格 起飞'}</span></div>`);
     } else if (sky) {
       const kmh = Math.round(this.speed * 3.6);
       const alt = Math.max(0, Math.round(this.pos.y));
-      const vsi = this.skyVel.y.toFixed(1);
-      const modeName = sky === 'chute' ? '🪂 7气室冲压伞' : sky === 'wingsuit' ? '🦅 3D 翼装滑翔' : '⚡ 自由落体';
-      this.put('#g-speed', `<div class="v-head"><span class="v-gear">${sky === 'chute' ? 'P' : 'W'}</span><span><span class="v-num">${kmh}</span><span class="v-unit">km/h</span></span></div><div class="v-meta"><span class="v-chip on">${modeName}</span><span class="v-chip">ALT ${alt}m · ${vsi} m/s</span></div>`);
+      const modeName = sky === 'chute' ? '🪂 降落伞' : sky === 'wingsuit' ? '🦅 翼装' : '自由落体';
+      this.put('#g-speed', `<div class="v-head"><span class="v-gear">${sky === 'chute' ? 'P' : 'W'}</span><span><span class="v-num">${kmh}</span><span class="v-unit">km/h</span></span></div><div class="v-meta"><span class="v-chip on">${modeName}</span><span class="v-chip">ALT ${alt}m</span></div>`);
     } else if (r) {
       const kmh = Math.round(Math.abs(r.v) * 3.6);
       const beam = !!(r.body.flags & 4);
@@ -1923,41 +1669,16 @@ export class Play {
       const arcLen = 122.5; // 270 deg of r=26 circle
       const dash = (rpm * arcLen).toFixed(1);
       const rpmCol = rpm > 0.86 ? '#ef4444' : rpm > 0.65 ? '#facc15' : '#4ade80';
-      const gx = Math.round(THREE.MathUtils.clamp(r.gLat * 8, -12, 12));
-      const gy = Math.round(THREE.MathUtils.clamp(r.gLong * 8, -12, 12));
-      const sl = r.suspLoad.map(v => Math.round(THREE.MathUtils.clamp(v, 0, 1) * 100));
-      const drifting = r instanceof Drive && r.slide[1] > 1.2 && !r.airborne;
-      const aeroKg = Math.round(r.downforceN / 9.81);
       const rad = r.car ? `<span class="v-chip ${this.noise.radio > 0 ? 'on' : ''}">📻 ${this.noise.radioName}</span>` : '';
-      const telem = r.car ? `<div class="v-telem"><div class="v-gbox" title="实时 G 值"><i class="v-gdot" style="transform:translate(${gx}px,${gy}px)"></i></div><div class="v-susp"><span>FL<div class="v-wbar"><i style="width:${sl[0]}%"></i></div></span><span>FR<div class="v-wbar"><i style="width:${sl[1]}%"></i></div></span><span>RL<div class="v-wbar"><i style="width:${sl[2]}%"></i></div></span><span>RR<div class="v-wbar"><i style="width:${sl[3]}%"></i></div></span></div></div><div class="v-flags"><span class="v-flag on">${r.drivetrain}</span><span class="v-flag ${r.absActive ? 'hot' : ''}">ABS</span><span class="v-flag ${r.tcsActive ? 'on' : ''}">TCS</span>${drifting ? '<span class="v-flag hot">DRIFT</span>' : ''}${r.airborne ? '<span class="v-flag ice">AIR GYRO</span>' : ''}${aeroKg >= 25 ? `<span class="v-flag ice">下压 ${aeroKg}kg</span>` : ''}</div>` : '';
-      this.put('#g-speed', `<div class="v-tach"><div class="v-dial"><svg viewBox="0 0 62 62"><circle cx="31" cy="31" r="26" fill="none" stroke="rgba(255,255,255,0.16)" stroke-width="5.5" stroke-dasharray="${arcLen} 200" stroke-linecap="round"/><circle cx="31" cy="31" r="26" fill="none" stroke="${rpmCol}" stroke-width="5.5" stroke-dasharray="${dash} 200" stroke-linecap="round"/></svg><span class="v-gear">${r.gear}</span></div><div class="v-read"><span class="v-num">${kmh}</span><span class="v-unit">km/h</span><div class="v-bars"><div class="v-bar v-nos"><i style="width:${nosPct}%"></i></div></div></div></div>${telem}<div class="v-meta"><span class="v-chip ${beam ? 'on' : ''}">💡 ${beam ? '远光' : '车灯'}</span>${rad}</div>`);
+      this.put('#g-speed', `<div class="v-tach"><div class="v-dial"><svg viewBox="0 0 62 62"><circle cx="31" cy="31" r="26" fill="none" stroke="rgba(255,255,255,0.16)" stroke-width="5.5" stroke-dasharray="${arcLen} 200" stroke-linecap="round"/><circle cx="31" cy="31" r="26" fill="none" stroke="${rpmCol}" stroke-width="5.5" stroke-dasharray="${dash} 200" stroke-linecap="round"/></svg><span class="v-gear">${r.gear}</span></div><div class="v-read"><span class="v-num">${kmh}</span><span class="v-unit">km/h</span><div class="v-bars"><div class="v-bar v-nos"><i style="width:${nosPct}%"></i></div></div></div></div><div class="v-meta"><span class="v-chip ${beam ? 'on' : ''}">💡 ${beam ? '远光' : '车灯'}</span>${rad}</div>`);
     } else {
       this.put('#g-speed', '');
     }
-    this.put('#g-event', this.eventBanner);
-    this.$('#g-event').classList.toggle('empty', !this.eventBanner);
-    if (jf) {
-      const m = this.jet.state.controlMode === 'mouse';
-      this.put('#g-gta-pill', `<div class="gta-chip hot">✈️ ${m ? '鼠标指哪飞哪 (Alt 自由看)' : '6-DOF 全姿态直控 (空格/Ctrl 俯仰 · A/D 滚转)'} · <b>H</b> 切换模式</div><div class="gta-chip">🔥 W/S/滚轮 油门 · Shift 加力 · Z 减速板 · Q/E 方向舵 · G 起落架 · V 驾驶舱 · C 彩烟 · F 弹射</div>`);
-    } else if (r instanceof Drive && this.chaos) {
-      const ct = CAR_TOOLS.find(t => t.id === this.chaos!.carTool) ?? CAR_TOOLS[0];
-      this.put('#g-gta-pill', `<div class="gta-chip hot">${ct.icon} ${ct.name} <small>Q/左键 · 右键切换</small></div><div class="gta-chip">🦘 J 液压跳车 · F 高速跳车</div>`);
-    } else if (!r && !fl && !sky && this.hook) {
-      const fuel = Math.round(this.hook.jetFuel * 100);
-      this.put('#g-gta-pill', `<div class="gta-chip ${this.hook.jetActive ? 'hot' : ''}">🚀 喷气背包 <span class="gta-fuel"><i style="width:${fuel}%"></i></span></div><div class="gta-chip">${this.surfCar ? '🏄 车顶冲浪中！' : '🪝 C 飞索 · 空中空格 喷气 · Ctrl 滑铲'}</div>`);
-    } else {
-      this.put('#g-gta-pill', '');
-    }
-    this.put('#g-ask', a ? `<kbd>R</kbd> ${this.from ? '从上一个地点接着来' : '马上重来'}：${a.name}` : m && !r && !fl && !jf ? `<kbd>E</kbd> ${m.id in this.saved.done && m.id !== 'errand' && m.id !== 'drill' ? '再做一次' : '开始任务'}：${m.id === 'drill' ? `安保演练 第 ${this.drillLevel()} 关` : m.name}${(m.medals || m.limit) && m.id in this.saved.done && m.id !== 'errand' ? `　<small>最好 ${clock(this.saved.done[m.id])}</small>` : ''}` : m ? `<kbd>F</kbd> 下车后可接任务：${m.name}` : nearJet ? '<kbd>F</kbd> 驾驶「太和苍穹号」隐身战斗机' : nearHeli ? '<kbd>F</kbd> 驾驶「太和号」直升机' : game ? `<kbd>E</kbd> ${this.fair!.label(game)}` : v ? `<kbd>F</kbd> ${v.lane ? '拦车接管' : '驾驶'}${vehicleLabel(v.kind)}` : ball ? '<kbd>E</kbd> 踢球' : '');
-    this.$('#g-use').textContent = a ? '重来' : jf ? (this.jet.state.agl > 6 ? '弹射' : '离机') : fl ? (this.flight.state.pos.y > 5 ? '跳伞' : '离机') : r ? '下车' : nearJet || nearHeli ? '登机' : m ? '接任务' : game ? '挑战' : v ? '上车' : ball ? '踢球' : '';
+    this.put('#g-ask', a ? `<kbd>R</kbd> ${this.from ? '从上一个地点接着来' : '马上重来'}：${a.name}` : m && !r && !fl && !jf ? `<kbd>E</kbd> ${m.id in this.saved.done && m.id !== 'errand' && m.id !== 'drill' ? '再做一次' : '开始任务'}：${m.id === 'drill' ? `安保演练 第 ${this.drillLevel()} 关` : m.name}${(m.medals || m.limit) && m.id in this.saved.done && m.id !== 'errand' ? `　<small>最好 ${clock(this.saved.done[m.id])}</small>` : ''}` : m ? `<kbd>F</kbd> 下车后可接任务：${m.name}` : nearJet ? '<kbd>F</kbd> 驾驶「太和苍穹号」战斗机' : nearHeli ? '<kbd>F</kbd> 驾驶「太和号」直升机' : v ? `<kbd>F</kbd> ${v.lane ? '拦车接管' : '驾驶'}${vehicleLabel(v.kind)}` : ball ? '<kbd>E</kbd> 踢球' : '');
+    this.$('#g-use').textContent = a ? '重来' : jf ? (this.jet.state.agl > 6 ? '弹射' : '离机') : fl ? (this.flight.state.pos.y > 5 ? '跳伞' : '离机') : r ? '下车' : nearJet || nearHeli ? '登机' : m ? '接任务' : v ? '上车' : ball ? '踢球' : '';
     if (this.fingers) { this.$('#g-run').textContent = jf || fl ? '加力' : r ? '氮气' : '冲刺'; this.$('#g-run').classList.toggle('on', this.rush); this.$('#g-stop').hidden = this.$('#g-horn').hidden = !r; this.$('#g-jump').hidden = !!r && !sky; }
   }
   private build() {
-    const barBtns = GADGETS.map(g => `<button type="button" data-g="${g.id}" title="${g.desc}"><kbd>${g.key}</kbd>${svgIcon(GADGET_ICON_MAP[g.id] ?? 'hand', 14)}<span>${g.name}</span></button>`).join('');
-    const wheelBtns = GADGETS.map((g, i) => {
-      const a = (i / GADGETS.length) * Math.PI * 2 - Math.PI / 2, rx = Math.round(Math.cos(a) * 114), ry = Math.round(Math.sin(a) * 114);
-      return `<button type="button" class="w-item" data-g="${g.id}" style="transform:translate(${rx}px,${ry}px)"><i>${svgIcon(GADGET_ICON_MAP[g.id] ?? 'hand', 24)}</i><span>${g.name}</span></button>`;
-    }).join('');
     const radioBtns = RADIO_NAMES.map((n, i) => `<button data-rad="${i}">${n.replace('电台', '')}</button>`).join('');
     const u = el(`<div id="game" hidden>
       <div id="g-rush"></div>
@@ -1967,27 +1688,22 @@ export class Play {
       <div id="g-cin-top"></div><div id="g-cin-bot"></div>
       <div id="g-jet-hud"></div>
       <div id="g-busted"><b>BUSTED</b><span></span></div>
-      <div id="g-event" class="empty"></div>
-      <div id="g-gta-pill"></div>
       <div id="g-race" class="empty"></div>
       <div id="g-dispatch"></div>
       <div id="g-map"><canvas></canvas><p id="g-place"></p></div>
-      <div id="g-top"><div class="g-row"><span id="g-stars"></span><span id="g-clock"></span></div><div class="g-credit"><span id="g-rank-tag"></span>学分 <b id="g-credit">0</b></div><div><span id="g-focus-wrap" title="按 X 开启焦点慢动作">⏱ 专注 <span id="g-focus-bar"><i style="width:100%"></i></span></span></div><div id="g-under"><div id="g-time"></div><div id="g-chase"></div><div id="g-extra"></div></div></div>
-      <button id="g-call" type="button" title="打开太和校园终端 · TITAN (B)">${ICON.home}<span>终端</span><kbd class="keys">B</kbd></button>
-      <div id="g-bar">${barBtns}</div>
-      <div id="g-dot" hidden></div><div id="g-fair" hidden></div>
+      <div id="g-top"><div class="g-row"><span id="g-stars"></span><span id="g-clock"></span></div><div class="g-credit"><span id="g-rank-tag"></span>学分 <b id="g-credit">0</b></div><div id="g-under"><div id="g-time"></div><div id="g-chase"></div><div id="g-extra"></div></div></div>
+      <button id="g-call" type="button" title="打开太和校园终端 (B)">${ICON.home}<span>终端</span><kbd class="keys">B</kbd></button>
       <div id="g-combo"></div>
       <div id="g-stunt"></div>
       <div id="g-trick"></div>
       <div id="g-big"><b></b><span></span></div><div id="g-fact"><b></b><span></span></div>
       <div id="g-low"><p id="g-ask"></p><p id="g-task"></p><p id="g-toast"></p></div><div id="g-speed"></div>
-      <button id="g-use" type="button"></button><button id="g-more" type="button">菜单</button><button id="g-run" type="button">冲刺</button><button id="g-stop" type="button" hidden>刹车</button><button id="g-jump" type="button">跳</button><button id="g-horn" type="button" hidden>喇叭</button><button id="g-eye" type="button">远近</button><button id="g-fire" type="button" hidden>发射</button>
+      <button id="g-use" type="button"></button><button id="g-more" type="button">菜单</button><button id="g-run" type="button">冲刺</button><button id="g-stop" type="button" hidden>刹车</button><button id="g-jump" type="button">跳</button><button id="g-horn" type="button" hidden>喇叭</button><button id="g-eye" type="button">远近</button>
       <div id="g-stick"><i></i></div>
-      <div id="g-wheel" hidden><div class="w-ring"><div class="w-mid"></div>${wheelBtns}</div></div>
       <div id="g-held" hidden><section><h2>保安把你拦下了</h2><p></p><button type="button"></button><button type="button"></button><button type="button"></button><small></small></section></div>
-      <div id="g-chart" hidden><canvas></canvas><p>点地图定目的地，黄线会带你过去（蓝H=直升机，橙三角=飞坡，粉圆=漂移区，蓝圆=测速点，白圆=保龄球/挑战，红车=跑车，金车=校巴，菱形=巨塔/多米诺爆破场）<span class="keys">。按 M 关闭</span></p><button id="g-shut" type="button">关闭地图</button></div>
+      <div id="g-chart" hidden><canvas></canvas><p>点地图定目的地，黄线会带你过去（蓝战机=航空基地，蓝H=直升机，橙三角=飞坡，粉圆=漂移区，蓝圆=测速点，红车=跑车，金车=校巴）<span class="keys">。按 M 关闭</span></p><button id="g-shut" type="button">关闭地图</button></div>
       <div id="g-menu" hidden><section><h2>暂停</h2><div id="g-now"></div>
-        <button data-a="go" class="main">继续</button><button data-a="phone">📱 太和校园终端 · TITAN (B)</button><button data-a="map">地图</button><button data-a="photo">📸 拍照模式 (K)</button><button data-a="repair">🔧 复原巨塔、多米诺与校园</button><button data-a="drop">放弃当前任务/赛事</button><button data-a="gate">回到西大门</button><button data-a="quit">退出游戏</button>
+        <button data-a="go" class="main">继续</button><button data-a="phone">📱 太和校园终端 (B)</button><button data-a="map">地图</button><button data-a="photo">📸 拍照模式 (K)</button><button data-a="repair">🔧 复原校园设施</button><button data-a="drop">放弃当前任务/赛事</button><button data-a="gate">回到西大门</button><button data-a="quit">退出游戏</button>
         <div class="g-set"><span>时辰</span><button data-t="6.4">清晨</button><button data-t="14">下午</button><button data-t="17.2">黄昏</button><button data-t="20.2">夜晚</button></div>
         <div class="g-set"><span>时节</span><button data-s="summer">盛夏</button><button data-s="autumn">金秋</button><button data-s="winter">瑞雪</button></div>
         <div class="g-set"><span>天气</span>${WEATHERS(false).map(w => `<button data-r="${w.id}">${w.name}</button>`).join('')}</div>
@@ -1998,8 +1714,8 @@ export class Play {
         <div class="g-set"><span>镜头</span><button data-c="1">平稳</button><button data-c="0">动感</button><small>容易头晕选平稳</small></div>
         <div class="g-set"><span>小地图</span><button data-n="0">跟着转</button><button data-n="1">固定朝北</button></div>
         <div class="g-set"><span>声音</span><button data-a="mute">开</button>${document.documentElement.requestFullscreen ? '<button data-a="full">全屏</button>' : ''}</div>
-        <dl class="touch"><dt>终端</dt><dd>右上角打开：地图传送、呼叫直升机、GT竞速、叫车改装、无人机秀与相册</dd><dt>专注</dt><dd>点击专注条开启焦点慢动作</dd><dt>道具栏</dt><dd>含第 7 槽位引力磁力枪，点选后按黄色“发射”</dd><dt>小地图</dt><dd>点开大地图定位停机坪、飞坡与挑战</dd></dl>
-        <dl class="keys"><dt>W A S D</dt><dd>移动 / 驾驶 / 直升机飞行</dd><dt>B / F9</dt><dd>校园终端(地图/车库/GT赛/直升机) / PRO 物理画质调校台</dd><dt>X / N / Shift</dt><dd>焦点慢动作 / 氮气加速 / 冲刺</dd><dt>空格</dt><dd>跳跃 / 甩尾漂移 / 空中按住翻滚 / 直升机爬升与开伞</dd><dt>1-7 / Tab</dt><dd>7 槽物理道具(7=引力磁力枪) / 轮盘</dd><dt>左键 / Q / 右键</dt><dd>使用道具(空气炮蓄力) / 第二用法与引力枪轻放</dd><dt>T</dt><dd>丢纸团引开保安</dd><dt>F / G / L</dt><dd>上下车与登机跳伞 / 瞬修 / 远光灯</dd><dt>C / H / V</dt><dd>电台 / 喇叭 / 视角(含车内驾驶舱)</dd><dt>K / U / M</dt><dd>拍照模式 / 切换天气 / 地图</dd></dl>
+        <dl class="touch"><dt>终端</dt><dd>右上角打开：直飞战机、地图传送、呼叫直升机、GT竞速、叫车改装与相册</dd><dt>小地图</dt><dd>点开大地图定位航空基地、停机坪与飞坡</dd></dl>
+        <dl class="keys"><dt>W A S D</dt><dd>移动 / 驾驶 / 战机油门与滚转</dd><dt>战机飞控</dt><dd>鼠标指哪飞哪 · W/S/滚轮油门(怠速S自动减速板刹车) · Shift加力 · G起落架 · H切键盘直控</dd><dt>B / F9</dt><dd>校园终端(直飞战机/车库/GT赛/地图) / 物理画质调校台</dd><dt>F / V / G</dt><dd>上下车与登机跳伞 / 视角(含驾驶舱) / 车辆瞬修或战机起落架</dd><dt>空格 / N / X</dt><dd>跳跃与漂移 / 氮气加速 / 慢动作</dd><dt>C / H / L</dt><dd>车载电台 / 喇叭 / 远光灯</dd><dt>K / U / M / T</dt><dd>拍照模式 / 天气 / 大地图 / 丢纸团引开保安</dd></dl>
         </section></div></div>`);
     for (const id of ['stars', 'chase', 'extra', 'time', 'ask', 'task', 'toast', 'speed', 'trick', 'race']) u.querySelector('#g-' + id)!.classList.add('empty');
     document.body.append(u); return u;
@@ -2018,27 +1734,26 @@ export class Play {
   }
   private menu(on: boolean) {
     if (!this.on) return;
-    if (on) { this.setWheel(false); this.setPhone(false); this.setSlowMo(false, true); this.looks(); }
+    if (on) { this.setPhone(false); this.setSlowMo(false, true); this.looks(); }
     this.paused = on; this.calm(); this.$('#g-menu').hidden = !on;
     if (on) {
       this.showMap(false); this.noise.drive(null, 0, 0); this.noise.nitro(false); this.noise.rotor(0); this.noise.wind(0);
       if (document.pointerLockElement) document.exitPointerLock();
       const n = this.doneCount();
-      this.$('#g-now').textContent = `${this.rank().name}　${this.job ? '任务：' + this.job.name : this.race.active ? 'GT 竞速中' : '自由探索'}　${n}/${MISSIONS.length}　破坏 ${this.saved.stats.destroyed}　特技 ${this.stuntsDone}　飞环 ${this.saved.stats.skyRings}`;
+      this.$('#g-now').textContent = `${this.rank().name}　${this.job ? '任务：' + this.job.name : this.race.active ? 'GT 竞速中' : '自由探索'}　${n}/${MISSIONS.length}　特技 ${this.stuntsDone}　飞环 ${this.saved.stats.skyRings}`;
       (this.$('[data-a=drop]') as HTMLButtonElement).disabled = !this.job && !this.race.active;
     }
-    this.syncGadgetUI();
   }
-  private showMap(on: boolean) { this.mapOpen = on; this.calm(); this.$('#g-chart').hidden = !on; if (on) { this.setWheel(false); this.setPhone(false); if (document.pointerLockElement) { this.locked = false; document.exitPointerLock(); } this.map.big(this.$('#g-chart canvas') as HTMLCanvasElement, this.pos.x, this.pos.z, this.yaw + Math.PI, this.way, this.blips()); } }
+  private showMap(on: boolean) { this.mapOpen = on; this.calm(); this.$('#g-chart').hidden = !on; if (on) { this.setPhone(false); if (document.pointerLockElement) { this.locked = false; document.exitPointerLock(); } this.map.big(this.$('#g-chart canvas') as HTMLCanvasElement, this.pos.x, this.pos.z, this.yaw + Math.PI, this.way, this.blips()); } }
   /** nothing pressed, no finger down */
-  private calm() { this.keys.clear(); this.touch.clear(); this.drag = this.brake = false; this.gadgets?.letGo(); this.knob(); }
+  private calm() { this.keys.clear(); this.touch.clear(); this.drag = this.brake = false; this.knob(); }
   private touching() { if (this.fingers) return; this.fingers = true; document.body.classList.add('fingers'); }
   /** the stick appears under the thumb; at rest it waits in its corner */
   private knob() { const e = this.$('#g-stick'); if (!e) return; const q = [...this.touch.values()].find(q => q.walk); e.classList.toggle('held', !!q); if (!q) { e.style.cssText = ''; (e.firstElementChild as HTMLElement).style.transform = ''; return; } const l = Math.hypot(q.dx, q.dy), k = Math.min(1, RING / (l || 1)); e.style.cssText = `left:${q.x}px;top:${q.y}px`; e.classList.toggle('far', l > RING * 1.7); (e.firstElementChild as HTMLElement).style.transform = `translate(${q.dx * k}px, ${q.dy * k}px)`; }
   private use() { if (this.jetFlying) this.exitJet(); else if (this.flying) this.exitChopper(); else if (this.ride) this.dismount(); else this.mount(); }
 
   private listen() {
-    const d = this.w.dom, live = () => this.on && !this.paused && !this.asked && !this.mapOpen && !this.wheelOpen && !this.photoMode && !this.phone.open && !this.cinema.active;
+    const d = this.w.dom, live = () => this.on && !this.paused && !this.asked && !this.mapOpen && !this.photoMode && !this.phone.open && !this.cinema.active;
     addEventListener('keydown', e => {
       if (this.on && e.code === 'F9' && !e.repeat) { e.preventDefault(); this.setStudio(!this.studio.open); return; }
       if (this.on && this.phone.open) { this.phone.key(e); return; }
@@ -2056,10 +1771,8 @@ export class Play {
       }
       if (this.asked && !this.paused) { const k = /^(?:Digit|Numpad)([123])$/.exec(e.code); if (k) { e.preventDefault(); this.answer(+k[1] - 1); return; } if (e.code !== 'Escape' && e.code !== 'KeyP') return; }
       if (e.code === 'KeyB' && !this.paused && !this.mapOpen && !e.repeat) { this.setPhone(!this.phone.open); return; }
-      if (e.code === 'Tab') { e.preventDefault(); if (!e.repeat && !this.paused && !this.mapOpen && !this.phone.open) this.setWheel(true); return; }
-      if (e.code === 'KeyP' || (e.code === 'Escape' && !e.repeat && (this.paused || this.mapOpen || this.wheelOpen || this.phone.open))) {
+      if (e.code === 'KeyP' || (e.code === 'Escape' && !e.repeat && (this.paused || this.mapOpen || this.phone.open))) {
         if (this.phone.open) this.setPhone(false);
-        else if (this.wheelOpen) this.setWheel(false);
         else if (this.mapOpen) this.showMap(false);
         else this.menu(!this.paused);
         return;
@@ -2071,8 +1784,7 @@ export class Play {
       if (e.code === 'KeyX') this.setSlowMo(!this.slowMoOn);
       if (e.code === 'KeyF') this.use();
       if (e.code === 'KeyR') { if (!this.recoverRaceCar()) this.retry(); }
-      if (e.code === 'KeyE' && !this.flying && !this.jetFlying) { const m = this.near(); const g = !m && !this.ride && !this.job ? this.fair?.near(this.pos) : null; if (m && !this.ride) this.begin(m); else if (g) this.fair!.begin(g, this.$('#g-fair')); else this.kick(); }
-      if (e.code === 'KeyQ' && !this.flying && !this.jetFlying) this.trigger(1);
+      if (e.code === 'KeyE' && !this.flying && !this.jetFlying) { const m = this.near(); if (m && !this.ride) this.begin(m); else this.kick(); }
       if (e.code === 'KeyT' && !this.flying && !this.jetFlying) this.throwPaper();
       if (e.code === 'Space' && !this.jetFlying) this.jump();
       if (e.code === 'KeyV') { this.away = (this.away + 1) % 3; this.toast(['视角：第一人称/驾驶舱', '视角：近距第三人称', '视角：广角第三人称'][this.away], 1.6); }
@@ -2082,23 +1794,17 @@ export class Play {
         this.jetCamYaw = this.jet.state.instructor.yaw;
         this.jetCamPitch = this.jet.state.instructor.pitch;
         this.toast(mode === 'mouse'
-          ? '🎯 飞控模式：<b>鼠标瞄准教官</b>（鼠标指哪飞哪，Alt 自由视角）'
-          : '🕹️ 飞控模式：<b>6-DOF 全姿态键盘直控</b>（零万向锁，支持 360° 筋斗与桶滚！）', 2.8);
+          ? '🎯 飞控：鼠标瞄准（Alt 自由视角）'
+          : '🕹️ 飞控：6-DOF 键盘直控（空格/Ctrl俯仰 · A/D滚转）', 2.4);
       } else if (e.code === 'KeyH' && this.ride) { this.noise.horn(this.ride.car, this.ride.body.kind === 6); this.w.traffic.honk(this.ride.body.pos.x, this.ride.body.pos.z, this.ride.body.yaw); }
       if (e.code === 'KeyL' && this.ride) { this.ride.body.flags ^= 4; this.noise.ping(); this.toast(this.ride.body.flags & 4 ? '💡 车灯：远光已开启' : '💡 车灯：自动模式', 1.8); }
-      if (e.code === 'KeyG' && this.jetFlying) { const dn = this.jet.toggleGear(); this.toast(dn ? '🛞 起落架已放下（可降落跑道/高速）' : '✈️ 起落架已收起（气动减阻）', 2); }
+      if (e.code === 'KeyG' && this.jetFlying) { const dn = this.jet.toggleGear(); this.toast(dn ? '🛞 起落架已放下' : '✈️ 起落架已收起', 1.8); }
       else if (e.code === 'KeyG' && this.ride) { this.ride.repair(); this.noise.repair(); this.wreck?.marks.puff(2, this.pos.x, this.pos.y + 1, this.pos.z, 16, 3.5, 0.02, 0.5); this.toast('🔧 车辆已修复，氮气补充！', 2); }
-      if (e.code === 'KeyC' && this.jetFlying) { const sm = this.jet.toggleSmoke(); this.toast(sm.on ? '🌈 飞行表演彩烟已开启（再按 C 换色/关闭）' : '✈️ 表演彩烟已关闭', 2); }
-      else if (e.code === 'KeyC' && this.ride?.car && !this.flying) { this.noise.cycleRadio(); this.noise.ping(); this.toast(`📻 车载电台：<b>${this.noise.radioName}</b>`, 2.4); }
-      else if (e.code === 'KeyC' && !this.ride && !this.flying && !this.skyMode && this.hook) { const { origin, dir } = this.aimOriginDir(); const res = this.hook.fireZip(origin, dir, this.flight.state.pos); if (res.note) this.toast(res.note, 2); }
-      if (e.code === 'KeyJ' && this.ride instanceof Drive) { if (this.ride.carJump()) { this.noise.bump(5); this.awardStunt('🦘 液压跳车！', '底盘液压瞬间弹射', 3, false); } }
-      if ((e.code === 'ControlLeft' || e.code === 'ControlRight') && !this.ride && !this.flying && !this.jetFlying && !this.skyMode && !this.air && this.speed > 3.6 && this.slideT <= 0) { this.slideT = 0.75; const k = 7.2 / Math.max(this.speed, 0.1); this.vx *= k; this.vz *= k; this.dip = 0.35; this.noise.bump(2); this.toast('🛝 滑铲！', 0.9); }
+      if (e.code === 'KeyC' && this.ride?.car && !this.flying && !this.jetFlying) { this.noise.cycleRadio(); this.noise.ping(); this.toast(`📻 车载电台：<b>${this.noise.radioName}</b>`, 2.4); }
       if (e.code === 'KeyU') { this.setWeather(this.weather.cycle()); }
-      if (/^Digit[1-8]$/.test(e.code)) { const idx = +e.code[5] - 1; if (GADGETS[idx]) this.selectGadget(GADGETS[idx].id); }
     });
     addEventListener('keyup', e => {
-      this.keys.delete(e.code); if (e.code === 'KeyQ') this.trigger(-1);
-      if (e.code === 'Tab' && this.wheelOpen) this.setWheel(false);
+      this.keys.delete(e.code);
     });
     addEventListener('wheel', e => {
       if (!this.on || this.paused || this.mapOpen || this.phone.open) return;
@@ -2109,17 +1815,7 @@ export class Play {
       if (!live()) return;
       if (this.jetFlying) {
         this.jetWheelDelta += e.deltaY < 0 ? 1 : -1;
-        return;
       }
-      if (!this.gadgets) return;
-      if (this.gadgets.isHolding) {
-        this.gadgets.adjustHoldDist(-Math.sign(e.deltaY) * 1.15);
-        return;
-      }
-      const next = this.gadgets.cycle(e.deltaY > 0 ? 1 : -1);
-      this.syncGadgetUI();
-      const spec = GADGETS.find(g => g.id === next);
-      if (spec) this.toast(`${spec.icon} ${spec.name}`, 1.2);
     }, { passive: true });
     addEventListener('blur', () => { if (this.on) this.calm(); });
     addEventListener('resize', () => { if (this.on) { this.calm(); if (this.mapOpen) this.showMap(true); } });
@@ -2129,7 +1825,7 @@ export class Play {
       if (!live() || (e as PointerEvent).pointerType === 'touch') return;
       if (document.pointerLockElement !== d) void (d.requestPointerLock?.() as unknown as Promise<void> | undefined)?.catch?.(() => {});
     });
-    addEventListener('mousedown', e => { if (live() && document.pointerLockElement === d && (e.button === 0 || e.button === 2)) this.trigger(e.button ? 2 : 1); }); addEventListener('mouseup', e => { if (!e.button) { if (live()) this.trigger(-1); else this.gadgets?.letGo(); } }); d.addEventListener('contextmenu', e => { if (this.on) e.preventDefault(); });
+    d.addEventListener('contextmenu', e => { if (this.on) e.preventDefault(); });
     document.addEventListener('pointerlockchange', () => { const on = document.pointerLockElement === d; if (!on && this.locked && live()) this.menu(true); this.locked = on; });
     const turn = (dx: number, dy: number, k: number) => {
       if (this.photoMode) { this.photo.look(dx * k, dy * k); return; }
@@ -2152,29 +1848,10 @@ export class Play {
     addEventListener('pointermove', e => { const q = this.touch.get(e.pointerId); if (!q || !live()) return; if (q.walk) { q.dx = e.clientX - q.x; q.dy = e.clientY - q.y; const l = Math.hypot(q.dx, q.dy), m = RING * 2.2; if (l > m) { const k = 1 - m / l; q.x += q.dx * k; q.y += q.dy * k; q.dx -= q.dx * k; q.dy -= q.dy * k; } this.knob(); } else { turn(e.clientX - q.x, e.clientY - q.y, 0.0042 * this.feel); q.x = e.clientX; q.y = e.clientY; } });
     const up = (e: PointerEvent) => { this.drag = false; this.touch.delete(e.pointerId); this.knob(); }; addEventListener('pointerup', up); addEventListener('pointercancel', up);
 
-    // Hotbar, radial wheel, phone button & focus pill clicks
     this.$('#g-call').onclick = () => { if (this.on && !this.paused && !this.photoMode) this.setPhone(true); };
-    this.$('#g-focus-wrap').onclick = () => { if (live()) this.setSlowMo(!this.slowMoOn); };
-    this.$('#g-bar').addEventListener('click', e => {
-      const b = (e.target as HTMLElement).closest<HTMLElement>('button[data-g]');
-      if (b?.dataset.g) this.selectGadget(b.dataset.g as GadgetId);
-    });
-    this.$('#g-wheel').addEventListener('click', e => {
-      const b = (e.target as HTMLElement).closest<HTMLElement>('button[data-g]');
-      if (b?.dataset.g) { this.selectGadget(b.dataset.g as GadgetId); this.setWheel(false); }
-      else if (e.target === this.$('#g-wheel')) this.setWheel(false);
-    });
-    this.$('#g-wheel').addEventListener('pointerover', e => {
-      const b = (e.target as HTMLElement).closest<HTMLElement>('button[data-g]');
-      if (b?.dataset.g) {
-        const spec = GADGETS.find(g => g.id === b.dataset.g);
-        if (spec) this.$('#g-wheel .w-mid').innerHTML = `<b>${spec.icon} ${spec.name}</b><span>${spec.desc}</span>`;
-      }
-    });
     this.$('#g-held').addEventListener('click', e => { const b = (e.target as HTMLElement).closest('button'); if (b && this.asked) this.answer([...this.$('#g-held').querySelectorAll('button')].indexOf(b)); });
     this.$('#g-use').onclick = () => { const m = this.near(); if (this.again) this.retry(); else if (m && !this.ride) this.begin(m); else if (this.ride || this.nearest() || !this.kick()) this.use(); };
     this.$('#g-jump').onclick = () => { if (live()) this.jump(); };
-    this.$('#g-fire').onclick = () => { if (live()) { this.trigger(1); this.trigger(-1); } };
     this.$('#g-more').onclick = () => this.menu(true);
     this.$('#g-map').onclick = () => { if (live()) this.showMap(true); };
     this.$('#g-shut').onclick = () => this.showMap(false);
@@ -2200,7 +1877,7 @@ export class Play {
       if (a === 'phone') { this.menu(false); this.setPhone(true); }
       if (a === 'map') { this.menu(false); this.showMap(true); }
       if (a === 'photo') { this.setPhotoMode(true); }
-      if (a === 'repair') { this.wreck?.tidy(); this.sandbox?.tidy(); this.chaos?.tidy(); this.gadgets?.clear(); this.noise.repair(); this.menu(false); this.toast('🔧 校园、沙盒与烟花油桶已全部复原！', 3); }
+      if (a === 'repair') { this.wreck?.tidy(); this.noise.repair(); this.menu(false); this.toast('🔧 校园设施已全部复原！', 2.4); }
       if (a === 'drop') { this.cancel(); this.lead(); this.menu(false); }
       if (a === 'gate') { if (this.ride) this.leaveRide(this.ride); this.cancel(); this.menu(false); this.start(); }
       if (a === 'quit') this.w.leave();

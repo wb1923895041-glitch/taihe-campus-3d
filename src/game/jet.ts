@@ -78,8 +78,6 @@ export type JetState = {
   grounded: boolean;
   gearDown: boolean;
   gearPos: number;
-  smokeOn: boolean;
-  smokeColorIdx: number;
   justBrokeMach: boolean;
   wallHit: number;
   touchdown: boolean;
@@ -104,9 +102,6 @@ export const JET_RINGS: { x: number; z: number; alt: number; yaw: number; name: 
   { x: 240, z: 1150, alt: 165, yaw: Math.PI / 2, name: '南环极速回旋环' },
   { x: -1050, z: 980, alt: 78, yaw: 0, name: '36号跑道五边进近环' },
 ];
-
-const SMOKE_COLORS = ['#ef4444', '#38bdf8', '#facc15', '#22c55e', '#f472b6', '#ffffff'];
-const SMOKE_HUES = [0.0, 0.56, 0.14, 0.36, 0.9, 0.0];
 
 /** Create a freshly initialized 6-DOF JetState parked on Runway 36 facing North (-Z) */
 export function createJetState(x = AIRBASE.jetSpawn.x, y = GEAR_REST_CLEARANCE + 0.06, z = AIRBASE.jetSpawn.z, yaw = AIRBASE.jetSpawn.yaw): JetState {
@@ -142,8 +137,6 @@ export function createJetState(x = AIRBASE.jetSpawn.x, y = GEAR_REST_CLEARANCE +
     grounded: true,
     gearDown: true,
     gearPos: 1,
-    smokeOn: false,
-    smokeColorIdx: 0,
     justBrokeMach: false,
     wallHit: 0,
     touchdown: false,
@@ -568,8 +561,6 @@ function makeStealthSkinTexture(): THREE.CanvasTexture | null {
   return toTex(c, { srgb: true, wrap: true, aniso: 8 });
 }
 
-type AirPod = { mesh: THREE.Mesh; pos: THREE.Vector3; vel: THREE.Vector3; age: number; kind: 'firework' | 'flare'; hue: number };
-
 export class FighterJet {
   readonly group = new THREE.Group();
   readonly jet = new THREE.Group();
@@ -592,11 +583,6 @@ export class FighterJet {
   private shockT = 0;
 
   private rings: { mesh: THREE.Mesh; pos: THREE.Vector3; cd: number; mat: THREE.ShaderMaterial; name: string }[] = [];
-  private pods: AirPod[] = [];
-  private podMat!: THREE.ShaderMaterial;
-  private flareMat!: THREE.ShaderMaterial;
-  private fireCd = 0;
-  private flareCd = 0;
   private animT = 0;
   ringsHit = new Set<number>();
 
@@ -625,7 +611,6 @@ export class FighterJet {
 
   show(on: boolean) {
     this.group.visible = on;
-    if (!on) this.clearPods();
   }
 
   setPaint(hex: string) {
@@ -699,63 +684,6 @@ export class FighterJet {
     this.state.fdm.controls.gear = this.state.gearDown;
     this.noise.ping();
     return this.state.gearDown;
-  }
-
-  toggleSmoke(): { on: boolean; color: string } {
-    if (!this.state.smokeOn) {
-      this.state.smokeOn = true;
-    } else {
-      this.state.smokeColorIdx = (this.state.smokeColorIdx + 1) % SMOKE_COLORS.length;
-      if (this.state.smokeColorIdx === 0) this.state.smokeOn = false;
-    }
-    this.noise.ping();
-    return { on: this.state.smokeOn, color: SMOKE_COLORS[this.state.smokeColorIdx] };
-  }
-
-  /** Fire twin non-violent festive airshow firework pods forward! */
-  fireSalvo(): boolean {
-    if (this.fireCd > 0) return false;
-    this.fireCd = 0.55;
-    const s = this.state;
-    const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(s.quaternion);
-    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(s.quaternion);
-    for (const side of [-1, 1]) {
-      const pos = s.pos.clone().addScaledVector(fwd, 3.2).addScaledVector(right, side * 3.4);
-      const vel = fwd.clone().multiplyScalar(Math.max(140, s.speed + 110));
-      const mesh = new THREE.Mesh(new THREE.SphereGeometry(0.32, 8, 6), this.podMat);
-      mesh.position.copy(pos);
-      this.group.add(mesh);
-      this.pods.push({ mesh, pos, vel, age: 0, kind: 'firework', hue: Math.random() });
-    }
-    this.noise.firework('launch');
-    return true;
-  }
-
-  /** Deploy 8 dazzling thermal decoy flares in a rear V-fan! */
-  fireFlares(): boolean {
-    if (this.flareCd > 0) return false;
-    this.flareCd = 1.4;
-    const s = this.state;
-    const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(s.quaternion);
-    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(s.quaternion);
-    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(s.quaternion);
-    for (let i = 0; i < 8; i++) {
-      const side = i % 2 === 0 ? -1 : 1;
-      const spread = 12 + (i >> 1) * 5.5;
-      const pos = s.pos.clone().addScaledVector(fwd, -5.2).addScaledVector(right, side * 1.4);
-      const vel = s.vel.clone().multiplyScalar(0.55).addScaledVector(right, side * spread).addScaledVector(up, -5 - Math.random() * 4);
-      const mesh = new THREE.Mesh(new THREE.SphereGeometry(0.38, 8, 6), this.flareMat);
-      mesh.position.copy(pos);
-      this.group.add(mesh);
-      this.pods.push({ mesh, pos, vel, age: 0, kind: 'flare', hue: 0.12 });
-    }
-    this.noise.flarePop();
-    return true;
-  }
-
-  private clearPods() {
-    for (const p of this.pods) this.group.remove(p.mesh);
-    this.pods.length = 0;
   }
 
   /** Full LIVE_LIGHT PBR shader with sunny3 real shadows, bounce GI, streetlamps & metallic Fresnel */
@@ -1093,9 +1021,6 @@ export class FighterJet {
     this.shockCone.position.set(0, 0.1, -0.8);
     this.shockCone.visible = false;
 
-    this.podMat = this.pbrMat('#f97316', { metal: 0.2, rough: 0.2, emissive: 2.8 });
-    this.flareMat = this.pbrMat('#fef08a', { metal: 0.1, rough: 0.1, emissive: 3.8 });
-
     this.airframe.add(this.gearGroup, this.shockCone);
   }
 
@@ -1188,11 +1113,8 @@ export class FighterJet {
     piloted: boolean,
     inp: JetInput,
     wind: number,
-    onBlast?: (x: number, y: number, z: number, r: number) => void,
   ): { hitRing: string | null; allCleared: boolean; brokeMach: boolean; wallHit: number; touchdown: boolean } {
     this.animT += dt;
-    if (this.fireCd > 0) this.fireCd = Math.max(0, this.fireCd - dt);
-    if (this.flareCd > 0) this.flareCd = Math.max(0, this.flareCd - dt);
 
     stepJet(this.state, dt, inp, piloted, (x, z) => this.floorAt(x, z), wind, this.animT);
     const s = this.state;
@@ -1208,14 +1130,10 @@ export class FighterJet {
 
     this.syncVisual(dt, piloted);
 
-    // Wingtip condensation vapor trails (high-G / transonic) + high-AoA LEX strake vortices + aerobatic smoke
+    // Wingtip condensation vapor trails (high-G / transonic) + high-AoA LEX strake vortices
     if (piloted && !s.grounded && this.marks) {
       const right = new THREE.Vector3(1, 0, 0).applyQuaternion(s.quaternion);
       const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(s.quaternion);
-      if (s.smokeOn && Math.random() < dt * 48) {
-        const tail = s.pos.clone().addScaledVector(fwd, -6.2);
-        this.marks.puff(6, tail.x, tail.y, tail.z, 2, 1.6, 0.9, 1.35, 0, 0, SMOKE_HUES[s.smokeColorIdx], 0.4);
-      }
       if ((s.gLoad > 3.2 || s.mach > 0.88 || Math.abs(s.alphaDeg) > 13) && Math.random() < dt * 44) {
         for (const side of [-1, 1]) {
           const tip = s.pos.clone().addScaledVector(right, side * 6.4).addScaledVector(fwd, -3.5);
@@ -1225,42 +1143,6 @@ export class FighterJet {
             const lex = s.pos.clone().addScaledVector(right, side * 1.9).addScaledVector(fwd, 0.6);
             this.marks.puff(0, lex.x, lex.y + 0.35, lex.z, 1, 0.95, 0.45, 0.85);
           }
-        }
-      }
-    }
-
-    // Update airborne firework pods & thermal decoy flares
-    for (let i = this.pods.length - 1; i >= 0; i--) {
-      const p = this.pods[i];
-      p.age += dt;
-      if (p.kind === 'flare') {
-        p.vel.y -= 9.5 * dt;
-        p.vel.multiplyScalar(Math.exp(-dt * 0.7));
-        p.pos.addScaledVector(p.vel, dt);
-        p.mesh.position.copy(p.pos);
-        if (this.marks && Math.random() < dt * 28) {
-          this.marks.puff(0, p.pos.x, p.pos.y, p.pos.z, 1, 0.9, 0.55, 0.9);
-          this.marks.puff(5, p.pos.x, p.pos.y, p.pos.z, 1, 1.1, 0.16, 0.45);
-        }
-        if (p.age > 3.2 || p.pos.y <= this.floorAt(p.pos.x, p.pos.z)) {
-          this.group.remove(p.mesh);
-          this.pods.splice(i, 1);
-        }
-      } else {
-        p.vel.y -= 4.5 * dt;
-        p.pos.addScaledVector(p.vel, dt);
-        p.mesh.position.copy(p.pos);
-        if (this.marks && Math.random() < dt * 40) {
-          this.marks.puff(5, p.pos.x, p.pos.y, p.pos.z, 1, 0.8, 0.12, 0.35);
-        }
-        const hitFloor = p.pos.y <= this.floorAt(p.pos.x, p.pos.z) + 0.5;
-        if (hitFloor || p.age > 2.4) {
-          this.marks?.puff(6, p.pos.x, p.pos.y + 0.8, p.pos.z, 34, 14.0, 0.45, 1.8, 0, 0, p.hue, 6.0);
-          this.marks?.puff(5, p.pos.x, p.pos.y + 0.5, p.pos.z, 16, 8.5, 0.35, 1.2);
-          this.noise.firework('burst');
-          onBlast?.(p.pos.x, p.pos.y, p.pos.z, 12.0);
-          this.group.remove(p.mesh);
-          this.pods.splice(i, 1);
         }
       }
     }

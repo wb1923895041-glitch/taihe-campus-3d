@@ -29,17 +29,15 @@ export const MISSIONS: Mission[] = [
     { do: 'race', id: 'guotai', say: '赢得「国泰极速环道杯」GT 竞速赛' }] },
   { id: 'camp2', name: '【风暴第二章】雷暴天网', brief: '深夜雷暴突袭，4★ 校园安保启动天网追捕——高空巡逻直升机与国泰路路障全面封锁！甩脱追捕！', start: [54, 336], needs: 'camp1', credit: 180, open: true, campaign: 2, steps: [
     { do: 'evade', stars: 4, say: '在雷暴夜冲破路障、摆脱高空探照灯追捕（通缉归零）' }] },
-  { id: 'camp3', name: '【风暴第三章】引力奇观', brief: '前往西门巨型特技工地！按 7 装备「引力磁力枪」隔空抓起汽车或重块电磁抛射，触发 36 块多米诺与七层巨塔大坍塌！', start: [-14, 342], needs: 'camp2', credit: 180, open: true, campaign: 3, steps: [
-    { do: 'wreck', count: 28, say: '拆毁西门巨型多米诺与七层钢构巨塔（28 块）' }] },
+  { id: 'camp3', name: '【风暴第三章】苍穹音障', brief: '前往太和航空基地 1.6km 跑道！驾驶「太和苍穹号」战斗机起飞，穿越 4 道高空飞环！', start: [-818, 862], needs: 'camp2', credit: 180, open: true, campaign: 3, steps: [
+    { do: 'flyring', count: 4, say: '驾驶战斗机或直升机穿越 4 道空中飞环' }] },
   { id: 'camp4', name: '【风暴终章】云端盛典', brief: '北运动场「太和号」直升机已就绪！起飞穿越 4 道金色空中飞环，跳伞降落状元湖畔，点亮 300 架无人机夜空盛典！', start: [340, 88], needs: 'camp3', credit: 250, open: true, campaign: 4, steps: [
     { do: 'flyring', count: 4, say: '驾驶太和号直升机或翼装穿越 4 道金色空中飞环' },
     { do: 'go', to: [138, 325], r: 16, say: '高空跳伞或降落至状元湖畔开启夜空盛典' }] },
-  { id: 'stunt', name: '操场飞车秀', brief: '北运动场已架好飞坡与木箱阵！开跑车冲上飞坡完成 2 次特技飞跃或漂移，按 N 喷氮气、X 开慢动作更稳！', start: [332, 128], medals: [35, 55, 80], credit: 70, open: true, steps: [
+  { id: 'stunt', name: '操场飞车秀', brief: '北运动场已架好飞坡！开跑车冲上飞坡完成 2 次特技飞跃或漂移，按 N 喷氮气、X 开慢动作更稳！', start: [332, 128], medals: [35, 55, 80], credit: 70, open: true, steps: [
     { do: 'ride', what: 'sport', say: '坐进旁边的黄色跑车（按 F）' },
     { do: 'go', to: [349, 108], r: 6, ride: true, say: '开进北运动场，对准跑道飞坡' },
     { do: 'stunt', count: 2, say: '利用飞坡或漂移完成特技' }] },
-  { id: 'wreck', name: '工地物理爆破', brief: '西门外空地有待拆除的违建脚手架与砖屋。用车撞击或按 2/3/7 用空气炮、弹力球、引力枪拆毁 12 块构件！', start: [-4, 336], medals: [30, 50, 75], credit: 75, open: true, steps: [
-    { do: 'wreck', count: 12, say: '拆毁西门空地的脚手架、车棚、砖屋或巨塔' }] },
   { id: 'bus', name: '校园专线巴士', brief: '驾驶大型校园巴士沿校内主干道与国泰路停靠四站。车体很长，转弯提前打方向，注意礼让行人！', start: [264, 344], needs: 'first', limit: 210, credit: 80, open: true, bonus: { kind: 'gentle', most: 2, text: '全程磕碰不超过 2 次' }, steps: [
     { do: 'ride', what: 'bus', say: '登上旁边的黄色校巴（按 F）' },
     { do: 'go', to: [64, 337], r: 6, ride: true, say: '第一站：停靠西大门内广场' },

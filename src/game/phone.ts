@@ -51,14 +51,12 @@ export const GARAGE_CARS: { kind: CarKind; name: string; desc: string; cost: num
   { kind: 4, name: '校园电驴', desc: '小路、桥上都能走，上课不迟到', cost: 0 },
 ];
 
-/** at: what a level is worth, from the numbers in drive.ts, gadgets.ts */
+/** at: what a level is worth, from the numbers in drive.ts */
 export const UPGRADE_SPECS: { key: keyof Upgrades; name: string; icon: IconName; desc: string; costs: [number, number]; at: [string, (lv: number) => string][] }[] = [
   { key: 'turbo', name: '涡轮增压', icon: 'turbo', desc: '平时加速和极速都提高，氮气喷得更久、推力更足。', costs: [40, 80], at: [['极速', lv => `${100 + lv * 5}%`], ['满罐能喷', lv => `${((1 + lv * 0.35) / 0.34).toFixed(1)} 秒`], ['氮气推力', lv => `${Math.round((3.4 + lv * 0.95) / 3.4 * 100)}%`]] },
   { key: 'tires', name: '赛事轮胎', icon: 'tyre', desc: '过弯更稳，雨天和雪天也抓得住路面，提升空气下压力。', costs: [35, 70], at: [['干地抓地', lv => `${100 + lv * 14}%`], ['雨天抓地', lv => `${Math.round((0.74 + lv * 0.10) * (1 + lv * 0.14) * 100)}%`]] },
   { key: 'drift', name: '漂移套件', icon: 'drift', desc: '甩尾时掉速更少，弯划得更紧。点一下空格甩尾，松开后按住油门一直漂。', costs: [35, 70], at: [['漂移掉速', lv => `${100 - lv * 22}%`], ['转弯力', lv => `${100 + lv * 8}%`]] },
   { key: 'air', name: '空中姿态', icon: 'jump', desc: '腾空时翻得更快，松手后更快摆正。空中按住空格，W S 空翻，A D 侧滚。', costs: [35, 70], at: [['空翻一圈', lv => `${(6.283 / (6.4 + lv * 1.1)).toFixed(2)} 秒`], ['摆正速度', lv => `${100 + lv * 50}%`]] },
-  { key: 'cannon', name: '空气炮/引力超频', icon: 'cannon', desc: '气浪更宽更猛，引力枪电磁抛射速度同步飙升（对应 2 号与 7 号）。', costs: [45, 90], at: [['气浪半径', lv => `${13.5 + lv * 5} 米`], ['引力抛速', lv => `${28 + lv * 6} m/s`]] },
-  { key: 'pad', name: '弹射板强化', icon: 'pad', desc: '人和车都弹得更高，对应道具栏的 5 号。', costs: [40, 80], at: [['弹起速度', lv => `${100 + lv * 28}%`]] },
 ];
 
 export const TELEPORTS: { name: string; spot: Spot }[] = [
@@ -66,7 +64,6 @@ export const TELEPORTS: { name: string; spot: Spot }[] = [
   { name: '🛫 太和航空基地（1.6km 战机跑道）', spot: [-818, 862] },
   { name: '🛣️ 环城超跑高速（西环直线）', spot: [-1165, 890] },
   { name: '🏎️ 环城超跑高速（北环极速段）', spot: [15, -920] },
-  { name: '西门奇观工地', spot: [-14, 342] },
   { name: '状元湖', spot: [136, 320] },
   { name: '综合楼', spot: [197, 266] },
   { name: '集会广场', spot: [272, 344] },
@@ -82,7 +79,7 @@ export const RANKS = [
   { name: '太和传奇', need: 700 },
 ] as const;
 
-const levels = (u: Upgrades) => u.turbo + u.tires + u.drift + u.air + u.cannon + u.pad;
+const levels = (u: Upgrades) => u.turbo + u.tires + u.drift + u.air;
 /** best: the highest it has ever been. Spending credits on a car never costs a rank */
 export const scoreOf = (credit: number, doneCount: number, up: Upgrades, best = 0) => Math.max(best, credit + doneCount * 35 + levels(up) * 45);
 export function rankFor(credit: number, doneCount: number, up: Upgrades, best = 0) {
@@ -341,8 +338,8 @@ export class CampusPhone {
       ${group('车载电台', RADIO_NAMES.map((n, i) => btn('radio:' + i, i ? n : '关闭', { on: i === radio })).join(''), '上车后播放，开车时按 C 换台。')}
       ${group('声音', btn('sound:1', '开', { on: sound }) + btn('sound:0', '关', { on: !sound }))}
       <section class="ph-serve">${svgIcon('sparkles', 22)}<p><b>状元湖 300 架无人机夜空盛典</b>夜空编队拼出 1938 / 太和 / 双星环 / 璀璨飞翼与烟花矩阵。</p>${btn('festival', fest ? '关闭盛典' : '开启盛典', { cls: fest ? 'warn' : 'main' })}</section>
-      <section class="ph-serve">${svgIcon('zap', 22)}<p><b>《太和风暴》4 章史诗主线</b>极速入场 → 雷暴天网 → 引力奇观 → 云端无人机盛典。</p>${btn('camp', '立即出发', { cls: 'main' })}</section>
-      <section class="ph-serve">${ICON.broom}<p><b>复原校园与沙盒奇观</b>撞坏的墙、路灯、36 块多米诺、七层巨塔和砖屋全部恢复原样。</p>${btn('repair', '全部复原')}</section>
+      <section class="ph-serve">${svgIcon('zap', 22)}<p><b>《太和风暴》4 章史诗主线</b>极速入场 → 雷暴天网 → 苍穹音障 → 云端盛典。</p>${btn('camp', '立即出发', { cls: 'main' })}</section>
+      <section class="ph-serve">${ICON.broom}<p><b>复原校园设施</b>撞坏的护栏、路灯与设施全部恢复原样。</p>${btn('repair', '全部复原')}</section>
       <section class="ph-serve">${ICON.guard}<p><b>向保安认错</b>${stars ? `现在有 ${stars} 星，认错后保安与巡逻直升机不再追你。` : '现在没有保安在找你。'}</p>${btn('sorry', '认错，20 学分', { off: !stars || h.credit() < 20 })}</section>`;
   }
   /** while the slider moves only what depends on it is written anew */
