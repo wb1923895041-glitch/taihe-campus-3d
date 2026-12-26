@@ -141,7 +141,7 @@ export class Physics {
   }
   private put(v: Vehicle) { const l = this.loose.get(v); if (l) { this.world.removeRigidBody(l.body); this.loose.delete(v); } }
   /** the player gets in: from now on drive.ts has a body of its own for it */
-  take(v: Vehicle) { this.put(v); this.own = v; v.from = undefined; }
+  take(v: Vehicle) { this.moved(v); this.own = v; v.from = undefined; }
   /** he gets out: it stands there again like any other */
   leave(v: Vehicle, vx = 0, vz = 0) { if (this.own === v) this.own = null; this.put(v); const l = this.stand(v); if (vx || vz) { l.body.wakeUp(); l.body.setLinvel({ x: vx, y: 0, z: vz }, true); this.speeds.set(v, { x: vx, z: vz }); } }
   /** a plank of the loop: fixed, tilted along its way */

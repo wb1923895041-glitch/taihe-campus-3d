@@ -19,7 +19,7 @@ const VERT = /* glsl */ `varying vec3 vN, vW, vL; varying vec2 vUv; void main(){
 
 export type SprayBay = { id: string; name: string; sx: number; sy: number; x: number; z: number; yaw: number };
 export const SPRAY_BAYS: SprayBay[] = [
-  { id: 'guotai', name: '国泰路喷漆消星坊', sx: 27.5, sy: 384, x: wx(27.5), z: wz(384), yaw: 0 },
+  { id: 'guotai', name: '国泰路喷漆消星坊', sx: 27.5, sy: 368, x: wx(27.5), z: wz(368), yaw: 0 },
   { id: 'track', name: '北操场快修喷漆坊', sx: 350, sy: 143, x: wx(350), z: wz(143), yaw: Math.PI / 2 },
 ];
 
