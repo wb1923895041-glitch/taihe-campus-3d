@@ -15,7 +15,8 @@ export class Talk {
   private sub = el('c-sub', '<b></b><span></span>'); private card = el('c-call', '<i>📞</i><div><b></b><span>来电</span></div><p><kbd>Y</kbd> 接听</p>');
   /** a scene is on: the player does nothing but listen */ film = false; private actors: Record<string, Someone> = {}; private shot: Shot | null = null; private cuts = 0;
   /** somebody is ringing */ ring: { who: string; left: number; take: () => void; miss: () => void } | null = null; private beat = 0;
-  constructor(private ui: HTMLElement, private noise: Noises, private clear: (p: THREE.Vector3) => boolean) { ui.append(this.sub, this.card, el('c-bars', '<i></i><i></i><p><kbd>空格</kbd> 下一句</p>')); this.card.onclick = () => this.answer(); this.sub.hidden = this.card.hidden = true; }
+  constructor(private ui: HTMLElement, private noise: Noises, private clear: (p: THREE.Vector3) => boolean) { ui.append(this.sub, this.card, el('c-bars', '<i></i><i></i><p><kbd>空格</kbd> 下一句</p>')); this.card.onclick = () => this.answer(); this.sub.hidden = this.card.hidden = true;
+    const low = ui.querySelector<HTMLElement>('#g-low'); if (low) new ResizeObserver(() => ui.style.setProperty('--low', `${low.offsetHeight + 46}px`)).observe(low); } // what is said stands above what can be done, never on it
   get busy() { return !!this.now || this.film; }
 
   /** while the game goes on */

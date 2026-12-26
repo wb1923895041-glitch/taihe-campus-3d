@@ -21,6 +21,7 @@ const turnTo = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos(b 
 export class Patrol {
   list: Watcher[] = [];
   /** 0..1: how nearly somebody has stopped him */ hold = 0; /** how often they have found him out since the game began */ spots = 0;
+  /** at night nobody else makes a sound: somebody running is heard from afar */ quiet = false;
   private signs: Signs | null = null;
   constructor(private people: People, private levels: Levels, private grid: Grid, private nav: Nav, private live: LivePass) {}
   /** 0..1: how much the most watchful of them has noticed; 1 while somebody gives chase */
@@ -37,10 +38,10 @@ export class Patrol {
   }
 
   /** other rounds every time: `along` is the way he will go, `from` where he starts; most of them walk near the way, none stands about at its start */
-  begin(from: XZ = [1e9, 0], along: XZ[] = [], most = 6) {
+  begin(from: XZ = [1e9, 0], along: XZ[] = [], most = 6, /** by chance: how freely the rounds are chosen */ wild = 90) {
     this.end(); this.spots = this.hold = 0;
     const off = ([x, z]: XZ) => along.reduce((m, p) => Math.min(m, Math.hypot(p[0] - x, p[1] - z)), 999), mid = (r: (typeof ROUNDS)[number]): XZ => [wx((r[1][0] + r[2][0]) / 2), wz((r[1][1] + r[2][1]) / 2)];
-    const order = ROUNDS.map((r, i) => ({ i, k: (along.length ? off(mid(r)) : 0) + Math.random() * 90 })).sort((a, b) => a.k - b.k).slice(0, most);
+    const order = ROUNDS.map((r, i) => ({ i, k: (along.length ? off(mid(r)) : 0) + Math.random() * wild })).sort((a, b) => a.k - b.k).slice(0, most);
     for (const { i } of order) {
       const w = this.spawn(i); let best = 0, bd = -1; // somewhere on the round, turned either way, but well away from him
       for (let n = 0; n < 8; n++) { const at = Math.floor(Math.random() * w.round.length), d = Math.min(45, Math.hypot(w.round[at][0] - from[0], w.round[at][1] - from[1])); if (d > bd) { bd = d; best = at; } }
@@ -63,7 +64,7 @@ export class Patrol {
     for (const w of this.list) {
       { const p = w.body.pos; if (Math.hypot(p.x - w.pos.x, p.z - w.pos.z) > 0.02 && this.levels.free(p.x, w.floorY, p.z, 0.2)) { w.pos.x = p.x; w.pos.z = p.z; } if (w.body.leap) continue; } // he had to jump aside
       const dx = me.x - w.pos.x, dz = me.z - w.pos.z, d = Math.hypot(dx, dz), level = Math.abs(floorY - w.floorY) < 1.6, ahead = (dx * Math.sin(w.body.yaw) + dz * Math.cos(w.body.yaw)) / Math.max(d, 0.01);
-      const near = level && d < (w.chase ? 26 : crowd ? FAR * 0.45 : FAR), sees = near && (w.chase || ahead > NARROW) && this.clear(w.pos, me), hears = level && speed > 4 && d < EARS;
+      const near = level && d < (w.chase ? 26 : crowd ? FAR * 0.45 : FAR), sees = near && (w.chase || ahead > NARROW) && this.clear(w.pos, me), hears = level && speed > 4 && d < (this.quiet ? 15 : EARS);
       let go = 0, to: XZ | null = null, face: number | null = null;
       if (w.chase) {
         if (sees && d < 1.1) by = true;
@@ -71,7 +72,7 @@ export class Patrol {
         if (w.lost > 3) { w.chase = false; w.sus = 0.3; w.way = this.nav.route(w.pos.x, w.pos.z, ...w.round[w.at]); if (!this.chased) news = 'shaken'; }
         else if (sees) { to = [me.x, me.z]; w.way = []; } else { if (w.think <= 0) { w.think = 1; w.way = this.nav.route(w.pos.x, w.pos.z, me.x, me.z); } to = w.way[0] ?? null; }
       } else {
-        w.sus = THREE.MathUtils.clamp(w.sus + (sees ? dt * (0.45 + 2 * (1 - d / FAR)) : hears ? dt * 0.5 : -dt * 0.22), 0, 1);
+        w.sus = THREE.MathUtils.clamp(w.sus + (sees ? dt * (0.45 + 2 * (1 - d / FAR)) : hears ? dt * (this.quiet ? 1.1 : 0.5) : -dt * 0.22), 0, 1);
         if (w.sus >= 1) { w.chase = true; w.lost = 0; w.lure = null; this.spots++; if (news !== 'shaken') news = 'spotted'; }
         else if (w.sus > 0.35 && (sees || hears)) face = Math.atan2(dx, dz); // stops and looks round
         else if (w.rest > 0) { w.rest -= dt; if (w.rest <= 0 && w.lure) { w.lure = null; w.way = this.nav.route(w.pos.x, w.pos.z, ...w.round[w.at]); } }
