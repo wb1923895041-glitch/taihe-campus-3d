@@ -1,10 +1,11 @@
 import * as THREE from 'three';
+import { fill } from './picture';
 import { cut } from './lite';
 import { Pass, FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { Bounce, BOUNCE_GLSL } from './bounce';
 import { ROOM_FILM, roomView } from './roomlight';
 import { LAMP_GLSL, lampUniforms } from './lamplight';
-import { WATER_GLSL, waterUniforms } from './water';
+import { WATER_GLSL, waterUniforms, MIST_GLSL } from './water';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 
 /** A picture and the camera it was taken with (it was made from a render of this very model, so it lines up). */
@@ -199,7 +200,7 @@ export class PhotoPass extends Pass {
         float cover = smoothstep(mix(0.50, 0.18, winter), mix(0.78, 0.62, winter), n) * smoothstep(0.02, 0.2, up); vec3 cl = skyC * mix(0.95, 0.55, clamp(lamps, 0.0, 1.0)) + sunC * (0.34 + 0.9 * clamp((n - n2) * 2.2 + 0.12, 0.0, 0.55));
         return mix(c, cl, cover * 0.85);
       }
-      ${WATER_GLSL}
+      ${MIST_GLSL} ${WATER_GLSL}
       /* ---- seasons: worked on the finished surface colour, so autumn and winter keep every detail of the pictures ---- */
       float veg(vec3 c){ float g = (c.g - max(c.r, c.b)) / max(c.g, 0.05); return smoothstep(0.015, 0.10, g) * smoothstep(-0.05, 0.06, (c.r - c.b) / max(c.g, 0.05)); } // foliage and grass, not green glazed tiles
       float swept(vec3 w){ vec2 q = (w.xz + vec2(200.0, 130.0) + (vec2(vn(w.xz * 0.6), vn(w.xz * 0.6 + 9.0)) - 0.5) * 0.35 + (vec2(vn(w.xz * 7.0), vn(w.xz * 7.0 + 9.0)) - 0.5) * 0.16) / vec2(400.0, 260.0); return q.x < 0.0 || q.x > 1.0 || q.y < 0.0 || q.y > 1.0 ? 0.0 : texture2D(tFall, vec2(q.x, max(0.5 + q.y * 0.5, 0.5015))).r; } // ways that are walked and cleared
@@ -222,7 +223,7 @@ export class PhotoPass extends Pass {
       float grit(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); ivec2 k = ivec2(i); vec4 h; for (int n = 0; n < 4; n++) { uvec2 v = uvec2(k + ivec2(n & 1, n >> 1)) * uvec2(1664525u, 1013904223u); v.x += v.y * 1664525u; v.y += v.x * 1013904223u; v ^= v >> 16u; v.x += v.y * 1664525u; h[n] = float((v.x ^ (v.x >> 16u)) & 65535u) / 65535.0; } return mix(mix(h.x, h.y, f.x), mix(h.z, h.w, f.x), f.y); }
       vec2 worn(inout vec3 c, vec3 w, float dist, float open, float tiled){
         vec2 q = w.xz; float px = dist * 0.0011, l = dot(c, vec3(0.3, 0.55, 0.15)), sat = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b)), plain = 1.0 - smoothstep(0.22, 0.34, sat);
-        c *= mix(1.0, (min(l, 0.40) + max(l - 0.40, 0.0) * 0.46) / max(l, 0.01), plain) * (tiled > 0.0 ? 1.0 : mix(1.0, 1.32, plain)); if (w.x > -190.2 && w.x < -169.0 && w.z > -18.0 && w.z < 33.0) c *= mix(1.0, 0.56, plain); /* under the yellow grid the ground is nearly black on the drone film */ float calm = 1.0 - 0.55 * smoothstep(70.0, 220.0, dist) - 0.2 * step(tiled, 0.0); c = mix(c, vec3(dot(c, vec3(0.3, 0.55, 0.15))), 0.30 * plain); /* photographs show the paving hardly lighter than the grey walls */
+        c *= mix(1.0, (min(l, 0.40) + max(l - 0.40, 0.0) * 0.46) / max(l, 0.01), plain) * (tiled > 0.0 ? 1.0 : mix(1.0, 1.32, plain)); if (w.x > -190.2 && w.x < -169.2 && w.z > -18.0 && w.z < 36.0) c *= mix(1.0, 0.56, plain); /* under the yellow grid the ground is nearly black on the drone film */ float calm = 1.0 - 0.55 * smoothstep(70.0, 220.0, dist) - 0.2 * step(tiled, 0.0); c = mix(c, vec3(dot(c, vec3(0.3, 0.55, 0.15))), 0.30 * plain); /* photographs show the paving hardly lighter than the grey walls */
         float big = vn(q * 0.11) * 0.5 + vn(q * 0.37 + 7.0) * 0.3 + vn(q * 1.3 + 3.0) * 0.2, mid = vn(q * 2.7 + 5.0), edge = 1.0 - smoothstep(0.30, 0.72, open + (big - 0.5) * 0.3), walked = swept(w);
         c *= mix(1.0, 0.80 + 0.38 * big, calm); c *= mix(vec3(1.0), vec3(0.74, 0.72, 0.66), edge * (0.55 + 0.45 * mid) * (1.0 - 0.5 * walked)); c *= 1.0 + 0.05 * walked;
         if (tiled > 0.0 && px < 0.12) { vec2 s = q / 0.6, id = floor(s), f = abs(fract(s) - 0.5); float r1 = h2(id + 3.0), r2 = h2(id * 1.7 + 11.0), near = tiled * (1.0 - smoothstep(0.03, 0.12, px));
@@ -232,7 +233,10 @@ export class PhotoPass extends Pass {
         float mark = vn(q * 0.83 + 11.0) * 0.55 + vn(q * 2.9 + 1.0) * 0.30 + vn(q * 8.7) * 0.15; c *= 1.0 - calm * (0.13 * smoothstep(0.64, 0.73, mark) + 0.09 * smoothstep(0.60, 0.80, vn(q * 0.55 + 31.0)));
         if (px < 0.03) { float k = 1.0 - smoothstep(0.004, 0.03, px); vec2 g = mat2(0.82, 0.57, -0.57, 0.82) * q; c *= 1.0 + k * (0.14 * (grit(g * 27.0) - 0.5) + 0.12 * (grit(g * 61.0) - 0.5) + 0.20 * (grit(g * 137.0) - 0.5) * (1.0 - smoothstep(0.002, 0.012, px))); } /* sand and grit */
         float low = vn(q * 0.13 + 21.0) * 0.55 + vn(q * 0.43 + 5.0) * 0.30 + vn(q * 1.9 + 2.0) * 0.11 + vn(q * 7.0) * 0.04, sees = smoothstep(0.35, 0.55, open), damp = smoothstep(0.685, 0.715, low) * sees;
-        c *= mix(vec3(1.0), vec3(0.66, 0.65, 0.64), damp * calm); return vec2(smoothstep(0.725, 0.732, low) * sees, damp); }
+        c *= mix(vec3(1.0), vec3(0.66, 0.65, 0.64), damp * calm); vec2 lies = vec2(smoothstep(0.725, 0.732, low) * sees, damp);
+        if (soaked > 0.01) { float brim = mix(0.725, 0.605, soaked), wetter = soaked * smoothstep(0.30, 0.55, open), film1 = wetter * (0.55 + 0.45 * smoothstep(0.45, 0.62, low)); /* it rains: the hollows fill up, everything else is dark and shines */
+          c *= 1.0 - 0.34 * wetter * (1.0 - lies.y); lies = vec2(max(lies.x, smoothstep(brim, brim + 0.02, low) * wetter), max(lies.y, film1)); }
+        return lies; }
       float snowOn(vec3 w, vec3 n, float open, vec3 c, float dist){ // how much snow lies on a surface that sees that much of the sky
         float rough = vn(w.xz * 0.35) * 0.5 + vn(w.xz * 1.3) * 0.3 + vn(w.xz * 5.0) * 0.2, lum = dot(c, vec3(0.3, 0.5, 0.2)), a = smoothstep(0.42, 0.78, n.y + (rough - 0.5) * 0.3);
         a *= smoothstep(0.16, 0.46, open + (rough - 0.5) * 0.2);
@@ -262,11 +266,11 @@ export class PhotoPass extends Pass {
         return vec3(0.0); }
       void main(){
         float mark = texture2D(tFine, vUv).b; // indoors the light is finished already and only needs developing
-        if (mark > 0.8 && mark < 0.93) { gl_FragColor = vec4(roomFilm(texture2D(tPaint, vUv).rgb * mix(1.0, texture2D(tAO, vUv).r, 0.85), room.x, vUv - 0.5), 1.0); return; }
+        if (mark > 0.8 && mark < 0.93) { vec3 o = roomFilm(texture2D(tPaint, vUv).rgb * mix(1.0, texture2D(tAO, vUv).r, 0.85), room.x, vUv - 0.5); if (mist > 0.0) { vec3 v = world(vUv) - eye; float l = length(v); o = mix(o, pow(clamp(fogC, 0.0, 1.0), vec3(1.0 / 2.2)), misty(eye.y, v.y / l, max(l - 12.0, 0.0))); } /* fog in front of the windows, none in the room one stands in */ gl_FragColor = vec4(o, 1.0); return; }
         vec4 p = texture2D(tPaint, vUv); vec3 base = texture2D(tDiffuse, vUv).rgb, c = recovered(base), day = c, lit; float d = texture2D(tDepth, vUv).r;
         if (strength <= 0.0) { gl_FragColor = vec4(base, 1.0); return; } // photo look off: the outdoor picture stays as rendered
         vec3 w = world(vUv), ray = normalize(w - eye);
-        if (d >= 0.9999999) lit = skyAt(ray);
+        if (d >= 0.9999999) { lit = skyAt(ray); if (mist > 0.0) lit = mix(lit, fogC, misty(eye.y, max(ray.y, 0.0), 4000.0)); }
         else {
           vec2 px = 1.0 / vec2(textureSize(tDepth, 0)); float glass = step(mark, 0.35), leaf = step(mark, 0.75) - glass, dist = length(w - eye);
           vec4 s = vec4(0.0052, 0.005, 0.0048, 0.02); float k = 1.0; // with no picture around: the pictures' usual step up in brightness
@@ -297,9 +301,9 @@ export class PhotoPass extends Pass {
             float v = leaf > 0.5 ? 1.0 : veg(c), l = dot(c, vec3(0.3, 0.55, 0.15)), a1 = vn(w.xz * 0.23 + 2.0) * 0.55 + vn(w.xz * 0.9 + 8.0) * 0.3 + vn(w.xz * 3.7) * 0.15;
             c = mix(c, l * mix(vec3(0.93, 1.09, 0.62), vec3(1.20, 1.12, 0.72), smoothstep(0.35, 0.72, a1)) * mix(0.74, 1.04, smoothstep(0.2, 0.7, a1)), 0.86 * v); }
           if (leaf > 0.5 && w.y > 0.36) { float l = dot(c, vec3(0.3, 0.55, 0.15)); c = mix(c, l * vec3(0.98, 1.10, 0.62), 0.42 * (1.0 - max(autumn, winter)) * step(c.r, c.g)); } // crowns and hedges: olive rather than emerald
-          vec2 water = vec2(0.0); bool gate = w.x > -190.2 && w.x < -169.0 && w.z > -18.0 && w.z < 33.0; bool ours = (gate || w.x > -181.0) && w.x < 192.0 && w.z < 112.0 && w.z > -85.0;
+          vec2 water = vec2(0.0); bool gate = w.x > -190.2 && w.x < -169.0 && w.z > -18.0 && w.z < 36.0; bool ours = (gate || w.x > -181.0) && w.x < 192.0 && w.z < 112.0 && w.z > -85.0;
           if (ours && glass < 0.5 && leaf < 0.5 && pond < 0.5 && flatN.y > 0.93 && w.y < 0.36 && w.y > -0.03 && c.g < max(c.r * 1.05, c.b * 1.2)) {
-            bool castG = (w.x > -13.0 && w.x < 157.0 && w.z > -4.0) || (w.x > 150.0 && w.x < 192.0 && w.z > -59.0) || (w.x > -87.0 && w.z > 62.0) || (w.x > -63.0 && w.x < 157.0 && w.z > -74.0 && w.z < -59.0);
+            bool castG = (w.x > -169.2 && w.x < -109.0 && w.z > -18.0 && w.z < 29.4 + 0.13 * max(0.0, w.x + 158.0)) || (w.x > -13.0 && w.x < 157.0 && w.z > -4.0) || (w.x > 150.0 && w.x < 192.0 && w.z > -59.0) || (w.x > -87.0 && w.z > 62.0) || (w.x > -63.0 && w.x < 157.0 && w.z > -74.0 && w.z < -59.0);
             water = worn(c, w, dist, open, castG ? 0.0 : smoothstep(0.42, 0.56, dot(c, vec3(0.3, 0.55, 0.15)))); if (winter > 0.5) water = vec2(0.0);
             if (autumn + winter < 0.5 && dist < 60.0) { vec4 f = litter(w, dist, 0.16 + 0.30 * (1.0 - smoothstep(0.35, 0.7, open))); c = mix(c, f.rgb * vec3(0.72, 0.74, 0.70), f.a * 0.85); } }
           if (autumn > 0.0 && glass < 0.5 && leaf < 0.5) {
@@ -338,9 +342,10 @@ export class PhotoPass extends Pass {
               if (lamps > 0.0 && floorish > 0.5) lit += lampGlint(w, rr, 22.0) * lamps * gloss * (0.02 + 0.22 * pow(1.0 - max(dot(flatN, -ray), 0.0), 4.0)); /* trodden stone shines under the lamps */ } }
           if (water.y > 0.0) { /* rain that has not dried: a dark damp rim, and in the hollow a thin sheet that mirrors sky and walls */
             vec3 pn = normalize(vec3((vn(w.xz * 5.0 + time * 0.5) - 0.5) * 0.012, 1.0, (vn(w.xz * 5.0 - time * 0.4 + 9.0) - 0.5) * 0.012)), rr = reflect(ray, pn); rr.y = abs(rr.y); float fr = 0.025 + 0.975 * pow(1.0 - max(dot(-ray, pn), 0.0), 5.0);
-            vec3 seen = min(skyAt(rr), vec3(1.2)); if (dist < 90.0) { vec3 h = meet(w + vec3(0.0, 0.02, 0.0), rr, 60.0, 2.5, 18, 2.0); if (h.z > 0.5) { vec2 ed = smoothstep(vec2(0.0), vec2(0.06), min(h.xy, 1.0 - h.xy)); seen = mix(seen, pow(clamp(recovered(texture2D(tDiffuse, h.xy).rgb), 0.0, 1.0), vec3(2.2)) * (skyC * 0.8 + sunC * 0.3), ed.x * ed.y); } }
+            if (rain > 0.01 && dist < 30.0) { vec2 dr = drops(w.xz, dist) * rain * (0.35 + 0.65 * water.x); pn = normalize(pn + vec3(-dr.x, 0.0, -dr.y) * 0.8); rr = reflect(ray, pn); rr.y = abs(rr.y); }
+            vec3 seen = min(skyAt(rr), vec3(1.2)); if (dist < 90.0 && (water.x > 0.02 || soaked < 0.01)) { vec3 h = meet(w + vec3(0.0, 0.02, 0.0), rr, 60.0, 2.5, 18, 2.0); if (h.z > 0.5) { vec2 ed = smoothstep(vec2(0.0), vec2(0.06), min(h.xy, 1.0 - h.xy)); seen = mix(seen, pow(clamp(recovered(texture2D(tDiffuse, h.xy).rgb), 0.0, 1.0), vec3(2.2)) * (skyC * 0.8 + sunC * 0.3), ed.x * ed.y); } }
             if (lamps > 0.0) seen += lampGlint(w, rr, 260.0) * lamps * 1.6;
-            lit = lit * (1.0 - (0.30 + 0.70 * fr) * water.x) + seen * fr * mix(0.12 * water.y, 1.0, water.x) + sunC * sh * water.x * 2.5 * pow(max(dot(rr, dir), 0.0), 700.0); }
+            lit = lit * (1.0 - (0.30 + 0.70 * fr) * water.x) + seen * fr * mix(mix(0.12, 0.62, soaked) * water.y, 1.0, water.x) + sunC * sh * water.x * 2.5 * pow(max(dot(rr, dir), 0.0), 700.0); }
           lit += alb * vec3(1.0, 0.95, 0.4) * sunC * leaf * sh * 0.35 * pow(max(dot(ray, dir), 0.0), 3.0); // sun through the leaves
           if (wet > 0.0) { vec3 rr = reflect(ray, normalize(n + vec3(vn(w.xz * 3.0) - 0.5, 0.0, vn(w.xz * 3.0 + 5.0) - 0.5) * 0.10)); lit += min(skyAt(vec3(rr.x, abs(rr.y), rr.z)), vec3(1.0)) * (0.03 + 0.97 * pow(1.0 - max(dot(-ray, n), 0.0), 5.0)) * wet * 0.42 * smoothstep(0.1, 0.7, open); } // wet stone shines
           if (leaf > 0.5) lit = mix(vec3(dot(lit, vec3(0.2126, 0.7152, 0.0722))), lit, 0.82);
@@ -365,6 +370,7 @@ export class PhotoPass extends Pass {
           }
           if (winter < 0.5 && spring > 0.5 && abs(w.y - 0.45) < 0.012 + dist * 0.0003 && n.y > 0.9 && length(w.xz - fountainAt) > 3.3) lit = basin3(w, ray, dist, sh, amb);
           float high = smoothstep(30.0, 130.0, eye.y); vec3 far = mix(horizon, skyAt(normalize(vec3(ray.x, 0.03, ray.z))), 0.4); lit = mix(lit, far, (1.0 - exp(-max(dist - mix(260.0, 110.0, winter), 0.0) * mix(0.00042 * (1.0 - 0.4 * high), 0.0011, winter) - max(dist - 60.0, 0.0) * 0.00065 * (1.0 - 0.85 * high) * (1.0 - winter))) * 0.85); // air: a plain in Anhui is never quite clear, but the haze lies low: aerial photographs of the campus are crisp
+          if (mist > 0.0) lit = mix(lit, fogC, misty(eye.y, ray.y, dist));
         }
         lit = max(lit, 0.0) * room.z; vec3 hi = max(lit - 0.55, 0.0); lit = min(lit, 0.55) + 0.45 * (1.0 - exp(-hi / 0.45)); // soft shoulder
         { float lead = lit.r - max(lit.g, lit.b); float k = smoothstep(0.10, 0.42, lead) * smoothstep(0.45, 0.85, lead / max(lit.r, 1e-3)); lit = mix(lit, vec3(dot(lit, vec3(0.34, 0.5, 0.16))), 0.24 * k) * (1.0 - 0.24 * k); } // sunlit red paint and cloth fade towards what a camera sees
@@ -376,7 +382,7 @@ export class PhotoPass extends Pass {
         gl_FragColor = vec4(mix(base, clamp(lit, 0.0, 1.0), strength), 1.0);
       }`, { tDiffuse: { value: null }, tPaint: { value: this.paint.texture }, tRatio: { value: this.ratio.texture }, tDepth: { value: this.source.rt.depthTexture }, tFine: { value: this.paint.textures[1] }, tAO: { value: null }, tWide: { value: this.wide.depthTexture }, tNear: { value: null },
         rim: { value: 1 }, relief: { value: 1 }, plush: { value: 1 }, fwd: { value: new THREE.Matrix4() }, autumn: { value: 0 }, winter: { value: 0 }, tFall: { value: this.fallen }, room: { value: new THREE.Vector3(1, 0, 1) }, strength: { value: 1 }, debug: { value: 0 }, time: { value: 0 }, frame: { value: 0 }, nearOn: { value: 0 }, nearSize: { value: 4096 }, nearM: { value: new THREE.Matrix4() }, wideM: { value: this.wideMat }, view: { value: new THREE.Matrix4() },
-        dir: { value: this.light.dir }, sunC: { value: this.light.sun }, skyC: { value: this.light.sky }, horizon: { value: this.light.horizon }, zenith: { value: this.light.zenith }, lamps: { value: 0 }, inv: this.project.uniforms.inv, eye: this.project.uniforms.eye, tFolk: { value: null }, folkOn: { value: 0 }, tMirror: waterUniforms.tMirror, mirrorM: waterUniforms.mirrorM, mirrorGain: waterUniforms.mirrorGain, fountainAt: waterUniforms.fountainAt, jetsOn: waterUniforms.jetsOn, rain: waterUniforms.rain, ...this.bounce.uniforms, ...lampUniforms, ...dayBack.uniforms });
+        dir: { value: this.light.dir }, sunC: { value: this.light.sun }, skyC: { value: this.light.sky }, horizon: { value: this.light.horizon }, zenith: { value: this.light.zenith }, lamps: { value: 0 }, inv: this.project.uniforms.inv, eye: this.project.uniforms.eye, tFolk: { value: null }, folkOn: { value: 0 }, tMirror: waterUniforms.tMirror, mirrorM: waterUniforms.mirrorM, mirrorGain: waterUniforms.mirrorGain, fountainAt: waterUniforms.fountainAt, jetsOn: waterUniforms.jetsOn, rain: waterUniforms.rain, soaked: waterUniforms.soaked, mist: waterUniforms.mist, fogC: waterUniforms.fogC, ...this.bounce.uniforms, ...lampUniforms, ...dayBack.uniforms });
   }
   private views: PhotoView[] = []; private shot!: THREE.WebGLRenderTarget; private bake: THREE.ShaderMaterial | null = null;
   /** Everything the pictures need except themselves: they are added one by one with `add` as they arrive. */
@@ -396,8 +402,7 @@ export class PhotoPass extends Pass {
   /** one picture has arrived: unpacked beside the page, then it fades in (see `fade`) */
   async add(renderer: THREE.WebGLRenderer, id: string, uri: string) {
     const i = this.slots.findIndex(s => s.id === id); if (i < 0) return;
-    const im = new Image(), there = new Promise<void>((ok, no) => { im.onload = () => ok(); im.onerror = no; }); im.src = uri; await there; await Promise.race([im.decode(), new Promise(r => setTimeout(r, 2500))]); /* decode() never ends while the tab is in the background */
-    const tx = new THREE.Texture(im); tx.generateMipmaps = false; tx.minFilter = THREE.LinearFilter; tx.colorSpace = THREE.NoColorSpace; tx.needsUpdate = true;
+    const tx = new THREE.Texture(); tx.generateMipmaps = false; tx.minFilter = THREE.LinearFilter; tx.colorSpace = THREE.NoColorSpace; await fill(tx, uri, false);
     const prev = renderer.getRenderTarget(); this.uploader.uniforms.t.value = tx; this.quad.material = this.uploader; renderer.setRenderTarget(this.photos, i); this.quad.render(renderer); tx.dispose(); this.uploader.uniforms.t.value = null; renderer.setRenderTarget(prev); this.coming.add(i);
   }
   /** the picture taken nearest to p, of those still missing */
@@ -434,7 +439,7 @@ export class PhotoPass extends Pass {
 /** Falling snow in front of the finished picture; it knows how far away everything is, so flakes pass behind walls and trees. */
 export class FlakePass extends Pass {
   private quad = new FullScreenQuad(); private t = 0;
-  private m = raw(/* glsl */ `uniform sampler2D tDiffuse, tDepth, tScene, tFolk; uniform mat4 inv; uniform vec3 eye; uniform float time, bright, res, from, within; varying vec2 vUv;
+  private m = raw(/* glsl */ `uniform sampler2D tDiffuse, tDepth, tScene, tFolk; uniform mat4 inv; uniform vec3 eye; uniform float time, bright, res, from, within, much; varying vec2 vUv;
     float h2(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
     void main(){
       vec4 p = inv * vec4(vec3(vUv, min(texture2D(tDepth, vUv).r, 0.99999)) * 2.0 - 1.0, 1.0); vec3 w = p.xyz / p.w - eye; float dist = length(w); vec3 r = w / dist; float sum = 0.0;
@@ -445,15 +450,15 @@ export class FlakePass extends Pass {
         float D = 2.2 * pow(1.55, float(i)); if (dist < D) break; if (D < max(from, within * 6.0)) continue; float cell = 0.55 + float(i) * 0.10, n = max(3.0, floor(6.2831853 * D / cell)), k = n / 6.2831853;
         vec2 g = a * k; g.y += time * (1.05 + 0.12 * float(i % 3)) / cell; g.x += sin(time * 0.35 + float(i) * 2.1 + g.y * 0.25) * 0.35; vec2 id = floor(g), f = fract(g) - 0.5; id.x = mod(id.x, n);
         float r1 = h2(id + float(i) * 17.3), r2 = h2(id * 1.31 + 4.7), r3 = h2(id * 0.77 + 8.1); vec2 o = (vec2(r1, r2) - 0.5) * 0.7 + 0.08 * vec2(sin(time * 1.3 + r1 * 40.0), cos(time * 1.1 + r2 * 40.0));
-        float size = (0.007 + 0.010 * r3) / cell, blur = max(1.2 * D / res / cell, size * (i < 2 ? 0.9 : 0.4)), d = length(f - o); sum += smoothstep(size + blur, max(size - blur, 0.0), d) * min(1.0, size / blur * 1.4) * (i < 2 ? 0.45 : 0.85) * step(r1 * 0.5 + r3 * 0.5, 0.72);
+        float size = (0.007 + 0.010 * r3) / cell, blur = max(1.2 * D / res / cell, size * (i < 2 ? 0.9 : 0.4)), d = length(f - o); sum += smoothstep(size + blur, max(size - blur, 0.0), d) * min(1.0, size / blur * 1.4) * (i < 2 ? 0.45 : 0.85) * step(r1 * 0.5 + r3 * 0.5, much);
       }
       gl_FragColor = vec4(mix(texture2D(tDiffuse, vUv).rgb, vec3(0.97, 0.98, 1.0) * bright, min(sum, 0.9) * (1.0 - smoothstep(0.8, 1.6, abs(a.y)))), 1.0);
-    }`, { tDiffuse: { value: null }, tDepth: { value: null }, inv: { value: new THREE.Matrix4() }, eye: { value: new THREE.Vector3() }, time: { value: 0 }, bright: { value: 1 }, res: { value: 1000 }, from: { value: 0 }, tScene: { value: null }, tFolk: { value: null }, within: roomView.inside });
-  bright = 1; from = 0; /** the picture of the people (LivePass) */ folk: THREE.Texture | null = null;
+    }`, { tDiffuse: { value: null }, tDepth: { value: null }, inv: { value: new THREE.Matrix4() }, eye: { value: new THREE.Vector3() }, time: { value: 0 }, bright: { value: 1 }, res: { value: 1000 }, from: { value: 0 }, much: { value: 0.72 }, tScene: { value: null }, tFolk: { value: null }, within: roomView.inside });
+  bright = 1; from = 0; /** share of the flakes that fall, 0…1 */ much = 0.72; hold = false; /** the picture of the people (LivePass) */ folk: THREE.Texture | null = null;
   constructor(private source: DepthRenderPass, private camera: THREE.PerspectiveCamera) { super(); this.enabled = false; }
   override setSize(_w: number, h: number) { this.m.uniforms.res.value = h; }
   override render(renderer: THREE.WebGLRenderer, writeBuffer: THREE.WebGLRenderTarget, readBuffer: THREE.WebGLRenderTarget, dt: number) {
-    const u = this.m.uniforms, c = this.camera; this.t += Math.min(dt, 0.1); u.time.value = this.t; u.tDiffuse.value = readBuffer.texture; u.tDepth.value = this.source.rt.depthTexture; u.bright.value = this.bright; u.from.value = this.from; u.tScene.value = this.source.rt.texture; u.tFolk.value = this.folk;
+    const u = this.m.uniforms, c = this.camera; if (!this.hold) this.t += Math.min(dt, 0.1); u.time.value = this.t; u.much.value = this.much; u.tDiffuse.value = readBuffer.texture; u.tDepth.value = this.source.rt.depthTexture; u.bright.value = this.bright; u.from.value = this.from; u.tScene.value = this.source.rt.texture; u.tFolk.value = this.folk;
     u.inv.value.multiplyMatrices(c.matrixWorld, c.projectionMatrixInverse); u.eye.value.setFromMatrixPosition(c.matrixWorld);
     this.quad.material = this.m; renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer); this.quad.render(renderer);
   }

@@ -102,13 +102,13 @@ export const agedGlaze: Patch = (sh) => after(sh, `
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(l), 0.10 + 0.22 * n); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.060, 0.062, 0.050), 0.55 * smoothstep(0.50, 0.80, n * 0.6 + fine * 0.4));
       diffuseColor.rgb *= 0.84 + 0.26 * agF(vec2(ac * 2.0, down * 0.35)); }`);
 /** The school's old yards and lanes: concrete cast in place, big bays with tarred joints, cracks, mended bays, damp stains, dust. */
-const yard = (more: string, marks = 1): Patch => (sh) => {
+const yard = (more: string, marks = 1, joints = 0.62): Patch => (sh) => {
   after(sh, `
     if (vSnowN.y > 0.5) { vec2 q = vSnowP.xz, b = q / vec2(6.2, 4.9); b.x += 0.31 * floor(b.y); vec2 e = 0.5 - abs(fract(b) - 0.5); e *= vec2(6.2, 4.9); float h = snowHash(floor(b)), h2 = snowHash(floor(b) + 19.0), px = max(fwidth(q.x), fwidth(q.y));
       float big = agF(q * 0.09), mid = agF(q * 0.42 + 6.0), fine = agF(q * 3.1);
       diffuseColor.rgb *= (0.90 + 0.17 * h) * (0.84 + 0.30 * big) * (0.90 + 0.20 * mid) * (0.95 + 0.10 * fine); diffuseColor.rgb *= mix(vec3(1.03, 1.0, 0.94), vec3(0.96, 1.0, 1.05), h2);
       if (h2 > 0.90) diffuseColor.rgb *= 0.80; /* a bay cast anew */
-      float wob = (snowNoise(q * 1.3) - 0.5) * 0.06, j = min(e.x, e.y) + wob, gap = 0.018 + 0.05 * smoothstep(0.5, 0.8, snowNoise(q * 0.31 + 3.0)); diffuseColor.rgb *= 1.0 - 0.62 * (1.0 - smoothstep(gap, gap + 0.02 + px, j)) * min(1.0, 0.06 / max(px, 0.02));
+      float wob = (snowNoise(q * 1.3) - 0.5) * 0.06, j = min(e.x, e.y) + wob, gap = 0.018 + 0.05 * smoothstep(0.5, 0.8, snowNoise(q * 0.31 + 3.0)); diffuseColor.rgb *= 1.0 - ${joints.toFixed(2)} * (1.0 - smoothstep(gap, gap + 0.02 + px, j)) * min(1.0, 0.06 / max(px, 0.02));
       float cr = abs(agF(q * 0.21 + (vec2(snowNoise(q * 1.7), snowNoise(q * 1.7 + 8.0)) - 0.5) * 0.10 + h * 40.0) - 0.5), crack = (1.0 - smoothstep(0.0008, 0.0022 + px * 0.10, cr)) * smoothstep(0.45, 0.62, snowNoise(q * 0.12 + 27.0)) * min(1.0, 0.04 / max(px, 0.02)); diffuseColor.rgb *= 1.0 - ${(0.6 * marks).toFixed(2)} * crack;
       float st = agF(q * vec2(0.20, 0.34) + 61.0) + 0.10 * (fine - 0.5), stain = smoothstep(0.69, 0.71, st); diffuseColor.rgb *= 1.0 - ${(0.34 * marks).toFixed(2)} * stain * (0.7 + 0.3 * mid);
       diffuseColor.rgb *= 1.0 - 0.14 * smoothstep(0.55, 0.75, agF(q * 0.7 + 90.0));
@@ -116,6 +116,9 @@ const yard = (more: string, marks = 1): Patch => (sh) => {
     }`);
 };
 export const castYard = yard('');
+/** The forecourt inside the west gate (drone film 2025): the joints hardly show, but it is mottled all over, with grey cloudy patches where the reddish top has worn off. */
+export const castFore = yard(/* glsl */ `
+      { float w1 = agF(q * 0.16 + 33.0) * 0.6 + agF(q * 0.55 + 9.0) * 0.4, l = dot(diffuseColor.rgb, vec3(0.3, 0.55, 0.15)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0, 0.97, 0.92) * l, 0.75 * smoothstep(0.50, 0.66, w1)); diffuseColor.rgb *= 1.0 - 0.34 * smoothstep(0.60, 0.72, agF(q * vec2(0.21, 0.27) + 71.0)); diffuseColor.rgb *= 1.0 + 0.16 * smoothstep(0.58, 0.74, agF(q * 0.33 + 50.0)); }`, 0.5, 0.2);
 /** Ground between the houses of the town: the same bays, without the sharp cracks and stains, which would repeat over square kilometres. */
 export const townYard = yard('', 0);
 /** The lane by 花戏楼: the strip over the drain was cast later, paler and straighter than the rest; wet runs come out from the wall side. */

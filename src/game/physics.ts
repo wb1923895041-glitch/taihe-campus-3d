@@ -23,6 +23,7 @@ const meets = (is: number, what: number) => ((is << 16) | what) >>> 0;
 export const GROUP = {
   floor: meets(IS.floor, 0xffff), wall: meets(IS.wall, 0xffff), shore: meets(IS.shore, 0xffff), span: meets(IS.span, 0xffff),
   car: meets(IS.car, IS.floor | IS.wall | IS.shore | IS.span | IS.car | IS.bike | IS.toy | IS.junk), bike: meets(IS.bike, IS.floor | IS.wall | IS.shore | IS.car | IS.bike | IS.toy | IS.junk),
+  /** a car somebody drives: its plain box, and the outline that only loose pieces meet */ shell: meets(IS.car, IS.floor | IS.wall | IS.shore | IS.span | IS.car | IS.bike | IS.toy), skin: meets(IS.car, IS.junk),
   toy: meets(IS.toy, 0xffff & ~(IS.shore | IS.span)), person: meets(IS.person, IS.toy), hero: meets(IS.hero, IS.toy), wheel: meets(IS.car, IS.floor),
   /** pieces of what was knocked down (wreck.ts): never touch anybody */ junk: meets(IS.junk, IS.floor | IS.wall | IS.car | IS.bike | IS.toy | IS.junk), /** the same, run over: rolls under the car without lifting it */ under: meets(IS.junk, IS.floor | IS.wall | IS.junk), /** and what still stands */ post: meets(IS.wall, IS.car | IS.bike | IS.toy | IS.junk),
 };
@@ -34,7 +35,7 @@ export const loadEngine = () => (engine ??= file('physics').then(async () => { c
 
 /** Sheet metal gives way where it was hit; (dx, dz): the speed it lost in the blow. */
 export function dent(v: Vehicle, dx: number, dz: number) {
-  const s = Math.sin(v.yaw), c = Math.cos(v.yaw), a = dx * s + dz * c, b = dx * c - dz * s, k = Math.min(0.6, Math.max(0, Math.hypot(a, b) - 1.2) / 13), h = (v.hurt ??= new THREE.Vector4()); if (k <= 0) return;
+  const s = Math.sin(v.yaw), c = Math.cos(v.yaw), a = dx * s + dz * c, b = dx * c - dz * s, k = Math.min(0.6, Math.max(0, Math.hypot(a, b) - 1.2) / 13), h = (v.hurt ??= new THREE.Vector4(0, 0, 0, 0)); if (k <= 0) return;
   if (Math.abs(a) > Math.abs(b) * 0.7) { if (a > 0) h.x = Math.min(1, h.x + k); else h.y = Math.min(1, h.y + k); } if (Math.abs(b) > Math.abs(a) * 0.7) { if (b > 0) h.z = Math.min(1, h.z + k); else h.w = Math.min(1, h.w + k); }
 }
 
@@ -43,13 +44,13 @@ export type Toy = { kind: 'ball' | 'cone'; body: RigidBody; r: number; home: THR
 type Loose = { v: Vehicle; body: RigidBody; at: THREE.Vector3 };
 type Rider = { v: Vehicle; body: RigidBody };
 const BALL = 0.11, CONE = 0.7;
-const Y = new THREE.Vector3(0, 1, 0), _q = new THREE.Quaternion(), _e = new THREE.Euler();
+const _w = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0), _q = new THREE.Quaternion(), _e = new THREE.Euler();
 
 export class Physics {
-  readonly world: World; readonly toys: Toy[] = []; /** nets of goals: no higher than they look */ net: (x: number, z: number) => boolean = () => false; /** snow on the ground */ slippery = false; /** rain on the ground */ wetRoad = false; /** the vehicle the player drives, moved by drive.ts */ own: Vehicle | null = null; /** runs before every small step */ before: ((h: number) => void) | null = null;
+  readonly world: World; readonly toys: Toy[] = []; /** nets of goals: no higher than they look */ net: (x: number, z: number) => boolean = () => false; /** snow on the ground */ slippery = false; /** rain on the ground */ wetRoad = false; /** the vehicle the player drives, moved by drive.ts */ own: Vehicle | null = null; /** and its body */ driven: RigidBody | null = null; /** runs before every small step */ before: ((h: number) => void) | null = null;
   private tiles = new Map<string, Collider[]>(); readonly loose = new Map<Vehicle, Loose>(); private flow = new Map<Vehicle, Rider>(); private folk = new Map<Someone, RigidBody>(); private hero: RigidBody; private heroOn = false; private speeds = new WeakMap<Vehicle, { x: number; z: number }>(); private due = 0; private lake: Grid;
 
-  constructor(readonly E: Engine, private grid: Grid, private levels: Levels, private people: People, private traffic: Traffic) {
+  constructor(readonly E: Engine, readonly grid: Grid, readonly levels: Levels, readonly people: People, private traffic: Traffic) {
     this.world = new E.World({ x: 0, y: -G, z: 0 });
     let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9; for (const p of LAKE) { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); z0 = Math.min(z0, p.y); z1 = Math.max(z1, p.y); }
     this.lake = new Grid(x0 - 1, z0 - 1, x1 + 1, z1 + 1, CELL); this.lake.fill(LAKE);
@@ -78,7 +79,7 @@ export class Physics {
   private *tile(i: number, j: number): Generator<void> {
     const E = this.E, x0 = i * TILE, z0 = j * TILE, n = TILE / STEP, h = new Float32Array((n + 1) * (n + 1)), list: Collider[] = [];
     for (let a = 0; a <= n; a++) { for (let b = 0; b <= n; b++) h[a * (n + 1) + b] = this.floor(x0 + a * STEP, z0 + b * STEP); yield; }
-    list.push(this.world.createCollider(E.ColliderDesc.heightfield(n, n, h, { x: TILE, y: 1, z: TILE }).setTranslation(x0 + TILE / 2, 0, z0 + TILE / 2).setFriction(0.8).setCollisionGroups(GROUP.floor)));
+    list.push(this.world.createCollider(E.ColliderDesc.heightfield(n, n, h, { x: TILE, y: 1, z: TILE }, E.HeightFieldFlags.FIX_INTERNAL_EDGES).setTranslation(x0 + TILE / 2, 0, z0 + TILE / 2).setFriction(0.8).setCollisionGroups(GROUP.floor)));
     // what stands on it, cell by cell with one row beyond the edges
     const m = TILE / CELL + 1, low = new Uint8Array(m * m), shore = new Uint8Array(m * m), span = new Uint8Array(m * m), high = new Uint8Array(m * m), nets = new Uint8Array(m * m);
     for (let b = 0; b < m; b++) { yield; for (let a = 0; a < m; a++) {
@@ -140,7 +141,7 @@ export class Physics {
   }
   private put(v: Vehicle) { const l = this.loose.get(v); if (l) { this.world.removeRigidBody(l.body); this.loose.delete(v); } }
   /** the player gets in: from now on drive.ts has a body of its own for it */
-  take(v: Vehicle) { this.put(v); this.own = v; }
+  take(v: Vehicle) { this.put(v); this.own = v; v.from = undefined; }
   /** he gets out: it stands there again like any other */
   leave(v: Vehicle) { if (this.own === v) this.own = null; this.put(v); this.stand(v); }
   /** it was put somewhere else */
@@ -148,7 +149,7 @@ export class Physics {
 
   private around(x: number, z: number) {
     for (const v of this.traffic.all) {
-      const d = Math.hypot(v.pos.x - x, v.pos.z - z); if (v === this.own) continue;
+      const d = Math.hypot(v.pos.x - x, v.pos.z - z); if (v === this.own) continue; if (v.from && d > 85 && this.traffic.rejoin(v)) continue;
       if (v.lane) { const f = this.flow.get(v); if (d < 34 && !f) { const E = this.E, car = isCar(v.kind), c = carSpec(v.kind), body = this.world.createRigidBody(E.RigidBodyDesc.kinematicPositionBased().setTranslation(v.pos.x, v.pos.y, v.pos.z)); this.world.createCollider((car ? E.ColliderDesc.roundCuboid(c.W / 2 - 0.1, 0.55, c.L / 2 - 0.1, 0.1) : E.ColliderDesc.cuboid(0.28, 0.6, 0.85)).setTranslation(0, 0.75, 0).setFriction(0.3).setCollisionGroups(car ? GROUP.car : GROUP.bike), body); this.flow.set(v, { v, body }); } else if (d > 40 && f) { this.world.removeRigidBody(f.body); this.flow.delete(v); } continue; }
       const l = this.loose.get(v); if (!l && d < 26 && !(v.flags & 1) && this.laid(v.pos.x, v.pos.z)) this.stand(v); else if (l && d > 34) this.put(v);
     }
@@ -199,18 +200,42 @@ export class Physics {
       for (const f of this.flow.values()) { place(f.body, f.v.pos.x, f.v.pos.y, f.v.pos.z, k); f.body.setNextKinematicRotation(_q.setFromAxisAngle(Y, f.v.yaw)); }
       for (const [s, b] of this.folk) place(b, s.pos.x, s.pos.y + 0.8, s.pos.z, k);
       if (hero) { if (!this.heroOn) { this.hero.setTranslation({ x: hero.x, y: hero.y + 0.79, z: hero.z }, false); this.heroOn = true; } else place(this.hero, hero.x, hero.y + 0.79, hero.z, k); }
-      this.air(h); this.before?.(h); this.world.step(); this.spare();
+      this.air(h); this.before?.(h); this.collide(h); const was = this.falls(); this.world.step(); this.crumple(was); this.spare();
     }
     for (const l of this.loose.values()) if (!l.body.isSleeping()) this.read(l);
     for (const t of this.toys) if (t.body.isEnabled()) { const p = t.body.translation(); if (p.y < -4) this.home(t); else if (t.wet || t.body.isSleeping()) { t.rest += dt; const far = Math.hypot(p.x - t.home.x, p.z - t.home.z); if (far > 1 && (t.wet ? t.rest > 8 : t.rest > 90 && Math.hypot(p.x - x, p.z - z) > 25)) this.home(t); } else t.rest = 0; }
   }
+  /** a car in the traffic is no wall: run into, it is thrown out of its lane with the speed it had */
+  private collide(h: number) {
+    const cars = [...this.flow.values()].filter(f => isCar(f.v.kind)); if (!cars.length) return; const hit = (b: RigidBody, half: number, wide: number) => {
+      const u = b.linvel(); if (Math.hypot(u.x, u.z) < 2.2) { if (b !== this.driven) return; } const p = b.translation(), r = b.rotation(), f = _w.set(0, 0, 1).applyQuaternion(_q.set(r.x, r.y, r.z, r.w)), l = Math.hypot(f.x, f.z) || 1, ax = f.x / l, az = f.z / l;
+      for (const o of cars) {
+        const v = o.v; if (!v.lane) continue; const dx = v.pos.x - p.x, dz = v.pos.z - p.z, c = carSpec(v.kind), H = c.L / 2, W = c.W / 2; if (dx * dx + dz * dz > (half + H + 2) ** 2 || p.y > v.pos.y + 2.4) continue; const bx = Math.sin(v.yaw), bz = Math.cos(v.yaw), rx = u.x - bx * v.v, rz = u.z - bz * v.v, d = Math.hypot(dx, dz) || 1, on = (rx * dx + rz * dz) / d; if (on < 1.8) continue;
+        const reach = 0.06 + Math.hypot(rx, rz) * h * 1.5, co = Math.abs(ax * bx + az * bz), si = Math.abs(ax * bz - az * bx); // two boxes on the plane: apart along any of their four axes?
+        if (Math.abs(dx * ax + dz * az) > half + H * co + W * si + reach || Math.abs(dx * az - dz * ax) > wide + H * si + W * co + reach || Math.abs(dx * bx + dz * bz) > H + half * co + wide * si + reach || Math.abs(dx * bz - dz * bx) > W + half * si + wide * co + reach) continue;
+        this.world.removeRigidBody(o.body); this.flow.delete(v); this.traffic.knock(v); const s = this.stand(v); s.body.setLinvel({ x: bx * v.v, y: 0, z: bz * v.v }, true); this.speeds.set(v, { x: bx * v.v, z: bz * v.v }); v.v = 0; this.knocked = Math.max(this.knocked, on);
+      }
+    };
+    if (this.driven && this.own) { const car = isCar(this.own.kind), c = carSpec(this.own.kind); if (car) hit(this.driven, c.L / 2, c.W / 2); } for (const l of [...this.loose.values()]) if (isCar(l.v.kind) && !l.body.isSleeping()) hit(l.body, l.v.half, carSpec(l.v.kind).W / 2);
+  }
+  /** struck beside its middle a car turns, and the one that struck it a little too: stiff boxes would only push each other along */
+  private spin(v: Vehicle, body: RigidBody, dx: number, dz: number) {
+    if (!this.driven || !this.own || this.own === v) return; const p = body.translation(), q = this.driven.translation(), rx = (q.x - p.x) / 2, rz = (q.z - p.z) / 2; if (Math.hypot(rx, rz) > (v.half + this.own.half) * 0.62) return;
+    const k = THREE.MathUtils.clamp((rz * dx - rx * dz) * 0.3, -2.6, 2.6), share = MASS[v.kind] / MASS[this.own.kind]; for (const [b, a] of [[body, k], [this.driven, k * 0.35 * Math.min(1, share)]] as const) { const w = b.angvel(); b.setAngvel({ x: w.x, y: w.y + a, z: w.z }, true); }
+  }
+  private falls() { const l: [RigidBody, number][] = []; if (this.driven && this.own && isCar(this.own.kind)) l.push([this.driven, this.driven.linvel().y]); for (const o of this.loose.values()) if (isCar(o.v.kind) && !o.body.isSleeping()) l.push([o.body, o.body.linvel().y]); return l; }
+  /** sheet metal swallows a blow instead of throwing the car back up: little of a fall returns, and the slap that sets it rocking is damped */
+  private crumple(was: [RigidBody, number][]) {
+    for (const [b, vy] of was) { const u = b.linvel(), most = vy < -1.2 ? -vy * 0.1 : Math.max(vy, 0) + 0.45; if (u.y - vy < 0.6) continue; if (u.y > most) b.setLinvel({ x: u.x, y: most, z: u.z }, true); const w = b.angvel(), k = 1 - Math.min(0.55, (u.y - vy) * 0.12); b.setAngvel({ x: w.x * k, y: w.y, z: w.z * k }, true); }
+  }
+  /** how hard a car of the traffic was last hit, for whoever wants to know */ knocked = 0;
   private read(l: Loose) {
     const p = l.body.translation(), r = l.body.rotation(), v = l.v; if (p.y < -3) { v.pos.copy(l.at); v.lie?.set(0, 0, 0, 0); this.put(v); return; }
     _e.setFromQuaternion(_q.set(r.x, r.y, r.z, r.w), 'YXZ'); v.pos.set(p.x, p.y, p.z); v.yaw = _e.y; (v.lie ??= new THREE.Vector4()).set(_e.x, _e.z, 0, 0); if (Math.hypot(p.x - l.at.x, p.z - l.at.z) > 0.4) v.astray = true;
   }
   /** a vehicle that was knocked away stops before it reaches anybody */
   private spare() {
-    for (const { v, body } of this.loose.values()) if (isCar(v.kind) && !body.isSleeping()) { const s = body.linvel(), w = this.speeds.get(v), dx = w ? w.x - s.x : 0, dz = w ? w.z - s.z : 0; if (Math.hypot(dx, dz) > 1.2) dent(v, dx, dz); if (w) { w.x = s.x; w.z = s.z; } else this.speeds.set(v, { x: s.x, z: s.z }); }
+    for (const { v, body } of this.loose.values()) if (isCar(v.kind)) { const w = this.speeds.get(v); if (body.isSleeping()) { if (w) w.x = w.z = 0; else this.speeds.set(v, { x: 0, z: 0 }); continue; } const s = body.linvel(), dx = w ? w.x - s.x : 0, dz = w ? w.z - s.z : 0; if (Math.hypot(dx, dz) > 1.2) { dent(v, dx, dz); this.spin(v, body, -dx, -dz); } if (w) { w.x = s.x; w.z = s.z; } else this.speeds.set(v, { x: s.x, z: s.z }); }
     for (const { v, body } of this.loose.values()) { if (body.isSleeping()) continue; const s = body.linvel(); if (Math.hypot(s.x, s.z) < 0.3) continue; const p = body.translation(), r = v.half + 0.9; if (this.people.list.some(q => { const dx = q.pos.x - p.x, dz = q.pos.z - p.z; return Math.abs(dx) < r && Math.abs(dz) < r && Math.hypot(dx, dz) < r && dx * s.x + dz * s.z > 0; })) { body.setLinvel({ x: 0, y: Math.min(0, s.y), z: 0 }, true); body.setAngvel({ x: 0, y: 0, z: 0 }, true); } }
   }
   /** everything the player may have pushed about goes back */

@@ -9,9 +9,17 @@ export const waterUniforms: Record<string, THREE.IUniform> = {
   fountainAt: { value: new THREE.Vector2(-9, -27) }, jetsOn: { value: 1 },
   /** 0…1, how hard it rains on the lake */
   rain: { value: 0 },
+  /** 0…1, how wet the paving is; it stays wet for a while after the rain */
+  soaked: { value: 0 },
+  /** fog: how much of the light each metre takes near the ground, and its colour */
+  mist: { value: 0 }, fogC: { value: new THREE.Color(0.6, 0.65, 0.7) },
 };
+/** Fog lies low: what is left of the view through it from the eye to `dist` metres along `up` (the sine of the way's slope). */
+export const MIST_GLSL = /* glsl */ `
+  uniform float mist; uniform vec3 fogC;
+  float misty(float eyeY, float up, float dist){ float h = 45.0, k = up * dist / h; return 1.0 - exp(-mist * exp(-max(eyeY, 0.0) / h) * dist * (abs(k) < 0.01 ? 1.0 : (1.0 - exp(-max(k, -6.0))) / max(k, -6.0))); }`;
 export const WATER_GLSL = /* glsl */ `
-  uniform sampler2D tMirror; uniform mat4 mirrorM; uniform float mirrorGain, jetsOn, rain; uniform vec2 fountainAt;
+  uniform sampler2D tMirror; uniform mat4 mirrorM; uniform float mirrorGain, jetsOn, rain, soaked; uniform vec2 fountainAt;
   vec3 slope1(vec2 p){ float c = vn(p); return vec3(vn(p + vec2(0.25, 0.0)) - c, vn(p + vec2(0.0, 0.25)) - c, c); }
   /** Slopes of the surface (xy): fourteen trains of waves from 2.6 m down to 5 cm, each running at the speed water gives its length, stirred by puffs of wind that
       wander over the pond. Trains too fine for a picture point are left out and add to z instead, the roughness that blurs what is mirrored. */
@@ -44,7 +52,7 @@ export const WATER_GLSL = /* glsl */ `
     // bed: silt, pebbles near the wall, algae
     float g = vn(b * 1.3), g2 = vn(b * 5.2), g3 = vn(b * 17.0); vec3 bed = mix(vec3(0.115, 0.095, 0.058), vec3(0.20, 0.175, 0.12), g2 * 0.6 + g3 * 0.4); bed = mix(bed, vec3(0.050, 0.075, 0.026), smoothstep(0.45, 0.75, g)); bed *= 0.75 + 0.5 * g3;
     vec3 down = amb * 0.8 + sunC * sh * (0.55 + 0.9 * caustic(b * 1.2) * exp(-deep * 1.2)), T = exp(-way * vec3(2.3, 1.55, 2.5) * 0.9);
-    float silt = 0.8 + 0.4 * vn(w.xz * 0.12 + time * 0.01); vec3 body = vec3(0.041, 0.050, 0.028) * silt * (1.0 + clamp(dot(s, dir.xz * 5.0 - normalize(ray.xz) * 3.0), -0.45, 0.6)) * (amb + sunC * mix(0.10, 0.42, sh)); body = mix(body, pic * (amb + sunC * mix(0.12, 0.6, sh)), smoothstep(30.0, 95.0, dist) * picK * 0.75);
+    float silt = 0.8 + 0.4 * vn(w.xz * 0.12 + time * 0.01); vec3 body = mix(vec3(0.052, 0.062, 0.036), vec3(0.098, 0.126, 0.068), smoothstep(0.12, 0.60, cosv)) * silt * (1.0 + clamp(dot(s, dir.xz * 5.0 - normalize(ray.xz) * 3.0), -0.45, 0.6)) * (amb + sunC * mix(0.10, 0.42, sh)); body = mix(body, pic * (amb + sunC * mix(0.12, 0.6, sh)), smoothstep(30.0, 95.0, dist) * picK * 0.75);
     vec3 c = mix(body, bed * down * vec3(0.72, 0.80, 0.60), T) * (1.0 - fr);
     // willow leaves and dust drift into the quiet corners
     float px = dist * 0.0011; if (px < 0.03 && off < 3.2) { vec2 f = w.xz * 9.0 + s * 3.0 + vec2(time * 0.015, 0.0), id = floor(f); float r1 = h2(id + 3.3), r2 = h2(id * 1.7 + 9.1), drift = smoothstep(0.45, 0.8, vn(w.xz * 0.45 + 11.0)) * smoothstep(3.2, 0.2, off); if (r1 < drift * 0.22) { float a = r2 * 6.28; vec2 d = fract(f) - 0.5; d = mat2(cos(a), -sin(a), sin(a), cos(a)) * d; float e = 1.0 - length(d * vec2(2.4, 9.0)); float k = smoothstep(0.0, 0.25 + px * 14.0, e) * (1.0 - smoothstep(0.015, 0.03, px)); c = mix(c, mix(vec3(0.26, 0.30, 0.08), vec3(0.42, 0.34, 0.10), r2) * (amb + sunC * sh * 0.8), k); fr *= 1.0 - k; } }

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { CrispPass, DepthRenderPass, FlakePass, PhotoPass, SettlePass } from './photoproject';
+import { FocusPass } from './focus';
 import { LivePass } from './live';
 import { PHONE } from './lite';
 import { allowRanges } from './ranges';
@@ -58,7 +59,7 @@ export class Renderer {
   renderPass: DepthRenderPass;
   photo: PhotoPass;
   settle: SettlePass;
-  flakes: FlakePass;
+  flakes: FlakePass; focus: FocusPass;
   live: LivePass;
   quality: Quality;
 
@@ -100,6 +101,7 @@ export class Renderer {
     this.settle = new SettlePass(camera, this.renderPass);
     this.composer.addPass(this.settle);
     this.live = new LivePass(this.renderPass, camera, this.photo); this.composer.addPass(this.live); this.photo.before = r => this.live.shadows(r);
+    this.focus = new FocusPass(this.renderPass, camera, this.live); this.composer.addPass(this.focus);
     this.flakes = new FlakePass(this.renderPass, camera); this.flakes.folk = this.live.rt.texture; this.composer.addPass(this.flakes); this.composer.addPass(new CrispPass());
 
     this.applyQuality();
@@ -155,7 +157,7 @@ export class Renderer {
     this.occlusion();
     this.gtao.blendIntensity = this.photo.enabled && this.photo.strength > 0 ? 0 : 0.85; // the relighting puts the contact shadows in itself: taken off the base picture as well, eaves and corners went black
     (this.grade.uniforms as any).uTime.value += dt;
-    this.photo.time += dt; this.photo.frame++;
+    if (!this.live.hold) this.photo.time += dt; this.photo.frame++;
     this.settle.begin();
     // the scene is drawn several times over (shadows, reflection, picture): its places are worked out once
     this.scene.updateMatrixWorld(); this.scene.matrixWorldAutoUpdate = false; this.composer.render(dt); this.scene.matrixWorldAutoUpdate = true; this.settle.end();

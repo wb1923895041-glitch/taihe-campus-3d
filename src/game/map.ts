@@ -6,8 +6,8 @@ import { SIGHT } from './patrol';
 
 /* The round-the-corner map and the big one (M). Drawn once from the real outlines of the model, then only turned and moved. */
 const HALF = 470, K = 1.7, S = Math.round(HALF * 2 * K), px = (v: number) => (v + HALF) * K;
-export type Blip = { x: number; z: number; kind: 'goal' | 'start' | 'bike' | 'car' | 'sport' | 'bus' | 'ramp' | 'wreck' | 'item' | 'pin' | 'watch'; yaw?: number };
-const INK: Record<Blip['kind'], string> = { goal: '#ffcf3f', start: '#ffcf3f', bike: '#8fd3ff', car: '#8fd3ff', sport: '#ff4d4f', bus: '#f5b726', ramp: '#ff8a2a', wreck: '#d97706', item: '#8be08b', pin: '#ff6b5e', watch: '#ff5a4d' };
+export type Blip = { x: number; z: number; kind: 'goal' | 'start' | 'bike' | 'car' | 'sport' | 'bus' | 'ramp' | 'wreck' | 'item' | 'pin' | 'watch' | 'jump' | 'speed' | 'drift' | 'bowl' | 'rider' | 'search'; yaw?: number; /** metres: a round to be searched */ r?: number };
+const INK: Record<Blip['kind'], string> = { goal: '#ffcf3f', start: '#ffcf3f', bike: '#8fd3ff', car: '#8fd3ff', sport: '#ff4d4f', bus: '#f5b726', ramp: '#ff8a2a', wreck: '#d97706', item: '#8be08b', pin: '#ff6b5e', watch: '#ff5a4d', jump: '#ff8a2a', speed: '#4aa8ff', drift: '#ff5fa8', bowl: '#ffffff', rider: '#ff5a4d', search: '#ffcf3f' };
 
 export class CityMap {
   private base = document.createElement('canvas');
@@ -26,14 +26,17 @@ export class CityMap {
 
   /** what somebody on patrol can see */
   private sight(g: CanvasRenderingContext2D, b: Blip, at: (x: number, z: number) => XZ) {
-    if (b.kind !== 'watch') return; g.beginPath(); g.moveTo(...at(b.x, b.z)); for (let i = -4; i <= 4; i++) { const a = b.yaw! + SIGHT.half * i / 4; g.lineTo(...at(b.x + Math.sin(a) * SIGHT.far, b.z + Math.cos(a) * SIGHT.far)); } g.closePath(); g.fillStyle = 'rgba(255,90,77,.38)'; g.fill();
+    if (b.kind === 'search') { const [x, y] = at(b.x, b.z), [u, v] = at(b.x + b.r!, b.z); g.beginPath(); g.arc(x, y, Math.hypot(u - x, v - y), 0, 7); g.fillStyle = 'rgba(255,207,63,.16)'; g.fill(); g.lineWidth = 2; g.setLineDash([6, 5]); g.strokeStyle = 'rgba(255,207,63,.9)'; g.stroke(); g.setLineDash([]); return; }
+    if (b.kind !== 'watch' && b.kind !== 'rider') return; g.beginPath(); g.moveTo(...at(b.x, b.z)); for (let i = -4; i <= 4; i++) { const a = b.yaw! + SIGHT.half * i / 4; g.lineTo(...at(b.x + Math.sin(a) * SIGHT.far, b.z + Math.cos(a) * SIGHT.far)); } g.closePath(); g.fillStyle = 'rgba(255,90,77,.38)'; g.fill();
   }
   private pin(g: CanvasRenderingContext2D, x: number, y: number, b: Blip, r = 5) {
+    if (b.kind === 'search') return;
     g.beginPath();
     if (b.kind === 'goal' || b.kind === 'start') { g.arc(x, y, r + (b.kind === 'goal' ? 1.5 : 0), 0, 7); }
     else if (b.kind === 'car' || b.kind === 'sport') g.roundRect(x - r, y - r * 0.7, r * 2, r * 1.4, 2);
     else if (b.kind === 'bus') g.roundRect(x - r * 1.25, y - r * 0.72, r * 2.5, r * 1.44, 2);
     else if (b.kind === 'ramp') { g.moveTo(x, y - r * 1.15); g.lineTo(x + r * 1.05, y + r * 0.85); g.lineTo(x - r * 1.05, y + r * 0.85); g.closePath(); }
+    else if (b.kind === 'rider') g.rect(x - r * 0.75, y - r * 0.75, r * 1.5, r * 1.5);
     else if (b.kind === 'item' || b.kind === 'wreck') { g.moveTo(x, y - r); g.lineTo(x + r, y); g.lineTo(x, y + r); g.lineTo(x - r, y); g.closePath(); }
     else g.arc(x, y, r * 0.72, 0, 7);
     g.fillStyle = INK[b.kind]; g.fill(); g.lineWidth = 1.6; g.strokeStyle = 'rgba(12,16,24,.9)'; g.stroke();
@@ -72,6 +75,8 @@ export class CityMap {
     for (const b of blips) this.sight(g, b, at);
     for (const b of blips) this.pin(g, ...at(b.x, b.z), b, 7); this.arrow(g, ...at(x, z), -heading, 11);
   }
+  /** where a place lies on the big map */
+  at([x, z]: XZ): XZ { const v = this.view; return [v.w / 2 + (x - v.x) * v.k, v.h / 2 + (z - v.z) * v.k]; }
   /** the spot under a point of the big map */
   spot(mx: number, my: number): XZ { const v = this.view; return [v.x + (mx - v.w / 2) / v.k, v.z + (my - v.h / 2) / v.k]; }
 }

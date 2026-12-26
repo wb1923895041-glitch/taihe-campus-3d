@@ -12,9 +12,9 @@ const uneven = (x: number, y: number, z: number) => 0.55 * Math.sin(x * 2.3 + z 
 export class Hedges {
   private list: Clip[] = []; private chunks: { mesh: THREE.InstancedMesh; at: THREE.Vector3 }[] = []; private core = hedgeMaterial();
   constructor(private b: Batch) {
-    const m = this.core as THREE.MeshStandardMaterial, prev = (m as any).onBeforeCompile; m.color.set(0xf2dfa6);
+    const m = this.core as THREE.MeshStandardMaterial, prev = (m as any).onBeforeCompile; m.color.set(0xfff0b8);
     // where the sprigs thin out with distance the core takes over their brightness, so a hedge does not turn into a dark lump
-    (m as any).onBeforeCompile = (sh: any, r: any) => { prev(sh, r); sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb *= 1.0 + 1.5 * smoothstep(9.0, 36.0, length(vViewPosition));'); };
+    (m as any).onBeforeCompile = (sh: any, r: any) => { prev(sh, r); sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n{ float off = smoothstep(9.0, 36.0, length(vViewPosition)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.06, 1.0, 0.72) * dot(diffuseColor.rgb, vec3(0.3, 0.55, 0.15)), 0.45 * off) * (1.0 + 1.45 * off); }'); };
     (m as any).customProgramCacheKey = () => '|snow|hedgecore';
   }
   box(x: number, z: number, w: number, h: number, d: number, ry: number, y = 0) {
@@ -35,7 +35,7 @@ export class Hedges {
     }
     const tex = T.leaves('hedge', ['#2e5a24', '#3b6c2c', '#24481c', '#4a7a34', '#1d3a16'], 'small', 1.4).map, mat = std({ map: tex, alphaTest: 0.42, side: THREE.DoubleSide, roughness: 0.8, color: 0xffffff, snow: 0.9 }), prev = (mat as any).onBeforeCompile;
     (mat as any).onBeforeCompile = (sh: any, r: any) => { prev(sh, r); Object.assign(sh.uniforms, { uLeafSun: leafSun, uSnow: leafSnow }); sh.vertexShader = 'attribute vec3 face; varying vec3 vFace; varying float vTone;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
-        vFace = face; float hh = fract(sin(dot(instanceMatrix[3].xz, vec2(12.9, 78.2))) * 43758.5); vTone = (1.45 + 0.85 * hh * hh + 0.16 * sin(instanceMatrix[3].x * 1.7) * sin(instanceMatrix[3].z * 1.9)) * mix(0.80, 1.16, smoothstep(0.2, 0.9, face.y)); /* the fresh growth on top is lighter than the sides */ transformed *= 1.0 - smoothstep(34.0, 46.0, distance(instanceMatrix[3].xyz, cameraPosition));`);
+        vFace = face; float hh = fract(sin(dot(instanceMatrix[3].xz, vec2(12.9, 78.2))) * 43758.5); vTone = (1.75 + 0.85 * hh * hh + 0.16 * sin(instanceMatrix[3].x * 1.7) * sin(instanceMatrix[3].z * 1.9)) * mix(0.80, 1.16, smoothstep(0.2, 0.9, face.y)); /* the fresh growth on top is lighter than the sides */ transformed *= 1.0 - smoothstep(34.0, 46.0, distance(instanceMatrix[3].xyz, cameraPosition));`);
       // snow lies on the clipped top in one blanket with gaps, a little of it caught lower down; never sprig by sprig
       sh.fragmentShader = sh.fragmentShader.replace('float snowAmt = snowCover();', 'float lie = snowNoise(vSnowP.xz * 1.3) * 0.45 + snowNoise(vSnowP.xz * 5.2) * 0.35 + snowNoise(vSnowP.xz * 17.0 + vSnowP.y * 9.0) * 0.20; float snowAmt = uSnow * uSnowMask * smoothstep(0.30, 0.50, lie + (vFace.y - 0.80) * 0.62);');
       sh.fragmentShader = 'uniform vec3 uLeafSun; varying vec3 vFace; varying float vTone;\n' + sh.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb *= vTone * vec3(0.90 + 0.10 * vTone, 1.0, 0.80); { vec2 tz = vec2(textureSize(map, 0)), dx = dFdx(vMapUv) * tz, dy = dFdy(vMapUv) * tz; diffuseColor.a *= 1.0 + 0.22 * max(0.0, 0.5 * log2(max(dot(dx, dx), dot(dy, dy)))); }').replace('#include <dithering_fragment>', '#include <dithering_fragment>\ngl_FragColor.a = 0.40 + 0.15 * (clamp(dot(normalize(vFace), uLeafSun) + (vTone - 2.0) * 0.45, -1.0, 1.0) + 1.0);'); };
