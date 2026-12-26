@@ -623,6 +623,8 @@ export class Flight {
 
   setPaint(hex: string) { this.paintUniform.value.set(hex); }
   show(on: boolean) { this.group.visible = on; }
+  /** another one like it, for a friend who flies (src/net) */
+  twin(): THREE.Object3D { const g = this.chopper.clone(true), i = this.chopper.children.indexOf(this.mainRotor); g.visible = true; g.userData = { rotors: i < 0 ? [] : [g.children[i]] }; return g; }
 
   /** Place helicopter safely on open ground or helipad */
   summon(x: number, z: number, yaw: number) {
