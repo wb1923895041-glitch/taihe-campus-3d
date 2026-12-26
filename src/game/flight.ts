@@ -123,9 +123,9 @@ export function stepChopper(
   }
 
   // 3D Horizontal Building Wall Collision & Elastic Deflection (prevents clipping through tall buildings!)
-  const nx = THREE.MathUtils.clamp(st.pos.x + st.vel.x * h, -420, 420);
-  const nz = THREE.MathUtils.clamp(st.pos.z + st.vel.z * h, -430, 430);
-  const ny = Math.min(145, st.pos.y + st.vel.y * h);
+  const nx = THREE.MathUtils.clamp(st.pos.x + st.vel.x * h, -2160, 2160);
+  const nz = THREE.MathUtils.clamp(st.pos.z + st.vel.z * h, -2160, 2160);
+  const ny = Math.min(240, st.pos.y + st.vel.y * h);
   const rad = 2.6;
   const blockedAt = (x: number, z: number, y: number) => {
     const wallY = Math.max(
@@ -151,7 +151,7 @@ export function stepChopper(
     st.pos.z = nz;
   }
   st.pos.y = ny;
-  if (st.pos.y >= 145 && st.vel.y > 0) st.vel.y = 0;
+  if (st.pos.y >= 240 && st.vel.y > 0) st.vel.y = 0;
 
   const groundY = floorAt(st.pos.x, st.pos.z);
   st.agl = Math.max(0, st.pos.y - groundY);
@@ -212,8 +212,8 @@ export function stepSkydive(
     vel.z += _gust.z * h;
   }
   pos.addScaledVector(vel, h);
-  pos.x = THREE.MathUtils.clamp(pos.x, -420, 420);
-  pos.z = THREE.MathUtils.clamp(pos.z, -430, 430);
+  pos.x = THREE.MathUtils.clamp(pos.x, -2160, 2160);
+  pos.z = THREE.MathUtils.clamp(pos.z, -2160, 2160);
 }
 
 const VERT = /* glsl */ `varying vec3 vN, vW, vL; varying vec2 vUv; void main(){ vL = position; vUv = uv; mat4 M = modelMatrix; vN = mat3(M) * normal; vec4 w = M * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`;

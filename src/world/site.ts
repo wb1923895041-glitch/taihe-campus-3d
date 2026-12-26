@@ -84,7 +84,7 @@ export function buildSite(root: THREE.Group, season: () => string) {
   (cg.map as THREE.Texture) = (cg.map as THREE.Texture).clone(); (cg.map as THREE.Texture).repeat.set(1, 1); (cg.map as THREE.Texture).needsUpdate = true;
   // four frames, one inside the other: triangles 3 km long, all ending at the lake, are placed so roughly that the ground now and then came through the paving 11 cm above it
   const frame = (x: number, z: number, h: number) => [[x - h, -z - h], [x + h, -z - h], [x + h, -z + h], [x - h, -z + h]].map(([a, c]) => new THREE.Vector2(a, c));
-  const frames = [frame(0, 0, 3000), frame(0, 0, 700), frame(0, 0, 220), frame(-76, -6, 64)];
+  const frames = [frame(0, 0, 4500), frame(0, 0, 1500), frame(0, 0, 700), frame(0, 0, 220), frame(-76, -6, 64)];
   const gg = mergeGeometries(frames.map((f, i) => { const q = new THREE.Shape(f); q.holes.push(i + 1 < frames.length ? new THREE.Path(frames[i + 1]) : lakeHole()); return new THREE.ShapeGeometry(q, 4).rotateX(-Math.PI / 2); }));
   { const p = gg.attributes.position, u = gg.attributes.uv; for (let i = 0; i < p.count; i++) u.setXY(i, p.getX(i) / 4, p.getZ(i) / 4); }
   const cityGround = new THREE.Mesh(gg, cg);

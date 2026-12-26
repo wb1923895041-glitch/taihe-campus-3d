@@ -334,5 +334,49 @@ export class Noises {
     [98, 123.5, 146.8].forEach((f, i) => this.note(f, i * 0.04, 1.4, 0.14, 'sawtooth'));
     this.bump(7);
   }
-  stop() { this.active = false; this.drive(null, 0, 0); this.nitro(false); this.skid(0); this.rotor(0); this.wind(0); void this.c?.suspend().catch(() => {}); }
+  private jetNode: { g: GainNode; f: BiquadFilterNode; whine: OscillatorNode; wg: GainNode } | null = null;
+  /** continuous twin-turbofan fighter jet roar + compressor whine (level 0..1, afterburner 0..1) */
+  jetEngine(level: number, afterburner = 0) {
+    const c = this.c; if (!c) return;
+    if (!this.jetNode) {
+      if (level <= 0.01) return;
+      const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+      const whine = c.createOscillator(), wg = c.createGain();
+      s.buffer = this.static(c); s.loop = true; f.type = 'bandpass'; f.frequency.value = 320; f.Q.value = 0.7; g.gain.value = 0;
+      whine.type = 'sine'; whine.frequency.value = 880; wg.gain.value = 0;
+      s.connect(f).connect(g).connect(this.out);
+      whine.connect(wg).connect(this.out);
+      s.start(); whine.start();
+      this.jetNode = { g, f, whine, wg };
+    }
+    const t = c.currentTime;
+    const on = this.on && level > 0.01;
+    this.jetNode.g.gain.setTargetAtTime(on ? (0.14 + level * 0.24 + afterburner * 0.22) : 0, t, 0.07);
+    this.jetNode.f.frequency.setTargetAtTime(240 + level * 420 + afterburner * 520, t, 0.08);
+    this.jetNode.whine.frequency.setTargetAtTime(720 + level * 1250 + afterburner * 480, t, 0.08);
+    this.jetNode.wg.gain.setTargetAtTime(on ? 0.025 + level * 0.032 : 0, t, 0.08);
+  }
+  /** supersonic Mach 1.0 shockwave sonic boom */
+  sonicBoom() {
+    const c = this.c; if (!c || !this.on) return; const t = c.currentTime;
+    const o = c.createOscillator(), g = c.createGain();
+    o.type = 'sine'; o.frequency.setValueAtTime(140, t); o.frequency.exponentialRampToValueAtTime(28, t + 0.45);
+    g.gain.setValueAtTime(0.52, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.5);
+    o.connect(g).connect(this.out); o.start(t); o.stop(t + 0.52);
+    const s = c.createBufferSource(), f = c.createBiquadFilter(), sg = c.createGain();
+    s.buffer = this.static(c); f.type = 'lowpass'; f.frequency.setValueAtTime(1200, t); f.frequency.exponentialRampToValueAtTime(140, t + 0.55);
+    sg.gain.setValueAtTime(0.65, t); sg.gain.exponentialRampToValueAtTime(0.001, t + 0.6);
+    s.connect(f).connect(sg).connect(this.out); s.start(t); s.stop(t + 0.62);
+  }
+  /** crisp countermeasure decoy flare burst */
+  flarePop() {
+    const c = this.c; if (!c || !this.on) return;
+    for (let i = 0; i < 3; i++) {
+      const t = c.currentTime + i * 0.075, s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+      s.buffer = this.static(c); f.type = 'bandpass'; f.frequency.value = 1400 + i * 280; f.Q.value = 2.0;
+      g.gain.setValueAtTime(0.24, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.09);
+      s.connect(f).connect(g).connect(this.out); s.start(t, Math.random() * 0.4); s.stop(t + 0.1);
+    }
+  }
+  stop() { this.active = false; this.drive(null, 0, 0); this.nitro(false); this.skid(0); this.rotor(0); this.wind(0); this.jetEngine(0, 0); void this.c?.suspend().catch(() => {}); }
 }

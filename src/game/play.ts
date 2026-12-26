@@ -50,6 +50,8 @@ import { PhotoMode } from './photo';
 import { Tricks } from './tricks';
 import { UiMotion } from './ui_motion';
 import { WEATHERS, Weather, type Air, type WeatherId } from './weather';
+import { AIRBASE, HIGHWAY_BOOSTS, HIGHWAY_RAMPS, WorldExpansion } from './world_ext';
+import { FighterJet, JET_RINGS } from './jet';
 import { Wreck } from './wreck';
 
 /* The campus as an open world (Project TITAN + Project GTA): ground vehicles, hijacking & high-speed bailout,
@@ -91,13 +93,14 @@ export class Play {
   readonly pos = new THREE.Vector3(); floorY = 0; side = 1; walked = 0;
   ride: Ride | null = null; job: Mission | null = null; step = 0; time = 0;
   /** Project TITAN airspace & events state */
-  flying = false; skyMode: SkyMode = null; private skyVel = new THREE.Vector3();
+  flying = false; jetFlying = false; skyMode: SkyMode = null; private skyVel = new THREE.Vector3();
   private raceStatus: RaceStatus | null = null; private dispatchT = 0; private lastRaceWin: RaceId | null = null;
   private yaw = 0; private look = 0; private tilt = -0.16; private away = 1; private arm = 3.4; private idleLook = 9; private hero!: Someone; private head = new THREE.Vector3(); private speed = 0;
   /** on foot: speed over the ground, height of the feet, how fast they rise */ private vx = 0; private vz = 0; private vy = 0; private air = false; private dip = 0; /** seconds: a jump asked for just before landing; feet sliding along something */ private hop = 0; private rub = 0;
   readonly phys: Physics | null = null; readonly toys: Toys | null = null; readonly wreck: Wreck | null = null;
   readonly sandbox: Sandbox | null = null; readonly gadgets: Gadgets | null = null; readonly weather: Weather;
   readonly chase: ChaseFleet | null = null; readonly chaos: ChaosSystem | null = null; readonly hook: GrappleSystem | null = null; readonly events: WorldEvents | null = null;
+  readonly worldExt: WorldExpansion | null = null; readonly jet: FighterJet;
   readonly flight: Flight; readonly race: RaceLeague; readonly chopper: PatrolChopper; readonly cinema: Cinema; readonly festival: Festival;
   private bustedT = 0; private slideT = 0; private boostPadCd = 0; private surfCar: Vehicle | null = null; private eventBanner = '';
   private motion = new UiMotion();
@@ -159,6 +162,8 @@ export class Play {
       this.chaos = new ChaosSystem(w.live, this.phys, this.wreck.marks, this.noise);
       this.hook = new GrappleSystem(w.live, this.phys, w.grid, w.roofs, this.wreck.marks, this.noise);
       this.events = new WorldEvents(w.live, this.phys, w.people, this.wreck.marks, this.noise);
+      this.worldExt = new WorldExpansion(w.live, this.phys);
+      w.grid.outerBlocked = (x, z) => this.worldExt!.isBlocked(x, z);
       this.fair = new Fair(w.live, this.sandbox, this.gadgets, this.wreck.marks, this.noise, (x, z) => this.phys!.floor(x, z), {
         pay: (n, text) => { this.saved.credit += n; this.save(); this.phone.tell(`${text}，学分 +${n}`); this.checkAchievements(); }, say: (t, s) => this.toast(t, s), title: (a, b) => this.title(a, b), select: id => { this.gadgets!.select(id); this.syncGadgetUI(); },
         face: (x, z) => { this.look = Math.atan2(this.pos.x - x, this.pos.z - z); this.tilt = -0.05; this.idleLook = 0; }, put: (x, z) => { const [a, b] = this.w.levels.nearestFree(x, 0, z, 0.3); this.pos.set(a, 0, b); this.floorY = 0; this.halt(); },
@@ -170,6 +175,8 @@ export class Play {
     }
     this.flight = new Flight(w.live, w.roofs, this.wreck?.marks ?? null, this.noise);
     this.flight.setPaint(this.saved.paint);
+    this.jet = new FighterJet(w.live, w.roofs, this.wreck?.marks ?? null, this.noise, (x, z) => this.worldExt?.heightAt(x, z) ?? 0);
+    this.jet.setPaint(this.saved.paint);
     this.race = new RaceLeague(w.live, w.traffic, w.people, this.wreck?.marks ?? null, this.noise);
     this.chopper = new PatrolChopper(w.live, this.phys);
     if (this.gadgets) {
@@ -205,7 +212,7 @@ export class Play {
       track: id => { const m = MISSIONS.find(m => m.id === id); if (m && this.open(m)) this.guide(this.place(m.start), m.name, m); }, drop: () => { this.cancel(); this.lead(); },
       map: c => { this.map.big(c, this.pos.x, this.pos.z, this.yaw + Math.PI, this.way, this.blips()); return { at: p => this.map.at(p), spot: (x, y) => this.map.spot(x, y) }; },
       place: s => this.place(s), me: () => [this.pos.x, this.pos.z], away: p => Math.hypot(p[0] - this.pos.x, p[1] - this.pos.z), guide: (p, name) => this.guide(p, name), teleport: (s, name) => this.teleportTo(s, name),
-      riding: () => this.ride?.body.kind ?? null, summon: (kind, cost) => this.summonCar(kind, cost), summonHeli: () => this.summonHeli(), setPaint: hex => this.applyPaint(hex),
+      riding: () => this.ride?.body.kind ?? null, summon: (kind, cost) => this.summonCar(kind, cost), summonHeli: () => this.summonHeli(), summonJet: () => this.summonJet(), setPaint: hex => this.applyPaint(hex),
       preview: (c, kind, paint, yaw) => (this.stand ??= new Showroom(this.w.gl, this.w.live, this.w.traffic)).draw(c, kind, paint, yaw),
       buyUpgrade: (key, cost) => this.buyUpgrade(key, cost),
       assistMode: () => this.saved.assist,
@@ -268,6 +275,14 @@ export class Play {
     if (this.skyMode) return;
     this.hook?.cancelZip();
     this.surfCar = null;
+    if (this.jet.nearJet(this.pos.x, this.hero.pos.y, this.pos.z)) {
+      if (this.job?.sneak) { this.toast('开战斗机太显眼了，走着溜出去', 2.5); return; }
+      this.jetFlying = true; this.skyMode = null; this.halt(); this.away = Math.max(this.away, 1); this.idleLook = 9;
+      this.look = this.jet.state.yaw + Math.PI;
+      this.noise.ping();
+      this.toast('✈️ 「太和苍穹号」已启动：<b>W/Shift</b> 加力加速 · 过 130 km/h 按 <b>空格</b> 拉杆起飞 · <b>A/D</b> 滚转 · <b>F</b> 弹射！', 5.5);
+      return;
+    }
     if (this.flight.nearChopper(this.pos.x, this.hero.pos.y, this.pos.z)) {
       if (this.job?.sneak) { this.toast('开直升机太显眼了，走着溜出去', 2.5); return; }
       this.flying = true; this.skyMode = null; this.halt(); this.away = Math.max(this.away, 1); this.idleLook = 9;
@@ -290,6 +305,34 @@ export class Play {
       this.toast(`🚗 <b>已当街接管${vehicleLabel(v.kind)}！</b> <b>J</b> 液压弹跳 · <b>Q/左键</b> 车载反制 · <b>F</b> 高速跳车！`, 4.5);
     } else {
       this.toast(this.fingers ? '摇杆前进 · 点<b>氮气</b>狂飙 · <b>发射</b>车载反制' : this.ride.car ? '<b>N</b> 氮气 · <b>J</b> 液压弹跳 · <b>Q/左键</b> 泡沫油膜/弹力雷/烟花（右键切换）· 高速按 <b>F</b> 翻滚跳车！' : '<b>W S</b> 加速 · <b>N</b> 氮气 · <b>F</b> 跳车', 4.8);
+    }
+  }
+  private exitJet() {
+    if (!this.jetFlying) return;
+    const st = this.jet.state;
+    const groundY = this.jet.floorAt(st.pos.x, st.pos.z);
+    const alt = st.pos.y - groundY;
+    this.jetFlying = false;
+    this.noise.jetEngine(0, 0);
+    if (alt >= 6.0) {
+      // Supersonic Rocket Ejection Seat -> Wingsuit skydiving!
+      this.pos.set(st.pos.x, st.pos.y + 4.5, st.pos.z);
+      this.hero.pos.copy(this.pos);
+      this.floorY = 0;
+      this.skyMode = 'wingsuit';
+      this.skyVel.copy(st.vel).multiplyScalar(0.35);
+      this.skyVel.y = Math.max(12, this.skyVel.y + 12);
+      this.yaw = st.yaw;
+      this.shake = Math.max(this.shake, 0.6);
+      this.wreck?.marks.puff(5, st.pos.x, st.pos.y + 2, st.pos.z, 22, 6.5, 0.35, 0.75);
+      this.noise.chuteOpen();
+      this.awardStunt('🪂 战机火箭弹射！', '高空弹射切入翼装滑翔', 20, false);
+      this.toast('🪂 已火箭弹射！按 <b>空格</b> 切换降落伞 / 翼装滑翔！', 4);
+    } else {
+      const [x, z] = this.w.levels.nearestFree(st.pos.x + Math.cos(st.yaw) * 7.5, groundY, st.pos.z - Math.sin(st.yaw) * 7.5, 0.35);
+      const y = Math.max(groundY, this.w.levels.ground(x, z, groundY));
+      this.pos.set(x, y, z); this.hero.pos.set(x, y, z); this.floorY = y; this.halt();
+      this.toast('✈️ 已离开「太和苍穹号」战斗机', 2);
     }
   }
   private exitChopper() {
@@ -318,6 +361,7 @@ export class Play {
     }
   }
   private dismount(force = false) {
+    if (this.jetFlying) { this.exitJet(); return true; }
     if (this.flying) { this.exitChopper(); return true; }
     const r = this.ride; if (!r) return false;
     const b = r.body, L = this.w.levels, s = Math.sin(b.yaw), c = Math.cos(b.yaw);
@@ -364,7 +408,7 @@ export class Play {
 
   /* ---- starting and stopping ---- */
   start(at: Spot = [58, 335.5], who = this.saved.who) {
-    this.saved.who = who; this.save(); this.on = true; this.paused = false; this.flying = false; this.skyMode = null;
+    this.saved.who = who; this.save(); this.on = true; this.paused = false; this.flying = false; this.jetFlying = false; this.skyMode = null;
     this.setPhotoMode(false); this.setPhone(false); this.setSlowMo(false, true); this.cinema.clear(); this.race.stop(); this.raceStatus = null;
     this.bustedT = 0; this.slideT = 0; this.boostPadCd = 0; this.surfCar = null; this.eventBanner = '';
     document.body.classList.remove('busted'); this.$('#g-busted')?.classList.remove('on');
@@ -373,23 +417,24 @@ export class Play {
     const [x, z] = this.w.levels.nearestFree(wx(at[0]), 0, wz(at[1]), 0.3); this.pos.set(x, 0, z); this.floorY = 0; this.halt();
     this.clearWanted(); this.pardon = 0; this.applyUpgrades();
     this.phys?.settle(x, z); this.phys?.tidy(); this.toys?.show(true); this.wreck?.tidy(); this.wreck?.show(true); this.sandbox?.tidy(); this.sandbox?.show(true); this.arena?.tidy(); this.arena?.show(true); this.gadgets?.clear(); this.gadgets?.show(true); this.fair?.show(true);
-    this.chase?.show(true); this.chaos?.tidy(); this.chaos?.show(true); this.hook?.show(true); this.events?.show(true);
+    this.chase?.show(true); this.chaos?.tidy(); this.chaos?.show(true); this.hook?.show(true); this.events?.show(true); this.worldExt?.show(true);
     this.flight.resetPad(); this.flight.show(true);
+    this.jet.resetRunway(); this.jet.show(true);
     this.yaw = -Math.PI / 2; this.look = Math.PI / 2; this.tilt = -0.10; this.idleLook = 0; this.head.set(0, 0, 0); this.marks(); this.syncGadgetUI(); this.steer(0.001); this.lead(8);
     this.motion.setCredit(this.$('#g-credit'), this.saved.credit);
     this.setStudio(false);
-    this.title('太和自由城 · Project GTA', '上车狂飙 · 拦车跳车 · 钩索飞天 · 五星警车追逐！');
-    this.bigT = 3.2;
-    this.toast('🔥 红跑车按 <b>F</b> 狂飙 · <b>C</b> 飞索 · <b>空中长按空格</b> 喷气背包 · <b>B</b> 终端', 5.5);
+    this.title('太和自由城 · 4.4km 环城高速 & 战机基地', '9.6km 环城超跑高速 · 1.6km 航空跑道 · 超音速隐身战斗机！');
+    this.bigT = 3.6;
+    this.toast('✈️ 按 <b>B</b> 一键直飞「太和苍穹号」隐身战斗机，或驾车冲上 9.6km 环城高速飙车！', 6);
   }
   stop() {
     this.weather.stop();
     if (this.ride) this.leaveRide(this.ride);
-    this.flying = false; this.skyMode = null; this.race.stop(); this.raceStatus = null; this.phys?.syncRivals([]); this.cinema.clear(); this.festival.setActive(false); this.chopper.clearRoadblocks();
-    this.chase?.show(false); this.chaos?.show(false); this.hook?.show(false); this.events?.show(false);
+    this.flying = false; this.jetFlying = false; this.skyMode = null; this.race.stop(); this.raceStatus = null; this.phys?.syncRivals([]); this.cinema.clear(); this.festival.setActive(false); this.chopper.clearRoadblocks();
+    this.chase?.show(false); this.chaos?.show(false); this.hook?.show(false); this.events?.show(false); this.worldExt?.show(false);
     this.bustedT = 0; this.surfCar = null; document.body.classList.remove('busted'); this.$('#g-busted')?.classList.remove('on');
     this.setPhotoMode(false); this.setPhone(false); this.setStudio(false); this.setSlowMo(false, true); this.timeScale = 1; this.cancel(); this.clearWanted(); this.asked = null; this.$('#g-held').hidden = true; this.landed.off(); this.pellet = null; this.on = false;
-    this.toys?.show(false); this.wreck?.tidy(); this.wreck?.show(false); this.sandbox?.tidy(); this.sandbox?.show(false); this.arena?.show(false); this.gadgets?.clear(); this.gadgets?.show(false); this.fair?.show(false); this.flight.show(false);
+    this.toys?.show(false); this.wreck?.tidy(); this.wreck?.show(false); this.sandbox?.tidy(); this.sandbox?.show(false); this.arena?.show(false); this.gadgets?.clear(); this.gadgets?.show(false); this.fair?.show(false); this.flight.show(false); this.jet.show(false);
     this.w.people.hero = null; this.w.people.keep.r = 0; this.beacon.off(); this.starts.forEach(b => b.off()); this.showMap(false); this.menu(false); this.setWheel(false);
     this.ui.hidden = true; document.body.classList.remove('playing', 'slowmo', 'cinema'); this.noise.stop(); if (document.pointerLockElement) document.exitPointerLock();
   }
@@ -464,6 +509,7 @@ export class Play {
   }
   private summonHeli() {
     if (this.flying) { this.toast('你已经在驾驶「太和号」直升机了！', 2); return; }
+    if (this.jetFlying) { this.jetFlying = false; this.noise.jetEngine(0, 0); }
     if (this.ride && !this.dismount(true)) return;
     const sx = Math.sin(this.yaw), cz = Math.cos(this.yaw);
     const hx = this.pos.x + sx * 9.5, hz = this.pos.z + cz * 9.5;
@@ -472,6 +518,23 @@ export class Play {
     this.wreck?.marks.puff(2, hx, this.flight.state.pos.y + 1.2, hz, 22, 5.5, 0.04, 0.7);
     this.closePhone();
     this.toast('🚁 「太和号」涡轴直升机已空降至前方空地（靠近按 <b>F</b> 登机起飞！）', 4);
+  }
+  private summonJet() {
+    if (this.job?.sneak) { this.toast('开战斗机太显眼了，走着溜出去', 2.5); return; }
+    if (this.flying) { this.flying = false; this.noise.rotor(0); }
+    if (this.ride) this.leaveRide(this.ride);
+    this.skyMode = null;
+    this.jet.resetRunway();
+    const st = this.jet.state;
+    this.jetFlying = true;
+    this.pos.copy(st.pos); this.floorY = st.pos.y; this.yaw = st.yaw;
+    this.look = st.yaw + Math.PI; this.tilt = -0.12; this.away = Math.max(this.away, 1); this.idleLook = 9;
+    this.head.set(0, 0, 0);
+    this.phys?.settle(st.pos.x, st.pos.z);
+    this.noise.repair();
+    this.closePhone();
+    this.title('✈️ 「太和苍穹号」TH-20 跑道就绪！', '1.6km 跑道直通 4.4km 空域 · W/Shift 加力，过 130 km/h 按空格拉杆起飞！');
+    this.toast('✈️ <b>W/Shift</b> 加力 · <b>空格/Ctrl</b> 拉杆/俯冲 · <b>A/D</b> 滚转 · <b>左键</b>礼花弹 · <b>右键</b>干扰弹 · <b>C</b> 彩烟 · <b>G</b> 起落架', 6);
   }
   /** ahead of the player, a place where a vehicle of that kind fits: clear of walls, of other vehicles, of people and of himself */
   private standing(kind: Vehicle['kind'], spare?: Vehicle): XZ | null {
@@ -490,6 +553,7 @@ export class Play {
   private summonCar(kind: 5 | 6 | 1 | 0 | 4, cost: number) {
     if (this.saved.credit < cost) { this.toast('学分不足，多做任务或特技赚学分吧', 2.5); return; }
     if (this.flying) this.exitChopper();
+    if (this.jetFlying) this.exitJet();
     // one of the kind that stands unused comes along, else there is a new one; nothing is touched before a free place is found and he is out of the old one
     const spare = this.w.traffic.all.find(v => !(v.flags & 1) && !v.lane && v.kind === kind), at = this.standing(kind, spare);
     if (!at) { this.toast('附近空间太窄，走到宽一点的路上再叫车', 2.6); return; }
@@ -506,13 +570,14 @@ export class Play {
   private applyPaint(hex: string) {
     this.saved.paint = hex; this.save();
     this.flight.setPaint(hex);
+    this.jet.setPaint(hex);
     if (this.ride) {
       const c = new THREE.Color(hex).convertLinearToSRGB();
       this.ride.body.paint.set(c.r, c.g, c.b, this.ride.body.kind === 5 ? 0.72 : 0.28);
       this.wreck?.marks.puff(2, this.pos.x, this.pos.y + 1, this.pos.z, 12, 3, 0.02, 0.4);
     }
     this.noise.ping();
-    this.toast(this.ride ? '🎨 新车漆已喷上并同步至直升机！' : '🎨 已选好专属涂装，下次叫车与直升机同步生效', 2);
+    this.toast(this.ride ? '🎨 新车漆已喷上并同步至战机与直升机！' : '🎨 已选好专属涂装，车库/直升机/战斗机同步生效', 2);
   }
   private buyUpgrade(key: keyof Upgrades, cost: number) {
     if (this.saved.up[key] >= 2 || this.saved.credit < cost) return;
@@ -532,6 +597,7 @@ export class Play {
     this.closePhone();
     this.cinema.cloudZoom(from, new THREE.Vector3(tx, ty, tz), () => {
       if (this.flying) { this.flying = false; this.noise.rotor(0); }
+      if (this.jetFlying) { this.jetFlying = false; this.noise.jetEngine(0, 0); }
       this.skyMode = null;
       if (this.ride) this.leaveRide(this.ride);
       this.pos.set(tx, ty, tz); this.hero.pos.set(tx, ty, tz); this.floorY = ty; this.halt(); this.head.set(0, 0, 0);
@@ -898,6 +964,11 @@ export class Play {
   /** the button of the gadget: down (1), held (0), up (-1); the right one (2) */
   private trigger(how: 1 | 0 | -1 | 2) {
     if (this.flying) return;
+    if (this.jetFlying) {
+      if (how === 1) { if (this.jet.fireSalvo()) this.shake = Math.max(this.shake, 0.25); }
+      else if (how === 2) { if (this.jet.fireFlares()) this.toast('✨ 已释放热诱干扰弹！', 1.8); }
+      return;
+    }
     const g = this.gadgets;
     if (this.ride instanceof Drive && this.chaos && (!g || g.active === 'none' || g.active === 'hook')) {
       if (how === 1) {
@@ -1056,9 +1127,10 @@ export class Play {
       this.raceStatus = null;
     }
 
-    // Step player movement: Flying Helicopter / Skydiving-Wingsuit-Parachute / Driving / On Foot
+    // Step player movement: Supersonic Fighter Jet / Helicopter / Skydiving / Driving / On Foot
     const baseWind = this.weather.isStorm ? 1 : this.weather.falls > 0.1 ? 0.35 : 0.08;
     const wind = baseWind * (this.studio?.physics.windScale ?? 1);
+    this.worldExt?.update(simDt);
     const chopperInp = {
       lift: (has('Space') ? 1 : 0) - (has('KeyC', 'ControlLeft', 'ControlRight') ? 1 : 0),
       pitch: THREE.MathUtils.clamp(f, -1, 1),
@@ -1081,11 +1153,48 @@ export class Play {
       }
     }
 
-    if (this.flying) {
+    const jetInp = {
+      throttle: (has('KeyW') ? 1 : 0) - (has('KeyS') ? 1 : 0),
+      pitch: (has('Space', 'ArrowUp') ? 1 : 0) - (has('ControlLeft', 'ControlRight', 'ArrowDown') ? 1 : 0),
+      roll: (has('KeyD', 'ArrowRight') ? 1 : 0) - (has('KeyA', 'ArrowLeft') ? 1 : 0),
+      yaw: (has('KeyQ') ? 1 : 0) - (has('KeyE') ? 1 : 0),
+      afterburner: fast || has('KeyN'),
+    };
+    const jr = this.jet.update(simDt, this.jetFlying, jetInp, wind, (bx, by, bz, r) => { this.chaos?.igniteNear(bx, by, bz, r, true); });
+    if (this.jetFlying) {
+      if (jr.brokeMach) {
+        this.shake = Math.max(this.shake, 0.72);
+        this.awardStunt('💥 突破音障 · MACH 1.0！', '超音速激波锥震撼绽放！', 35, false);
+      }
+      if (jr.wallHit > 1) this.shake = Math.max(this.shake, 0.65);
+      if (jr.hitRing) {
+        this.saved.stats.skyRings++;
+        this.awardStunt('✈️ 战机超音速穿环！', jr.hitRing, 25, false);
+        if (jr.allCleared) {
+          this.saved.credit += 200; this.save();
+          this.noise.unlock();
+          celebrateGrandFinale();
+          this.title('👑 王牌飞行员大满贯！', '穿越全部 8 道高空超音速飞环 · 巨额奖励 +200 学分！');
+        }
+      }
+    }
+
+    if (this.jetFlying) {
+      const st = this.jet.state;
+      this.pos.copy(st.pos); this.floorY = st.pos.y; this.yaw = st.yaw; this.speed = st.speed;
+      this.hero.pos.set(st.pos.x, -50, st.pos.z);
+      this.phys?.step(simDt, st.pos.x, st.pos.z, this.hero.pos);
+      this.noise.rotor(0);
+      this.noise.jetEngine(0.25 + st.throttle * 0.75, st.afterburner ? 1 : 0);
+      this.noise.wind(THREE.MathUtils.clamp((st.speed - 38) / 110, 0, 0.95));
+      const rushA = THREE.MathUtils.clamp((st.mach - 0.65) * 1.15 + (st.afterburner ? 0.28 : 0), 0, 0.92);
+      this.setRush(rushA > 0.02 ? rushA.toFixed(2) : '0');
+    } else if (this.flying) {
       const st = this.flight.state;
       this.pos.copy(st.pos); this.floorY = st.pos.y; this.yaw = st.yaw; this.speed = st.speed;
       this.hero.pos.set(st.pos.x, -50, st.pos.z);
       this.phys?.step(simDt, st.pos.x, st.pos.z, this.hero.pos);
+      this.noise.jetEngine(0, 0);
       this.noise.rotor(0.35 + st.rpm * 0.65, st.rpm * (st.boosting ? 1 : 0.72));
       this.noise.wind(THREE.MathUtils.clamp((st.speed - 14) / 36, 0, 0.85));
       const rushA = THREE.MathUtils.clamp((st.speed * 3.6 - 90) / 70 + (st.boosting ? 0.3 : 0), 0, 0.8);
@@ -1094,10 +1203,10 @@ export class Play {
       const turnYaw = Math.atan2(-Math.sin(this.look), -Math.cos(this.look));
       this.yaw += turnTo(this.yaw, turnYaw) * (1 - Math.exp(-simDt * 6));
       stepSkydive(this.skyMode, this.pos, this.skyVel, this.yaw, f, s, simDt, wind, this.simTime);
-      const groundY = Math.max(this.flight.floorAt(this.pos.x, this.pos.z), this.w.people.ground(this.pos.x, this.pos.z, 0.4));
+      const groundY = Math.max(this.flight.floorAt(this.pos.x, this.pos.z), this.worldExt?.heightAt(this.pos.x, this.pos.z) ?? 0, this.w.people.ground(this.pos.x, this.pos.z, 0.4));
       this.hero.pos.copy(this.pos); this.hero.yaw = this.yaw; this.hero.clip = 'run'; this.hero.phase = 0.35;
       this.floorY = this.pos.y; this.speed = this.skyVel.length();
-      this.noise.rotor(0);
+      this.noise.rotor(0); this.noise.jetEngine(0, 0);
       this.noise.wind(this.skyMode === 'freefall' ? 1 : this.skyMode === 'wingsuit' ? 0.78 : 0.3);
       const rushA = this.skyMode === 'freefall' ? 0.78 : this.skyMode === 'wingsuit' ? 0.55 : 0;
       this.setRush(rushA > 0.02 ? rushA.toFixed(2) : '0');
@@ -1111,21 +1220,21 @@ export class Play {
       }
       this.phys?.step(simDt, this.pos.x, this.pos.z, this.hero.pos);
     } else if (this.ride) {
-      this.noise.rotor(0); this.noise.wind(0);
+      this.noise.rotor(0); this.noise.jetEngine(0, 0); this.noise.wind(0);
       this.drive(simDt, holdStart ? 0 : THREE.MathUtils.clamp(f, -1, 1), holdStart ? 0 : THREE.MathUtils.clamp(s, -1, 1), holdStart || has('Space') || this.brake, fast, !holdStart && boost);
       this.nearMissCheck(this.ride);
       if (this.wreck && this.weather.spray(simDt, this.ride.v)) { const b = this.ride.body, back = -this.ride.half * Math.sign(this.ride.v) * 0.8, sn = Math.sin(b.yaw), c = Math.cos(b.yaw); this.wreck.marks.puff(0, b.pos.x + sn * back, b.pos.y + 0.25, b.pos.z + c * back, this.ride.car ? 2 : 1, 1.1, 0.4, 0.7); }
     } else {
-      this.noise.rotor(0); this.noise.wind(0);
+      this.noise.rotor(0); this.noise.jetEngine(0, 0); this.noise.wind(0);
       this.run(simDt, f, s, fast, gain);
     }
 
     const activeDrive = this.ride instanceof Drive ? this.ride : null;
     this.wreck?.update(simDt, this.pos.x, this.pos.z, activeDrive);
-    this.sandbox?.update(simDt, this.pos.x, this.pos.z, activeDrive, !this.ride && !this.flying && !this.skyMode);
+    this.sandbox?.update(simDt, this.pos.x, this.pos.z, activeDrive, !this.ride && !this.flying && !this.jetFlying && !this.skyMode);
     this.arena?.update(simDt, this.pos.x, this.pos.z, this.saved.feats, this.ride?.body ?? null, GLOWS[this.saved.flair.glow]?.hue ?? -1, activeDrive, !!this.job);
 
-    // Project GTA: Boost pads & exhaust backfire flames
+    // Project GTA: Campus & Ring Highway Hyper-Boost pads + exhaust backfire flames
     if (this.boostPadCd > 0) this.boostPadCd = Math.max(0, this.boostPadCd - simDt);
     if (activeDrive) {
       if (activeDrive.backfired) {
@@ -1134,12 +1243,12 @@ export class Play {
         this.noise.backfire();
       }
       if (this.boostPadCd <= 0) {
-        for (const pad of BOOST_PADS) {
-          if (Math.hypot(this.pos.x - pad.x, this.pos.z - pad.z) < Math.max(pad.w, pad.l) * 0.52) {
+        for (const pad of [...BOOST_PADS, ...HIGHWAY_BOOSTS]) {
+          if (Math.hypot(this.pos.x - pad.x, this.pos.z - pad.z) < Math.max(pad.w, pad.l) * 0.56) {
             activeDrive.applyBoostPad(pad.yaw, pad.boost);
             this.boostPadCd = 1.35;
             this.noise.boostPad();
-            this.shake = Math.max(this.shake, 0.52);
+            this.shake = Math.max(this.shake, 0.55);
             this.wreck?.marks.puff(5, this.pos.x, this.pos.y + 0.35, this.pos.z, 18, 6.5, 0.32, 0.72);
             this.awardStunt('⚡ 极速加速带！', `${pad.name} · 氮气全满！`, 10, false);
             break;
@@ -1163,7 +1272,7 @@ export class Play {
         this.$('#g-siren').classList.add('on');
         this.noise.sirenPulse(this.stars, chRes.sirenLevel);
       }
-      if (chRes.pinned && this.stars >= 2 && !this.flying && !this.skyMode && this.bustedT <= 0) {
+      if (chRes.pinned && this.stars >= 2 && !this.flying && !this.jetFlying && !this.skyMode && this.bustedT <= 0) {
         this.caught(this.hunt.peak || this.stars);
       }
     }
@@ -1184,7 +1293,7 @@ export class Play {
 
     // Project GTA: Grapple Hook Zip-line, Dual-Tether & Personal Jetpack
     if (this.hook) {
-      const onFoot = !this.ride && !this.flying && !this.skyMode;
+      const onFoot = !this.ride && !this.flying && !this.jetFlying && !this.skyMode;
       const jetHold = onFoot && has('Space') && (this.air || this.hook.jetActive) && !this.indoors();
       const hres = this.hook.update(simDt, onFoot ? this.hero.pos : this.pos, !onFoot || !this.air, jetHold);
       if (onFoot) {
@@ -1213,10 +1322,10 @@ export class Play {
 
     if (this.gadgets) {
       const gres = this.gadgets.update(simDt, this.ride ? this.pos : this.hero.pos, activeDrive); this.trigger(0); this.skyGlow(); this.fair?.quiet(!!this.job); this.fair?.update(simDt, t, this.pos); this.aimRing();
-      if (gres.jumpVy > 0 && !this.ride && !this.flying && !this.skyMode) { this.air = true; this.vy = gres.jumpVy; }
+      if (gres.jumpVy > 0 && !this.ride && !this.flying && !this.jetFlying && !this.skyMode) { this.air = true; this.vy = gres.jumpVy; }
     }
-    this.noise.slow = this.timeScale; this.noise.updateRadio(dt * (0.45 + 0.55 * this.timeScale), !!this.ride?.car || this.flying);
-    this.walked += this.ride || this.flying || this.skyMode ? 0 : Math.hypot(this.pos.x - x0, this.pos.z - z0);
+    this.noise.slow = this.timeScale; this.noise.updateRadio(dt * (0.45 + 0.55 * this.timeScale), !!this.ride?.car || this.flying || this.jetFlying);
+    this.walked += this.ride || this.flying || this.jetFlying || this.skyMode ? 0 : Math.hypot(this.pos.x - x0, this.pos.z - z0);
     if (this.toys) {
       this.toys.update(simDt, this.pos.x, this.pos.z);
       if (this.toys.scored) {
@@ -1232,7 +1341,7 @@ export class Play {
     // Live 3D aim trajectory / jump-pad ring / Gravity Beam tractor preview
     if (this.gadgets) {
       const { origin, dir } = this.aimOriginDir();
-      this.gadgets.aimPreview(origin, dir, !this.wheelOpen && !this.mapOpen && !this.flying && !this.skyMode);
+      this.gadgets.aimPreview(origin, dir, !this.wheelOpen && !this.mapOpen && !this.flying && !this.jetFlying && !this.skyMode);
     }
     this.draw(dt);
   }
@@ -1368,7 +1477,7 @@ export class Play {
       if (e.k === 'dodged') { this.focus = Math.min(1, this.focus + 0.15); this.noise.nearMiss(); this.toast('漂亮，晃过去了！专注 +15%', 1.8); }
       if (e.k === 'fewer') { this.noise.ping(); this.toast(`搜寻的人少了，还剩 ${e.stars}★`, 2.4); }
       if (e.k === 'escaped') { this.chopper.clearRoadblocks(); this.chase?.clearInterceptors(); this.$('#g-siren').classList.remove('on'); this.escaped(e.peak, e.time, e.earnest); }
-      if (e.k === 'caught' && !this.flying && !this.skyMode) { this.caught(peak); break; }
+      if (e.k === 'caught' && !this.flying && !this.jetFlying && !this.skyMode) { this.caught(peak); break; }
     }
     h.after(this.pos); if (!h.stars) h.learn(this.pos.x, this.pos.z);
     const near = h.stars && !h.searching ? h.list.reduce((m, g) => g.sees ? Math.min(m, g.near) : m, 99) : 99; if (near < 9 && (this.beat -= dt) <= 0) { const k = 1 - near / 9; this.beat = 0.95 - 0.45 * k; this.noise.heart(k); }
@@ -1399,21 +1508,28 @@ export class Play {
 
   /* ---- camera ---- */
   private steer(dt: number) {
-    const cam = this.w.camera, r = this.ride, fl = this.flying, sky = !!this.skyMode, first = !this.away, inside = !r && !fl && !sky && !!this.w.levels.where(this.pos.x, this.floorY + 0.1, this.pos.z), calm = this.steady; this.idleLook += dt;
+    const cam = this.w.camera, r = this.ride, fl = this.flying, jf = this.jetFlying, sky = !!this.skyMode, first = !this.away, inside = !r && !fl && !jf && !sky && !!this.w.levels.where(this.pos.x, this.floorY + 0.1, this.pos.z), calm = this.steady; this.idleLook += dt;
     if (this.bustedT > 0) this.look += dt * 0.48;
     if (r && this.idleLook <= dt) this.hold = Math.abs(turnTo(this.look, r.body.yaw + Math.PI)) > 0.6 ? 1.8 : 0.7; // a real look aside is left alone for longer than a nudge of the mouse
     const behind = !!r && this.idleLook > this.hold && Math.abs(r.v) > 0.8; if (!behind) this.swing = 0;
     if (r && first && !behind && this.seat === r) this.look += turnTo(this.nose, r.body.yaw); // whoever looks out of the side window goes round with the car
     this.seat = r; this.nose = r?.body.yaw ?? 0;
-    if (fl && (first || this.idleLook > 1.2)) this.look += turnTo(this.look, this.flight.state.yaw + Math.PI) * (1 - Math.exp(-dt * 2.8));
+    if (jf && (first || this.idleLook > 0.9)) {
+      this.look += turnTo(this.look, this.jet.state.yaw + Math.PI) * (1 - Math.exp(-dt * 4.5));
+      const wantTilt = THREE.MathUtils.clamp(this.jet.state.pitch * 0.65 - (first ? 0.02 : 0.12), -0.95, 0.95);
+      this.tilt += (wantTilt - this.tilt) * (1 - Math.exp(-dt * 4.2));
+    } else if (fl && (first || this.idleLook > 1.2)) this.look += turnTo(this.look, this.flight.state.yaw + Math.PI) * (1 - Math.exp(-dt * 2.8));
     else if (behind && calm) this.look += this.round(turnTo(this.look, r!.body.yaw + Math.PI), dt, first); // backing out does not turn the whole view about
     else if (r && behind) this.look += turnTo(this.look, r.body.yaw + (r.v < -0.8 && r.car ? 0 : Math.PI)) * (1 - Math.exp(-dt * (first ? 6.5 : 3.4)));
-    const base = fl ? this.flight.state.pos.y : sky ? this.pos.y : r && !r.car ? this.hero.pos.y : r ? r.body.pos.y : this.floorY < 0.05 ? this.hero.pos.y : this.floorY;
-    const up = !r && !fl && !sky && this.air ? Math.max(0, this.hero.pos.y - (this.floorY < 0.05 ? this.w.people.ground(this.pos.x, this.pos.z, 0.4) : this.floorY)) : 0;
+    const base = jf ? this.jet.state.pos.y : fl ? this.flight.state.pos.y : sky ? this.pos.y : r && !r.car ? this.hero.pos.y : r ? r.body.pos.y : this.floorY < 0.05 ? this.hero.pos.y : this.floorY;
+    const up = !r && !fl && !jf && !sky && this.air ? Math.max(0, this.hero.pos.y - (this.floorY < 0.05 ? this.w.people.ground(this.pos.x, this.pos.z, 0.4) : this.floorY)) : 0;
     const carSeatY = r?.car ? (r.body.kind === 6 ? 2.18 : r.body.kind === 5 ? 1.06 : 1.28) : 1.5;
-    const tall = (fl ? (first ? 1.55 : 2.2) : sky ? 1.5 : r ? (first ? carSeatY : r.car ? (r.body.kind === 6 ? 2.35 : 1.55) : 1.5) : first ? 1.6 : 1.48) - (calm ? 0 : this.dip);
+    const tall = (jf ? (first ? 1.05 : 2.6) : fl ? (first ? 1.55 : 2.2) : sky ? 1.5 : r ? (first ? carSeatY : r.car ? (r.body.kind === 6 ? 2.35 : 1.55) : 1.5) : first ? 1.6 : 1.48) - (calm ? 0 : this.dip);
     const goal = new THREE.Vector3(this.pos.x, Math.max(base, 0) + (this.floorY < 0.05 ? 0 : up) + tall - (calm ? Math.min(up * 0.6, 0.35) : 0), this.pos.z);
-    if (first && fl) {
+    if (first && jf) {
+      goal.x += Math.sin(this.jet.state.yaw) * 3.1;
+      goal.z += Math.cos(this.jet.state.yaw) * 3.1;
+    } else if (first && fl) {
       goal.x += Math.sin(this.flight.state.yaw) * 1.45;
       goal.z += Math.cos(this.flight.state.yaw) * 1.45;
     } else if (first && r?.car) {
@@ -1421,17 +1537,17 @@ export class Play {
       goal.x += Math.sin(r.body.yaw) * foff;
       goal.z += Math.cos(r.body.yaw) * foff;
     }
-    const jumped = this.head.distanceToSquared(goal) > 49; if (jumped) this.head.copy(goal); this.head.x = goal.x; this.head.z = goal.z; this.head.y += (goal.y - this.head.y) * (1 - Math.exp(-dt * (first ? 20 : calm ? 8 : 12)));
+    const jumped = this.head.distanceToSquared(goal) > (jf ? 900 : 49); if (jumped) this.head.copy(goal); this.head.x = goal.x; this.head.z = goal.z; this.head.y += (goal.y - this.head.y) * (1 - Math.exp(-dt * (first || jf ? 20 : calm ? 8 : 12)));
     const q = new THREE.Euler(this.tilt, this.look, 0, 'YXZ'), back = new THREE.Vector3(0, 0, 1).applyEuler(q), right = new THREE.Vector3(1, 0, 0).applyEuler(q);
-    let reach = fl ? 12.5 : sky ? 6.2 : r ? (r.car ? (r.body.kind === 6 ? 9.2 : 6.4) : 3.9) : inside ? 2.3 : 3.2; if (this.away === 2) reach *= 1.55; if (r instanceof Drive && r.airborne && Math.hypot(r.turned.x, r.turned.z) > 0.4) reach += 3.6; /* room to see a flip */ if (first) reach = 0;
-    const from = this.head.clone(); if (!r && !fl && !sky && !first) { const o = inside ? 0.22 : 0.34, p = new THREE.Vector3(); let w = 0; while (w < o && this.clear(p.copy(from).addScaledVector(right, w + 0.2))) w += 0.04; w = Math.min(w, o); this.beside = w < this.beside && !calm ? w : calm && w < this.beside ? Math.max(w, Math.min(w + 0.12, this.beside + (w - this.beside) * (1 - Math.exp(-dt * 7)))) : this.beside + (w - this.beside) * (1 - Math.exp(-dt * 5)); from.addScaledVector(right, this.beside); }
+    let reach = jf ? 18.5 : fl ? 12.5 : sky ? 6.2 : r ? (r.car ? (r.body.kind === 6 ? 9.2 : 6.4) : 3.9) : inside ? 2.3 : 3.2; if (this.away === 2) reach *= 1.55; if (r instanceof Drive && r.airborne && Math.hypot(r.turned.x, r.turned.z) > 0.4) reach += 3.6; /* room to see a flip */ if (first) reach = 0;
+    const from = this.head.clone(); if (!r && !fl && !jf && !sky && !first) { const o = inside ? 0.22 : 0.34, p = new THREE.Vector3(); let w = 0; while (w < o && this.clear(p.copy(from).addScaledVector(right, w + 0.2))) w += 0.04; w = Math.min(w, o); this.beside = w < this.beside && !calm ? w : calm && w < this.beside ? Math.max(w, Math.min(w + 0.12, this.beside + (w - this.beside) * (1 - Math.exp(-dt * 7)))) : this.beside + (w - this.beside) * (1 - Math.exp(-dt * 5)); from.addScaledVector(right, this.beside); }
     let far = 0; const p = new THREE.Vector3();
-    if (fl || sky) far = reach;
+    if (jf || fl || sky) far = reach;
     else if (calm) far = this.room(from, back, reach);
     else { while (far < reach) { p.copy(from).addScaledVector(back, far + 0.12 + 0.2); if (!this.clear(p)) break; far += 0.12; } far = Math.min(far, reach); }
     if (r && !first) { const up2 = Math.max(0, 0.75 - far / reach) * (r.car ? 2.4 : 1.1); this.lift += (up2 - this.lift) * (1 - Math.exp(-dt * 6)); if (this.lift > 0.02 && this.clear(p.copy(from).setY(from.y + this.lift + 0.2))) from.y += this.lift; } else this.lift = 0;
-    if (calm && !fl && !sky) this.draw3(dt, far, from, reach, jumped, inside); else this.arm = far < this.arm ? far : /* never through a wall, not even for a moment */ this.arm + (far - this.arm) * (1 - Math.exp(-dt * 4)); if (first) this.arm = 0;
-    cam.position.copy(from).addScaledVector(back, this.arm); if (first && !r?.car && !fl) cam.position.add(new THREE.Vector3(-Math.sin(this.look), 0, -Math.cos(this.look)).multiplyScalar(0.12)); cam.quaternion.setFromEuler(q);
+    if (calm && !jf && !fl && !sky) this.draw3(dt, far, from, reach, jumped, inside); else this.arm = far < this.arm ? far : /* never through a wall, not even for a moment */ this.arm + (far - this.arm) * (1 - Math.exp(-dt * 4)); if (first) this.arm = 0;
+    cam.position.copy(from).addScaledVector(back, this.arm); if (first && !r?.car && !fl && !jf) cam.position.add(new THREE.Vector3(-Math.sin(this.look), 0, -Math.cos(this.look)).multiplyScalar(0.12)); cam.quaternion.setFromEuler(q);
     if (calm) this.shake = 0;
     if (this.shake > 0.01) {
       const sh = sampleCameraShake(this.shake, this.simTime || this.frame * 0.016);
@@ -1440,12 +1556,13 @@ export class Play {
     }
     const kmh = r ? Math.abs(r.v) * 3.6 : 0;
     const speedFov = kmh > 60 ? 6 + Math.min(20, (kmh - 60) / 6) : Math.min(6, kmh * 0.1);
-    let fov = fl ? 62 + Math.min(14, this.flight.state.speed * 0.25) + (this.flight.state.boosting ? 6 : 0)
+    let fov = jf ? 64 + Math.min(22, this.jet.state.speed * 0.14) + (this.jet.state.afterburner ? 8 : 0)
+      : fl ? 62 + Math.min(14, this.flight.state.speed * 0.25) + (this.flight.state.boosting ? 6 : 0)
       : sky ? (this.skyMode === 'chute' ? 58 : 70)
       : calm ? (r && first ? 62 : 56) : (r ? (first ? 62 : 56) + speedFov + (r.boosting ? 7 : 0) : 54) + (!r && (this.speed > 4 || this.hook?.zipTarget) ? 5 : 0);
     if (cam.aspect < 1) fov = Math.max(fov, Math.min(84, THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(fov * 0.4)) / cam.aspect))));
     if (Math.abs(cam.fov - fov) > 0.05) { cam.fov += (fov - cam.fov) * (1 - Math.exp(-dt * 5)); cam.updateProjectionMatrix(); } cam.updateMatrixWorld();
-    this.gone = this.arm < (this.gone ? 0.85 : 0.7); this.w.people.hero = first || (this.gone && !r && !sky) || r?.car || fl ? null : this.hero;
+    this.gone = this.arm < (this.gone ? 0.85 : 0.7); this.w.people.hero = first || (this.gone && !r && !sky) || r?.car || fl || jf ? null : this.hero;
   }
   /** steady view: the angle to turn by in this picture. It starts and ends softly and never goes round faster than 50° a second, however the vehicle jerks about */
   private round(to: number, dt: number, seat = false) { const w = seat ? 8 : 5, most = seat ? 1.6 : 0.87, /* from the driver's seat it has to keep up with the car */ off = THREE.MathUtils.clamp(to, -most / w * 2, most / w * 2); this.swing += (w * w * off - 2 * w * this.swing) * dt; return this.swing * dt; }
@@ -1480,7 +1597,10 @@ export class Play {
   private fact(a: string, b: string) { this.$('#g-fact b').textContent = a; this.$('#g-fact span').textContent = b; const f = this.$('#g-fact'); f.classList.add('on'); clearTimeout(+(f.dataset.t ?? 0)); f.dataset.t = String(setTimeout(() => f.classList.remove('on'), 11000)); }
   private where(): string {
     const w = this.w.levels.where(this.pos.x, this.floorY + 0.1, this.pos.z); if (w) return `${w.plan.hull.name}　${FLOORS[w.cell.f]}楼${w.cell.name || w.cell.board ? '　' + (w.cell.name || w.cell.board) : ''}`;
-    let best = '', bd = 62; const x = this.pos.x, z = this.pos.z; if (x > wx(-3) && x < wx(27)) return '国泰路'; for (const p of POIS) if (p.label) { const d = Math.hypot(p.label[0] - x, p.label[2] - z); if (d < bd) { bd = d; best = p.name; } } return best || (x > wx(345) ? '观音堂街' : '太和县城');
+    const x = this.pos.x, z = this.pos.z;
+    if (x > AIRBASE.runwayX - 95 && x < AIRBASE.runwayX + 140 && z > AIRBASE.runwayZMin - 80 && z < AIRBASE.runwayZMax + 80) return '🛫 太和航空基地 · 1.6km 跑道';
+    if (Math.abs(x) > 540 || Math.abs(z) > 540) return '🛣️ 太和环城超跑高速';
+    let best = '', bd = 62; if (x > wx(-3) && x < wx(27)) return '国泰路'; for (const p of POIS) if (p.label) { const d = Math.hypot(p.label[0] - x, p.label[2] - z); if (d < bd) { bd = d; best = p.name; } } return best || (x > wx(345) ? '观音堂街' : '太和县城');
   }
   private blips(): Blip[] {
     const out: Blip[] = this.w.traffic.all.filter(v => !(v.flags & 1) && v !== this.ride?.body).slice(-READY.length - 4).map(v => ({
@@ -1488,13 +1608,17 @@ export class Play {
       kind: v.kind === 5 ? 'sport' : v.kind === 6 ? 'bus' : isCar(v.kind) ? 'car' : 'bike',
     }));
     if (!this.flying) out.push({ x: this.flight.state.pos.x, z: this.flight.state.pos.z, kind: 'heli' });
+    if (!this.jetFlying) out.push({ x: this.jet.state.pos.x, z: this.jet.state.pos.z, kind: 'jet' });
+    out.push({ x: AIRBASE.runwayX, z: AIRBASE.jetSpawn.z, kind: 'airbase' });
     if (this.chopper.active) out.push({ x: this.chopper.pos.x, z: this.chopper.pos.z, kind: 'chopper' });
     if (this.flying || this.skyMode) for (const r of SKY_RINGS) out.push({ x: wx(r.sx), z: wz(r.sy), kind: 'ring' });
+    if (this.jetFlying) for (const r of JET_RINGS) out.push({ x: r.x, z: r.z, kind: 'ring' });
     if (this.raceStatus?.active) {
       for (const rv of this.raceStatus.rivals) out.push({ x: rv.x, z: rv.z, kind: 'rival' });
       if (this.raceStatus.nextGate) out.push({ x: this.raceStatus.nextGate[0], z: this.raceStatus.nextGate[1], kind: 'goal' });
     }
     for (const r of RAMPS) out.push({ x: wx(r.sx), z: wz(r.sy), kind: 'ramp' });
+    for (const r of HIGHWAY_RAMPS) out.push({ x: r.x, z: r.z, kind: 'ramp' });
     for (const f of FEATS) if (f.kind !== 'jump') out.push({ x: f.x, z: f.z, kind: f.kind });
     if (!this.job) for (const f of this.fair?.spots() ?? []) out.push({ x: f.x, z: f.z, kind: 'bowl' });
     out.push({ x: wx(-28), z: wz(340), kind: 'wreck' }, { x: wx(YARD[0]), z: wz(YARD[1]), kind: 'wreck' }, { x: wx(349), z: wz(75), kind: 'wreck' });
@@ -1520,20 +1644,22 @@ export class Play {
     if (this.bigT > 0 && (this.bigT -= dt) <= 0) { this.$('#g-big').classList.remove('on'); this.ui.classList.remove('titled'); }
     if (this.stuntT > 0 && (this.stuntT -= dt) <= 0) this.$('#g-stunt').classList.remove('on');
     if (this.again && (this.againT -= dt) <= 0) this.again = null;
-    if (this.frame % 2) this.map.small(this.$('#g-map canvas') as HTMLCanvasElement, this.pos.x, this.pos.z, this.north ? 0 : this.look, this.yaw + Math.PI, this.flying ? 0.62 : this.ride?.car ? 1.0 : this.ride ? 1.35 : this.inner && this.indoors() ? 5 : 1.8, this.way, this.blips());
+    const farOut = Math.abs(this.pos.x) > 480 || Math.abs(this.pos.z) > 480;
+    const mapScale = this.jetFlying ? 0.22 : this.flying ? 0.48 : this.ride?.car ? (farOut ? 0.45 : 1.0) : this.ride ? 1.35 : this.inner && this.indoors() ? 5 : farOut ? 0.85 : 1.8;
+    if (this.frame % 2) this.map.small(this.$('#g-map canvas') as HTMLCanvasElement, this.pos.x, this.pos.z, this.north ? 0 : this.look, this.yaw + Math.PI, mapScale, this.way, this.blips());
     // Smooth Focus bar update
     const fw = this.$('#g-focus-wrap');
     fw.classList.toggle('on', this.slowMoOn);
     (this.$('#g-focus-bar i') as HTMLElement).style.width = `${Math.round(this.focus * 100)}%`;
     if (this.frame % 4) return;
-    this.say(); const r = this.ride, fl = this.flying, sky = this.skyMode, a = this.again, m = this.near(), nearHeli = !r && !fl && !sky && this.flight.nearChopper(this.pos.x, this.hero.pos.y, this.pos.z), v = r || fl || sky || nearHeli ? null : this.nearest(), game = !r && !fl && !sky && !nearHeli && !m && !this.job ? this.fair?.near(this.pos) ?? null : null, ball = !r && !fl && !sky && !nearHeli && !v && !m && !game ? this.toys?.near(this.hero.pos) : null;
+    this.say(); const r = this.ride, fl = this.flying, jf = this.jetFlying, sky = this.skyMode, a = this.again, m = this.near(), nearJet = !r && !fl && !jf && !sky && this.jet.nearJet(this.pos.x, this.hero.pos.y, this.pos.z), nearHeli = !r && !fl && !jf && !sky && !nearJet && this.flight.nearChopper(this.pos.x, this.hero.pos.y, this.pos.z), v = r || fl || jf || sky || nearJet || nearHeli ? null : this.nearest(), game = !r && !fl && !jf && !sky && !nearJet && !nearHeli && !m && !this.job ? this.fair?.near(this.pos) ?? null : null, ball = !r && !fl && !jf && !sky && !nearJet && !nearHeli && !v && !m && !game ? this.toys?.near(this.hero.pos) : null;
     this.put('#g-place', this.festival.active && !this.indoors() ? `${this.where()} · 🎆 ${this.festival.currentLabel}` : this.where());
     this.motion.rollCredit(this.$('#g-credit'), this.saved.credit);
     if (this.studio.open) {
-      const kmh = fl ? this.flight.state.speed * 3.6 : r ? Math.abs(r.v) * 3.6 : this.speed * 3.6;
+      const kmh = jf ? this.jet.state.speed * 3.6 : fl ? this.flight.state.speed * 3.6 : r ? Math.abs(r.v) * 3.6 : this.speed * 3.6;
       const dfKg = r ? r.downforceN / 9.81 : 0;
-      const gTot = r ? Math.hypot(r.gLat, r.gLong) : 0;
-      const altM = fl ? this.flight.state.agl : this.pos.y;
+      const gTot = jf ? Math.abs(this.jet.state.gLoad) : r ? Math.hypot(r.gLat, r.gLong) : 0;
+      const altM = jf ? this.jet.state.agl : fl ? this.flight.state.agl : this.pos.y;
       this.studio.updateTelemetry(kmh, dfKg, gTot, altM);
     }
     this.put('#g-rank-tag', this.rank().name);
@@ -1566,8 +1692,17 @@ export class Play {
     { const m = this.job, k = !!m?.bonus && this.kept(m); this.put('#g-extra', m?.bonus ? `<s class="${k ? '' : 'lost'}">${k ? '附加目标' : '附加目标已错过'}：${m.bonus.text}</s>` : ''); }
     this.put('#g-time', this.job && (this.job.limit || (this.job.medals && this.running)) ? clock(this.job.limit ? this.job.limit - this.time : this.time) : '');
     this.$('#g-time').classList.toggle('late', !!this.job?.limit && this.job.limit - this.time < 20);
-    // AAA Cockpit Telemetry HUD: Helicopter Avionics Horizon / Skydiving / 120Hz Vehicle Dynamics Tachometer
-    if (fl) {
+    // AAA Cockpit Telemetry HUD: Supersonic Fighter Jet / Helicopter Avionics / Skydiving / 120Hz Vehicle Dynamics
+    if (jf) {
+      const st = this.jet.state;
+      const kmh = Math.round(st.speed * 3.6);
+      const agl = Math.max(0, Math.round(st.agl));
+      const hdg = ((Math.round((-st.yaw * 180) / Math.PI) % 360) + 360) % 360;
+      const thrPct = Math.round(THREE.MathUtils.clamp(st.afterburner ? 1 : st.throttle, 0, 1) * 100);
+      const rollDeg = Math.round((-st.roll * 180) / Math.PI);
+      const pitchPx = Math.round(THREE.MathUtils.clamp(st.pitch * 26, -16, 16));
+      this.put('#g-speed', `<div class="v-tach"><div class="v-adi"><svg viewBox="0 0 54 54"><g transform="translate(27 27) rotate(${rollDeg}) translate(0 ${pitchPx})"><rect x="-40" y="-40" width="80" height="40" fill="#0c4a6e"/><rect x="-40" y="0" width="80" height="40" fill="#3f2e1d"/><line x1="-30" y1="0" x2="30" y2="0" stroke="#4ade80" stroke-width="1.5"/></g><path d="M13 27h9l5 4 5-4h9" fill="none" stroke="#4ade80" stroke-width="2" stroke-linecap="round"/></svg></div><div class="v-read"><span class="v-num">${kmh}</span><span class="v-unit">km/h</span><div class="v-flags"><span class="v-flag ${st.mach >= 1 ? 'hot' : 'on'}">M ${st.mach.toFixed(2)}</span><span class="v-flag ice">ALT ${agl}m</span><span class="v-flag ${st.gLoad > 4.5 ? 'hot' : ''}">${st.gLoad.toFixed(1)}G</span><span class="v-flag">HDG ${String(hdg).padStart(3, '0')}°</span></div></div></div><div class="v-bars"><div class="v-bar ${st.afterburner ? 'v-nos' : 'v-rpm'}"><i style="width:${thrPct}%"></i></div></div><div class="v-meta"><span class="v-chip on">✈️ TH-20 太和苍穹</span><span class="v-chip ${st.afterburner ? 'on' : ''}">${st.afterburner ? '🔥 加力全开' : st.grounded ? '空格拉杆起飞' : 'Shift 加力'}</span><span class="v-chip ${st.gearDown ? 'on' : ''}">${st.gearDown ? '🛞 起落架下' : '起落架收'}</span></div>`);
+    } else if (fl) {
       const st = this.flight.state;
       const kmh = Math.round(st.speed * 3.6);
       const agl = Math.max(0, Math.round(st.agl));
@@ -1604,7 +1739,9 @@ export class Play {
     }
     this.put('#g-event', this.eventBanner);
     this.$('#g-event').classList.toggle('empty', !this.eventBanner);
-    if (r instanceof Drive && this.chaos) {
+    if (jf) {
+      this.put('#g-gta-pill', `<div class="gta-chip hot">✈️ W/Shift 加力 · 空格拉杆 · Ctrl 俯冲 · A/D 滚转</div><div class="gta-chip">🎆 左键礼花弹 · 右键干扰弹 · C 彩烟 · G 起落架 · F 弹射</div>`);
+    } else if (r instanceof Drive && this.chaos) {
       const ct = CAR_TOOLS.find(t => t.id === this.chaos!.carTool) ?? CAR_TOOLS[0];
       this.put('#g-gta-pill', `<div class="gta-chip hot">${ct.icon} ${ct.name} <small>Q/左键 · 右键切换</small></div><div class="gta-chip">🦘 J 液压跳车 · F 高速跳车</div>`);
     } else if (!r && !fl && !sky && this.hook) {
@@ -1613,9 +1750,9 @@ export class Play {
     } else {
       this.put('#g-gta-pill', '');
     }
-    this.put('#g-ask', a ? `<kbd>R</kbd> ${this.from ? '从上一个地点接着来' : '马上重来'}：${a.name}` : m && !r && !fl ? `<kbd>E</kbd> ${m.id in this.saved.done && m.id !== 'errand' && m.id !== 'drill' ? '再做一次' : '开始任务'}：${m.id === 'drill' ? `安保演练 第 ${this.drillLevel()} 关` : m.name}${(m.medals || m.limit) && m.id in this.saved.done && m.id !== 'errand' ? `　<small>最好 ${clock(this.saved.done[m.id])}</small>` : ''}` : m ? `<kbd>F</kbd> 下车后可接任务：${m.name}` : nearHeli ? '<kbd>F</kbd> 驾驶「太和号」直升机' : game ? `<kbd>E</kbd> ${this.fair!.label(game)}` : v ? `<kbd>F</kbd> ${v.lane ? '拦车接管' : '驾驶'}${vehicleLabel(v.kind)}` : ball ? '<kbd>E</kbd> 踢球' : '');
-    this.$('#g-use').textContent = a ? '重来' : fl ? (this.flight.state.pos.y > 5 ? '跳伞' : '离机') : r ? '下车' : nearHeli ? '登机' : m ? '接任务' : game ? '挑战' : v ? '上车' : ball ? '踢球' : '';
-    if (this.fingers) { this.$('#g-run').textContent = fl ? '加力' : r ? '氮气' : '冲刺'; this.$('#g-run').classList.toggle('on', this.rush); this.$('#g-stop').hidden = this.$('#g-horn').hidden = !r; this.$('#g-jump').hidden = !!r && !sky; }
+    this.put('#g-ask', a ? `<kbd>R</kbd> ${this.from ? '从上一个地点接着来' : '马上重来'}：${a.name}` : m && !r && !fl && !jf ? `<kbd>E</kbd> ${m.id in this.saved.done && m.id !== 'errand' && m.id !== 'drill' ? '再做一次' : '开始任务'}：${m.id === 'drill' ? `安保演练 第 ${this.drillLevel()} 关` : m.name}${(m.medals || m.limit) && m.id in this.saved.done && m.id !== 'errand' ? `　<small>最好 ${clock(this.saved.done[m.id])}</small>` : ''}` : m ? `<kbd>F</kbd> 下车后可接任务：${m.name}` : nearJet ? '<kbd>F</kbd> 驾驶「太和苍穹号」隐身战斗机' : nearHeli ? '<kbd>F</kbd> 驾驶「太和号」直升机' : game ? `<kbd>E</kbd> ${this.fair!.label(game)}` : v ? `<kbd>F</kbd> ${v.lane ? '拦车接管' : '驾驶'}${vehicleLabel(v.kind)}` : ball ? '<kbd>E</kbd> 踢球' : '');
+    this.$('#g-use').textContent = a ? '重来' : jf ? (this.jet.state.agl > 6 ? '弹射' : '离机') : fl ? (this.flight.state.pos.y > 5 ? '跳伞' : '离机') : r ? '下车' : nearJet || nearHeli ? '登机' : m ? '接任务' : game ? '挑战' : v ? '上车' : ball ? '踢球' : '';
+    if (this.fingers) { this.$('#g-run').textContent = jf || fl ? '加力' : r ? '氮气' : '冲刺'; this.$('#g-run').classList.toggle('on', this.rush); this.$('#g-stop').hidden = this.$('#g-horn').hidden = !r; this.$('#g-jump').hidden = !!r && !sky; }
   }
   private build() {
     const barBtns = GADGETS.map(g => `<button type="button" data-g="${g.id}" title="${g.desc}"><kbd>${g.key}</kbd>${svgIcon(GADGET_ICON_MAP[g.id] ?? 'hand', 14)}<span>${g.name}</span></button>`).join('');
@@ -1699,7 +1836,7 @@ export class Play {
   private touching() { if (this.fingers) return; this.fingers = true; document.body.classList.add('fingers'); }
   /** the stick appears under the thumb; at rest it waits in its corner */
   private knob() { const e = this.$('#g-stick'); if (!e) return; const q = [...this.touch.values()].find(q => q.walk); e.classList.toggle('held', !!q); if (!q) { e.style.cssText = ''; (e.firstElementChild as HTMLElement).style.transform = ''; return; } const l = Math.hypot(q.dx, q.dy), k = Math.min(1, RING / (l || 1)); e.style.cssText = `left:${q.x}px;top:${q.y}px`; e.classList.toggle('far', l > RING * 1.7); (e.firstElementChild as HTMLElement).style.transform = `translate(${q.dx * k}px, ${q.dy * k}px)`; }
-  private use() { if (this.flying) this.exitChopper(); else if (this.ride) this.dismount(); else this.mount(); }
+  private use() { if (this.jetFlying) this.exitJet(); else if (this.flying) this.exitChopper(); else if (this.ride) this.dismount(); else this.mount(); }
 
   private listen() {
     const d = this.w.dom, live = () => this.on && !this.paused && !this.asked && !this.mapOpen && !this.wheelOpen && !this.photoMode && !this.phone.open && !this.cinema.active;
@@ -1735,18 +1872,20 @@ export class Play {
       if (e.code === 'KeyX') this.setSlowMo(!this.slowMoOn);
       if (e.code === 'KeyF') this.use();
       if (e.code === 'KeyR') { if (!this.recoverRaceCar()) this.retry(); }
-      if (e.code === 'KeyE' && !this.flying) { const m = this.near(); const g = !m && !this.ride && !this.job ? this.fair?.near(this.pos) : null; if (m && !this.ride) this.begin(m); else if (g) this.fair!.begin(g, this.$('#g-fair')); else this.kick(); }
-      if (e.code === 'KeyQ' && !this.flying) this.trigger(1);
-      if (e.code === 'KeyT' && !this.flying) this.throwPaper();
-      if (e.code === 'Space') this.jump();
+      if (e.code === 'KeyE' && !this.flying && !this.jetFlying) { const m = this.near(); const g = !m && !this.ride && !this.job ? this.fair?.near(this.pos) : null; if (m && !this.ride) this.begin(m); else if (g) this.fair!.begin(g, this.$('#g-fair')); else this.kick(); }
+      if (e.code === 'KeyQ' && !this.flying && !this.jetFlying) this.trigger(1);
+      if (e.code === 'KeyT' && !this.flying && !this.jetFlying) this.throwPaper();
+      if (e.code === 'Space' && !this.jetFlying) this.jump();
       if (e.code === 'KeyV') { this.away = (this.away + 1) % 3; this.toast(['视角：第一人称/驾驶舱', '视角：近距第三人称', '视角：广角第三人称'][this.away], 1.6); }
       if (e.code === 'KeyH' && this.ride) { this.noise.horn(this.ride.car, this.ride.body.kind === 6); this.w.traffic.honk(this.ride.body.pos.x, this.ride.body.pos.z, this.ride.body.yaw); }
       if (e.code === 'KeyL' && this.ride) { this.ride.body.flags ^= 4; this.noise.ping(); this.toast(this.ride.body.flags & 4 ? '💡 车灯：远光已开启' : '💡 车灯：自动模式', 1.8); }
-      if (e.code === 'KeyG' && this.ride) { this.ride.repair(); this.noise.repair(); this.wreck?.marks.puff(2, this.pos.x, this.pos.y + 1, this.pos.z, 16, 3.5, 0.02, 0.5); this.toast('🔧 车辆已修复，氮气补充！', 2); }
-      if (e.code === 'KeyC' && this.ride?.car && !this.flying) { this.noise.cycleRadio(); this.noise.ping(); this.toast(`📻 车载电台：<b>${this.noise.radioName}</b>`, 2.4); }
-      if (e.code === 'KeyC' && !this.ride && !this.flying && !this.skyMode && this.hook) { const { origin, dir } = this.aimOriginDir(); const res = this.hook.fireZip(origin, dir, this.flight.state.pos); if (res.note) this.toast(res.note, 2); }
+      if (e.code === 'KeyG' && this.jetFlying) { const dn = this.jet.toggleGear(); this.toast(dn ? '🛞 起落架已放下（可降落跑道/高速）' : '✈️ 起落架已收起（气动减阻）', 2); }
+      else if (e.code === 'KeyG' && this.ride) { this.ride.repair(); this.noise.repair(); this.wreck?.marks.puff(2, this.pos.x, this.pos.y + 1, this.pos.z, 16, 3.5, 0.02, 0.5); this.toast('🔧 车辆已修复，氮气补充！', 2); }
+      if (e.code === 'KeyC' && this.jetFlying) { const sm = this.jet.toggleSmoke(); this.toast(sm.on ? '🌈 飞行表演彩烟已开启（再按 C 换色/关闭）' : '✈️ 表演彩烟已关闭', 2); }
+      else if (e.code === 'KeyC' && this.ride?.car && !this.flying) { this.noise.cycleRadio(); this.noise.ping(); this.toast(`📻 车载电台：<b>${this.noise.radioName}</b>`, 2.4); }
+      else if (e.code === 'KeyC' && !this.ride && !this.flying && !this.skyMode && this.hook) { const { origin, dir } = this.aimOriginDir(); const res = this.hook.fireZip(origin, dir, this.flight.state.pos); if (res.note) this.toast(res.note, 2); }
       if (e.code === 'KeyJ' && this.ride instanceof Drive) { if (this.ride.carJump()) { this.noise.bump(5); this.awardStunt('🦘 液压跳车！', '底盘液压瞬间弹射', 3, false); } }
-      if ((e.code === 'ControlLeft' || e.code === 'ControlRight') && !this.ride && !this.flying && !this.skyMode && !this.air && this.speed > 3.6 && this.slideT <= 0) { this.slideT = 0.75; const k = 7.2 / Math.max(this.speed, 0.1); this.vx *= k; this.vz *= k; this.dip = 0.35; this.noise.bump(2); this.toast('🛝 滑铲！', 0.9); }
+      if ((e.code === 'ControlLeft' || e.code === 'ControlRight') && !this.ride && !this.flying && !this.jetFlying && !this.skyMode && !this.air && this.speed > 3.6 && this.slideT <= 0) { this.slideT = 0.75; const k = 7.2 / Math.max(this.speed, 0.1); this.vx *= k; this.vz *= k; this.dip = 0.35; this.noise.bump(2); this.toast('🛝 滑铲！', 0.9); }
       if (e.code === 'KeyU') { this.setWeather(this.weather.cycle()); }
       if (/^Digit[1-8]$/.test(e.code)) { const idx = +e.code[5] - 1; if (GADGETS[idx]) this.selectGadget(GADGETS[idx].id); }
     });

@@ -213,12 +213,15 @@ export function buildCity(root: THREE.Group) {
       i++;
     }
   }
-  // distant haze silhouettes
+  // distant haze silhouettes (kept clear of the Grand Ring Expressway & Taihe Airbase Runway)
   const hazeMat = std({ color: 0xbfc6cc, roughness: 0.9 });
   for (let i = 0; i < 180; i++) {
-    const a = rand() * Math.PI * 2, r = rr(1100, 1900);
-    const w = rr(20, 50), h = rr(20, 90);
-    far.add(crate(w, h, rr(15, 30)), hazeMat, mat4(Math.cos(a) * r, h / 2, Math.sin(a) * r, rand() * 3), { cast: false });
+    const a = rand() * Math.PI * 2, r = rr(1550, 2500);
+    const hx = Math.cos(a) * r, hz = Math.sin(a) * r;
+    if (hx > -1480 && hx < -880 && hz > -1100 && hz < 800) continue; // airbase airspace & runway clearway
+    if (Math.abs(hx + 1380) < 90 || Math.abs(hx - 1220) < 90 || Math.abs(hz + 1250) < 90 || Math.abs(hz - 1150) < 90) continue; // ring highway
+    const w = rr(24, 58), h = rr(24, 96);
+    far.add(crate(w, h, rr(18, 34)), hazeMat, mat4(hx, h / 2, hz, rand() * 3), { cast: false });
   }
   // every face that looks on a street within reach, with nothing standing in between, gets its shops
   for (const [bx, floors] of houses) {

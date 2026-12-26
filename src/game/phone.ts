@@ -63,6 +63,9 @@ export const UPGRADE_SPECS: { key: keyof Upgrades; name: string; icon: IconName;
 
 export const TELEPORTS: { name: string; spot: Spot }[] = [
   { name: '西大门', spot: [58, 335.5] },
+  { name: '🛫 太和航空基地（1.6km 战机跑道）', spot: [-818, 862] },
+  { name: '🛣️ 环城超跑高速（西环直线）', spot: [-1165, 890] },
+  { name: '🏎️ 环城超跑高速（北环极速段）', spot: [15, -920] },
   { name: '西门奇观工地', spot: [-14, 342] },
   { name: '状元湖', spot: [136, 320] },
   { name: '综合楼', spot: [197, 266] },
@@ -114,7 +117,7 @@ export type PhoneHost = {
   clock(): string; where(): string;
   jobs(): JobLine[]; /** what the line at the foot of the screen says */ now(): { name: string; text: string } | null; track(id: string): void; drop(): void;
   /** draws the plan of the campus and tells where things lie on it */ map(c: HTMLCanvasElement): { at: (p: XZ) => XZ; spot: (x: number, y: number) => XZ }; place(s: Spot): XZ; me(): XZ; away(p: XZ): number; guide(p: XZ, name: string): void; teleport(s: Spot, name: string): void;
-  riding(): number | null; summon(kind: CarKind, cost: number): void; summonHeli(): void; setPaint(hex: string): void; preview(c: HTMLCanvasElement, kind: CarKind, paint: string, yaw: number): void;
+  riding(): number | null; summon(kind: CarKind, cost: number): void; summonHeli(): void; summonJet(): void; setPaint(hex: string): void; preview(c: HTMLCanvasElement, kind: CarKind, paint: string, yaw: number): void;
   buyUpgrade(key: keyof Upgrades, cost: number): void;
   assistMode(): 'sim' | 'comfort'; toggleAssist(): void; openStudio(): void;
   festivalOn(): boolean; toggleFestival(): void;
@@ -223,6 +226,7 @@ export class CampusPhone {
       case 'flame': case 'glow': h.setFlair(act, +arg); break;
       case 'summon': h.summon(this.car, GARAGE_CARS.find(c => c.kind === this.car)!.cost); if (!this.open) return; break;
       case 'heli': h.summonHeli(); if (!this.open) return; break;
+      case 'jet': h.summonJet(); if (!this.open) return; break;
       case 'up': { const u = UPGRADE_SPECS.find(u => u.key === arg)!; h.buyUpgrade(u.key, u.costs[h.upgrades()[u.key]]); break; }
       case 'assist': h.toggleAssist(); break;
       case 'studio': h.openStudio(); return;
@@ -267,7 +271,7 @@ export class CampusPhone {
       <section class="ph-task">${task}</section>
       ${stars ? `<section class="ph-alarm">${ICON.guard}<p><b>保安正在找你，${stars} 星</b>躲开他们的视线，或者花 20 学分认错。</p>${btn('sorry', '认错，20 学分', { off: h.credit() < 20 })}</section>` : ''}
       <section class="ph-log"><h4>最近发生</h4>${this.log.length ? `<ol>${this.log.slice(0, stars ? 4 : 6).map(l => `<li><time>${l.at}</time>${l.text}</li>`).join('')}</ol>` : '<p class="ph-none">还没有记录。做任务、玩特技、升级改装后，会记在这里。</p>'}</section>
-      <section class="ph-quick"><h4>马上去做</h4>${btn('tab:cars', `${ICON.car}叫一辆车`)}${btn('heli', `${svgIcon('heli', 18)}召唤「太和号」直升机`)}${btn('camp', `${svgIcon('zap', 18)}开启《太和风暴》主线`)}${btn('studio', `${svgIcon('sliders', 18)}物理与光影调校台 (F9)`)}${btn('festival', `${svgIcon('sparkles', 18)}${h.festivalOn() ? '关闭 300 架无人机盛典' : '开启状元湖无人机盛典'}`)}${btn('photo', `${ICON.camera}打开拍照模式`)}${btn('repair', `${ICON.broom}复原撞坏的东西`)}</section>`;
+      <section class="ph-quick"><h4>马上去做</h4>${btn('jet', `✈️ 直飞「太和苍穹号」隐身战机 (跑道待命)`)}${btn('tab:cars', `${ICON.car}叫一辆车`)}${btn('heli', `${svgIcon('heli', 18)}召唤「太和号」直升机`)}${btn('camp', `${svgIcon('zap', 18)}开启《太和风暴》主线`)}${btn('studio', `${svgIcon('sliders', 18)}物理与光影调校台 (F9)`)}${btn('festival', `${svgIcon('sparkles', 18)}${h.festivalOn() ? '关闭 300 架无人机盛典' : '开启状元湖无人机盛典'}`)}${btn('photo', `${ICON.camera}打开拍照模式`)}${btn('repair', `${ICON.broom}复原撞坏的东西`)}</section>`;
   }
 
   private map() {
@@ -300,7 +304,7 @@ export class CampusPhone {
       <dl>${figure('氮气极速', top / 170, Math.round(top) + ' km/h')}${figure('加速', pull / 19.5)}${figure('抓地', grip / 1.65)}</dl>
       <div class="ph-paints"><span>车漆</span>${PAINTS.map(p => btn('paint:' + p.hex, `<i style="background:${p.hex}"></i>`, { on: p.hex === paint, label: p.name })).join('')}<small>${PAINTS.find(p => p.hex === paint)?.name ?? ''}${on !== null ? '，正在开的车与直升机会立刻换上' : ''}</small></div>
       ${this.flair()}
-      <div class="ph-row">${btn('summon', short > 0 ? `学分不够，还差 ${short}` : `叫到身边${c.cost ? `，${c.cost} 学分` : ''}`, { cls: 'main', off: short > 0 })}${btn('heli', '🚁 召唤「太和号」直升机（免费）')}<small>停在你前方的空地上，走近按 F 登车/起飞。</small></div></div>`;
+      <div class="ph-row">${btn('summon', short > 0 ? `学分不够，还差 ${short}` : `叫到身边${c.cost ? `，${c.cost} 学分` : ''}`, { cls: 'main', off: short > 0 })}${btn('heli', '🚁 召唤直升机')}${btn('jet', '✈️ 登机「太和苍穹号」战机')}<small>超跑/直升机停在前方；战机直接空降 1.6km 跑道一键加力起飞！</small></div></div>`;
   }
   private stars3() { const f = this.host.feats(); return FEATS.reduce((n, q) => n + starsFor(q, f[q.id]), 0); }
   /** colours of the nitro flame and of the light underneath */
