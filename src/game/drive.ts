@@ -23,6 +23,10 @@ const torqueCurve = (rpm: number) => 0.78 + 0.34 * Math.sin(THREE.MathUtils.clam
 export class Drive extends Ride {
   /** Real-time TITAN PRO Studio physics tuning multipliers */
   gripScale = 1.0; downforceScale = 1.0;
+  /** Pulses true on high-RPM gear shift or throttle lift-off for exhaust backfire flame & pop */
+  backfired = false;
+  private jumpCd = 0;
+  private prevGo = 0;
   private rig: Rig; private cog = 0; private shifting = 0; private rigid: RigidBody; private ctl: DynamicRayCastVehicleController; private hubs: Hub[]; private m: number; private top0: number; private restLen: number; private maxTravel: number; private angle = 0; private lean = 0; private over = 0; private pedals: Pedals = { go: 0, steer: 0, stop: false }; private calm = true; private hit = 0; private grip = 1; private safe = new THREE.Vector3(); private going = 0; private prevLat = 0; private prevVy = 0; private wasGrounded = 4; private near = false; private last = { x: 0, z: 0 }; /** speed lost in a blow since the last picture, world directions */ readonly blow = { x: 0, z: 0, hard: 0 }; /** how fast the tyres slide over the ground, m/s: front, back */ readonly slide = [0, 0];
   constructor(body: Vehicle, grid: Grid, levels: Levels, people: People, traffic: Traffic, private ph: Physics) {
     super(body, grid, levels, people, traffic); ph.take(body); const rig = this.rig = rigOf(body.kind, this.car); const E = ph.E, w = ph.world, car = this.car, c = carSpec(body.kind), sport = body.kind === 5, bus = body.kind === 6, m = this.m = MASS[car ? body.kind : 3], yaw = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), body.yaw);
@@ -39,8 +43,13 @@ export class Drive extends Ride {
     this.hubs = [[1, 1], [-1, 1], [1, -1], [-1, -1]].map(([a, b]) => ({ x: a * track / 2, z: mid + b * base / 2, r: R })); this.ctl = w.createVehicleController(this.rigid); this.ctl.indexUpAxis = 1; this.ctl.setIndexForwardAxis = 2;
     this.hubs.forEach((h, i) => { this.ctl.addWheel({ x: h.x, y: R + rest - sag - TIP, z: h.z }, { x: 0, y: -1, z: 0 }, { x: -1, y: 0, z: 0 }, rest, R); this.ctl.setWheelSuspensionStiffness(i, k); this.ctl.setWheelSuspensionCompression(i, Math.sqrt(k) * 2 * rig.damp[0]); this.ctl.setWheelSuspensionRelaxation(i, Math.sqrt(k) * 2 * rig.damp[1]); this.ctl.setWheelMaxSuspensionTravel(i, this.maxTravel); this.ctl.setWheelMaxSuspensionForce(i, m * G * 3.8); this.ctl.setWheelSideFrictionStiffness(i, sport ? 1.32 : 1.04); });
   }
-  /** out of the car: it stands there like any other again */
-  override end() { this.ph.before = null; this.ph.driven = null; this.ph.world.removeVehicleController(this.ctl); this.ph.world.removeRigidBody(this.rigid); const b = this.body; b.sway?.set(0, 0, 0, 0); b.lie?.setZ(0); if (!this.car && b.lie) b.lie.y = 0; this.ph.leave(b); }
+  /** out of the car: stands still, or keeps live velocity as a GTA bailout missile if keepVel=true */
+  override end(keepVel = false) {
+    const lv = keepVel ? this.rigid.linvel() : { x: 0, y: 0, z: 0 };
+    this.ph.before = null; this.ph.driven = null; this.ph.world.removeVehicleController(this.ctl); this.ph.world.removeRigidBody(this.rigid);
+    const b = this.body; b.sway?.set(0, 0, 0, 0); b.lie?.setZ(0); if (!this.car && b.lie) b.lie.y = 0;
+    this.ph.leave(b, lv.x, Math.max(0, lv.y), lv.z);
+  }
   override halt() { this.v = 0; this.gLat = 0; this.gLong = 0; this.rigid.setLinvel({ x: 0, y: 0, z: 0 }, true); this.rigid.setAngvel({ x: 0, y: 0, z: 0 }, true); }
   /** launch upward from a spring pad */
   override launch(vy: number, vf = 0) {
@@ -48,9 +57,32 @@ export class Drive extends Ride {
     this.rigid.wakeUp();
     this.rigid.setLinvel({ x: u.x + s * vf, y: Math.max(u.y, vy), z: u.z + c * vf }, true); this.rose = 99;
   }
+  /** GTA hydraulic chassis jump (J key) */
+  carJump(): boolean {
+    if (this.jumpCd > 0 || this.airborne || this.wheels < 2) return false;
+    this.jumpCd = 1.25;
+    const u = this.rigid.linvel();
+    this.rigid.wakeUp();
+    this.rigid.setLinvel({ x: u.x, y: Math.max(u.y + 6.4, 6.4), z: u.z }, true);
+    this.jolt = Math.max(this.jolt, 0.45);
+    return true;
+  }
+  /** Neon boost pad surge: rockets car along pad heading + refills nitro */
+  applyBoostPad(yaw: number, targetSpeed: number) {
+    const u = this.rigid.linvel(), s = Math.sin(yaw), c = Math.cos(yaw);
+    const cur = u.x * s + u.z * c;
+    const spd = Math.max(cur + 11, targetSpeed);
+    this.rigid.wakeUp();
+    this.rigid.setLinvel({ x: s * spd, y: Math.max(u.y, 0.2), z: c * spd }, true);
+    this.nitro = 1.0;
+    this.jolt = Math.max(this.jolt, 0.52);
+  }
 
   override update(dt: number, p: Pedals) {
-    const b = this.body, tb = this.tuning.turbo, tr = this.tuning.tires; this.pedals = p; this.bump = 0; this.hit = 0; this.blow.hard = 0; this.slide[0] = this.slide[1] = 0;
+    const b = this.body, tb = this.tuning.turbo, tr = this.tuning.tires; this.pedals = p; this.bump = 0; this.hit = 0; this.blow.hard = 0; this.slide[0] = this.slide[1] = 0; this.backfired = false;
+    if (this.jumpCd > 0) this.jumpCd = Math.max(0, this.jumpCd - dt);
+    if (this.car && this.prevGo > 0.5 && p.go <= 0 && this.realRpm > 0.72 && Math.abs(this.v) > 12) this.backfired = true;
+    this.prevGo = p.go;
     const baseGrip = this.ph.slippery ? 0.56 + tr * 0.09 : this.ph.wetRoad ? 0.74 + tr * 0.10 : 1;
     this.grip = baseGrip * (1 + tr * 0.14) * this.gripScale;
     this.boosting = !!p.boost && this.nitro > 0.04 && p.go > 0 && !p.stop && !this.yielding;
@@ -89,7 +121,7 @@ export class Drive extends Ride {
     if (this.car) {
       const loG = gears[this.realGear - 1], hiG = gears[this.realGear];
       const rawRpm = THREE.MathUtils.clamp(0.16 + (spdAbs - loG * 0.62) / Math.max(4, hiG - loG * 0.62) * 0.84, 0.14, 1);
-      if (v > 0.5 && rawRpm > 0.93 && this.realGear < maxG && this.shiftT <= 0) { this.realGear++; this.shiftT = this.rig.shift; }
+      if (v > 0.5 && rawRpm > 0.93 && this.realGear < maxG && this.shiftT <= 0) { this.realGear++; this.shiftT = this.rig.shift; if (this.boosting || sport) this.backfired = true; }
       else if (this.realGear > 1 && spdAbs < gears[this.realGear - 1] * 0.82) { this.realGear--; }
       else if (spdAbs < 0.5) { this.realGear = 1; }
       const targetRpm = spdAbs < 0.4 ? (p.go > 0 ? 0.34 : 0.14) : THREE.MathUtils.clamp(rawRpm + (this.boosting ? 0.1 : 0) - (this.shiftT > 0 ? 0.14 : 0), 0.14, 1);

@@ -43,13 +43,25 @@ export const RAMPS: RampSpec[] = [
   { sx: 352.4, sy: 96, yaw: Math.PI, w: 5.4, h: 2.05, l: 8.2, name: '北操场南飞坡' },
   { sx: 345.6, sy: 56, yaw: 0, w: 5.4, h: 2.05, l: 8.2, name: '北操场北飞坡' },
   { sx: 291, sy: 341, yaw: -Math.PI / 2, w: 4.6, h: 1.55, l: 6.8, name: '集会广场飞坡' },
+  // Project GTA Mega Ramp: 6.2m tall, 22m long launch runway on east side of North Sports Field!
+  { sx: 364, sy: 112, yaw: Math.PI, w: 6.4, h: 6.2, l: 22, name: '太和天际超级飞坡' },
+];
+
+export type BoostPadSpec = { sx: number; sy: number; x: number; z: number; yaw: number; w: number; l: number; boost: number; name: string };
+export const BOOST_PADS: BoostPadSpec[] = [
+  { sx: 48, sy: 336, x: wx(48), z: wz(336), yaw: -Math.PI / 2, w: 4.4, l: 8.5, boost: 26, name: '西门出击加速带' },
+  { sx: 10.5, sy: 372, x: wx(10.5), z: wz(372), yaw: 0, w: 4.2, l: 9.5, boost: 34, name: '国泰南行超速带' },
+  { sx: 17.5, sy: 288, x: wx(17.5), z: wz(288), yaw: Math.PI, w: 4.2, l: 9.5, boost: 34, name: '国泰北行超速带' },
+  { sx: 364, sy: 132, x: wx(364), z: wz(132), yaw: Math.PI, w: 6.0, l: 10.5, boost: 40, name: '超级飞坡助推带' },
+  { sx: 330, sy: 100, x: wx(330), z: wz(100), yaw: Math.PI, w: 5.2, l: 10.0, boost: 38, name: '360°大回环助推带' },
+  { sx: 304, sy: 341, x: wx(304), z: wz(341), yaw: -Math.PI / 2, w: 4.4, l: 8.5, boost: 28, name: '集会广场冲刺带' },
 ];
 
 /** the middle of the open lot across the road from the west gate, south of the side street: hut (wreck.ts), carport and scaffolding stand round it */
 export const YARD: [sx: number, sy: number] = [-20, 311];
 /** how high a ramp is at a place, null beside it; `pad` widens it */
 export function rampAt(x: number, z: number, pad = 0): number | null {
-  for (const r of RAMPS) { const dx = x - wx(r.sx), dz = z - wz(r.sy); if (Math.abs(dx) > 8 || Math.abs(dz) > 8) continue; const s = Math.sin(r.yaw), c = Math.cos(r.yaw), a = dx * s + dz * c, b = dx * c - dz * s; if (Math.abs(a) < r.l / 2 + pad && Math.abs(b) < r.w / 2 + pad) return r.h * THREE.MathUtils.clamp(a / r.l + 0.5, 0, 1); }
+  for (const r of RAMPS) { const dx = x - wx(r.sx), dz = z - wz(r.sy); if (Math.abs(dx) > r.l + 4 || Math.abs(dz) > r.l + 4) continue; const s = Math.sin(r.yaw), c = Math.cos(r.yaw), a = dx * s + dz * c, b = dx * c - dz * s; if (Math.abs(a) < r.l / 2 + pad && Math.abs(b) < r.w / 2 + pad) return r.h * THREE.MathUtils.clamp(a / r.l + 0.5, 0, 1); }
   return null;
 }
 
@@ -83,6 +95,18 @@ const RAMP_FRAG = /* glsl */ `${LIVE_LIGHT} varying vec3 vN, vW, vL; varying vec
     if (lamps > 0.0) amb += lamps * lampLight(vW, n, 0.1);
     vec3 lit = alb * (amb + sunC * nl * sh) + sunC * sh * pow(max(dot(n, normalize(dir - ray)), 0.0), 36.0) * 0.12;
     gl_FragColor = vec4(film(lit) * gone, gone);
+  }`;
+
+const BOOST_FRAG = /* glsl */ `${LIVE_LIGHT} varying vec2 vUv;
+  void main(){
+    float g = hidden(0.04); if (g <= 0.01) discard;
+    float edge = abs(vUv.x - 0.5) * 2.0;
+    float chev = abs(fract(vUv.y * 4.0 - abs(vUv.x - 0.5) * 1.9 - time * 2.6) - 0.5);
+    float arrow = smoothstep(0.22, 0.05, chev) * smoothstep(0.92, 0.68, edge);
+    float rail = smoothstep(0.82, 0.94, edge);
+    vec3 col = mix(vec3(0.06, 0.16, 0.28), vec3(0.15, 1.95, 2.6), arrow) + vec3(1.8, 0.45, 2.2) * rail;
+    float a = (0.45 + arrow * 0.52 + rail * 0.45) * g;
+    gl_FragColor = vec4(film(col) * a, a);
   }`;
 
 const BOX_VERT = /* glsl */ `attribute vec4 tint; varying vec4 vT; varying vec3 vN, vW, vL; void main(){ vT = tint; vL = position; mat4 M = modelMatrix * instanceMatrix; vN = mat3(M) * normal; vec4 w = M * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`;
@@ -160,6 +184,7 @@ export class Sandbox {
 
   constructor(live: LivePass, private ph: Physics, private marks: Marks, private noise: Noises) {
     this.buildRamps(live);
+    this.buildBoostPadsAndLoop(live);
     this.buildStructures(live);
     live.scene.add(this.group);
     live.casters.push(this.group);
@@ -176,6 +201,71 @@ export class Sandbox {
       m.rotation.y = r.yaw;
       this.group.add(m);
       this.ph.ramp(x, y, z, r.yaw, r.w, r.h, r.l);
+    }
+  }
+
+  private buildBoostPadsAndLoop(live: LivePass) {
+    // 1. 6 Glowing Neon Boost Pads
+    const boostMat = new THREE.ShaderMaterial({
+      uniforms: live.uniforms, vertexShader: RAMP_VERT, fragmentShader: BOOST_FRAG,
+      transparent: true, depthWrite: false, toneMapped: false, side: THREE.DoubleSide,
+      blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+    });
+    for (const pad of BOOST_PADS) {
+      const y = this.ph.floor(pad.x, pad.z);
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(pad.w, pad.l).rotateX(-Math.PI / 2), boostMat);
+      mesh.position.set(pad.x, y + 0.055, pad.z);
+      mesh.rotation.y = pad.yaw;
+      mesh.renderOrder = 1;
+      this.group.add(mesh);
+    }
+
+    // 2. Giant Floating Flame Stunt Ring ahead of the Mega Ramp!
+    const flameMat = new THREE.ShaderMaterial({
+      uniforms: live.uniforms, vertexShader: RAMP_VERT,
+      fragmentShader: `${LIVE_LIGHT} varying vec3 vL;
+        void main(){
+          float g = hidden(0.04); if (g <= 0.01) discard;
+          float wave = 0.65 + 0.35 * sin(vL.x * 3.0 + vL.y * 3.0 - time * 9.0);
+          vec3 c = mix(vec3(2.8, 0.55, 0.1), vec3(3.4, 2.2, 0.25), wave);
+          gl_FragColor = vec4(film(c) * g, g);
+        }`,
+      transparent: true, toneMapped: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+    });
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(4.8, 0.36, 12, 32), flameMat);
+    ring.position.set(wx(364), this.ph.floor(wx(364), wz(82)) + 12.2, wz(82));
+    this.group.add(ring);
+
+    // 3. GTA Online 360° Vertical Corkscrew Stunt Loop on North Sports Field west straight!
+    const loopX = wx(330), loopZ = wz(76), y0 = this.ph.floor(loopX, loopZ);
+    const R = 8.4, segs = 24, deckW = 5.4, deckT = 0.28, segL = (2 * Math.PI * R) / segs + 0.14;
+    const loopMat = new THREE.ShaderMaterial({ uniforms: live.uniforms, vertexShader: RAMP_VERT, fragmentShader: RAMP_FRAG, toneMapped: false, side: THREE.DoubleSide });
+    const deckGeo = new THREE.BoxGeometry(deckW, deckT, segL);
+    const railGeo = new THREE.BoxGeometry(0.16, 0.55, segL);
+    const railMat = new THREE.ShaderMaterial({
+      uniforms: live.uniforms, vertexShader: RAMP_VERT,
+      fragmentShader: `${LIVE_LIGHT} void main(){ float g = hidden(0.04); if (g <= 0.01) discard; float p = 0.75 + 0.25 * sin(time * 5.0); gl_FragColor = vec4(film(vec3(0.2, 1.8, 2.8) * p) * g, g); }`,
+      transparent: true, toneMapped: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+    });
+    for (let i = 0; i < segs; i++) {
+      const t = (i + 0.5) / segs;
+      const ang = t * Math.PI * 2; // 0 = bottom entry heading north (-z), PI = inverted top, 2PI = bottom exit
+      const xOff = (t - 0.5) * 5.8; // smooth corkscrew lateral shift so entry & exit clear each other cleanly
+      const y = y0 + R * (1 - Math.cos(ang));
+      const z = loopZ - R * Math.sin(ang);
+      const x = loopX + xOff;
+      // Local pitch matching loop tangent (heading -z at ang=0)
+      const rx = -ang;
+      const plank = new THREE.Mesh(deckGeo, loopMat);
+      plank.position.set(x, y, z);
+      plank.rotation.set(rx, Math.PI, 0, 'YXZ');
+      this.group.add(plank);
+      for (const sx of [-deckW / 2 + 0.08, deckW / 2 - 0.08]) {
+        const rail = new THREE.Mesh(railGeo, railMat);
+        rail.position.set(sx, 0.35, 0);
+        plank.add(rail);
+      }
+      this.ph.deck(x, y, z, rx, Math.PI, 0, deckW, deckT, segL);
     }
   }
 

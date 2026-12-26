@@ -79,15 +79,17 @@ export function svgIcon(name: LucideIconName, size = 16, cls = 'g-ico'): string 
   return out;
 }
 
-/** Map 7 gadget IDs to their crisp vector Lucide icon names */
+/** Map 8 gadget IDs to their crisp vector Lucide icon names */
 export const GADGET_ICON_MAP: Record<string, LucideIconName> = {
   none: 'hand',
   cannon: 'wind',
+  bouncy: 'ball',
   ball: 'ball',
   pad: 'zap',
   paint: 'drop',
   firework: 'sparkles',
   gravity: 'magnet',
+  hook: 'nav',
 };
 
 /* The signs of the terminal: one pen, 24 by 24. */

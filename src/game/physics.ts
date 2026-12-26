@@ -145,6 +145,18 @@ export class Physics {
     return this.world.createCollider(desc.setTranslation(x, y, z).setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }).setFriction(0.95).setCollisionGroups(GROUP.floor));
   }
 
+  /** static tilted deck plank for 360° stunt loops */
+  deck(x: number, y: number, z: number, rx: number, ry: number, rz: number, w: number, t: number, l: number) {
+    const q = _q.setFromEuler(_e.set(rx, ry, rz, 'YXZ'));
+    return this.world.createCollider(
+      this.E.ColliderDesc.cuboid(w / 2, t / 2, l / 2)
+        .setTranslation(x, y, z)
+        .setRotation({ x: q.x, y: q.y, z: q.z, w: q.w })
+        .setFriction(1.05)
+        .setCollisionGroups(GROUP.floor),
+    );
+  }
+
   /** radial impulse on loose vehicles and toys (for air cannon / gadgets); people are never struck */
   blast(ox: number, oy: number, oz: number, radius: number, strength: number, lift = 0.45, extra?: RigidBody[]) {
     const push = (body: RigidBody, cap: number, massScale = 1) => {
@@ -178,8 +190,17 @@ export class Physics {
   private put(v: Vehicle) { const l = this.loose.get(v); if (l) { this.world.removeRigidBody(l.body); this.loose.delete(v); } }
   /** the player gets in: from now on drive.ts has a body of its own for it */
   take(v: Vehicle) { this.put(v); this.own = v; v.from = undefined; }
-  /** he gets out: it stands there again like any other */
-  leave(v: Vehicle) { if (this.own === v) this.own = null; this.put(v); this.stand(v); }
+  /** he gets out: it stands there again, or rockets forward as a GTA ghost-car missile if bailed out at speed! */
+  leave(v: Vehicle, vx = 0, vy = 0, vz = 0) {
+    if (this.own === v) this.own = null;
+    this.put(v);
+    const l = this.stand(v);
+    if (Math.hypot(vx, vz) > 1.5) {
+      l.body.wakeUp();
+      l.body.setLinvel({ x: vx, y: vy, z: vz }, true);
+      this.speeds.set(v, { x: vx, z: vz });
+    }
+  }
   /** it was put somewhere else */
   moved(v: Vehicle) { this.put(v); }
   /** dynamic non-pedestrian bodies (parked vehicles & sports toys) eligible for Gravity Beam levitation */
