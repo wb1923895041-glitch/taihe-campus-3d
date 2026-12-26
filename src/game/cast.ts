@@ -29,6 +29,7 @@ export class Cast {
     for (let i = 0; i < size; i++) { const s = people.make(0, { pose: 'idle', unseen: true, pos: new THREE.Vector3(AWAY, -9, AWAY + i * 9) }, 900 + i); people.list.push(s); this.all.push({ s, who: '', way: [], pace: 1.3, v: 0, after: 0, on: false }); }
   }
   private clip(e: Extra, name: string) { return (this.people as unknown as { bodies: { clips: Record<string, { speed: number; len: number }> }[] }).bodies[e.s.body].clips[name]; }
+  get company() { return this.all.map(e => e.s); }
   /** somebody comes on; null when the whole company is out already */
   take(who: string, x: number, z: number, yaw: number, look: Look = WHO[who]): Extra | null {
     const e = this.all.find(q => !q.on); if (!e) return null; const s = e.s; e.on = true; e.who = who; e.way = []; e.v = 0; e.after = 0; e.then = undefined;

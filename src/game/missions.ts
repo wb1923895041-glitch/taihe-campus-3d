@@ -9,7 +9,7 @@ export type Spot = [sx: number, sy: number];
 export type Step = { /** only where the player decided so before, see 'choose' */ when?: [key: string, value: string] } & (
   | { do: 'go'; to: Spot; r?: number; say: string; ride?: boolean; lines?: Line[] }                 // ride: arrive in or on a vehicle
   | { do: 'ride'; what: 'bike' | 'car' | 'sport' | 'bus' | 'any'; say: string; lines?: Line[] }
-  | { do: 'room'; id: string; kind: Room; f: number; say: string }
+  | { do: 'room'; id: string; kind: Room; f: number; say: string; /** the transmitter stands there */ rack?: boolean }
   | { do: 'collect'; at: Spot[]; say: string }
   | { do: 'stunt'; count: number; say: string }
   | { do: 'wreck'; count: number; say: string }

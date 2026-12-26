@@ -73,8 +73,8 @@ export class Plot {
     if (!this.phase) { h.bar('<b>他就在外面，追出去</b>'); if (d > s.head || h.inside()) return false;
       const l: XZ[] = []; let a: XZ = [p.x, p.z]; for (const q of s.ways) { const b = h.place(q); l.push(...h.way(a, b)); a = b; } this.whole = this.length(l, [p.x, p.z]); h.cast.send(e, l, 4.6); this.phase = 1; this.t = 0; h.noise.bump(4); h.bubbles.say(e.s, s.shout[0], 1.8); return false; }
     this.burst = Math.max(0, this.burst - dt); const left = this.length(e.way, [p.x, p.z]) / this.whole;
-    if (d < 5.5 && this.said < s.shout.length - 1 && !this.burst) { this.said++; this.burst = 2.6; h.bubbles.say(e.s, s.shout[this.said], 2.2); }
-    e.pace = this.burst ? 5.7 : d > 24 ? 3.5 : d > 14 ? 4.2 : 4.45; this.lost = d > 48 ? this.lost + dt : 0; this.pulse(dt, d < 8 ? 1 : 0.5);
+    if (d < 5.5 && this.said < s.shout.length - 1 && !this.burst) { this.said++; this.burst = 2; h.bubbles.say(e.s, s.shout[this.said], 2.2); }
+    e.pace = this.burst ? 5.4 : d > 24 ? 3.2 : d > 14 ? 3.7 : 4.15; this.lost = d > 48 ? this.lost + dt : 0; this.pulse(dt, d < 8 ? 1 : 0.5);
     h.bar(`<b>${d < 6 ? '就差一步！' : d > 30 ? '快看不见他了' : `别让${WHO[s.who].name === '黑影' ? '他' : WHO[s.who].name}跑掉`}</b><small class="${left < 0.25 ? 'hot' : ''}">${s.goal} ${Math.max(0, Math.round(left * this.whole / 5) * 5)} 米</small><i class="go"><u style="width:${pct(1 - d / 40)}%"></u></i>`);
     if (d < 1.9 && !h.ride()?.car) { this.phase = 2; e.way = []; h.bar(''); h.noise.unlock(); return false; }
     if (!e.way.length || this.lost > 4) { h.bar(''); h.noise.fail(); h.failed('让他跑掉了', '按 R 从刚才那里再追一次。按住 Shift 跑，看准弯道抄近路'); } return false;

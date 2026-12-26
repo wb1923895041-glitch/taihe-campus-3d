@@ -46,7 +46,7 @@ export class Life {
       put: (x, z) => w.levels.nearestFree(x, w.levels.ground(x, z, 3), z, 0.3), me: () => ({ x: h.pos.x, z: h.pos.z, y: h.pos.y, ride: h.ride(), campus: h.campus(), speed: h.speed() }) });
   }
   private put(id: string, html: string) { if (this.text[id] === html) return; this.text[id] = html; this.box[id].innerHTML = html; this.box[id].classList.toggle('empty', !html); }
-  show(on: boolean) { if (on) this.street ??= new Street(this.h.w.people, this.h.w.grid, this.bubbles); else { this.quit(); this.events.clear(); this.rivals.clear(); this.cast.clear(); this.on.clear(); this.drivers = []; this.talk.hush(); this.bubbles.clear(); this.roar.stop(); this.light.off(); } this.street?.show(on); this.called.clear(); this.free = 5; this.T = 0; }
+  show(on: boolean) { if (on) this.street ??= new Street(this.h.w.people, this.h.w.grid, this.bubbles); else { this.quit(); this.events.clear(); this.rivals.clear(); this.cast.clear(); this.on.clear(); this.drivers = []; this.talk.hush(); this.bubbles.clear(); this.roar.stop(); this.light.off(); } this.street?.show(on); this.called.clear(); this.free = 5; this.T = 0; if (on) this.events.rest(45); }
 
   /* ---- the story ---- */
   /** those who give the job out stand beside its light; the one who has the word first is nearest */
@@ -66,10 +66,15 @@ export class Life {
     who.forEach((k, i) => { const e = this.on.get(k); if (!e || Math.hypot(e.s.pos.x - x, e.s.pos.z - z) > 3.2) this.bring(k, x, z, i); }); const all = who.map(k => this.on.get(k)).filter((e): e is Extra => !!e); if (!all.length) { this.talk.say(lines, then); return; }
     for (const e of all) { e.way = []; e.after = 0; this.cast.face(e, x, z); } const f = all[0].s.pos; this.h.stand(x, z, Math.atan2(f.x - x, f.z - z)); this.talk.scene(lines, { me: this.h.hero(), ...Object.fromEntries(all.map(e => [e.who, e.s])) }, then);
   }
+  /** nobody about: those who stand or walk on the campus are off until the chapter is over */ private off: Someone[] = [];
+  empty(on: boolean) {
+    const l = this.h.w.people.list; if (!on) { l.push(...this.off); this.off = []; return; } if (this.off.length) return;
+    const ours = new Set<Someone>(this.cast.company); for (let i = l.length - 1; i >= 0; i--) { const s = l[i]; if (ours.has(s) || s.unseen || s.pose === 'sit' || s.pose === 'chair' || s.pos.y > 1.6) continue; l.splice(i, 1); this.off.push(s); } this.street?.show(false);
+  }
   /** what is said when a job is given out */
-  open(m: Mission, then: () => void) { this.events.clear(); this.talk.hush(); if (m.tale!.hour !== undefined) this.h.w.setTime(m.tale!.hour); const [x, z] = this.h.place(m.start); this.scene(m.tale!.open!, x, z, this.givers(m), then); }
+  open(m: Mission, then: () => void) { this.events.clear(); this.talk.hush(); if (m.tale!.hour !== undefined) this.h.w.setTime(m.tale!.hour); if (m.tale!.alone) this.empty(true); const [x, z] = this.h.place(m.start); this.scene(m.tale!.open!, x, z, this.givers(m), then); }
   /** the job is over, one way or the other */
-  quit(m: Mission | null = null) { this.held = false; this.plot.off(); this.phase = 0; for (const k of this.riders) this.send(k); this.riders = []; if (this.rivals.on || this.rivals.waiting || this.rivals.flee) { if (m) this.rivals.stop(); else this.rivals.clear(); } this.put('race', ''); this.put('mid', ''); this.put('bar', ''); if (this.van?.lane) this.van.want = 9; for (const e of this.on.values()) e.after = 0; if (m?.tale?.end) this.talk.say(m.tale.end); else if (!m) this.talk.hush(); this.free = m?.tale ? 6.5 : 0; }
+  quit(m: Mission | null = null) { this.held = false; this.plot.off(); if (this.off.length) { this.empty(false); this.street?.show(true); } this.phase = 0; for (const k of this.riders) this.send(k); this.riders = []; if (this.rivals.on || this.rivals.waiting || this.rivals.flee) { if (m) this.rivals.stop(); else this.rivals.clear(); } this.put('race', ''); this.put('mid', ''); this.put('bar', ''); if (this.van?.lane) this.van.want = 9; for (const e of this.on.values()) e.after = 0; if (m?.tale?.end) this.talk.say(m.tale.end); else if (!m) this.talk.hush(); this.free = m?.tale ? 6.5 : 0; if (m?.tale) this.events.rest(45); }
 
   /** a step of the story begins */
   aim(s: Own) {
@@ -86,7 +91,7 @@ export class Life {
   /** true once it is done */
   step(s: Own, dt: number): boolean {
     if (twists(s)) return this.plot.step(s, dt); const h = this.h, p = h.pos, r = h.ride(), near = dist(this.at, p); this.t += dt;
-    if (s.do === 'talk') { if (this.phase) return this.phase === 2; if (near > 1.8) return false; if (r) { if (this.t > 2) { this.t = 0; h.toast('先下车再说', 2); } return false; } this.phase = 1; this.scene(s.lines, ...this.at, [s.who], () => { this.phase = 2; }); return false; }
+    if (s.do === 'talk') { if (this.phase) return this.phase === 2; if (near > (s.to === 'van' ? 4.5 : 2.4)) return false; if (r) { if (this.t > 2) { this.t = 0; h.toast('先下车再说', 2); } return false; } this.phase = 1; this.scene(s.lines, ...this.at, [s.who], () => { this.phase = 2; }); return false; }
     if (s.do === 'pick' || s.do === 'drop') {
       if (!this.phase) { if (near > (s.do === 'drop' ? s.r ?? 7 : 6.5)) return false; if (!r?.car) { if (this.t > 2.5) { this.t = 0; h.toast('要开车来，才坐得下', 2); } return false; } if (Math.abs(r.v) > 1.4) { if (this.t > 2) { this.t = 0; h.toast('停稳，等他们上下车', 1.6); } return false; }
         this.phase = 1; this.t = 0; this.held = true; const c = Math.cos(r.body.yaw), q = Math.sin(r.body.yaw), door = (side: number, i: number): XZ => [r.body.pos.x + c * (r.wide + 0.45) * side - q * i * 0.9, r.body.pos.z - q * (r.wide + 0.45) * side - c * i * 0.9];
@@ -146,13 +151,13 @@ export class Life {
     const e = this.events.now?.at(); if (e) this.light.at(e[0], w.people.ground(e[0], e[1]), e[1], this.events.now!.begun || r ? 3 : 1.4, 2.6, '#3fe0c5'); else this.light.off();
     this.things.update(this.T); this.street?.update(dt, p, h.speed(), !!r, h.drift(), w.camera, h.mood(), w.people.list); this.bubbles.update(dt, w.camera, q => this.sees(q)); this.roar.update(dt, w.camera, h.noise.audio, r?.body ?? null, h.inside());
   }
-  /** none but those who speak stand in the picture there */
-  private alone(p: THREE.Vector3) { for (const s of this.h.w.people.list) if (Math.abs(s.pos.x - p.x) < 0.7 && Math.abs(s.pos.z - p.z) < 0.7 && ![...this.on.values()].some(e => e.s === s)) return false; return true; }
+  /** none but those who speak stand in the picture there, and no car */
+  private alone(p: THREE.Vector3) { for (const v of this.h.w.traffic.all) { const dx = v.pos.x - p.x, dz = v.pos.z - p.z; if (Math.abs(dx) > 7 || Math.abs(dz) > 7 || p.y - v.pos.y > 2.1) continue; const s = Math.sin(v.yaw), c = Math.cos(v.yaw); if (Math.abs(dx * s + dz * c) < v.half + 0.35 && Math.abs(dx * c - dz * s) < 1.35) return false; } for (const s of this.h.w.people.list) if (Math.abs(s.pos.x - p.x) < 0.7 && Math.abs(s.pos.z - p.z) < 0.7 && ![...this.on.values()].some(e => e.s === s)) return false; return true; }
   private _p = new THREE.Vector3();
   private sees(q: THREE.Vector3) { const c = this.h.w.camera.position, n = Math.ceil(c.distanceTo(q) / 0.8); for (let i = 1; i < n; i++) { const p = this._p.lerpVectors(c, q, i / n); if (this.h.w.grid.tall(p.x, p.z) && this.h.w.roofs.at(p.x, p.z) > p.y) return false; } return true; }
   /** somebody of the story rings up once the player has nothing to do */
   private calls(dt: number, free: boolean) {
-    if (!free) return; if ((this.free += dt) < 9) return; const m = this.offers().find(m => m.tale!.call && (this.called.get(m.id) ?? -1e9) < this.T - 150); if (!m) return; this.called.set(m.id, this.T); this.events.rest(20); if (m.tale!.now) { this.talk.call(m.tale!.who, () => this.h.begin(m), () => { this.called.set(m.id, this.T - 120); this.h.tell(`${WHO[m.tale!.who].name}来过电话，没有接到`); }); return; } if (dist(this.h.place(m.start), this.h.pos) < 12) return;
+    if (!free) return; if ((this.free += dt) < 9) return; const m = this.offers().find(m => (m.tale!.call || m.tale!.now) && (this.called.get(m.id) ?? -1e9) < this.T - 150); if (!m) return; this.called.set(m.id, this.T); this.events.rest(20); if (m.tale!.now) { this.talk.call(m.tale!.who, () => this.h.begin(m), () => { this.called.set(m.id, this.T - 120); this.h.tell(`${WHO[m.tale!.who].name}来过电话，没有接到`); }); return; } if (dist(this.h.place(m.start), this.h.pos) < 12) return;
     this.talk.call(m.tale!.who, () => this.talk.say(m.tale!.call!, () => { if (!this.h.job()) this.h.guide(this.h.place(m.start), m.name, m); }, true), () => this.h.tell(`${WHO[m.tale!.who].name}来过电话，没有接到。去${m.name}的光圈处找`));
   }
   blips(): Blip[] { const out: Blip[] = [], e = this.events.now?.at(); if (e) out.push({ x: e[0], z: e[1], kind: 'event' }); if (this.rivals.on || this.rivals.flee) for (const v of this.rivals.cars) out.push({ x: v.pos.x, z: v.pos.z, kind: 'rival' }); return out; }
