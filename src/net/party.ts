@@ -69,7 +69,7 @@ export class Party {
   private near(l: Lane, x: number, z: number, after: number) { let bd = 1e9, at = 0; for (let i = 0; i < l.pts.length; i++) { if (l.len[i] < after) continue; const d = (l.pts[i].x - x) ** 2 + (l.pts[i].z - z) ** 2; if (d < bd) { bd = d; at = l.len[i]; } } return at; }
   /** the game is over or left: everything as before */
   clear() { this.wipe(); if (this.room.info.g) { this.room.info.g = null; this.room.tell(); } }
-  private wipe() { const was = this.on; this.arches.off(); this.lane = null; this.marks = []; this.stun = 0; this.over = 0; this.room.info.f = this.room.info.c = this.room.info.r = 0; this.way = 0; this.stance = 0; this.s.pose(null); this.s.panel('', ''); this.s.ask(''); this.s.shut(false); if (was) { this.s.dress(null); if (this.round!.kind === 'race') this.s.unboard(); } this.round = null; this.inIt = false; this.none = 0; if (was) this.s.resume(); }
+  private wipe() { const was = this.on; this.arches.off(); this.lane = null; this.marks = []; this.stun = 0; this.over = 0; this.room.info.f = this.room.info.c = this.room.info.r = 0; this.way = 0; this.stance = 0; this.s.pose(null); this.s.panel('', ''); this.s.ask(''); this.s.shut(false); const race = was && this.round!.kind === 'race'; this.round = null; this.inIt = false; this.none = 0; if (!was) return; this.s.dress(null); if (race) this.s.unboard(); /* only now does the car get its owner's tuning back */ this.s.resume(); }
 
   /** seconds of somebody's finish, 0 before */ private done(id: number) { return id === this.room.id ? this.room.info.f : this.room.peers.get(id)?.info?.f ?? 0; }
   private far(id: number) { return id === this.room.id ? this.way : this.friends.all.get(id)?.now?.way ?? 0; }
