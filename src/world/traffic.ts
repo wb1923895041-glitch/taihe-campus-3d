@@ -330,7 +330,7 @@ export class Traffic {
   private spot = new THREE.Vector3(); private seen = new THREE.Frustum(); private pm = new THREE.Matrix4(); private ball = new THREE.Sphere(); private m = new THREE.Matrix4(); private sc = new THREE.Vector3();
   /** walker: where a visitor stands; nobody drives into him. ride: what he sits in, half its length and width */
   update(dt: number, cam: THREE.PerspectiveCamera, night: number, walker: THREE.Vector3 | null = null, ride: { body: { yaw: number }; half: number; wide: number } | null = null) {
-    dt = Math.min(dt, 0.1);
+    dt = Math.min(dt, 0.1); this.back(cam.position.x, cam.position.z);
     const strays = this.all.filter(v => v.astray && !v.lane && (!ride || v !== ride.body));
     for (const l of this.lanes) {
       const n = l.list.length; l.list.sort((a, b) => a.at - b.at);
@@ -372,6 +372,19 @@ export class Traffic {
   enter(kind: Kind, lane: number, at: number, want: number, color: string, was: Vehicle | null = null): Vehicle {
     const l = this.lanes[lane], v = was ?? this.park(kind, 0, 0, 0, color); if (v.lane) v.lane.list.splice(v.lane.list.indexOf(v), 1); let best = at; for (let d = 0; d < 200; d += 4) { if (l.list.every(c => Math.abs(c.at - at - d) > 14)) { best = at + d; break; } }
     v.at = best; v.off = v.dodge = 0; v.want = want; v.v = want * 0.8; v.lane = l; v.from = undefined; v.astray = false; v.flags |= 1; v.brake = 0; v.hurt = v.lie = v.sway = undefined; v.yaw = this.on(l, v.at, v.pos); l.list.push(v); return v;
+  }
+  /** 国泰路 is closed for a race: nobody at all, or a few in the outer lanes. Whoever is taken out waits elsewhere until open() */
+  private kept: { v: Vehicle; l: Lane }[] = []; private closed = false;
+  close(some: boolean, moved: (v: Vehicle) => void) {
+    this.closed = true; const road = this.lanes.slice(0, 4), out = (v: Vehicle, l: Lane) => { v.lane = null; v.from = undefined; v.astray = false; v.v = 0; this.kept.push({ v, l }); v.pos.set(3000 + this.kept.length * 9, 0, 3000); moved(v); };
+    for (const v of this.all) if (v.astray && v.from && road.includes(v.from)) out(v, v.from);
+    road.forEach((l, k) => { const stay = l.list.filter((_, i) => some && k % 2 === 0 && i % 3 === 0); for (const v of l.list) if (!stay.includes(v)) out(v, l); l.list.length = 0; l.list.push(...stay); });
+  }
+  /** they come back one after the other, where he at x, z does not see it */
+  open() { this.closed = false; }
+  private back(x: number, z: number) {
+    const q = this.kept.at(-1); if (this.closed || !q) return; const at = Math.random() * q.l.total; this.on(q.l, at, this.spot); if (Math.hypot(this.spot.x - x, this.spot.z - z) < 130 || q.l.list.some(c => { const d = Math.abs(c.at - at); return Math.min(d, q.l.total - d) < 16; })) return;
+    this.kept.pop(); const v = q.v; v.at = at; v.lane = q.l; v.flags |= 1; v.hurt = v.lie = v.sway = undefined; v.brake = v.dodge = 0; v.v = v.want * 0.8; v.yaw = this.on(q.l, at, v.pos); q.l.list.push(v);
   }
   /** a car of the traffic that waits beside him, for whom he stands in the way or at whose door he is */
   waiting(x: number, z: number): Vehicle | null {
