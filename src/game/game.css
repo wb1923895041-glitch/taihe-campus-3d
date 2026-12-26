@@ -347,3 +347,19 @@ body.busted canvas { filter: grayscale(1) contrast(1.22) brightness(0.75); trans
 .gta-chip.hot { border-color: rgba(250, 204, 21, 0.75); color: #fef08a; }
 .gta-fuel { width: 52px; height: 6px; border-radius: 99px; background: rgba(255,255,255,0.16); overflow: hidden; }
 .gta-fuel i { display: block; height: 100%; background: linear-gradient(90deg, #38bdf8, #facc15); transition: width 0.08s linear; }
+
+/* ---- TH-20 Supersonic Fighter Jet Holographic Avionics HUD ---- */
+#g-jet-hud {
+  position: fixed; inset: 0; z-index: 18; pointer-events: none;
+  display: flex; align-items: center; justify-content: center;
+  opacity: 0; transition: opacity 0.25s ease;
+}
+#g-jet-hud.on { opacity: 1; }
+#g-jet-hud svg {
+  width: min(720px, 86vw); height: min(460px, 68vh);
+  filter: drop-shadow(0 0 6px rgba(74, 222, 128, 0.55));
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+#g-jet-hud .jh-warn { animation: jhBlink 0.45s infinite alternate; }
+@keyframes jhBlink { from { opacity: 0.35; } to { opacity: 1; } }
+

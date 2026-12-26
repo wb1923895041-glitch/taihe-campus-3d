@@ -109,8 +109,18 @@ export class ChaseFleet {
         void main(){
           float g = hidden(0.04); if (g <= 0.01) discard;
           vec3 n = normalize(vN);
-          float nl = max(dot(n, dir), 0.0);
-          vec3 lit = vec3(0.14, 0.17, 0.22) * (skyC * 0.65 + sunC * nl * 0.9);
+          vec3 v = normalize(eye - vW);
+          float sunVis = sunny3(vW, n);
+          float nl = max(dot(n, dir), 0.0) * sunVis;
+          vec3 hVec = normalize(dir + v);
+          float spec = pow(max(dot(n, hVec), 0.0), 42.0) * sunVis * 0.72;
+          float fres = pow(1.0 - max(dot(n, v), 0.0), 3.4);
+          vec3 bSky, bSun;
+          float bk = bounce(vW, n, 0.0, bSky, bSun);
+          vec3 amb = mix(skyC * 0.56, skyC * skyShare(bSky) + bSun * BACK, bk);
+          vec3 lampL = lampLight(vW, n, 0.0) * lamps;
+          vec3 base = vec3(0.16, 0.2, 0.26);
+          vec3 lit = base * (amb + lampL + sunC * nl * 0.98) + skyC * (0.08 + fres * 0.35) + sunC * spec;
           gl_FragColor = vec4(film(lit) * g, g);
         }`,
       ...BLEND,
@@ -128,6 +138,60 @@ export class ChaseFleet {
           float h = fract(time * 0.28 + vL.x * 0.12 + vL.y * 0.15);
           vec3 c = hueRgb(h) * (2.2 + 0.6 * sin(time * 5.0));
           gl_FragColor = vec4(film(c) * g, g);
+        }`,
+      ...BLEND,
+    });
+    const chromeMat = new THREE.ShaderMaterial({
+      uniforms: { ...this.live.uniforms },
+      vertexShader: VERT,
+      fragmentShader: `${LIVE_LIGHT} varying vec3 vN, vW;
+        void main(){
+          float g = hidden(0.04); if (g <= 0.01) discard;
+          vec3 n = normalize(vN);
+          vec3 v = normalize(eye - vW);
+          float sunVis = sunny3(vW, n);
+          float nl = max(dot(n, dir), 0.0) * sunVis;
+          vec3 hVec = normalize(dir + v);
+          float spec = pow(max(dot(n, hVec), 0.0), 64.0) * sunVis * 1.25;
+          vec3 r = reflect(-v, n);
+          vec3 env = mix(vec3(0.24, 0.28, 0.34), skyC * 1.25, clamp(r.y * 0.5 + 0.5, 0.0, 1.0));
+          vec3 lit = vec3(0.68, 0.74, 0.82) * (skyC * 0.45 + sunC * nl * 0.65) + env * 0.55 + sunC * spec;
+          gl_FragColor = vec4(film(lit) * g, g);
+        }`,
+      ...BLEND,
+    });
+    const warmLedMat = new THREE.ShaderMaterial({
+      uniforms: { ...this.live.uniforms },
+      vertexShader: VERT,
+      fragmentShader: `${LIVE_LIGHT}
+        void main(){
+          float g = hidden(0.04); if (g <= 0.01) discard;
+          vec3 lit = vec3(2.4, 2.35, 2.05);
+          gl_FragColor = vec4(film(lit) * g, g);
+        }`,
+      ...BLEND,
+    });
+    const floorMat = new THREE.ShaderMaterial({
+      uniforms: { ...this.live.uniforms },
+      vertexShader: VERT,
+      fragmentShader: `${LIVE_LIGHT} varying vec2 vUv; varying vec3 vN, vW;
+        void main(){
+          float g = hidden(0.04); if (g <= 0.01) discard;
+          vec3 n = normalize(vN);
+          float sunVis = sunny3(vW, n);
+          float nl = max(dot(n, dir), 0.0) * sunVis;
+          // Crisp garage concrete slab with safety hazard border stripes
+          float edge = max(abs(vUv.x - 0.5), abs(vUv.y - 0.5));
+          float border = smoothstep(0.42, 0.44, edge);
+          float chev = step(0.5, fract((vUv.x + vUv.y) * 14.0));
+          vec3 slab = mix(vec3(0.46, 0.49, 0.54), mix(vec3(0.12), vec3(0.95, 0.78, 0.1), chev), border);
+          float grid = smoothstep(0.96, 1.0, max(abs(fract(vUv.x * 4.0) - 0.5) * 2.0, abs(fract(vUv.y * 4.0) - 0.5) * 2.0));
+          slab *= (1.0 - grid * 0.18);
+          vec3 bSky, bSun;
+          float bk = bounce(vW, n, 0.0, bSky, bSun);
+          vec3 amb = mix(skyC * 0.58, skyC * skyShare(bSky) + bSun * BACK, bk);
+          vec3 lit = slab * (amb + lampLight(vW, n, 0.0) * lamps + sunC * nl * 0.95);
+          gl_FragColor = vec4(film(lit) * g, g);
         }`,
       ...BLEND,
     });
@@ -150,25 +214,28 @@ export class ChaseFleet {
       blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
     });
 
-    const signCanvas = document.createElement('canvas');
-    signCanvas.width = 512; signCanvas.height = 128;
-    const ctx = signCanvas.getContext('2d')!;
-    ctx.fillStyle = 'rgba(10, 15, 28, 0.92)';
-    ctx.beginPath(); ctx.roundRect(4, 4, 504, 120, 16); ctx.fill();
-    ctx.lineWidth = 6; ctx.strokeStyle = '#38bdf8'; ctx.stroke();
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#38bdf8'; ctx.font = '900 34px "Microsoft YaHei", sans-serif';
-    ctx.fillText("PAY 'N' SPRAY · 喷漆消星", 256, 46);
-    ctx.fillStyle = '#facc15'; ctx.font = '700 24px "Microsoft YaHei", sans-serif';
-    ctx.fillText('驾车冲入：瞬间换漆 · 全修 · 满氮气 · 消星', 256, 92);
-    const signTex = new THREE.CanvasTexture(signCanvas);
-    signTex.colorSpace = THREE.NoColorSpace;
-    const signMat = new THREE.ShaderMaterial({
-      uniforms: { ...this.live.uniforms, face: { value: signTex } },
-      vertexShader: 'varying vec2 q; void main(){ q = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-      fragmentShader: `${LIVE_LIGHT} uniform sampler2D face; varying vec2 q; void main(){ vec4 c = texture2D(face, q); float g = hidden(0.05) * c.a; if (g < 0.01) discard; gl_FragColor = vec4(c.rgb * g, g); }`,
-      ...BLEND, side: THREE.DoubleSide, depthWrite: false,
-    });
+    let signMat: THREE.ShaderMaterial | null = null;
+    if (typeof document !== 'undefined') {
+      const signCanvas = document.createElement('canvas');
+      signCanvas.width = 512; signCanvas.height = 128;
+      const ctx = signCanvas.getContext('2d')!;
+      ctx.fillStyle = 'rgba(10, 15, 28, 0.94)';
+      ctx.beginPath(); ctx.roundRect(4, 4, 504, 120, 16); ctx.fill();
+      ctx.lineWidth = 6; ctx.strokeStyle = '#38bdf8'; ctx.stroke();
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#38bdf8'; ctx.font = '900 34px "Microsoft YaHei", sans-serif';
+      ctx.fillText("PAY 'N' SPRAY · 喷漆消星", 256, 46);
+      ctx.fillStyle = '#facc15'; ctx.font = '700 24px "Microsoft YaHei", sans-serif';
+      ctx.fillText('驾车冲入：瞬间换漆 · 全修 · 满氮气 · 消星', 256, 92);
+      const signTex = new THREE.CanvasTexture(signCanvas);
+      signTex.colorSpace = THREE.NoColorSpace;
+      signMat = new THREE.ShaderMaterial({
+        uniforms: { ...this.live.uniforms, face: { value: signTex } },
+        vertexShader: 'varying vec2 q; void main(){ q = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+        fragmentShader: `${LIVE_LIGHT} uniform sampler2D face; varying vec2 q; void main(){ vec4 c = texture2D(face, q); float g = hidden(0.05) * c.a; if (g < 0.01) discard; gl_FragColor = vec4(c.rgb * g, g); }`,
+        ...BLEND, side: THREE.DoubleSide, depthWrite: false,
+      });
+    }
 
     for (const bay of SPRAY_BAYS) {
       const g = new THREE.Group();
@@ -176,28 +243,75 @@ export class ChaseFleet {
       g.position.set(bay.x, y, bay.z);
       g.rotation.y = bay.yaw;
 
-      // Twin steel pillars + overhead arch (wide 6.2m drive-through clearance, height 4.4m)
-      for (const sx of [-3.2, 3.2]) {
-        const post = new THREE.Mesh(new THREE.BoxGeometry(0.42, 4.4, 0.62), this.frameMat);
-        post.position.set(sx, 2.2, 0);
-        const strip = new THREE.Mesh(new THREE.BoxGeometry(0.14, 4.1, 0.7), neonMat);
-        strip.position.set(sx * 0.94, 2.2, 0);
-        g.add(post, strip);
+      // Textured hazard-striped concrete service bay floor
+      const slab = new THREE.Mesh(new THREE.BoxGeometry(7.6, 0.06, 7.2), floorMat);
+      slab.position.set(0, 0.015, 0);
+      g.add(slab);
+
+      // 4 heavy steel H-beam corner columns + concrete bollards + neon edge tubes (wide 6.4m clearance, 4.5m tall)
+      for (const sx of [-3.35, 3.35]) {
+        for (const sz of [-2.85, 2.85]) {
+          const post = new THREE.Mesh(new THREE.BoxGeometry(0.42, 4.5, 0.42), this.frameMat);
+          post.position.set(sx, 2.25, sz);
+          const foot = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.35, 0.66), chromeMat);
+          foot.position.set(sx, 0.18, sz);
+          const strip = new THREE.Mesh(new THREE.BoxGeometry(0.12, 4.1, 0.12), neonMat);
+          strip.position.set(sx * 0.93, 2.25, sz);
+          g.add(post, foot, strip);
+        }
+        // Horizontal side eaves girder connecting front & rear columns
+        const sideBeam = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.45, 6.4), this.frameMat);
+        sideBeam.position.set(sx, 4.55, 0);
+        g.add(sideBeam);
       }
-      const beam = new THREE.Mesh(new THREE.BoxGeometry(7.0, 0.52, 0.72), this.frameMat);
-      beam.position.set(0, 4.55, 0);
-      const topNeon = new THREE.Mesh(new THREE.BoxGeometry(6.6, 0.14, 0.8), neonMat);
-      topNeon.position.set(0, 4.25, 0);
-      const signFront = new THREE.Mesh(new THREE.PlaneGeometry(5.6, 1.4), signMat);
-      signFront.position.set(0, 5.45, 0.04);
-      const signBack = new THREE.Mesh(new THREE.PlaneGeometry(5.6, 1.4), signMat);
-      signBack.position.set(0, 5.45, -0.04);
-      signBack.rotation.y = Math.PI;
 
-      const pad = new THREE.Mesh(new THREE.PlaneGeometry(7.2, 7.2).rotateX(-Math.PI / 2), ringMat);
-      pad.position.set(0, 0.04, 0);
+      // Overhanging architectural corrugated metal garage canopy roof + fascia trim + warm recessed bay lights
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(8.0, 0.32, 7.4), this.frameMat);
+      roof.position.set(0, 4.86, 0);
+      for (let rx = -3.4; rx <= 3.4; rx += 0.85) {
+        const rib = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 7.45), chromeMat);
+        rib.position.set(rx, 5.06, 0);
+        g.add(rib);
+      }
+      for (const lz of [-1.6, 0, 1.6]) {
+        const led = new THREE.Mesh(new THREE.BoxGeometry(4.8, 0.08, 0.24), warmLedMat);
+        led.position.set(0, 4.66, lz);
+        g.add(led);
+      }
 
-      g.add(beam, topNeon, signFront, signBack, pad);
+      // Front & rear neon fascia beams + double-sided illuminated signboards
+      for (const sz of [-3.15, 3.15]) {
+        const topNeon = new THREE.Mesh(new THREE.BoxGeometry(7.2, 0.14, 0.16), neonMat);
+        topNeon.position.set(0, 4.52, sz);
+        g.add(topNeon);
+      }
+      if (signMat) {
+        const signFront = new THREE.Mesh(new THREE.PlaneGeometry(5.8, 1.45), signMat);
+        signFront.position.set(0, 5.75, 3.25);
+        const signBack = new THREE.Mesh(new THREE.PlaneGeometry(5.8, 1.45), signMat);
+        signBack.position.set(0, 5.75, -3.25);
+        signBack.rotation.y = Math.PI;
+        g.add(signFront, signBack);
+      }
+
+      // Twin interior chrome robotic spray-paint nozzle arches
+      for (const az of [-1.25, 1.25]) {
+        const arch = new THREE.Mesh(new THREE.TorusGeometry(2.95, 0.09, 8, 22, Math.PI), chromeMat);
+        arch.position.set(0, 1.45, az);
+        g.add(arch);
+        for (let k = 1; k <= 5; k++) {
+          const a = (k / 6) * Math.PI;
+          const noz = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.34, 8), this.frameMat);
+          noz.position.set(Math.cos(a) * 2.82, 1.45 + Math.sin(a) * 2.82, az);
+          noz.rotation.z = a + Math.PI / 2;
+          g.add(noz);
+        }
+      }
+
+      const pad = new THREE.Mesh(new THREE.PlaneGeometry(6.8, 6.8).rotateX(-Math.PI / 2), ringMat);
+      pad.position.set(0, 0.06, 0);
+
+      g.add(roof, pad);
       this.group.add(g);
       this.bayMeshes.push(g);
     }

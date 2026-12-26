@@ -1651,6 +1651,85 @@ export class Play {
     const fw = this.$('#g-focus-wrap');
     fw.classList.toggle('on', this.slowMoOn);
     (this.$('#g-focus-bar i') as HTMLElement).style.width = `${Math.round(this.focus * 100)}%`;
+    // 30Hz Ace Combat / Top Gun Emerald Holographic Fighter Jet HUD
+    if (this.frame % 2 === 0) {
+      const jhud = this.$('#g-jet-hud');
+      if (this.jetFlying) {
+        const st = this.jet.state;
+        const kmh = Math.round(st.speed * 3.6);
+        const agl = Math.max(0, Math.round(st.agl));
+        const vsi = Math.round(st.vel.y);
+        const hdg = ((Math.round((-st.yaw * 180) / Math.PI) % 360) + 360) % 360;
+        const rollDeg = ((-st.roll * 180) / Math.PI).toFixed(1);
+        const pitchDeg = (st.pitch * 180) / Math.PI;
+        const pitchPx = (pitchDeg * 3.4).toFixed(1);
+        const thrPct = Math.round(THREE.MathUtils.clamp(st.afterburner ? 1 : st.throttle, 0, 1) * 100);
+        const pullUp = !st.grounded && agl < 22 && st.pitch < -0.16;
+        const sup = st.mach >= 1.0;
+        // Compass ticks centered on current heading
+        const cBase = Math.floor(hdg / 10) * 10;
+        let ticks = '';
+        for (let off = -40; off <= 40; off += 10) {
+          const deg = ((cBase + off) % 360 + 360) % 360;
+          const x = 310 + ((cBase + off - hdg) * 3.4);
+          if (x < 170 || x > 450) continue;
+          const lbl = deg === 0 ? 'N' : deg === 90 ? 'E' : deg === 180 ? 'S' : deg === 270 ? 'W' : String(deg / 10).padStart(2, '0');
+          ticks += `<line x1="${x.toFixed(1)}" y1="42" x2="${x.toFixed(1)}" y2="${deg % 30 === 0 ? 52 : 48}" stroke="#4ade80" stroke-width="1.4"/>`;
+          if (deg % 30 === 0) ticks += `<text x="${x.toFixed(1)}" y="36" fill="#4ade80" font-size="11" text-anchor="middle" font-weight="700">${lbl}</text>`;
+        }
+        // Pitch ladder rungs (-30..+30 deg)
+        let rungs = `<line x1="-115" y1="0" x2="-22" y2="0" stroke="#4ade80" stroke-width="1.8"/><line x1="22" y1="0" x2="115" y2="0" stroke="#4ade80" stroke-width="1.8"/>`;
+        for (const deg of [-30, -20, -10, 10, 20, 30]) {
+          const y = (-deg * 3.4).toFixed(1);
+          const dash = deg < 0 ? ' stroke-dasharray="6 4"' : '';
+          const tip = deg > 0 ? 7 : -7;
+          rungs += `<path d="M-64 ${y}h34v${tip} M64 ${y}h-34v${tip}" fill="none" stroke="#4ade80" stroke-width="1.35"${dash}/><text x="-70" y="${Number(y) + 4}" fill="#4ade80" font-size="10" text-anchor="end">${Math.abs(deg)}</text><text x="70" y="${Number(y) + 4}" fill="#4ade80" font-size="10" text-anchor="start">${Math.abs(deg)}</text>`;
+        }
+        const warnSvg = pullUp
+          ? `<g class="jh-warn"><rect x="236" y="294" width="148" height="24" rx="3" fill="rgba(220,38,38,0.28)" stroke="#ef4444" stroke-width="1.6"/><text x="310" y="311" fill="#fca5a5" font-size="13" font-weight="900" text-anchor="middle">PULL UP · 拉起!</text></g>`
+          : sup
+            ? `<text x="310" y="312" fill="#facc15" font-size="13" font-weight="900" text-anchor="middle" letter-spacing="2">⚡ SUPERSONIC MACH ${st.mach.toFixed(2)}</text>`
+            : '';
+        jhud.innerHTML = `<svg viewBox="0 0 620 390">
+          <defs><clipPath id="jh-clip"><rect x="170" y="74" width="280" height="236"/></clipPath></defs>
+          <line x1="170" y1="52" x2="450" y2="52" stroke="#4ade80" stroke-width="1" stroke-opacity="0.55"/>
+          ${ticks}
+          <polygon points="310,53 305,61 315,61" fill="#4ade80"/>
+          <rect x="286" y="62" width="48" height="17" rx="2" fill="rgba(6,24,14,0.45)" stroke="#4ade80" stroke-width="1.2"/>
+          <text x="310" y="74" fill="#86efac" font-size="11" font-weight="800" text-anchor="middle">${String(hdg).padStart(3, '0')}°</text>
+          <g clip-path="url(#jh-clip)"><g transform="translate(310 192) rotate(${rollDeg}) translate(0 ${pitchPx})">${rungs}</g></g>
+          <g stroke="#4ade80" fill="none" stroke-width="1.8" stroke-linecap="round">
+            <circle cx="310" cy="192" r="5"/>
+            <line x1="292" y1="192" x2="305" y2="192"/><line x1="315" y1="192" x2="328" y2="192"/><line x1="310" y1="181" x2="310" y2="187"/>
+            <path d="M298 192h-14 M322 192h14" stroke-opacity="0.45"/>
+          </g>
+          <g fill="#4ade80" font-weight="700">
+            <path d="M138 112h12v160h-12" fill="none" stroke="#4ade80" stroke-width="1.5" stroke-opacity="0.75"/>
+            <rect x="44" y="176" width="96" height="32" rx="3" fill="rgba(6,24,14,0.48)" stroke="#4ade80" stroke-width="1.5"/>
+            <text x="52" y="187" font-size="9" fill="#86efac">IAS KM/H</text>
+            <text x="132" y="203" font-size="18" text-anchor="end">${kmh}</text>
+            <text x="136" y="226" font-size="11" text-anchor="end" fill="${sup ? '#facc15' : '#4ade80'}">M ${st.mach.toFixed(2)}</text>
+            <text x="136" y="244" font-size="11" text-anchor="end" fill="${st.gLoad > 4.5 ? '#fb923c' : '#4ade80'}">${st.gLoad.toFixed(1)} G</text>
+            <text x="136" y="262" font-size="11" text-anchor="end" fill="${st.afterburner ? '#facc15' : '#86efac'}">${st.afterburner ? 'AB MAX' : `THR ${thrPct}%`}</text>
+          </g>
+          <g fill="#4ade80" font-weight="700">
+            <path d="M482 112h-12v160h12" fill="none" stroke="#4ade80" stroke-width="1.5" stroke-opacity="0.75"/>
+            <rect x="480" y="176" width="96" height="32" rx="3" fill="rgba(6,24,14,0.48)" stroke="#4ade80" stroke-width="1.5"/>
+            <text x="488" y="187" font-size="9" fill="#86efac">ALT AGL</text>
+            <text x="568" y="203" font-size="18" text-anchor="end">${agl}m</text>
+            <text x="484" y="226" font-size="11">VSI ${vsi >= 0 ? '+' : ''}${vsi}</text>
+            <text x="484" y="244" font-size="11" fill="${st.gearDown ? '#facc15' : '#86efac'}">GEAR ${st.gearDown ? 'DN' : 'UP'}</text>
+            <text x="484" y="262" font-size="11" fill="${st.smokeOn ? '#38bdf8' : '#86efac'}">SMK ${st.smokeOn ? 'ON' : 'OFF'}</text>
+          </g>
+          <text x="310" y="340" fill="#86efac" font-size="10" text-anchor="middle" opacity="0.78">TH-20 STEALTH AVIONICS  ·  RINGS ${this.jet.ringsHit.size}/${JET_RINGS.length}</text>
+          ${warnSvg}
+        </svg>`;
+        jhud.classList.add('on');
+      } else if (jhud.classList.contains('on')) {
+        jhud.classList.remove('on');
+        jhud.innerHTML = '';
+      }
+    }
     if (this.frame % 4) return;
     this.say(); const r = this.ride, fl = this.flying, jf = this.jetFlying, sky = this.skyMode, a = this.again, m = this.near(), nearJet = !r && !fl && !jf && !sky && this.jet.nearJet(this.pos.x, this.hero.pos.y, this.pos.z), nearHeli = !r && !fl && !jf && !sky && !nearJet && this.flight.nearChopper(this.pos.x, this.hero.pos.y, this.pos.z), v = r || fl || jf || sky || nearJet || nearHeli ? null : this.nearest(), game = !r && !fl && !jf && !sky && !nearJet && !nearHeli && !m && !this.job ? this.fair?.near(this.pos) ?? null : null, ball = !r && !fl && !jf && !sky && !nearJet && !nearHeli && !v && !m && !game ? this.toys?.near(this.hero.pos) : null;
     this.put('#g-place', this.festival.active && !this.indoors() ? `${this.where()} · 🎆 ${this.festival.currentLabel}` : this.where());
@@ -1767,6 +1846,7 @@ export class Play {
       <div id="g-flash"></div>
       <div id="g-siren"></div>
       <div id="g-cin-top"></div><div id="g-cin-bot"></div>
+      <div id="g-jet-hud"></div>
       <div id="g-busted"><b>BUSTED</b><span></span></div>
       <div id="g-event" class="empty"></div>
       <div id="g-gta-pill"></div>
