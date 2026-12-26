@@ -16,3 +16,4 @@
 #c-bar i { position: relative; display: block; height: 9px; margin-top: 7px; border-radius: 5px; background: linear-gradient(90deg, #ff5b4a 0 14%, #4ade80 26% 70%, #ffcf3f 82%, #ff5b4a); } #c-bar u { position: absolute; top: -4px; width: 5px; height: 17px; margin-left: -2px; border-radius: 3px; background: #fff; box-shadow: 0 0 4px #000; }
 @media (max-width: 900px) { #c-sub { max-width: calc(100vw - 40px); font-size: 16px; } }
 @media (prefers-reduced-motion: reduce) { #c-call { animation: none; } #c-bars i { transition: none; } }
+#c-veil { position: absolute; inset: 0; z-index: 2; background: #05070c; opacity: 0; }

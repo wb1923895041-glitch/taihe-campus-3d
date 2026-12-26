@@ -38,7 +38,7 @@ export class Life {
   /** who stands about for the story, by name */ private on = new Map<string, Extra>(); /** sitting in the car */ private riders: string[] = []; /** the car must not move for a moment */ held = false;
   private van: Vehicle | null = null; private since = 0; private lost = 0; private wary = 0; private phase = 0; private t = 0; private look = 0; private free = 0; private called = new Map<string, number>(); private T = 0; private borrowed: { v: Vehicle; lane: Lane }[] = []; private drivers: Extra[] = []; private box: Record<string, HTMLElement> = {}; private text: Record<string, string> = {};
   constructor(private h: Host) {
-    const w = h.w; this.cast = new Cast(w.people); this.bubbles = new Bubbles(h.ui); this.talk = new Talk(h.ui, h.noise, p => h.clear(p) && this.alone(p)); this.rivals = new Rivals(w.traffic, h.phys); this.roar = new Roar(w.traffic); this.things = new Things(w.live); this.light = new Beacon(w.live);
+    const w = h.w; this.cast = new Cast(w.people); this.bubbles = new Bubbles(h.ui); this.talk = new Talk(h.ui, h.noise, p => h.clear(p) && this.alone(p)); this.rivals = new Rivals(w.traffic, h.phys, w.people, w.live); this.roar = new Roar(w.traffic); this.things = new Things(w.live); this.light = new Beacon(w.live);
     for (const id of ['race', 'mid', 'bar']) { const e = document.createElement('div'); e.id = 'c-' + id; e.className = 'empty'; h.ui.append(e); this.box[id] = e; }
     this.events = new Events({ cast: this.cast, bubbles: this.bubbles, talk: this.talk, rivals: this.rivals, things: this.things, traffic: w.traffic, people: w.people, levels: w.levels, route: h.route, pin: h.pin, pay: h.pay, toast: h.toast, fail: () => h.noise.fail(), ping: () => h.noise.ping(), hold: on => { this.held = on; },
       put: (x, z) => w.levels.nearestFree(x, w.levels.ground(x, z, 3), z, 0.3), me: () => ({ x: h.pos.x, z: h.pos.z, y: h.pos.y, ride: h.ride(), campus: h.campus(), speed: h.speed() }) });
@@ -77,7 +77,7 @@ export class Life {
     if (s.do === 'drop') { this.at = spot(s.to); h.goal(...this.at, s.r ?? 7); }
     if (s.do === 'lead') { this.at = spot(s.to); h.goal(...this.at, 2.4); s.who.forEach((k, i) => { if (!this.on.has(k)) this.bring(k, ...spot(s.from), i); }); this.cast.follow(s.who.map(k => this.on.get(k)).filter((e): e is Extra => !!e)); }
     if (s.do === 'tail') { if (this.van) h.phys?.moved(this.van); this.van = w.traffic.enter(2, 0, h.pos.z + 330 + 440 + 42, 9.2, '#e3a21a', this.van); this.since = this.van.at; this.talk.say(s.lines); }
-    if (s.do === 'race') { this.rivals.start(s.course, s.n, s.pace); this.at = [wx(8.55), wz(337)]; h.goal(...this.at, 5.5, 5); }
+    if (s.do === 'race') { this.rivals.start(s.course, s.n, s.pace); const g = this.rivals.grid; this.at = [g.x, g.z]; h.goal(...this.at, 5.5, 5); }
   }
   private at: XZ = [0, 0];
   /** true once it is done */
@@ -98,6 +98,7 @@ export class Life {
       if (R.waiting) { if (near > 5.5) return false; if (!r?.car) { if (this.t > 2) { this.t = 0; h.toast('要开车来比', 2); } return false; } this.held = true; if (Math.abs(r.v) > 1) return false; R.go(); h.goal(R.goal().x, R.goal().z, 0, 5); }
       this.held = R.hold > 0.6; this.put('mid', R.hold > 0.6 ? String(Math.ceil(R.hold - 0.6)) : R.hold > 0 ? '冲！' : ''); const n = Math.ceil(R.hold - 0.6); if (n !== this.phase && n >= 0) { this.phase = n; h.noise.ping(); }
       const b = R.board(); this.put('race', `<b>${R.place}<small> / ${R.of}</small></b>${b.map((q, i) => `<span>${i + 1}　${q.name === '你' ? '<u>你</u>' : q.name}</span>`).join('')}<span>光门 ${Math.min(R.gate + 1, R.total)} / ${R.total}</span>`);
+      if (r && R.on) { const k = R.wake(p, r.body.yaw, r.v); if (k > 0.1) r.nitro = Math.min(1, r.nitro + dt * 0.16 * k); }
       if (R.on) { const g = R.goal(); h.goal(g.x, g.z, 0, 5); if (R.home >= s.need) { const lost = R.place; this.put('race', ''); h.noise.fail(); h.failed('比赛输了', `前${NUM[s.need]}名已经冲线，你跑第 ${lost}。可以马上重来`); } return false; }
       this.put('mid', ''); return true; }
     return false;

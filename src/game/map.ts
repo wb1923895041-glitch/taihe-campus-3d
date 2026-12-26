@@ -6,8 +6,8 @@ import { SIGHT } from './patrol';
 
 /* The round-the-corner map and the big one (M). Drawn once from the real outlines of the model, then only turned and moved. */
 const HALF = 470, K = 1.7, S = Math.round(HALF * 2 * K), px = (v: number) => (v + HALF) * K;
-export type Blip = { x: number; z: number; kind: 'goal' | 'start' | 'bike' | 'car' | 'sport' | 'bus' | 'ramp' | 'wreck' | 'item' | 'pin' | 'watch' | 'jump' | 'speed' | 'drift' | 'bowl' | 'rider' | 'search' | 'event' | 'rival'; yaw?: number; /** metres: a round to be searched */ r?: number };
-const INK: Record<Blip['kind'], string> = { goal: '#ffcf3f', start: '#ffcf3f', bike: '#8fd3ff', car: '#8fd3ff', sport: '#ff4d4f', bus: '#f5b726', ramp: '#ff8a2a', wreck: '#d97706', item: '#8be08b', pin: '#ff6b5e', watch: '#ff5a4d', jump: '#ff8a2a', speed: '#4aa8ff', drift: '#ff5fa8', bowl: '#ffffff', rider: '#ff5a4d', search: '#ffcf3f', event: '#3fe0c5', rival: '#c58bff' };
+export type Blip = { x: number; z: number; kind: 'goal' | 'start' | 'bike' | 'car' | 'sport' | 'bus' | 'ramp' | 'wreck' | 'item' | 'pin' | 'watch' | 'jump' | 'speed' | 'drift' | 'bowl' | 'rider' | 'search' | 'event' | 'rival' | 'heli' | 'ring'; yaw?: number; /** metres: a round to be searched */ r?: number };
+const INK: Record<Blip['kind'], string> = { goal: '#ffcf3f', start: '#ffcf3f', bike: '#8fd3ff', car: '#8fd3ff', sport: '#ff4d4f', bus: '#f5b726', ramp: '#ff8a2a', wreck: '#d97706', item: '#8be08b', pin: '#ff6b5e', watch: '#ff5a4d', jump: '#ff8a2a', speed: '#4aa8ff', drift: '#ff5fa8', bowl: '#ffffff', rider: '#ff5a4d', search: '#ffcf3f', event: '#3fe0c5', rival: '#c58bff', heli: '#38bdf8', ring: '#fde047' };
 
 export class CityMap {
   private base = document.createElement('canvas');
@@ -36,11 +36,14 @@ export class CityMap {
     else if (b.kind === 'car' || b.kind === 'sport' || b.kind === 'rival') g.roundRect(x - r, y - r * 0.7, r * 2, r * 1.4, 2);
     else if (b.kind === 'bus') g.roundRect(x - r * 1.25, y - r * 0.72, r * 2.5, r * 1.44, 2);
     else if (b.kind === 'ramp') { g.moveTo(x, y - r * 1.15); g.lineTo(x + r * 1.05, y + r * 0.85); g.lineTo(x - r * 1.05, y + r * 0.85); g.closePath(); }
+    else if (b.kind === 'heli') g.arc(x, y, r + 1, 0, 7);
+    else if (b.kind === 'ring') { g.arc(x, y, r * 0.82, 0, 7); g.lineWidth = 2.2; g.strokeStyle = INK.ring; g.stroke(); return; }
     else if (b.kind === 'rider') g.rect(x - r * 0.75, y - r * 0.75, r * 1.5, r * 1.5);
     else if (b.kind === 'item' || b.kind === 'wreck') { g.moveTo(x, y - r); g.lineTo(x + r, y); g.lineTo(x, y + r); g.lineTo(x - r, y); g.closePath(); }
     else g.arc(x, y, r * 0.72, 0, 7);
     g.fillStyle = INK[b.kind]; g.fill(); g.lineWidth = 1.6; g.strokeStyle = 'rgba(12,16,24,.9)'; g.stroke();
     if (b.kind === 'event') { g.fillStyle = '#0b2a26'; g.font = '700 9px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('?', x, y + 0.5); }
+    if (b.kind === 'heli') { g.fillStyle = '#0b2030'; g.font = '700 9px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('H', x, y + 0.5); }
     if (b.kind === 'start') { g.fillStyle = '#1a1d24'; g.font = '700 9px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('!', x, y + 0.5); }
     else if (b.kind === 'wreck') { g.fillStyle = '#fff'; g.font = '700 8px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('✦', x, y + 0.5); }
   }
