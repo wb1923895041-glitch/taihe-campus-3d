@@ -47,6 +47,7 @@ import { UiMotion } from './ui_motion';
 import { WEATHERS, Weather, type Air, type WeatherId } from './weather';
 import { AIRBASE, HIGHWAY_BOOSTS, HIGHWAY_RAMPS, WorldExpansion } from './world_ext';
 import { FighterJet, JET_RINGS } from './jet';
+import { GVision } from './gvision';
 import { Wreck } from './wreck';
 
 /* The campus as an open world: ground vehicles, 120Hz driving, GT racing, 1-5 star patrol chase & Pay 'n' Spray,
@@ -107,7 +108,7 @@ export class Play {
   private steady = steadyView(); private north = kept('taihe.north') === '1'; private swing = 0; private hold = 0.7; private seat: Ride | null = null; private nose = 0; private wait4 = 0; private was = new THREE.Vector3();
   private keys = new Set<string>(); private touch = new Map<number, { x: number; y: number; dx: number; dy: number; walk: boolean }>(); private drag = false; private locked = false;
   private fingers = false; private rush = false; private brake = false; private beside = 0; private lift = 0; private gone = false;
-  private ui: HTMLElement; private $ = <T extends HTMLElement>(s: string) => this.ui.querySelector(s) as T; private text = new Map<string, string>();
+  private ui: HTMLElement; private gvision: GVision; private $ = <T extends HTMLElement>(s: string) => this.ui.querySelector(s) as T; private text = new Map<string, string>();
   readonly noise = new Noises(); private beacon: Beacon; private starts: Beacon[]; private things: Things; private map: CityMap; readonly nav: Nav; readonly patrol: Patrol;
   private phone!: CampusPhone; private album = new Album(); private stand: Showroom | null = null; private relock = false; private frogs: [number, number] = [0, 0]; private family: [number, number] = [0, 0];
   private way: XZ[] = []; private wayAt = 0; private goal: { x: number; z: number; y: number; r: number } | null = null; private pin: XZ | null = null; private inner: Indoors | null = null; private innerAt = 0; private within = false; private left: { x: number; z: number; mesh: THREE.Mesh }[] = [];
@@ -165,6 +166,7 @@ export class Play {
     this.festival = new Festival(w.live, this.wreck?.marks ?? null, this.noise);
     this.ghost = new Ghost(w.live, w.traffic);
     this.ui = this.build();
+    this.gvision = new GVision(this.ui);
     this.studio = new TitanStudio({
       getHour: () => this.w.hour(),
       setHour: h => this.w.setTime(h),
@@ -403,7 +405,7 @@ export class Play {
     this.setPhotoMode(false); this.setPhone(false); this.setStudio(false); this.setSlowMo(false, true); this.timeScale = 1; this.cancel(); this.clearWanted(); this.asked = null; this.$('#g-held').hidden = true; this.landed.off(); this.pellet = null; this.on = false;
     this.toys?.show(false); this.wreck?.tidy(); this.wreck?.show(false); this.arena?.show(false); this.flight.show(false); this.jet.show(false);
     this.w.people.hero = null; this.w.people.keep.r = 0; this.beacon.off(); this.starts.forEach(b => b.off()); this.showMap(false); this.menu(false);
-    this.ui.hidden = true; document.body.classList.remove('playing', 'slowmo', 'cinema'); this.noise.stop(); if (document.pointerLockElement) document.exitPointerLock();
+    this.gvision.update(99, 1, false); this.ui.hidden = true; document.body.classList.remove('playing', 'slowmo', 'cinema'); this.noise.stop(); if (document.pointerLockElement) document.exitPointerLock();
   }
   private save() { this.saved.top = this.score(); try { localStorage.setItem(KEY, JSON.stringify(this.saved)); } catch { /* private window */ } }
 
@@ -1494,6 +1496,7 @@ export class Play {
     return out;
   }
   private draw(dt: number) {
+    this.gvision.update(dt, this.jetFlying ? this.jet.state.gLoad : 1, this.jetFlying && !this.jet.state.grounded);
     if (this.toastT > 0 && (this.toastT -= dt) <= 0) this.put('#g-toast', '');
     if (this.bigT > 0 && (this.bigT -= dt) <= 0) { this.$('#g-big').classList.remove('on'); this.ui.classList.remove('titled'); }
     if (this.stuntT > 0 && (this.stuntT -= dt) <= 0) this.$('#g-stunt').classList.remove('on');
