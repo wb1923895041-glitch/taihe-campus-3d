@@ -30,6 +30,7 @@ const CARS: [Vehicle['kind'], string][] = [[5, '#7c3aed'], [5, '#16a34a'], [0, '
 export class Rivals {
   private spare: Vehicle[] = []; private list: Rival[] = []; private lane: Lane | null = null; private most: number[] = []; /** where the race ends, metres along the course */ private end = 0; private from = 0;
   /** the light gates the player has to pass, metres along the course */ private gates: number[] = []; gate = 0; private mine = 0; private p = new THREE.Vector3(); private order = 0;
+  /** one car that wants to get away, not a race */ flee = false; pace = 0; private pulled = false;
   on = false; /** counting down */ hold = 0; time = 0; place = 1;
   private arches: Arches;
   constructor(private traffic: Traffic, private phys: Physics | null, private people: People, live: LivePass) { this.arches = new Arches(live); }
@@ -40,11 +41,19 @@ export class Rivals {
   /** `at`: a dash starts there (survey metres north to south) and goes that way */
   start(course: Course, n: number, pace: number[], at?: { y: number; south: boolean }) {
     this.clear(); const c = COURSES[course], e = at?.south ? 1 : -1, l = this.lane = this.traffic.course(at ? down(at.y - 40 * e, at.y + 400 * e) : c.pts.map((q): [number, number] => [q[0], q[1]])); this.from = c.from; this.end = c.to || this.near(wx('south' in c ? 8.55 : 19.45), wz((c as { end: number }).end), l.total * 0.55);
-    // as fast as the bends allow, and braking in good time before them
-    this.most = l.pts.map((q, i) => { const a = l.pts[Math.max(0, i - 1)], b = l.pts[Math.min(l.pts.length - 1, i + 1)], h = Math.atan2(b.x - q.x, b.z - q.z) - Math.atan2(q.x - a.x, q.z - a.z), k = Math.abs(Math.atan2(Math.sin(h), Math.cos(h))) / 5; return Math.sqrt(5.5 / Math.max(k, 0.003)); }); for (let i = this.most.length - 2; i >= 0; i--) this.most[i] = Math.min(this.most[i], Math.sqrt(this.most[i + 1] ** 2 + 2 * 5 * (l.len[i + 1] - l.len[i])));
+    this.bends(l);
     const m = Math.max(3, Math.round((this.end - this.from) / 85)); this.gates = Array.from({ length: m }, (_, i) => this.from + (this.end - this.from) * (i + 1) / m); this.gate = 0; this.mine = this.from; this.time = 0; this.order = 0; this.place = n + 1; this.hold = Infinity; this.on = true;
     for (let i = 0; i < n; i++) { const [kind, color] = CARS[i], v = this.spare[i] ??= this.traffic.park(kind, 4000 + i * 9, 4000, 0, color); v.flags |= 1; v.hurt = v.lie = v.sway = undefined; v.astray = false; v.from = undefined; v.v = 0; v.lane = l; l.list.push(v); this.list.push({ v, name: ['阿树', '大飞', '小北', '可乐'][i], s: this.from + 9 + i * 9, pace: pace[i % pace.length], off: 0, want: 0, stuck: 0, done: 0 }); this.lay(this.list[i]); this.phys?.moved(v); }
   }
+  /** as fast as the bends allow, and braking in good time before them */
+  private bends(l: Lane) { this.most = l.pts.map((q, i) => { const a = l.pts[Math.max(0, i - 1)], b = l.pts[Math.min(l.pts.length - 1, i + 1)], h = Math.atan2(b.x - q.x, b.z - q.z) - Math.atan2(q.x - a.x, q.z - a.z), k = Math.abs(Math.atan2(Math.sin(h), Math.cos(h))) / 5; return Math.sqrt(5.5 / Math.max(k, 0.003)); }); for (let i = this.most.length - 2; i >= 0; i--) this.most[i] = Math.min(this.most[i], Math.sqrt(this.most[i + 1] ** 2 + 2 * 5 * (l.len[i + 1] - l.len[i]))); }
+  /** a van that drives south from there, `far` metres to where it is out of town */
+  run(y: number, far: number, pace: number): Vehicle {
+    this.clear(); const l = this.lane = this.traffic.course(down(y - 20, y + far)); this.bends(l); this.flee = true; this.pulled = false; this.pace = pace; this.hold = 0; const v = this.spare[4] ??= this.traffic.park(2, 4036, 4000, 0, '#e3a21a'); v.flags |= 1; v.hurt = v.lie = v.sway = undefined; v.astray = false; v.from = undefined; v.v = pace * 0.8; v.lane = l; l.list.push(v);
+    this.list.push({ v, name: '', s: 20, pace, off: 0, want: 0, stuck: 0, done: 0 }); this.lay(this.list[0]); this.phys?.moved(v); return v;
+  }
+  /** it gives in and draws up at the kerb */ pull() { this.pulled = true; }
+  /** metres it still has to go */ left() { const r = this.list[0]; return r && this.lane ? this.lane.total - r.s : 0; }
   /** three, two, one */
   go() { this.hold = 3.6; }
   get waiting() { return this.hold === Infinity; }
@@ -68,9 +77,9 @@ export class Rivals {
     }
     this.frames();
     for (const r of this.list) {
-      const v = r.v; if (!v.lane) { // off its course: after a moment it is righted and goes on, but not before the player's eyes at arm's length
+      const v = r.v; if (!v.lane) { if (this.flee) continue; // off its course: after a moment it is righted and goes on, but not before the player's eyes at arm's length
         if ((r.stuck += dt) > 4 && v.pos.distanceTo(me) > 12 && v !== own) { this.phys?.moved(v); v.from = l; v.at = r.s; if (this.traffic.rejoin(v)) { r.stuck = 0; v.v = 0; } } continue; }
-      const i = Math.min(this.most.length - 1, Math.floor(r.s / l.total * (l.pts.length - 1))), f = THREE.MathUtils.clamp(1 + (this.mine - r.s) / 260, 0.8, 1.16), calm = r.done || !this.on ? 12 : 99; let want = wait ? 0 : Math.min(r.pace * f, this.most[i], calm);
+      const i = Math.min(this.most.length - 1, Math.floor(r.s / l.total * (l.pts.length - 1))), f = THREE.MathUtils.clamp(1 + (this.mine - r.s) / 260, 0.8, 1.16), calm = r.done || !this.on ? 12 : 99; let want = wait || this.pulled ? 0 : this.flee ? Math.min(this.pace, this.most[i]) : Math.min(r.pace * f, this.most[i], calm);
       const s = Math.sin(v.yaw), c = Math.cos(v.yaw); let block = 99, slow = 99; const room = { l: true, r: true };
       const look = (x: number, z: number, long: number, broad: number, speed: number, u: Vehicle | null) => { const dx = x - v.pos.x, dz = z - v.pos.z; if (Math.abs(dx) > 60 || Math.abs(dz) > 60) return; const ahead = dx * s + dz * c, side = dx * c - dz * s /* + is the left */, gap = Math.abs(ahead) - v.half - long;
         const cross = !!u && Math.abs(turn(u.yaw, v.yaw)) > 0.6; if (ahead > 0 && Math.abs(side) < 0.95 + broad && gap < block && (!cross || gap < 3)) { block = gap; slow = speed; } if (gap < (ahead > 0 ? 16 : 4)) { if (Math.abs(side - r.off - 2.05) < 1 + broad) room.l = false; if (Math.abs(side - r.off + 2.05) < 1 + broad) room.r = false; }
@@ -79,7 +88,7 @@ export class Rivals {
       for (const u of this.traffic.all) if (u !== v && u !== own && (u.lane || u.astray)) look(u.pos.x, u.pos.z, u.half, isCar(u.kind) ? 0.9 : 0.35, Math.cos(turn(u.yaw, v.yaw)) * u.v, u.lane === l || !u.lane ? null : u);
       for (const q of this.people.list) { const dx = q.pos.x - v.pos.x, dz = q.pos.z - v.pos.z, ahead = dx * s + dz * c, side = dx * c - dz * s; if (ahead < 0 || ahead > 26 || Math.abs(side) > 2.4 || q.pos.y > 1) continue; block = Math.min(block, ahead - v.half - 1); slow = 0; if (ahead < 14) this.people.startle(q, Math.sign(side) || 1, v.yaw, () => true); } // whoever is on the road jumps aside, and they brake for him
       look(me.x, me.z, own ? own.half : 0.4, wide, own ? Math.cos(turn(own.yaw, v.yaw)) * own.v : 0, null);
-      const bend = this.most[i] < 14; if (bend) r.want = 0; else if (block < 22 && slow < want - 1 && r.want === r.off) r.want = Math.abs(r.off) > 0.1 ? 0 : room.l ? -2.05 : room.r ? 2.05 : 0; else if (block > 30 && r.off && r.want === r.off && Math.random() < dt * 0.5) r.want = 0;
+      const bend = this.most[i] < 14; if (this.pulled) r.want = 3.1; else if (bend) r.want = 0; else if (block < 22 && slow < want - 1 && r.want === r.off) r.want = Math.abs(r.off) > 0.1 ? 0 : room.l ? -2.05 : room.r ? 2.05 : 0; else if (block > 30 && r.off && r.want === r.off && Math.random() < dt * 0.5) r.want = 0;
       if (block < 60) want = Math.min(want, Math.max(0, slow + (block - 2.2) * 0.9)); const a = THREE.MathUtils.clamp((want - v.v) * 2.4, -9.5, 6.4 * (1 - v.v / 60)); v.v = Math.max(0, v.v + a * dt); v.brake += ((a < -1.5 ? 1 : 0) - v.brake) * Math.min(1, dt * 8);
       if (wait) { v.v = 0; continue; } const o = r.want - r.off, most = Math.min(2.6, v.v * 0.2) * dt; r.off = Math.abs(o) <= most ? r.want : r.off + Math.sign(o) * most;
       if (r.s < l.total - 4) { r.s += v.v * dt; v.roll += v.v * dt; } else v.v = 0; this.lay(r); if (!r.done && r.s >= this.end) r.done = ++this.order;
@@ -89,9 +98,9 @@ export class Rivals {
   /** how many of them are through already */ get home() { return this.order; }
   board() { return [...this.list.map(r => ({ name: r.name, s: r.done ? 1e6 - r.done : r.s })), { name: '你', s: this.mine }].sort((a, b) => b.s - a.s); }
   /** the race is over; they go when nobody looks, see `sweep` */
-  stop() { this.on = false; this.hold = 0; this.arches.off(); }
+  stop() { this.on = this.flee = false; this.hold = 0; this.arches.off(); }
   /** after the race: gone once they are far enough off */
-  sweep(me: THREE.Vector3) { if (this.on || !this.list.length) return; if (this.list.every(r => r.v.pos.distanceTo(me) > 95)) this.clear(); }
-  clear() { this.arches.off(); for (const r of this.list) { const v = r.v, l = v.lane; if (l) l.list.splice(l.list.indexOf(v), 1); v.lane = null; v.from = undefined; v.astray = false; v.flags |= 1; v.v = 0; this.phys?.moved(v); v.pos.set(4000 + this.spare.indexOf(v) * 9, 0, 4000); } this.list = []; this.on = false; this.hold = 0; }
+  sweep(me: THREE.Vector3) { if (this.on || this.flee || !this.list.length) return; if (this.list.every(r => r.v.pos.distanceTo(me) > 95)) this.clear(); }
+  clear() { this.arches.off(); for (const r of this.list) { const v = r.v, l = v.lane; if (l) l.list.splice(l.list.indexOf(v), 1); v.lane = null; v.from = undefined; v.astray = false; v.flags |= 1; v.v = 0; this.phys?.moved(v); v.pos.set(4000 + this.spare.indexOf(v) * 9, 0, 4000); } this.list = []; this.on = this.flee = this.pulled = false; this.hold = 0; }
 }
 const turn = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos(b - a));

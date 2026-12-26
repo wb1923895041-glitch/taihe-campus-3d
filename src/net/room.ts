@@ -41,7 +41,7 @@ export type Status = 'off' | 'joining' | 'on' | 'lost' | 'full' | 'failed';
 export class Room {
   readonly id = crypto.getRandomValues(new Uint32Array(1))[0] || 1; code = ''; status: Status = 'off'; readonly peers = new Map<number, Peer>(); host = 0; info: Info = { n: 0, h: 0, s: 0, b: 0, f: 0, c: 0, g: null };
   onStatus = () => {}; onJoin = (_: Peer) => {}; onLeave = (_: Peer) => {}; onWord = (_: Peer, __: Word) => {}; onInfo = (_: Peer) => {};
-  private line: Mqtt | null = null; private key: CryptoKey | null = null; private topic = ''; private run = 0; private tries = 0; private since = 0; private told = 0; private timer = 0; private made = false; private counting = false; private quiet = new Map<number, number>();
+  private line: Mqtt | null = null; private key: CryptoKey | null = null; private topic = ''; private run = 0; private tries = 0; private since = 0; private told = 0; private timer = 0; private made = false; private counting = false; private ticked = 0; private quiet = new Map<number, number>();
   now() { return performance.now(); }
   /** the host's clock, on which games are timed */ get clock() { return this.now() + (this.host === this.id ? 0 : this.peers.get(this.host)?.off ?? 0); }
   get mine() { return this.status === 'on' && this.host === this.id; }
@@ -100,7 +100,8 @@ export class Room {
   private drop(p: Peer) { this.peers.delete(p.id); if (this.host === p.id && this.run) this.heir(); this.onLeave(p); }
   private heir() { const all = [this.id, ...this.peers.keys()].sort((a, b) => a - b); this.host = this.status === 'on' || this.status === 'lost' ? all[0] : 0; if (this.host === this.id) this.tell(); }
   private tick() {
-    const t = this.now(); if (this.line?.ready) for (const p of [...this.peers.values()]) if (t - p.seen > 14000 && t - this.since > 14000) this.drop(p);
+    const t = this.now(); if (t - this.ticked > 4000) this.since = Math.max(this.since, t - 1000); this.ticked = t; // he himself was away (a hitch, a tab in the background): what the others sent meanwhile is still to be read
+    if (this.line?.ready) for (const p of [...this.peers.values()]) if (t - p.seen > 20000 && t - this.since > 20000) this.drop(p);
     if (this.status === 'joining' && this.line?.ready && t - this.since > 3500 && !this.host) { this.host = this.id; this.set('on'); } // nobody there yet: he opens the room and the others come later
     if (t - this.told > 900) this.tell();
   }

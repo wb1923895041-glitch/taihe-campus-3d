@@ -17,3 +17,10 @@
 @media (max-width: 900px) { #c-sub { max-width: calc(100vw - 40px); font-size: 16px; } }
 @media (prefers-reduced-motion: reduce) { #c-call { animation: none; } #c-bars i { transition: none; } }
 #c-veil { position: absolute; inset: 0; z-index: 2; background: #05070c; opacity: 0; }
+/* the story: how near one is, and the decisions */
+#c-bar b { font-weight: 700; } #c-bar small { display: block; margin-top: 2px; font-size: 13px; font-weight: 500; color: rgba(255, 255, 255, .8); font-variant-numeric: tabular-nums; } #c-bar small.hot { color: #ff8d7a; font-weight: 700; }
+#c-bar i.go { overflow: hidden; background: rgba(255, 255, 255, .2); } #c-bar i.go u { top: 0; left: 0; width: 0; height: 100%; margin: 0; border-radius: 5px; background: #4ade80; box-shadow: none; }
+#c-pick { position: absolute; z-index: 2; left: 50%; top: 56%; transform: translateX(-50%); width: min(620px, calc(100vw - 48px)); box-sizing: border-box; padding: 16px 18px 14px; border-radius: 16px; background: rgba(8, 11, 18, .9); text-align: center; pointer-events: auto; } #c-pick[hidden] { display: none; }
+#c-pick > b { display: block; margin-bottom: 12px; font-size: 20px; } #c-pick div { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+#c-pick button { padding: 13px 12px; border: 0; border-radius: 10px; background: #fff; color: #17347f; font: inherit; font-size: 18px; font-weight: 700; cursor: pointer; } #c-pick button:hover, #c-pick button:focus-visible { background: #ffd36b; } #c-pick kbd { margin-right: 9px; padding: 1px 9px; border-radius: 5px; background: #17347f; color: #fff; font: inherit; }
+#c-pick i { display: block; height: 5px; margin-top: 13px; border-radius: 3px; overflow: hidden; background: rgba(255, 255, 255, .2); } #c-pick u { display: block; height: 100%; width: 100%; background: #ffb020; }

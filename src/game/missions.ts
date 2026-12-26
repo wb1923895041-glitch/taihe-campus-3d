@@ -6,10 +6,10 @@ import type { Line } from './talk';
 /* The jobs of the game. Places are survey metres of the real campus (see world/layout.ts); what happens there is made up.
    Facts in `fact` steps come from research/README.md and the descriptions in layout.ts, nothing else. */
 export type Spot = [sx: number, sy: number];
-export type Step =
+export type Step = { /** only where the player decided so before, see 'choose' */ when?: [key: string, value: string] } & (
   | { do: 'go'; to: Spot; r?: number; say: string; ride?: boolean; lines?: Line[] }                 // ride: arrive in or on a vehicle
-  | { do: 'ride'; what: 'bike' | 'car' | 'sport' | 'bus' | 'any'; say: string }
-  | { do: 'room'; id: string; kind: Room; f: number; say: string }
+  | { do: 'ride'; what: 'bike' | 'car' | 'sport' | 'bus' | 'any'; say: string; lines?: Line[] }
+  | { do: 'room'; id: string; kind: Room; f: number; say: string; /** the transmitter stands there */ rack?: boolean }
   | { do: 'collect'; at: Spot[]; say: string }
   | { do: 'stunt'; count: number; say: string }
   | { do: 'wreck'; count: number; say: string }
@@ -17,14 +17,20 @@ export type Step =
   | { do: 'alarm'; stars: number; say: string }                                       // from here on the guards are after him
   | { do: 'fact'; title: string; text: string }
   // those of the story, see life.ts; `lines` are said on the way there or, with 'talk', in a scene of their own
-  | { do: 'talk'; to: Spot | 'van'; who: string; say: string; lines: Line[] }
+  | { do: 'talk'; to: Spot | 'van' | /** who was caught up with */ 'runner'; who: string; say: string; lines: Line[] }
   | { do: 'pick'; to: Spot; foot: Spot; who: string[]; say: string; lines: Line[] }        // stop beside them, they get in
   | { do: 'drop'; to: Spot; r?: number; say: string; lines: Line[]; /** fireworks */ show?: boolean }
   | { do: 'lead'; to: Spot; from: Spot; who: string[]; say: string; lines: Line[] }        // they come along on foot
   | { do: 'tail'; far: number; say: string; lines: Line[] }
   | { do: 'heli'; say: string }                                                         // at the controls of the helicopter
   | { do: 'rings'; count: number; say: string }                                        // flown through, or fallen through
-  | { do: 'race'; course: Course; n: number; pace: number[]; /** at least this place */ need: number; say: string };
+  | { do: 'race'; course: Course; n: number; pace: number[]; /** at least this place */ need: number; say: string }
+  // those of the story that thrill, see plot.ts
+  | { do: 'hear'; say: string; lines: Line[] }                                            // go on listening
+  | { do: 'choose'; key: string; ask: string; sec: number; say: string; lines?: Line[]; /** the last one when the time runs out */ options: { text: string; value: string; lines: Line[] }[] }
+  | { do: 'close'; ahead: number; far: number; pace: number; /** seconds right behind it */ hold: number; say: string; lines: Line[]; beats: { at: number; surge: number; lines: Line[] }[]; end: Line[] }
+  | { do: 'flee'; who: string; from?: Spot; ways: Spot[]; /** he starts to run when one is that near */ head: number; shout: string[]; goal: string; say: string; lines?: Line[] }
+  | { do: 'rest'; say?: string });                                                               // teachers and guards go off their rounds
 /** something extra to see to. calm: no star; gentle: at most so many knocks with a vehicle; ghost: never found out; quick: done in so many seconds */
 export type Bonus = { kind: 'calm'; text: string } | { kind: 'ghost'; text: string } | { kind: 'gentle'; most: number; text: string } | { kind: 'quick'; sec: number; text: string };
 export type Mission = { /** it is done at that hour, in that weather */ air?: { hour: number; weather: 'clear' | 'drizzle' | 'storm' | 'fog' }; id: string; name: string; brief: string; start: Spot; needs?: string; limit?: number; /** gold, silver, bronze in seconds */ medals?: [number, number, number]; steps: Step[]; credit: number; open?: boolean; /** teachers and guards are on their rounds */ sneak?: boolean; bonus?: Bonus; /** other steps for the same job: one of them is drawn each time */ vary?: { brief: string; steps: Step[] }[]; /** put together for this one time */ made?: boolean; /** part of the story: who gives it out and what is said */ tale?: Tale };

@@ -33,9 +33,19 @@ export class Things {
     const m = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.41), new THREE.ShaderMaterial({ uniforms: { ...this.live.uniforms, face: { value: this.face(kind) } }, vertexShader: VERT, fragmentShader: `${LIVE_LIGHT} uniform sampler2D face; varying vec2 q; varying vec3 vP; void main(){ float g = hidden(0.05); if (g <= 0.0) discard; vec2 e = min(q, 1.0 - q); vec3 c = texture2D(face, vec2(gl_FrontFacing ? q.x : 1.0 - q.x, q.y)).rgb; c = mix(vec3(1.0, 0.85, 0.35), c, step(0.022, min(e.x * 1.5, e.y))); gl_FragColor = vec4(c * g, g); }`, ...BLEND, depthWrite: true }));
     m.position.set(x, y + 1.05, z); m.userData.y = y + 1.05; m.renderOrder = 3; this.live.scene.add(m); this.list.push(m); return m;
   }
+  /** the transmitter of the campus radio, as tall as a man: it stands with its back to a wall and glows */
+  rack(x: number, y: number, z: number, yaw: number) {
+    if (!this.maps.rack) { const c = document.createElement('canvas'); c.width = 256; c.height = 640; const g = c.getContext('2d')!; g.fillStyle = '#23272c'; g.fillRect(0, 0, 256, 640); g.strokeStyle = '#4b535c'; g.lineWidth = 5; g.strokeRect(8, 8, 240, 624);
+      for (let k = 0; k < 2; k++) { const u = 72 + k * 112; g.fillStyle = '#ffdc9a'; g.beginPath(); g.arc(u, 96, 42, 0, 7); g.fill(); g.strokeStyle = '#3a2a12'; g.lineWidth = 4; g.beginPath(); g.arc(u, 104, 28, 3.6, 5.8); g.stroke(); g.beginPath(); g.moveTo(u, 112); g.lineTo(u + 20 - k * 32, 74); g.stroke(); }
+      g.fillStyle = '#ffb347'; g.fillRect(28, 164, 200, 40); g.fillStyle = '#4a2d08'; for (let i = 0; i < 17; i++) g.fillRect(36 + i * 11.5, 168, 2, i % 4 ? 12 : 22); g.fillStyle = '#ff2d1c'; g.fillRect(142, 162, 5, 44); g.beginPath(); g.arc(56, 244, 15, 0, 7); g.fill(); g.fillStyle = '#8c949d'; for (const u of [112, 158, 204]) { g.beginPath(); g.arc(u, 244, 16, 0, 7); g.fill(); }
+      for (let i = 0; i < 14; i++) { g.fillStyle = i % 2 ? '#15181b' : '#30363c'; g.fillRect(28, 300 + i * 22, 200, 12); } const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.NoColorSpace; t.anisotropy = 4; this.maps.rack = t; }
+    const m = new THREE.Mesh(new THREE.BoxGeometry(0.62, 1.55, 0.42).translate(0, 0.775, 0), new THREE.ShaderMaterial({ uniforms: { ...this.live.uniforms, face: { value: this.maps.rack } }, vertexShader: `varying vec2 q; varying float front; void main(){ q = uv; front = normal.z; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+      fragmentShader: `${LIVE_LIGHT} uniform sampler2D face; varying vec2 q; varying float front; void main(){ float g = hidden(0.05); if (g <= 0.0) discard; vec3 c = front > 0.5 ? texture2D(face, q).rgb : vec3(0.10, 0.115, 0.13); float lamp = step(0.62, c.r) * step(c.b, 0.65); c = c * mix(0.55, 1.0 + 0.12 * sin(time * 5.0), lamp); gl_FragColor = vec4(c * g, g); }`, ...BLEND, depthWrite: true }));
+    m.position.set(x, y, z); m.rotation.y = yaw; m.userData.still = true; m.renderOrder = 3; this.live.scene.add(m); this.list.push(m); return m;
+  }
   take(m: THREE.Mesh) { this.live.scene.remove(m); m.geometry.dispose(); (m.material as THREE.Material).dispose(); this.list.splice(this.list.indexOf(m), 1); }
   clear() { for (const m of [...this.list]) this.take(m); }
-  update(t: number) { for (const m of this.list) { m.rotation.y = t * 1.7; m.position.y = m.userData.y + Math.sin(t * 2.1 + m.position.x) * 0.07; } }
+  update(t: number) { for (const m of this.list) { if (m.userData.still) continue; m.rotation.y = t * 1.7; m.position.y = m.userData.y + Math.sin(t * 2.1 + m.position.x) * 0.07; } }
 }
 
 export const RADIO_NAMES = ['电台关闭', 'Lo-Fi 校园', 'Synthwave 霓虹', '怀旧校园'] as const;
@@ -145,6 +155,8 @@ export class Noises {
     this.note(880, 0.16, 0.24, 0.13, 'triangle'); this.note(1175, 0.24, 0.32, 0.14, 'triangle');
   }
   /** somebody is close behind: a soft double thump, higher the closer he is */
+  /** the pulse under a pursuit: n counts the beats, k is how close it is */
+  pulse(n: number, k: number) { const b = n % 16; this.note([55, 55, 82.4, 55, 55, 65.4, 55, 49][b % 8] * (b > 11 ? 1.189 : 1), 0, 0.2, 0.1 + 0.09 * k, 'sawtooth'); if (b % 4 === 0) this.note(46, 0, 0.16, 0.24, 'sine'); if (k > 0.7 && b % 2) this.note(b % 4 === 1 ? 659 : 784, 0, 0.07, 0.03, 'square'); }
   heart(k: number) { this.note(58 + 14 * k, 0, 0.12, 0.2 + 0.2 * k, 'sine'); this.note(50 + 12 * k, 0.17, 0.14, 0.14 + 0.16 * k, 'sine'); }
   /** crumpled paper thrown a few metres */
   paper() { for (let i = 0; i < 5; i++) this.note(1700 + Math.random() * 2600, i * 0.03, 0.035, 0.03, 'square'); }
