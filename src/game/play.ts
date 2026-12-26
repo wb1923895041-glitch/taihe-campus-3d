@@ -1450,6 +1450,8 @@ export class Play {
     return !(this.w.grid.tall(p.x, p.z) && (p.y < 2.5 || this.w.roofs.at(p.x, p.z) > p.y));
   }
   /** a point ahead of the figure: shadows are drawn finest there */
+  /** metres above the ground while flying the jet, the helicopter or the glider; 0 otherwise */
+  airHeight() { return this.jetFlying ? Math.max(0, this.jet.state.agl) : this.flying ? Math.max(0, this.flight.state.agl) : 0; }
   ahead(d: number) { return new THREE.Vector3(this.pos.x - Math.sin(this.look) * d, 0, this.pos.z - Math.cos(this.look) * d); }
 
   /* ---- screen ---- */
