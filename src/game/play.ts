@@ -36,6 +36,8 @@ import { RAMPS, Sandbox, YARD, rampAt } from './sandbox';
 import { Toys } from './toys';
 import { Fair } from './fair';
 import { PhotoMode } from './photo';
+import { Pops } from './pops';
+import { Tally } from './tally';
 import { Tricks } from './tricks';
 import { WEATHERS, Weather, type Air, type WeatherId } from './weather';
 import { Hop, Sky } from './sky';
@@ -70,6 +72,8 @@ const LIMIT = 6.4; // m/s inside the campus before the guards take notice (23 km
 const vehicleLabel = (kind: number) => kind === 5 ? '跑车' : kind === 6 ? '校巴' : kind === 1 ? '越野车' : kind === 2 ? '面包车' : isCar(kind) ? '轿车' : '电动车';
 
 const _p = new THREE.Vector3(), _v = new THREE.Vector3(), _b = new THREE.Vector3(), _e = new THREE.Euler();
+/** how far beside him the camera stands while he aims, metres */
+const OUTER = 0.8;
 export class Play {
   on = false; paused = false; photoMode = false;
   /** global simulation time dilation (1 normal, 0.38 focus slow-mo, 0.18 micro hit-stop) */
@@ -106,7 +110,7 @@ export class Play {
   /** gadget wheel */
   private wheelOpen = false;
   /** photo mode state */
-  private photo!: PhotoMode; private fair: Fair | null = null;
+  private photo!: PhotoMode; private fair: Fair | null = null; /** words that rise where something happened; what comes down in one go */ private pops!: Pops; private tally: Tally | null = null; /** how far the leg is drawn back for a kick, -1 when E is not held */ private wind = -1; private ruin: { id: string; name: string } | null = null; private ruinAt = 0;
   /** helicopter, parachute, drones, see sky.ts; the way to another place, seen from above */ readonly sky: Sky; private trip: Hop; private before: WeatherId | null = null; private litAt = -99;
   /** people with a story, street life, things that happen on the way */ readonly life: Life; /** the scene before this job has been shown */ private told = false; private led: XZ = [1e9, 0];
   private free = new Map<string, XZ>(); private mapOpen = false; private saved: Saved; private homes: { v: Vehicle; x: number; z: number; yaw: number }[] = []; private next: Mission | null = null;
@@ -137,7 +141,8 @@ export class Play {
       this.gadgets = new Gadgets(w.live, this.phys, this.wreck, this.sandbox, w.people, w.levels, this.wreck.marks, this.noise, w.roofs);
       this.fair = new Fair(w.live, this.sandbox, this.gadgets, this.wreck.marks, this.noise, (x, z) => this.phys!.floor(x, z), {
         pay: (n, text) => { this.saved.credit += n; this.save(); this.phone.tell(`${text}，学分 +${n}`); this.checkAchievements(); }, say: (t, s) => this.toast(t, s), title: (a, b) => this.title(a, b), select: id => { this.gadgets!.select(id); this.syncGadgetUI(); },
-        face: (x, z) => { this.look = Math.atan2(this.pos.x - x, this.pos.z - z); this.tilt = -0.05; this.idleLook = 0; }, put: (x, z) => { const [a, b] = this.w.levels.nearestFree(x, 0, z, 0.3); this.pos.set(a, 0, b); this.floorY = 0; this.halt(); },
+        face: (x, z) => { const d = Math.hypot(this.pos.x - x, this.pos.z - z); this.look = Math.atan2(this.pos.x - x, this.pos.z - z) + (this.away ? Math.asin(Math.min(0.2, OUTER / d)) : 0); this.tilt = -0.05; this.idleLook = 0; }, put: (x, z) => { const [a, b] = this.w.levels.nearestFree(x, 0, z, 0.3); this.pos.set(a, 0, b); this.floorY = 0; this.halt(); },
+        pop: (text, at, size, ink, key) => this.pops.say(text, at, size, ink, key), beat: q => { this.hitStopT = Math.max(this.hitStopT, q); },
       });
       this.arena = new Arena(w.live, this.phys, this.wreck.marks, this.noise); this.arena.onBowl = n => this.bowled(n);
       this.wreck.onBreak = (kind, weight) => this.onVandal(kind, weight, true);
@@ -145,7 +150,8 @@ export class Play {
       this.sandbox.onMore = pieces => { if (this.job?.steps[this.step]?.do === 'wreck') { this.missionProg += pieces; this.say(); } };
     }
     this.ghost = new Ghost(w.live, w.traffic);
-    this.ui = this.build();
+    this.ui = this.build(); this.pops = new Pops(this.ui, w.camera);
+    if (this.sandbox) this.tally = new Tally(this.sandbox, this.pops, this.noise, n => { const pay = Math.min(40, n); this.saved.credit += pay; this.save(); this.noise.ring(); this.toast(`一口气推倒 <b>${n}</b> 块，新纪录！学分 +${pay}`, 3.5); });
     this.trip = new Hop(this.ui, this.noise);
     this.sky = new Sky({ w, noise: this.noise, marks: this.wreck?.marks ?? null, pos: this.pos, hero: () => this.hero, toast: (t, q) => this.toast(t, q), round: (to, dt) => this.steady ? this.round(to, dt) : to * (1 - Math.exp(-dt * 2.8)), steady: () => this.steady,
       land: (x, z, yaw) => { const y = this.w.levels.ground(x, z, 1); this.pos.set(x, y, z); this.floorY = y; this.halt(); this.hero.pos.set(x, Math.max(y, y < 0.05 ? this.w.people.ground(x, z, 0.4) : y), z); this.hero.yaw = this.yaw = yaw; this.head.set(0, 0, 0); this.phys?.settle(x, z); this.route(); },
@@ -176,6 +182,9 @@ export class Play {
       taken: (c, tags, fresh) => { const at = this.where(); void this.album.add(c, at, { hour: w.hour(), weather: WEATHERS(w.getSeason() === 'winter').find(k => k.id === this.weather.kind)!.name, tags }); this.saved.stats.photos++; if (fresh.length) { this.saved.credit += fresh.length * 10; this.phone.tell(`摄影清单：拍到${fresh.join('、')}，学分 +${fresh.length * 10}`); this.noise.unlock(); } else this.phone.tell(`在${at}拍了一张照片`); this.save(); this.checkAchievements(); },
     });
     this.ui.append(this.photo.root);
+    this.weather.onSight = what => { if (this.on && !this.job && this.photo.needs(what)) this.toast(what === '彩虹' ? '出彩虹了，在背对太阳那一边　按 <b>K</b> 拍下来' : '打闪了　看准下一道，马上按 <b>K</b> 就能拍到', 4); };
+    if (this.gadgets) { const S = this.gadgets.sky; S.onBurst = c => this.sky.show.cheer(c); this.sky.show.fire = (x, y, z, n, last) => S.burst(x, y, z, 1, last ? (Math.random() < 0.4 ? 'willow' : 'double') : 'peony', n + (Math.random() < 0.5 ? 1 : 0), last ? 0.8 : 0.6); }
+    this.sky.show.onEnd = () => { if (this.on) this.toast('表演结束，在终端里可以再放一场', 4); };
     this.life = new Life({
       w, noise: this.noise, ui: this.ui, phys: this.phys, clear: p => this.clear(p), pos: this.pos, hero: () => this.hero, ride: () => this.ride, job: () => this.job, done: () => this.saved.done, open: m => this.open(m),
       campus: () => this.onCampus(), inside: () => this.indoors(), speed: () => Math.abs(this.speed), idle: () => !this.sky.on && !this.trip.on && !this.stars && !this.fair?.now && !this.again && !this.asked, drift: () => this.ride instanceof Drive && this.ride.driftDist > 4, mood: () => ({ wet: this.weather.falls > 0.2, cold: w.getSeason() === 'winter', night: w.night() > 0.6 }),
@@ -245,7 +254,7 @@ export class Play {
     this.weather.stop();
     if (this.ride) this.leaveRide(this.ride);
     this.setPhotoMode(false); this.setPhone(false); this.setSlowMo(false, true); this.timeScale = 1; this.cancel(); this.hunt.drop(); this.asked = null; this.$('#g-held').hidden = true; this.landed.off(); this.flying = null; this.on = false;
-    this.toys?.show(false); this.wreck?.tidy(); this.wreck?.show(false); this.sandbox?.tidy(); this.sandbox?.show(false); this.arena?.show(false); this.gadgets?.clear(); this.gadgets?.show(false); this.fair?.show(false); this.life.show(false); this.sky.open(false);
+    this.toys?.show(false); this.wreck?.tidy(); this.wreck?.show(false); this.sandbox?.tidy(); this.sandbox?.show(false); this.arena?.show(false); this.pops.clear(); this.ruin = null; this.gadgets?.clear(); this.gadgets?.show(false); this.fair?.show(false); this.life.show(false); this.sky.open(false);
     this.w.people.hero = null; this.w.people.keep.r = 0; this.beacon.off(); this.starts.forEach(b => b.off()); this.showMap(false); this.menu(false); this.setWheel(false);
     this.ui.hidden = true; document.body.classList.remove('playing', 'slowmo'); this.noise.stop(); if (document.pointerLockElement) document.exitPointerLock();
   }
@@ -316,7 +325,13 @@ export class Play {
   private summonHeli() {
     if (!this.grounded()) return; if (this.ride && !this.dismount(true)) return; this.closePhone(); if (this.sky.summon(this.yaw)) { this.noise.repair(); this.toast('<b>直升机</b>停在前方，走近按 F 坐进去', 3.2); } else this.toast('附近没有够大的空地，去运动场或广场上再叫', 3);
   }
-  private drones(on: boolean) { this.sky.show.setActive(on); if (!on) return; if (this.w.hour() < 19.2) this.w.setTime(20.2); if (this.weather.kind !== 'clear') this.weather.set('clear'); this.toast('无人机从状元湖上升起来了，抬头看', 4); }
+  private drones(on: boolean) {
+    const c = this.sky.show.center; this.sky.show.setActive(on, this.pos.x, this.pos.z); if (!on) return; if (this.w.hour() < 19.2) this.w.setTime(20.2); if (this.weather.kind !== 'clear') this.weather.set('clear');
+    const far = Math.hypot(c.x - this.pos.x, c.z - this.pos.z); if (!this.sky.on) { this.look = Math.atan2(this.pos.x - c.x, this.pos.z - c.z); this.tilt = Math.min(0.75, Math.atan2(c.y - 8, far)); this.idleLook = 0; }
+    let shut = far > 190; for (let k = 4; k < far - 30 && !shut; k += 3) shut = this.w.roofs.at(this.pos.x + (c.x - this.pos.x) * k / far, this.pos.z + (c.z - this.pos.z) * k / far) > this.pos.y + 2 + (c.y - 14) * k / far;
+    if (shut && !this.job && !this.sky.on) this.guide(this.place([185, 366]), '湖边'); // houses stand in between: the way to where one sees it
+    this.toast(`${shut ? '无人机从状元湖上升起来了，这里看不全，跟着黄线到湖边看' : '无人机从状元湖上升起来了'}<br><small>放一枚烟花，它们会跟着变成烟花的颜色</small>`, 5);
+  }
   /** the line leads under the nearest ring that he has not flown through */
   private nextRing() { let bd = 1e9; SKY_RINGS.forEach((r, i) => { if (this.sky.flight.ringsHit.has(i)) return; const x = wx(r.sx), z = wz(r.sy), d = Math.hypot(x - this.pos.x, z - this.pos.z); if (d < bd) { bd = d; this.goal = { x, z, y: 0, r: 0 }; } }); this.say(); }
   private summonCar(kind: 5 | 6 | 1 | 0 | 4, cost: number) {
@@ -616,6 +631,7 @@ export class Play {
     const origin = this.ride
       ? new THREE.Vector3(this.pos.x, this.pos.y + 1.55, this.pos.z).addScaledVector(dir, 0.8)
       : new THREE.Vector3(this.pos.x, this.hero.pos.y + 1.42, this.pos.z).addScaledVector(dir, 0.4);
+    if (!this.ride && this.away) dir.multiplyScalar(18 + this.arm).add(cam.position).sub(origin).normalize(); // what leaves his hand meets the mark in the middle some way off
     return { origin, dir };
   }
   /** the button of the gadget: down (1), held (0), up (-1); the right one (2) */
@@ -716,9 +732,9 @@ export class Play {
     this.tow();
     this.wreck?.update(simDt, this.pos.x, this.pos.z, activeDrive);
     this.sandbox?.update(simDt, this.pos.x, this.pos.z, activeDrive, !this.ride);
-    this.arena?.update(simDt, this.pos.x, this.pos.z, this.saved.feats, this.ride?.body ?? null, GLOWS[this.saved.flair.glow]?.hue ?? -1, activeDrive, !!this.job);
+    this.arena?.update(simDt, this.pos.x, this.pos.z, this.saved.feats, this.ride?.body ?? null, GLOWS[this.saved.flair.glow]?.hue ?? -1, activeDrive, !!this.job || !!this.fair?.now);
     if (this.gadgets) {
-      const gres = this.gadgets.update(simDt, this.ride || this.sky.on ? this.pos : this.hero.pos, activeDrive); this.trigger(0); this.skyGlow(); this.fair?.quiet(!!this.job); this.fair?.update(simDt, t, this.pos); this.aimRing();
+      const gres = this.gadgets.update(simDt, this.ride || this.sky.on ? this.pos : this.hero.pos, activeDrive); this.trigger(0); this.skyGlow(); this.fair?.quiet(!!this.job); this.fair?.update(simDt, t, this.pos); this.tally?.update(simDt, !!this.fair?.now || !!this.fair?.over); this.aimRing();
       if (gres.jumpVy > 0 && !this.ride && !this.sky.on && !(this.air && this.vy > 0)) { this.air = true; this.vy = gres.jumpVy; } // never again on the way up: that would add up without end
     }
     this.noise.slow = this.timeScale; this.noise.updateRadio(dt * (0.45 + 0.55 * this.timeScale), !!this.ride?.car);
@@ -726,30 +742,31 @@ export class Play {
     if (this.toys) {
       this.toys.update(simDt, this.pos.x, this.pos.z);
       if (this.toys.scored) {
-        this.toys.scored = false;
-        this.saved.stats.goals++;
-        this.awardStunt('⚽ 精彩进球！', '精准破门！', 15, false);
+        const g = this.toys.scored; this.toys.scored = null; this.saved.stats.goals++; const far = Math.round(g.far), v = g.at.clone(); v.y += 1.2;
+        this.pops.say(g.corner ? '死角！' : '进球！', v, 3, '#ffd84a'); this.wreck?.marks.puff(6, g.at.x, g.at.y + 0.6, g.at.z, 24, 6, 0.13, 1, 0, 0, 0.13, 2.5); this.noise.unlock(); this.hitStopT = Math.max(this.hitStopT, 0.3);
+        this.awardStunt(g.row > 1 ? `⚽ 连进 ${g.row} 个！` : g.corner ? '⚽ 死角破门！' : '⚽ 进球！', `${far >= 3 ? `${far} 米外` : '推进空门'}${g.corner ? '，打进死角' : ''}　球会回到原处，再来一脚`, 8 + Math.min(24, Math.round(far * 0.7)) + (g.corner ? 8 : 0) + Math.min(5, g.row - 1) * 3, false);
       }
     }
     this.guards(simDt);
     if (this.job?.sneak) this.sneak(simDt);
     this.jobUpdate(simDt); this.follow(simDt);
+    if (this.wind >= 0) this.wind = Math.min(1, this.wind + simDt / 0.8); this.ruins(dt);
     this.steer(dt);
     // Live 3D aim trajectory / jump-pad ring preview
     if (this.gadgets) {
       const { origin, dir } = this.aimOriginDir();
       this.gadgets.aimPreview(origin, dir, !this.wheelOpen && !this.mapOpen && !this.sky.on);
     }
-    this.draw(dt);
+    this.draw(dt); this.pops.update(dt);
   }
   /** fireworks throw their light on the campus at night */
-  private skyGlow() { const s = this.gadgets!.sky, k = s.glow * 0.16 * Math.min(1, this.w.night() * 1.5) * (this.steady ? 0.6 : 1); if (this.weather.shows.bolt || (!k && !this.glowed)) return; this.glowed = k > 0; this.w.air({ flash: k, tint: s.tint }); } private glowed = false;
+  private skyGlow() { const s = this.gadgets!.sky; const k = s.glow * 0.15 * Math.min(1, this.w.night() * 1.5) * (this.steady ? 0.6 : 1); if (this.weather.shows.bolt || (!k && !this.glowed)) return; this.glowed = k > 0; this.w.air({ flash: k, tint: s.tint }); } private glowed = false;
   /** the ring round the mark in the middle: how full the cannon is, or how soon the next shot is ready */
-  private aimRing() { const g = this.gadgets!, d = this.$('#g-dot'); if (d.hidden) return; const c = g.charge, k = c >= 0.05 ? c : g.ready, show = c >= 0.05 ? 1 : g.ready < 1 ? 0.6 : 0, q = `${k.toFixed(2)}|${show}|${c >= 1}`; if (q === this.ringWas) return; this.ringWas = q; d.style.setProperty('--k', String(k)); d.style.setProperty('--show', String(show)); d.style.setProperty('--ink', c >= 1 ? '#ffcf3f' : c >= 0.05 ? '#7fe3ff' : '#fff'); } private ringWas = '';
+  private aimRing() { const g = this.gadgets!, d = this.$('#g-dot'); if (this.wind > 0.1) d.hidden = false; if (d.hidden) return; const c = this.wind >= 0 ? this.wind : g.charge, k = c >= 0.05 ? c : g.ready, show = c >= 0.05 ? 1 : g.ready < 1 ? 0.6 : 0, q = `${k.toFixed(2)}|${show}|${c >= 1}`; if (q === this.ringWas) return; this.ringWas = q; d.style.setProperty('--k', String(k)); d.style.setProperty('--show', String(show)); d.style.setProperty('--ink', c >= 1 ? '#ffcf3f' : c >= 0.05 ? '#7fe3ff' : '#fff'); } private ringWas = '';
   private run(dt: number, f: number, s: number, fast: boolean, gain: number) {
     const inside = !!this.w.levels.where(this.pos.x, this.floorY + 0.1, this.pos.z), l = Math.hypot(f, s), want = l > 0.05 ? (inside ? (fast ? 3.3 : 1.75) : fast ? 5.0 : 3.1) * gain : 0, a = Math.atan2(-Math.sin(this.look) * f + Math.cos(this.look) * s, -Math.cos(this.look) * f - Math.sin(this.look) * s);
     { const dx = Math.sin(a) * want - this.vx, dz = Math.cos(a) * want - this.vz, d = Math.hypot(dx, dz), against = want && this.rub <= 0 ? Math.min(1, Math.max(0, 1 - (Math.sin(a) * this.vx + Math.cos(a) * this.vz) / (this.speed || 1)) * 1.4) * Math.min(1, this.speed) : 0, /* turning about one digs one's feet in, but not against a wall */ most = (this.air ? 2.5 : (want ? 13 + 11 * against : 16) * (!inside && this.phys?.slippery ? 0.55 : 1)) * dt, k = d > most ? most / d : 1; this.vx += dx * k; this.vz += dz * k; } this.speed = Math.hypot(this.vx, this.vz);
-    if (l > 0.05) this.yaw += turnTo(this.yaw, this.speed > 1.2 ? Math.atan2(this.vx, this.vz) : a) * (1 - Math.exp(-dt * (this.rub > 0 ? 4 : 12))); this.rub -= dt; this.hop -= dt;
+    if (l > 0.05) this.yaw += turnTo(this.yaw, this.speed > 1.2 ? Math.atan2(this.vx, this.vz) : a) * (1 - Math.exp(-dt * (this.rub > 0 ? 4 : 12))); else if (this.armed || this.wind >= 0) this.yaw += turnTo(this.yaw, this.look + Math.PI) * (1 - Math.exp(-dt * 7)); /* he faces what he aims at */ this.rub -= dt; this.hop -= dt;
     if (this.w.levels.knocked) { this.w.levels.knocked = false; this.toast(this.wait(), 2); }
     const x0 = this.pos.x, z0 = this.pos.z; if (this.speed > 0.05) { const way = this.speed * dt, n = Math.max(1, Math.ceil(way / 0.08)); for (let i = 0; i < n; i++) if (!stepOn(this.w.levels, this, this.vx * dt / n, this.vz * dt / n, [0.24, 0.2])) break; }
     const L = this.w.levels, slip = Math.hypot(this.pos.x - x0, this.pos.z - z0) * 0.8, shove = (dx: number, dz: number) => { const x = this.pos.x + dx, z = this.pos.z + dz; if (L.free(x, this.floorY, z, 0.2)) { this.pos.x = x; this.pos.z = z; this.floorY = L.ground(x, z, this.floorY); } };
@@ -774,8 +791,23 @@ export class Play {
   /** one of the family of 奶蛙 (naifamily.ts), the first time */
   greet(name: string, about: string, n: number, all: number) { this.family = [n, all]; if (this.on) this.toast(`遇到${name}了！${about}<br><small>奶家人 ${n} / ${all}${n === 1 ? '　网友二创形象，非商业使用，与奶龙官方和学校无关。模型：sheepbooy，CC BY-NC 4.0，有简化' : n === all ? '　全都找到了！' : ''}</small>`, n === 1 ? 7 : 4); }
   private jump() { if (this.sky.on) { this.sky.press(); return; } if (this.ride) return; if (this.air) { this.hop = 0.15; return; } this.air = true; this.vy = 3.2; this.hop = 0; }
-  /** a ball at his feet goes where he looks */
-  private kick() { const t = this.ride || this.sky.on ? null : this.toys?.near(this.hero.pos); if (!t) return false; const v = this.toys!.kick(t, -Math.sin(this.look), -Math.cos(this.look), this.speed); this.noise.bump(v * 0.12); return true; }
+  /** a ball at his feet goes where he looks: a tap passes it on, E held down draws the leg back for a shot, and looking up lifts it */
+  private kick() { if (this.ride || this.sky.on || !this.toys?.near(this.hero.pos)) return false; this.wind = 0; return true; }
+  private shoot() {
+    const k = this.wind; this.wind = -1; this.syncGadgetUI(); if (k < 0 || this.ride || this.sky.on) return; const t = this.toys?.near(this.hero.pos, 1.7); if (!t) { if (k > 0.2) this.toast('球滚远了，靠近再踢', 1.6); return; }
+    const p = k < 0.18 ? 0 : k, q = this.toys!.kick(t, -Math.sin(this.look), -Math.cos(this.look), this.speed, p, this.tilt + 0.06), at = t.body.translation(); this.noise.bump(q.v * 0.12 + p * 3); if (q.gentle && p) this.toast('前面有人，只轻轻传了过去', 1.8); else if (p > 0.5) this.wreck?.marks.puff(1, at.x, at.y, at.z, 8, 2.2, 0.16, 0.5);
+  }
+  /** R when no job is waiting: the contest again, the ball back, or what lies in ruins up again */
+  private anew() {
+    if (this.job || this.stars || this.asked) return; if (this.fair?.retry()) return; if (this.ride || this.sky.on) return;
+    if (this.toys?.away(this.pos)) { this.toys.recall(this.pos, this.look, (x, z) => this.w.levels.free(x, this.floorY, z, 0.2)); this.noise.ping(); return; }
+    if (this.ruin) { this.sandbox!.raise(this.ruin.id); this.gadgets?.wipe(); this.noise.repair(); this.toast(`${this.ruin.name}又立起来了`, 1.8); this.ruin = null; }
+  }
+  /** what lies in ruins near him, looked for now and then */
+  private ruins(dt: number) {
+    if ((this.ruinAt -= dt) > 0) return; this.ruinAt = 0.4; if (this.job || this.stars || this.ride || this.sky.on || this.floorY > 1) { this.ruin = null; return; } const L = this.w.people.list, V = this.w.traffic.all;
+    this.ruin = this.sandbox?.ruin(this.pos.x, this.pos.z, (x, z, r) => Math.hypot(this.pos.x - x, this.pos.z - z) < r + 0.3 || V.some(v => Math.hypot(v.pos.x - x, v.pos.z - z) < r + v.half) || L.some(q => Math.hypot(q.pos.x - x, q.pos.z - z) < r)) ?? null;
+  }
   /** inside the school it keeps to the limit by itself unless Shift/N is held */
   private drive(dt: number, go: number, turn: number, stop: boolean, fast: boolean, boost: boolean) {
     const r = this.ride!, d = r instanceof Drive ? r : null;
@@ -843,6 +875,8 @@ export class Play {
   }
 
   /* ---- camera ---- */
+  /** something to aim with in his hand: the camera looks past him instead of over his shoulder, or he would stand before what he aims at */
+  private get armed() { const g = this.gadgets?.active; return !this.ride && (this.wind > 0.1 || this.sky.show.active || g === 'cannon' || g === 'bouncy' || g === 'paint' || g === 'firework'); }
   private steer(dt: number) {
     const cam = this.w.camera, r = this.ride, first = !this.away, inside = !r && !!this.w.levels.where(this.pos.x, this.floorY + 0.1, this.pos.z), calm = this.steady; this.idleLook += dt; if (this.sky.on) { this.look = this.sky.camera(dt, this.look, this.tilt, this.idleLook, this.away); return; }
     if (r && this.idleLook <= dt) this.hold = Math.abs(turnTo(this.look, r.body.yaw + Math.PI)) > 0.6 ? 1.8 : 0.7; // a real look aside is left alone for longer than a nudge of the mouse
@@ -864,7 +898,7 @@ export class Play {
     const jumped = this.head.distanceToSquared(goal) > 25; if (jumped) this.head.copy(goal); this.head.x = goal.x; this.head.z = goal.z; this.head.y += (goal.y - this.head.y) * (1 - Math.exp(-dt * (first ? 20 : calm ? 8 : 12)));
     const q = new THREE.Euler(this.tilt, this.look, 0, 'YXZ'), back = new THREE.Vector3(0, 0, 1).applyEuler(q), right = new THREE.Vector3(1, 0, 0).applyEuler(q);
     let reach = r ? (r.car ? (r.body.kind === 6 ? 9.2 : 6.4) : 3.9) : inside ? 2.3 : 3.2; if (this.away === 2) reach *= 1.55; if (r instanceof Drive && r.airborne && Math.hypot(r.turned.x, r.turned.z) > 0.4) reach += 3.6; /* room to see a flip */ if (first) reach = 0;
-    const from = this.head.clone(); if (!r && !first) { const o = inside ? 0.22 : 0.34, p = new THREE.Vector3(); let w = 0; while (w < o && this.clear(p.copy(from).addScaledVector(right, w + 0.2))) w += 0.04; w = Math.min(w, o); this.beside = w < this.beside && !calm ? w : calm && w < this.beside ? Math.max(w, Math.min(w + 0.12, this.beside + (w - this.beside) * (1 - Math.exp(-dt * 7)))) : this.beside + (w - this.beside) * (1 - Math.exp(-dt * 5)); from.addScaledVector(right, this.beside); }
+    const from = this.head.clone(); if (!r && !first) { const o = inside ? 0.22 : this.armed ? OUTER : 0.34, p = new THREE.Vector3(); let w = 0; while (w < o && this.clear(p.copy(from).addScaledVector(right, w + 0.2))) w += 0.04; w = Math.min(w, o); this.beside = w < this.beside && !calm ? w : calm && w < this.beside ? Math.max(w, Math.min(w + 0.12, this.beside + (w - this.beside) * (1 - Math.exp(-dt * 7)))) : this.beside + (w - this.beside) * (1 - Math.exp(-dt * 5)); from.addScaledVector(right, this.beside); }
     let far = 0; const p = new THREE.Vector3(); if (calm) far = this.room(from, back, reach); else { while (far < reach) { p.copy(from).addScaledVector(back, far + 0.12 + 0.2); if (!this.clear(p)) break; far += 0.12; } far = Math.min(far, reach); }
     if (r && !first) { const up2 = Math.max(0, 0.75 - far / reach) * (r.car ? 2.4 : 1.1); this.lift += (up2 - this.lift) * (1 - Math.exp(-dt * 6)); if (this.lift > 0.02 && this.clear(p.copy(from).setY(from.y + this.lift + 0.2))) from.y += this.lift; } else this.lift = 0;
     if (calm) this.draw3(dt, far, from, reach, jumped, inside); else this.arm = far < this.arm ? far : /* never through a wall, not even for a moment */ this.arm + (far - this.arm) * (1 - Math.exp(-dt * 4)); if (first) this.arm = 0;
@@ -972,7 +1006,7 @@ export class Play {
     } else {
       this.put('#g-speed', this.sky.on ? this.sky.card() : '');
     }
-    this.put('#g-ask', this.sky.flying ? this.sky.flight.state.agl < 1.2 ? '<kbd>F</kbd> 下直升机' : this.sky.high >= 14 ? '<kbd>F</kbd> 跳伞' : '' : this.sky.mode ? `<kbd>空格</kbd> ${this.sky.mode === 'wingsuit' ? '打开降落伞' : '展开滑翔翼'}` : this.sky.near && !m ? '<kbd>F</kbd> 驾驶直升机' : !this.job && !m && this.life.ask ? this.life.ask : a ? `<kbd>R</kbd> ${this.from ? '从上一个地点接着来' : '马上重来'}：${a.name}` : m && !r ? `<kbd>E</kbd> ${m.id in this.saved.done && m.id !== 'errand' && m.id !== 'drill' ? '再做一次' : '开始任务'}：${m.id === 'drill' ? `安保演练 第 ${this.drillLevel()} 关` : m.name}${(m.medals || m.limit) && m.id in this.saved.done && m.id !== 'errand' ? `　<small>最好 ${clock(this.saved.done[m.id])}</small>` : ''}` : m ? `<kbd>F</kbd> 下车后可接任务：${m.name}` : game ? `<kbd>E</kbd> ${this.fair!.label(game)}` : v ? `<kbd>F</kbd> 驾驶${vehicleLabel(v.kind)}` : ball ? '<kbd>E</kbd> 踢球' : !r && this.life.asked() ? '<kbd>F</kbd> 向司机借车' : '');
+    this.put('#g-ask', this.sky.flying ? this.sky.flight.state.agl < 1.2 ? '<kbd>F</kbd> 下直升机' : this.sky.high >= 14 ? '<kbd>F</kbd> 跳伞' : '' : this.sky.mode ? `<kbd>空格</kbd> ${this.sky.mode === 'wingsuit' ? '打开降落伞' : '展开滑翔翼'}` : this.sky.near && !m ? '<kbd>F</kbd> 驾驶直升机' : !this.job && !m && this.life.ask ? this.life.ask : a ? `<kbd>R</kbd> ${this.from ? '从上一个地点接着来' : '马上重来'}：${a.name}` : m && !r ? `<kbd>E</kbd> ${m.id in this.saved.done && m.id !== 'errand' && m.id !== 'drill' ? '再做一次' : '开始任务'}：${m.id === 'drill' ? `安保演练 第 ${this.drillLevel()} 关` : m.name}${(m.medals || m.limit) && m.id in this.saved.done && m.id !== 'errand' ? `　<small>最好 ${clock(this.saved.done[m.id])}</small>` : ''}` : m ? `<kbd>F</kbd> 下车后可接任务：${m.name}` : game ? `<kbd>E</kbd> ${this.fair!.label(game)}` : v ? `<kbd>F</kbd> 驾驶${vehicleLabel(v.kind)}` : ball ? '<kbd>E</kbd> 踢球　按住蓄力射门，往上看踢得更高' : !r && !this.job && !this.stars && !this.fair?.now && !this.fair?.over && this.toys?.away(this.pos) ? '<kbd>R</kbd> 把球拿回来' : this.ruin && !this.fair?.now && !this.fair?.over ? `<kbd>R</kbd> 把${this.ruin.name}重新立起来` : !r && this.life.asked() ? '<kbd>F</kbd> 向司机借车' : '');
     this.$('#g-use').textContent = a ? '重来' : r ? '下车' : m ? '接任务' : v ? '上车' : ball ? '踢球' : '';
     if (this.fingers) { this.$('#g-run').textContent = r ? '氮气' : '冲刺'; this.$('#g-run').classList.toggle('on', this.rush); this.$('#g-stop').hidden = this.$('#g-horn').hidden = !r; this.$('#g-jump').hidden = !!r; }
   }
@@ -1046,7 +1080,7 @@ export class Play {
   }
   private showMap(on: boolean) { this.mapOpen = on; this.calm(); this.$('#g-chart').hidden = !on; if (on) { this.setWheel(false); this.setPhone(false); if (document.pointerLockElement) { this.locked = false; document.exitPointerLock(); } this.map.big(this.$('#g-chart canvas') as HTMLCanvasElement, this.pos.x, this.pos.z, this.yaw + Math.PI, this.way, this.blips()); } }
   /** nothing pressed, no finger down */
-  private calm() { this.keys.clear(); this.touch.clear(); this.drag = this.brake = false; this.gadgets?.letGo(); this.knob(); }
+  private calm() { this.keys.clear(); this.touch.clear(); this.drag = this.brake = false; this.gadgets?.letGo(); this.wind = -1; this.knob(); }
   private touching() { if (this.fingers) return; this.fingers = true; document.body.classList.add('fingers'); }
   /** the stick appears under the thumb; at rest it waits in its corner */
   private knob() { const e = this.$('#g-stick'); if (!e) return; const q = [...this.touch.values()].find(q => q.walk); e.classList.toggle('held', !!q); if (!q) { e.style.cssText = ''; (e.firstElementChild as HTMLElement).style.transform = ''; return; } const l = Math.hypot(q.dx, q.dy), k = Math.min(1, RING / (l || 1)); e.style.cssText = `left:${q.x}px;top:${q.y}px`; e.classList.toggle('far', l > RING * 1.7); (e.firstElementChild as HTMLElement).style.transform = `translate(${q.dx * k}px, ${q.dy * k}px)`; }
@@ -1085,7 +1119,7 @@ export class Play {
       if (!(e.code === 'KeyE' && this.near() && !this.ride) && this.life.key(e.code)) return;
       if (e.code === 'KeyX') this.setSlowMo(!this.slowMoOn);
       if (e.code === 'KeyF') this.use();
-      if (e.code === 'KeyR') this.retry();
+      if (e.code === 'KeyR') { if (this.again && !this.fair?.now) this.retry(); else this.anew(); }
       if (e.code === 'KeyE') { const m = this.near(); const g = !m && !this.ride && !this.job && !this.sky.on ? this.fair?.near(this.pos) : null; if (m && !this.ride) this.begin(m); else if (g) this.fair!.begin(g, this.$('#g-fair')); else this.kick(); }
       if (e.code === 'KeyQ') this.trigger(1);
       if (e.code === 'KeyT') this.throwPaper();
@@ -1099,7 +1133,7 @@ export class Play {
       if (/^Digit[1-6]$/.test(e.code)) { const idx = +e.code[5] - 1; if (GADGETS[idx]) this.selectGadget(GADGETS[idx].id); }
     });
     addEventListener('keyup', e => {
-      this.keys.delete(e.code); if (e.code === 'KeyQ') this.trigger(-1);
+      this.keys.delete(e.code); if (e.code === 'KeyQ') this.trigger(-1); if (e.code === 'KeyE') this.shoot();
       if (e.code === 'Tab' && this.wheelOpen) this.setWheel(false);
     });
     addEventListener('wheel', e => {

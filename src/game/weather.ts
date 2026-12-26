@@ -31,7 +31,8 @@ export class Weather {
   /** heights of roofs around the camera */ private roof = new THREE.DataTexture(new Float32Array(ROOF * ROOF), ROOF, ROOF, THREE.RedFormat, THREE.FloatType); private roofAt = { value: new THREE.Vector2(1e9, 0) };
   private spots: THREE.InstancedBufferAttribute; private next = 0; private due = 0;
   private gloom = 0; private snow = 0.72; private flashAt = 6; private sinceFlash = 9; private peak = 0; private lit = 0; private boltK = { value: 0 }; private thunder: { t: number; k: number }[] = [];
-  private bowK = { value: 0 }; private bowT = 0; private wake = 0;
+  private bowK = { value: 0 }; private bowT = 0; private wake = 0; private told = false;
+  /** the first stroke of a storm, or a rainbow, has just come up: worth a picture */ onSight: ((what: '闪电' | '彩虹') => void) | null = null;
 
   constructor(live: LivePass, private roofs: Roofs, private floor: (x: number, z: number) => number, private noise: Noises, private air: (a: Air) => void) {
     const u = { ...live.uniforms, center: this.center, rainOn: this.strength, clock: this.clock, tRoof: { value: this.roof }, roofAt: this.roofAt }, pane = new THREE.PlaneGeometry(1, 1);
@@ -86,7 +87,7 @@ export class Weather {
   set(id: WeatherId) {
     if (id === this.kind) return; const was = this.now; this.kind = id;
     if (id === 'clear' && was.rain && !this.winter && this.falls > 0.2) this.bowT = 90; else if (id !== 'clear') this.bowT = 0;
-    this.flashAt = 2.5 + Math.random() * 2;
+    this.flashAt = 1.4 + Math.random(); this.told = false;
   }
   cycle() { this.set(KINDS[(KINDS.indexOf(this.now) + 1) % KINDS.length].id); return this.kind; }
 
@@ -103,7 +104,7 @@ export class Weather {
     if (this.rain.visible) { this.center.value.copy(cam.position); this.shelter(cam.position.x, cam.position.z); if (!still) this.splashes(dt, cam.position); }
     if (!still) this.storm(dt, cam, k.id === 'storm' && !winter, calm);
     this.bowT = Math.max(0, this.bowT - dt); const bow = Math.min(1, this.bowT / 25) * 0.36 * (1 - Math.min(1, night * 3)) * (sun.y > 0.05 ? 1 : 0); this.bowK.value += (bow - this.bowK.value) * near(dt, 4);
-    this.bow.visible = this.bowK.value > 0.01; if (this.bow.visible) { const l = Math.hypot(sun.x, sun.z) || 1, y = Math.max(-sun.y, -0.24), h = Math.sqrt(1 - y * y); this.bow.position.copy(cam.position); this.bow.lookAt(cam.position.x + sun.x / l * h, cam.position.y - y, cam.position.z + sun.z / l * h); }
+    this.bow.visible = this.bowK.value > 0.01; if (!this.told && !still && this.bowK.value > 0.13) { this.told = true; this.onSight?.('彩虹'); } if (this.bow.visible) { const l = Math.hypot(sun.x, sun.z) || 1, y = Math.max(-sun.y, -0.24), h = Math.sqrt(1 - y * y); this.bow.position.copy(cam.position); this.bow.lookAt(cam.position.x + sun.x / l * h, cam.position.y - y, cam.position.z + sun.z / l * h); }
   }
 
   /** the roofs within reach of the falling drops, looked up again after every few steps */
@@ -119,7 +120,7 @@ export class Weather {
   /** a stroke and its weaker echo, never more than two a second and never a hard white screen */
   private storm(dt: number, cam: THREE.Camera, on: boolean, calm: boolean) {
     if (on && (this.flashAt -= dt) < 0) {
-      this.flashAt = 7 + Math.random() * 11; this.sinceFlash = 0; const far = 0.35 + Math.random() * 0.65; this.peak = (calm ? 0.22 : 0.5) * (1.25 - far * 0.6); this.thunder.push({ t: 0.5 + far * 2.8, k: 1.15 - far * 0.6 }); this.strike(cam, 320 + far * 330);
+      this.flashAt = 7 + Math.random() * 11; this.sinceFlash = 0; const far = 0.35 + Math.random() * 0.65; this.peak = (calm ? 0.22 : 0.5) * (1.25 - far * 0.6); this.thunder.push({ t: 0.5 + far * 2.8, k: 1.15 - far * 0.6 }); this.strike(cam, 320 + far * 330); if (!this.told) { this.told = true; this.onSight?.('闪电'); }
     }
     const s = this.sinceFlash += dt, pulse = (t0: number, up: number, down: number) => s < t0 ? 0 : s < t0 + up ? (s - t0) / up : Math.exp(-(s - t0 - up) / down), v = s > 2 ? 0 : this.peak * Math.min(1, pulse(0, 0.07, 0.16) + 0.45 * pulse(0.42, 0.08, 0.2));
     if (Math.abs(v - this.lit) > 0.003 || (!v && this.lit)) this.air({ flash: this.lit = v < 0.003 ? 0 : v }); this.boltK.value = s > 0.9 ? 0 : Math.min(1, pulse(0, 0.04, 0.17) + 0.4 * pulse(0.42, 0.05, 0.12)); this.bolt.visible = this.boltK.value > 0.02;

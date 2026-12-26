@@ -153,7 +153,7 @@ export class Sandbox {
   private due = 0;
   private lastSound = 0;
   private t = 0;
-  broken = 0;
+  broken = 0; /** where the last piece came down */ readonly last = new THREE.Vector3();
   onBreak: ((name: string, weight: number) => void) | null = null;
   /** pieces that fell without being told of by onBreak, which speaks up at most every 0.14 s and never of more than 3 */
   onMore: ((pieces: number) => void) | null = null;
@@ -397,7 +397,7 @@ export class Sandbox {
         dirty = true;
         const p = b.translation(), r = b.rotation(), u = b.linvel(), blow = Math.hypot(u.x - W[i * 3], u.y - W[i * 3 + 1], u.z - W[i * 3 + 2]); W[i * 3] = u.x; W[i * 3 + 1] = u.y; W[i * 3 + 2] = u.z;
         if (cl.cells[i] && Math.hypot(u.x, u.z) > 0.3) { this.ph.grid.free4(cl.cells[i]!); cl.cells[i] = null; }
-        if (blow > SNAP[sp.kind]) { this.splinter(cl, i); if (!cl.displaced[i]) { cl.displaced[i] = 1; this.broken++; } newlyMoved++; lastX = p.x; lastY = p.y; lastZ = p.z; lastKind = sp.kind; continue; }
+        if (blow > SNAP[sp.kind]) { this.splinter(cl, i); if (!cl.displaced[i]) { cl.displaced[i] = 1; this.broken++; } newlyMoved++; lastX = p.x; lastY = p.y; lastZ = p.z; lastKind = sp.kind; this.last.set(p.x, p.y, p.z); continue; }
         cl.under[i] = beneath(b, sp, !!cl.under[i]) ? 1 : 0; this.heed(b, sp, x, z, walker);
         _m.compose(_p.set(p.x, p.y, p.z), _q.set(r.x, r.y, r.z, r.w), _s.set(sp.w, sp.h, sp.d));
         this.mesh.setMatrixAt(cl.start + i, _m);
@@ -407,7 +407,7 @@ export class Sandbox {
             cl.displaced[i] = 1;
             this.broken++;
             newlyMoved++;
-            lastX = p.x; lastY = p.y; lastZ = p.z; lastKind = sp.kind;
+            lastX = p.x; lastY = p.y; lastZ = p.z; lastKind = sp.kind; this.last.set(p.x, p.y, p.z);
           }
         }
       }
@@ -424,8 +424,8 @@ export class Sandbox {
         for (let i = 0; i < cl.displaced.length; i++) count += cl.displaced[i];
         if (count >= Math.max(3, Math.floor(cl.count * 0.45))) {
           cl.collapsed = true;
-          this.marks.puff(1, cl.cx, this.ph.floor(cl.cx, cl.cz) + 1.0, cl.cz, 28, 3.4, 1.1, 2.8);
-          this.noise.crash('stone', 0.95);
+          const heavy = cl.specs.reduce((n, s) => n + s.mass, 0) / cl.count > 50; /* light posts and boxes raise no cloud that hides them */ this.marks.puff(1, cl.cx, this.ph.floor(cl.cx, cl.cz) + (heavy ? 1.0 : 0.3), cl.cz, heavy ? 28 : 8, 3.4, heavy ? 1.1 : 0.4, heavy ? 2.8 : 1.2);
+          this.noise.crash(heavy ? 'stone' : 'wood', 0.95);
           this.onBreak?.(cl.name, 4);
         }
       }
@@ -445,4 +445,13 @@ export class Sandbox {
   rebuild(id: string) { const cl = this.clusters.find(c => c.id === id); if (!cl) return; const on = cl.bodies.length > 0; this.clean(cl); this.activate(cl, false); if (on) this.activate(cl, true); }
   /** how many pieces of it have fallen, out of how many */
   fallen(id: string): [number, number] { const cl = this.clusters.find(c => c.id === id); return cl ? [cl.displaced.reduce((a, b) => a + b, 0), cl.count] : [0, 0]; }
+  /** nothing of it moves any more */
+  still(id: string) { const cl = this.clusters.find(c => c.id === id); return !cl || cl.bodies.every((b, i) => cl.gone[i] || b.isSleeping()); }
+  /** what lies in ruins nearby and could stand again: nobody and no vehicle is where its pieces go */
+  ruin(x: number, z: number, taken: (x: number, z: number, r: number) => boolean): { id: string; name: string } | null {
+    let best: Cluster | null = null, bd = 16; for (const cl of this.clusters) { if (!cl.collapsed || !cl.bodies.length) continue; const d = Math.min(...cl.specs.map(s => Math.hypot(s.x - x, s.z - z))); if (d < bd) { bd = d; best = cl; } }
+    return best && this.still(best.id) && !best.specs.some(s => taken(s.x, s.z, Math.hypot(s.w, s.d) / 2 + 0.4)) ? best : null;
+  }
+  /** it stands again, and its splinters are gone */
+  raise(id: string) { const cl = this.clusters.find(c => c.id === id); if (!cl) return; const xs = cl.specs.map(s => [s.x, s.z]); this.sweep(b => { const p = b.body.translation(); return xs.some(([x, z]) => Math.hypot(p.x - x, p.z - z) < 7); }); this.rebuild(id); this.marks.puff(1, cl.cx, this.ph.floor(cl.cx, cl.cz) + 0.6, cl.cz, 20, 3, 0.8, 1.2); }
 }

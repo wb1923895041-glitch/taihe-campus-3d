@@ -169,6 +169,10 @@ export class Noises {
     this.note(base * 1.25, 0.05, 0.22, 0.14, 'triangle');
     if (mult >= 3) this.note(base * 1.5, 0.1, 0.28, 0.12, 'sine');
   }
+  /** one step higher with every thing that falls or every hit in a row: five tones to the octave, never a wrong one */
+  climb(n: number) { const k = Math.max(0, Math.min(24, n)); this.note(330 * 2 ** (Math.floor(k / 5) + [0, 2, 4, 7, 9][k % 5] / 12), 0, 0.22, 0.10); }
+  /** the last seconds */
+  tick() { this.note(1480, 0, 0.05, 0.10, 'square'); }
   /** crisp wind whoosh for high-speed near-miss past traffic */
   nearMiss() {
     const c = this.c; if (!c || !this.on) return; const t = c.currentTime;
