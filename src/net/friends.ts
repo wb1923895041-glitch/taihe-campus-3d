@@ -21,6 +21,7 @@ export function at(l: Snap[], t: number): Snap | null {
 
 export class Friends {
   readonly all = new Map<number, Friend>(); private box = document.createElement('div'); private p = new THREE.Vector3(); private q = new THREE.Vector3(); private frame = 0;
+  /** a friend's car, not to be taken */ owns(v: Vehicle) { return [...this.all.values()].some(f => f.car === v); }
   constructor(private s: Stage) { this.box.id = 'n-tags'; s.ui.prepend(this.box); }
   add(peer: Peer) {
     const tag = document.createElement('div'); tag.innerHTML = '<q></q><b></b>'; tag.lastElementChild!.textContent = nameOf(peer.info?.n ?? 0); tag.hidden = true; this.box.append(tag);

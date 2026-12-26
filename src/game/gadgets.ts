@@ -17,7 +17,7 @@ import type { Wreck } from './wreck';
 /* What the player carries: an air cannon that can be charged, bouncing balls, paint, spring pads and fireworks. Each has a second use on the
    right mouse button. They move vehicles, loose things and the structures of sandbox.ts; people are never struck, only startled aside.
    Upstairs there is no ground of the physics engine: there balls, paint and pads keep to the floors and walls of Levels. */
-export type GadgetId = 'none' | 'cannon' | 'bouncy' | 'paint' | 'pad' | 'firework';
+export type GadgetId = 'none' | 'cannon' | 'bouncy' | 'paint' | 'pad' | 'firework' | 'hook';
 export type GadgetSpec = { id: GadgetId; key: string; name: string; icon: string; desc: string; /** what the right button does */ alt: string; cd: number };
 export const GADGETS: GadgetSpec[] = [
   { id: 'none', key: '1', name: '徒手', icon: '✋', desc: '自由漫步与驾驶', alt: '', cd: 0 },
@@ -26,6 +26,7 @@ export const GADGETS: GadgetSpec[] = [
   { id: 'paint', key: '4', name: '彩绘球', icon: '🎨', desc: '往墙上、车上、箱子上泼颜料，按住连发', alt: '换颜色', cd: 0.24 },
   { id: 'pad', key: '5', name: '弹射板', icon: '⚡', desc: '人、车、球和箱子碰到都会弹起来，最多放四块', alt: '全部收回', cd: 0.6 },
   { id: 'firework', key: '6', name: '烟花筒', icon: '🎆', desc: '飞过楼顶再炸开，有七种花样，夜里最好看', alt: '摆一场烟花', cd: 0.7 },
+  { id: 'hook', key: '7', name: '钩索', icon: '🪝', desc: '瞄准屋顶、墙面或直升机，把自己拉过去；空手时按 C 也行', alt: '牵引索：先后点两样东西，把它们拉到一起', cd: 0.35 },
 ];
 /** paint: name and display colour; the last is a new colour every time */
 const PALETTE: [string, string][] = [['随机', ''], ['大红', '#e8283c'], ['橙', '#ff8a1c'], ['明黄', '#ffd21f'], ['草绿', '#35b84b'], ['天蓝', '#2196f3'], ['紫', '#8e44d8'], ['粉', '#ff6fae'], ['白', '#f4f4f0']];
@@ -211,6 +212,8 @@ export class Gadgets {
   flying() { return [...this.balls.map(b => b.pos), ...this.paints.map(p => p.pos)]; }
   /** takes away what still flies or rolls about, not what is on the walls */
   wipe() { for (const b of [...this.balls]) this.dropBall(b); for (const p of this.paints) { this.group.remove(p.mesh); (p.mesh.material as THREE.Material).dispose(); } this.paints = []; this.cd = 0; this.letGo(); }
+  /** other loose things about, see thrills.ts */ extraBodies: () => RigidBody[] = () => []; /** a shot of the cannon went off there */ onBlast: ((x: number, y: number, z: number, r: number) => void) | null = null;
+  onHook: ((mode: 'zip' | 'tether', origin: THREE.Vector3, dir: THREE.Vector3) => { ok: boolean; note: string }) | null = null;
   /** 0…1: ready again */
   get ready() { const c = GADGETS.find(g => g.id === this.active)!.cd; return c ? 1 - Math.min(1, this.cd / c) : 1; }
 
@@ -222,6 +225,7 @@ export class Gadgets {
     if (this.active === 'bouncy') { this.ball(origin, dir); this.noise.boing(); return { fired: true, kick: 0.3 }; }
     if (this.active === 'paint') { this.throwPaint(origin, dir, winter); return { fired: true, kick: 0.15 }; }
     if (this.active === 'pad') return this.lay(origin, dir);
+    if (this.active === 'hook') { const r = this.onHook?.('zip', origin, dir) ?? { ok: false, note: '' }; if (!r.ok) this.cd = 0; return { fired: r.ok, kick: r.ok ? 0.2 : 0, note: r.note }; }
     if (this.storey(origin.x, origin.y, origin.z) !== null) { this.cd = 0; return { fired: false, kick: 0, note: '屋里不能放烟花，到外面空一点的地方去' }; }
     this.sky.launch(origin.x + dir.x * 0.8, origin.y, origin.z + dir.z * 0.8, Math.atan2(dir.x, dir.z)); return { fired: true, kick: 0.3 };
   }
@@ -231,6 +235,7 @@ export class Gadgets {
     if (this.active === 'paint') { this.colour = (this.colour + 1) % PALETTE.length; return { ...no, note: this.colour ? `颜料：<b style="color:${PALETTE[this.colour][1]}">${PALETTE[this.colour][0]}</b>` : '颜料：每次换一种颜色' }; }
     if (this.active === 'pad') { const n = this.pads.length; for (const p of this.pads) this.lift(p); this.pads = []; return { ...no, note: n ? `收回了 ${n} 块弹射板` : '还没有放弹射板' }; }
     if (this.cd > 0) return no;
+    if (this.active === 'hook') { const r = this.onHook?.('tether', origin, dir) ?? { ok: false, note: '' }; this.cd = 0.35; return { fired: r.ok, kick: r.ok ? 0.15 : 0, note: r.note }; }
     if (this.active === 'bouncy') { this.cd = 1.1; const s = new THREE.Vector3(-dir.z, 0, dir.x).normalize(); for (let i = -2; i <= 2; i++) this.ball(origin, dir.clone().addScaledVector(s, i * 0.09).normalize()); this.noise.boing(); return { fired: true, kick: 0.5 }; }
     if (this.active === 'cannon') { this.cd = 0.9; this.gust(origin, dir, 13, 60, -1); this.ring(origin.clone().addScaledVector(dir, 9), dir.clone().negate(), '#b9a4ff', 0.5); this.noise.cannon(); return { fired: true, kick: 0.25 }; }
     if (this.storey(origin.x, origin.y, origin.z) !== null) return { ...no, note: '屋里不能放烟花，到外面空一点的地方去' }; if (this.sky.busy) return { ...no, note: '这一场还没放完' };
@@ -244,10 +249,11 @@ export class Gadgets {
       if (way < 0 && d < 2.6) return; const dv = Math.min(cap, strength * light * (1 - d / far) ** 0.9 * (0.45 + 0.55 * ahead) / Math.max(1, Math.sqrt(b.mass()))), u = b.linvel(), a = way > 0 ? 0.65 : 0, x = dir.x * a + dx / d * (1 - a), z = dir.z * a + dz / d * (1 - a);
       b.wakeUp(); b.setLinvel({ x: u.x * 0.4 + x * dv * way, y: Math.max(u.y, 0) + dv * (way > 0 ? 0.30 : 0.34), z: u.z * 0.4 + z * dv * way }, true); const s = dv * 0.5; b.setAngvel({ x: (Math.random() - 0.5) * s, y: (Math.random() - 0.5) * s, z: (Math.random() - 0.5) * s }, true);
     };
-    if (way > 0) for (const l of this.ph.loose.values()) push(l.body, 11.5, 3.2); for (const t of this.ph.toys) push(t.body, 22, 1); for (const b of this.sandbox.getBodies()) push(b, 16, 1.25); for (const b of this.balls) if (b.body) push(b.body, 22, 1);
+    if (way > 0) for (const l of this.ph.loose.values()) push(l.body, 11.5, 3.2); for (const t of this.ph.toys) push(t.body, 22, 1); for (const b of [...this.sandbox.getBodies(), ...this.extraBodies()]) push(b, 16, 1.25); for (const b of this.balls) if (b.body) push(b.body, 22, 1);
   }
   private cannon(origin: THREE.Vector3, dir: THREE.Vector3, k: number): Note {
     const blastAt = origin.clone().addScaledVector(dir, 4.4), up = 1 + this.cannonLv * 0.4, full = k > 0.97;
+    this.onBlast?.(blastAt.x, blastAt.y, blastAt.z, 8 + this.cannonLv * 2 + k * 4);
     // lamps, benches, bricks and shards round the spot it is aimed at, then everything in its way
     this.wreck.blast(origin.x + dir.x * 6, origin.y + dir.y * 6, origin.z + dir.z * 6, 6.2 + this.cannonLv * 2 + k * 4, 100 * up * (1 + k * 0.7)); this.gust(origin, dir, 15 + this.cannonLv * 4 + k * 9, 62 * up * (1 + k * 1.1), 1);
     // Gently startle nearby pedestrians aside without touching them

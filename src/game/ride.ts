@@ -35,7 +35,7 @@ export class Ride {
     const b = this.body; if (!p.go || p.stop || this.yielding || Math.hypot(b.pos.x - this.from[0], b.pos.z - this.from[1]) > 0.5) { this.held = 0; this.from = [b.pos.x, b.pos.z]; } else this.held += dt; if (!p.go || p.stop || this.yielding) { this.out = []; this.fails = this.tried = 0; } else if (this.held > 0.8 && !this.out.length && (this.tried -= dt) < 0) { this.out = this.shunt(p); if (!this.out.length) this.out = this.shunt(p, true); this.fails = this.out.length ? 0 : Math.min(6, this.fails + 1); this.tried = 0.5 + this.fails; }
   }
   /** the player gets out */
-  end() {}
+  end(_roll = false) {}
   halt() { this.v = 0; }
 
   update(dt: number, p: Pedals) {

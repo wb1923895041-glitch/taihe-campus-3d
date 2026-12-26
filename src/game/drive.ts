@@ -17,7 +17,7 @@ const _q = new THREE.Quaternion(), _e = new THREE.Euler(), _v = new THREE.Vector
 type Hub = { x: number; z: number; r: number };
 
 export class Drive extends Ride {
-  private rig: Rig; private cog = 0; private shifting = 0; private rigid: RigidBody; private ctl: DynamicRayCastVehicleController; private hubs: Hub[]; private m: number; private top0: number; private angle = 0; private lean = 0; private over = 0; private pedals: Pedals = { go: 0, steer: 0, stop: false }; private calm = true; private hit = 0; private grip = 1; private safe = new THREE.Vector3(); private going = 0; private near = false; private last = { x: 0, z: 0 }; /** speed lost in a blow since the last picture, world directions */ readonly blow = { x: 0, z: 0, hard: 0 }; /** how fast the tyres slide over the ground, m/s: front, back */ readonly slide = [0, 0];
+  private rig: Rig; private cog = 0; private shifting = 0; readonly rigid: RigidBody; private ctl: DynamicRayCastVehicleController; private hubs: Hub[]; private m: number; private top0: number; private angle = 0; private lean = 0; private over = 0; private pedals: Pedals = { go: 0, steer: 0, stop: false }; private calm = true; private hit = 0; private grip = 1; private safe = new THREE.Vector3(); private going = 0; private near = false; private last = { x: 0, z: 0 }; /** speed lost in a blow since the last picture, world directions */ readonly blow = { x: 0, z: 0, hard: 0 }; /** how fast the tyres slide over the ground, m/s: front, back */ readonly slide = [0, 0];
   constructor(body: Vehicle, grid: Grid, levels: Levels, people: People, traffic: Traffic, private ph: Physics) {
     super(body, grid, levels, people, traffic); ph.take(body); const rig = this.rig = rigOf(body.kind, this.car); const E = ph.E, w = ph.world, car = this.car, c = carSpec(body.kind), sport = body.kind === 5, bus = body.kind === 6, m = this.m = MASS[car ? body.kind : 3], yaw = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), body.yaw);
     const y = Math.max(body.pos.y, ph.floor(body.pos.x, body.pos.z)); body.lie = new THREE.Vector4(); body.sway = new THREE.Vector4(); this.safe.copy(body.pos); this.top0 = this.top; for (const q of this.rim) for (const i of [0, 1]) q[i] -= Math.sign(q[i]) * 0.15; // the walls here run a little inside the steps of the walking grid
@@ -33,7 +33,8 @@ export class Drive extends Ride {
     this.hubs.forEach((h, i) => { this.ctl.addWheel({ x: h.x, y: R + rest - sag - TIP, z: h.z }, { x: 0, y: -1, z: 0 }, { x: -1, y: 0, z: 0 }, rest, R); this.ctl.setWheelSuspensionStiffness(i, k); this.ctl.setWheelSuspensionCompression(i, Math.sqrt(k) * 2 * rig.damp[0]); this.ctl.setWheelSuspensionRelaxation(i, Math.sqrt(k) * 2 * rig.damp[1]); this.ctl.setWheelMaxSuspensionTravel(i, bus ? 0.28 : 0.22); this.ctl.setWheelMaxSuspensionForce(i, m * G * 3.5); this.ctl.setWheelSideFrictionStiffness(i, sport ? 1.25 : 1); });
   }
   /** out of the car: it stands there like any other again */
-  override end() { this.ph.before = null; this.ph.driven = null; this.ph.world.removeVehicleController(this.ctl); this.ph.world.removeRigidBody(this.rigid); const b = this.body; b.sway?.set(0, 0, 0, 0); b.lie?.setZ(0); if (!this.car && b.lie) b.lie.y = 0; this.ph.leave(b); }
+  /** `roll`: he has jumped out, and it rolls on by itself */
+  override end(roll = false) { const u = this.rigid.linvel(); this.ph.before = null; this.ph.driven = null; this.ph.world.removeVehicleController(this.ctl); this.ph.world.removeRigidBody(this.rigid); const b = this.body; b.sway?.set(0, 0, 0, 0); b.lie?.setZ(0); if (!this.car && b.lie) b.lie.y = 0; this.ph.leave(b, roll ? u.x : 0, roll ? u.z : 0); }
   override halt() { this.v = 0; this.rigid.setLinvel({ x: 0, y: 0, z: 0 }, true); this.rigid.setAngvel({ x: 0, y: 0, z: 0 }, true); }
   /** it went into the lake and was put back where it last stood */ sunk = false;
   /** s for which a spring pad has just thrown it up: rubble beside it does not hold it down then */ private flung = 0;
@@ -52,7 +53,15 @@ export class Drive extends Ride {
     this.rigid.setLinvel({ x: u.x + s * vf, y: Math.max(u.y, vy), z: u.z + c * vf }, true); this.rose = 99; this.flung = 0.6;
   }
 
+  /** the exhaust bangs: a quick change up, or the foot off the pedal at high revs */ backfired = false; private hopCd = 0; private foot = 0;
+  /** on its way round the loop: upside down is as it should be */ looping = false;
+  /** the suspension throws the car up */
+  bounce(): boolean { if (this.hopCd > 0 || this.airborne) return false; this.hopCd = 1.25; const u = this.rigid.linvel(); this.rigid.wakeUp(); this.rigid.setLinvel({ x: u.x, y: Math.max(u.y, 0) + 5.4, z: u.z }, true); this.rose = 99; this.flung = 0.6; return true; }
+  /** a boost pad: that fast along it, and a full tank */
+  surge(yaw: number, speed: number) { const u = this.rigid.linvel(), s = Math.sin(yaw), c = Math.cos(yaw), v = Math.max(u.x * s + u.z * c + 6, speed); this.rigid.wakeUp(); this.rigid.setLinvel({ x: s * v, y: u.y, z: c * v }, true); this.nitro = 1; }
+
   override update(dt: number, p: Pedals) {
+    this.hopCd = Math.max(0, this.hopCd - dt); this.backfired = this.car && this.foot > 0.5 && p.go <= 0 && this.rpm > 0.72 && Math.abs(this.v) > 12; this.foot = p.go;
     const b = this.body, tb = this.tuning.turbo, tr = this.tuning.tires; this.pedals = p; this.flung = Math.max(0, this.flung - dt); this.bump = 0; this.hit = 0; this.blow.hard = 0; this.slide[0] = this.slide[1] = 0;
     const baseGrip = this.ph.slippery ? 0.55 + tr * 0.09 : this.ph.wetRoad ? 0.72 + tr * 0.10 : 1;
     this.grip = baseGrip * (1 + tr * 0.14);
@@ -151,9 +160,9 @@ export class Drive extends Ride {
   /** what the engine worked out, handed to the drawing */
   private read(dt: number) {
     const b = this.body, t = this.rigid.translation(), r = this.rigid.rotation(), u = this.rigid.linvel(), was = b.yaw; _q.set(r.x, r.y, r.z, r.w);
-    const up = _v.set(0, 1, 0).applyQuaternion(_q).y; this.over = up < 0.5 && !this.airborne ? this.over + dt : 0;
+    const up = _v.set(0, 1, 0).applyQuaternion(_q).y; this.over = up < 0.5 && !this.airborne && !this.looping ? this.over + dt : 0;
     if (this.over > 1.2 || t.y < WET || !Number.isFinite(t.x)) { if (t.y < WET) this.sunk = true; const at = Number.isFinite(t.x) && t.y > WET ? t : this.ashore(), y = this.ph.floor(at.x, at.z); this.rigid.setTranslation({ x: at.x, y: y + TIP + 0.1, z: at.z }, true); this.rigid.setRotation(_q.setFromEuler(_e.set(0, was, 0)), true); this.halt(); this.over = 0; return; } // set back on its wheels
-    _e.setFromQuaternion(_q, 'YXZ'); if (Math.cos(_e.y - was) < 0) _e.set(Math.PI - _e.x, _e.y + Math.PI, _e.z + Math.PI); /* the same pose told without turning about: looping the loop it still goes the same way */ b.yaw = Math.atan2(Math.sin(_e.y), Math.cos(_e.y)); const pitch = Math.atan2(Math.sin(_e.x), Math.cos(_e.x)), roll = Math.atan2(Math.sin(_e.z), Math.cos(_e.z)), s = Math.sin(b.yaw), c = Math.cos(b.yaw); this.v = u.x * s + u.z * c; if (this.calm && Math.abs(this.v) < 0.05) this.v = 0;
+    _e.setFromQuaternion(_q, 'YXZ'); if (up < 0 && Math.cos(_e.y - was) < 0) _e.set(Math.PI - _e.x, _e.y + Math.PI, _e.z + Math.PI); /* the same pose told without turning about: looping the loop it still goes the same way */ b.yaw = Math.atan2(Math.sin(_e.y), Math.cos(_e.y)); const pitch = Math.atan2(Math.sin(_e.x), Math.cos(_e.x)), roll = Math.atan2(Math.sin(_e.z), Math.cos(_e.z)), s = Math.sin(b.yaw), c = Math.cos(b.yaw); this.v = u.x * s + u.z * c; if (this.calm && Math.abs(this.v) < 0.05) this.v = 0;
     // where the four tyres touch gives the plane it stands on; the body sways on its springs above that
     let grounded = 0;
     const y = this.hubs.map((h, i) => { if (this.ctl.wheelIsInContact(i)) grounded++; const len = this.ctl.wheelSuspensionLength(i) ?? 0.2, a = this.ctl.wheelChassisConnectionPointCs(i)!; return _v.set(a.x, a.y - len - h.r, a.z).applyQuaternion(_q).y + t.y; }), base = this.hubs[0].z - this.hubs[2].z, track = this.hubs[0].x * 2;
@@ -163,7 +172,7 @@ export class Drive extends Ride {
     if (this.airborne) { this.airTime += dt; this.airPeak = Math.max(this.airPeak, hAbove); }
     b.pos.set(t.x, mid, t.z); if (up > 0.9 && grounded > 2 && this.dry(t.x, t.z)) this.safe.copy(b.pos);
     const turn = Math.atan2(Math.sin(b.yaw - was), Math.cos(b.yaw - was)) / Math.max(dt, 1e-3), lean = this.car ? 0 : THREE.MathUtils.clamp(-Math.atan(this.v * turn / G), -0.75, 0.75); this.lean += (lean - this.lean) * (1 - Math.exp(-dt * 9));
-    if (up < 0.9 && !grounded) { // thrown over in the air: the whole vehicle turns about its middle, wheels and all
+    if (up < 0.9 && (!grounded || this.looping)) { // thrown over in the air: the whole vehicle turns about its middle, wheels and all
       const at = _v.set(0, -TIP, 0).applyQuaternion(_q); b.pos.set(t.x + at.x, t.y + at.y, t.z + at.z); b.lie!.set(pitch, roll, 0, 0); b.sway!.set(0, 0, 0, 0); this.lean = 0;
     } else if (this.car) { b.lie!.set(gp, gr, this.slip ? this.angle - this.slip * 0.35 : this.angle, 0); b.sway!.set(pitch - gp, roll - gr, t.y - TIP - mid, 0); } else { b.lie!.set(gp, this.lean, 0, 0); b.sway!.set(0, 0, 0, 0); }
     this.dress(dt);

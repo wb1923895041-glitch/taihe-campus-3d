@@ -1,4 +1,4 @@
-import type { RigidBody } from '@dimforge/rapier3d-compat';
+import type { Collider, RigidBody } from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import { LIVE_LIGHT, type LivePass } from '../core/live';
 import { wx, wz } from '../world/layout';
@@ -48,8 +48,19 @@ export const RAMPS: RampSpec[] = [
 /** the middle of the open lot across the road from the west gate, south of the side street: hut (wreck.ts), carport and scaffolding stand round it */
 export const YARD: [sx: number, sy: number] = [-20, 311];
 /** how high a ramp is at a place, null beside it; `pad` widens it */
+/** a big ramp, a loop and strips that push a car on. They stand there only while no job, contest or game with friends is on (see thrills.ts): the ramp is by the running track */
+export type BoostPad = { x: number; z: number; yaw: number; w: number; l: number; boost: number; name: string };
+const pad = (sx: number, sy: number, yaw: number, w: number, l: number, boost: number, name: string): BoostPad => ({ x: wx(sx), z: wz(sy), yaw, w, l, boost, name });
+export const MEGA: RampSpec = { sx: 373, sy: 42, yaw: 0, w: 6.4, h: 4.6, l: 16, name: '太和天际超级飞坡' };
+/** where the loop stands; a car goes in heading west */ export const LOOP = { sx: -62, sy: 309, r: 8.4, w: 5.4, aside: 5.8, planks: 28 };
+export const BOOST_PADS: BoostPad[] = [
+  pad(48, 336, -Math.PI / 2, 4.4, 8.5, 26, '西门出击加速带'), pad(10.5, 372, 0, 4.2, 9.5, 34, '国泰南行超速带'), pad(17.5, 288, Math.PI, 4.2, 9.5, 34, '国泰北行超速带'),
+  pad(373, 27.5, 0, 6, 8, 27, '超级飞坡助推带'), pad(-46, 306.1, -Math.PI / 2, 5, 9, 30, '大回环助推带'), pad(304, 341, -Math.PI / 2, 4.4, 8.5, 28, '集会广场冲刺带'),
+];
+let mega = false;
+/** height of a ramp there, or null */
 export function rampAt(x: number, z: number, pad = 0): number | null {
-  for (const r of RAMPS) { const dx = x - wx(r.sx), dz = z - wz(r.sy); if (Math.abs(dx) > 8 || Math.abs(dz) > 8) continue; const s = Math.sin(r.yaw), c = Math.cos(r.yaw), a = dx * s + dz * c, b = dx * c - dz * s; if (Math.abs(a) < r.l / 2 + pad && Math.abs(b) < r.w / 2 + pad) return r.h * THREE.MathUtils.clamp(a / r.l + 0.5, 0, 1); }
+  for (const r of mega ? [...RAMPS, MEGA] : RAMPS) { const dx = x - wx(r.sx), dz = z - wz(r.sy); if (Math.abs(dx) > r.l || Math.abs(dz) > r.l) continue; const s = Math.sin(r.yaw), c = Math.cos(r.yaw), a = dx * s + dz * c, b = dx * c - dz * s; if (Math.abs(a) < r.l / 2 + pad && Math.abs(b) < r.w / 2 + pad) return r.h * THREE.MathUtils.clamp(a / r.l + 0.5, 0, 1); }
   return null;
 }
 
@@ -145,6 +156,18 @@ function rampGeometry(w: number, h: number, l: number) {
   return g;
 }
 
+const BOOST_FRAG = /* glsl */ `${LIVE_LIGHT} varying vec2 vUv;
+  void main(){
+    float g = hidden(0.04); if (g <= 0.01) discard;
+    float edge = abs(vUv.x - 0.5) * 2.0;
+    float chev = abs(fract(vUv.y * 4.0 - abs(vUv.x - 0.5) * 1.9 - time * 2.6) - 0.5);
+    float arrow = smoothstep(0.22, 0.05, chev) * smoothstep(0.92, 0.68, edge);
+    float rail = smoothstep(0.82, 0.94, edge);
+    vec3 col = mix(vec3(0.06, 0.16, 0.28), vec3(0.15, 1.95, 2.6), arrow) + vec3(1.8, 0.45, 2.2) * rail;
+    float a = (0.45 + arrow * 0.52 + rail * 0.45) * g;
+    gl_FragColor = vec4(film(col) * a, a);
+  }`;
+
 export class Sandbox {
   private group = new THREE.Group();
   private mesh!: THREE.InstancedMesh;
@@ -160,12 +183,39 @@ export class Sandbox {
 
   constructor(live: LivePass, private ph: Physics, private marks: Marks, private noise: Noises) {
     this.buildRamps(live);
+    this.buildPark(live);
     this.buildStructures(live);
     live.scene.add(this.group);
     live.casters.push(this.group);
   }
 
   show(on: boolean) { this.group.visible = on; }
+  private park = new THREE.Group(); private planks: Collider[] = [];
+  /** the big ramp, the loop and the strips are there or not */
+  pads(on: boolean) { mega = on; this.park.visible = on; for (const c of this.planks) c.setEnabled(on); }
+
+  /** in the loop a car is led along the planks, which draw aside, and is not let get too slow to hold on to them */
+  private round(d: Drive) {
+    d.looping = false; const { r: R, w, aside } = LOOP, p = d.rigid.translation(), x = wx(LOOP.sx) - p.x, y = p.y - this.ph.floor(wx(LOOP.sx), wz(LOOP.sy)); if (Math.abs(x) > R + 1 || y < 0.9 && x < 0 || y > R * 2 + 1) return;
+    const a = (Math.atan2(x, R - y) + Math.PI * 2) % (Math.PI * 2), z = wz(LOOP.sy) + (a / (Math.PI * 2) - 0.5) * aside; if (y < 0.9 && a > 0.4 || Math.abs(p.z - z) > w || Math.hypot(x, R - y) < R * 0.6) return;
+    const u = d.rigid.linvel(), c = Math.cos(a), s = Math.sin(a), v = -u.x * c + u.y * s; if (v < 5) return; d.looping = true; const k = Math.max(v, 19) - v;
+    d.rigid.setLinvel({ x: u.x - c * k, y: u.y + s * k, z: v / R * aside / (Math.PI * 2) + THREE.MathUtils.clamp((z - p.z) * 4, -4, 4) }, true);
+  }
+
+  private buildPark(live: LivePass) {
+    const glow = { uniforms: live.uniforms, vertexShader: RAMP_VERT, transparent: true, toneMapped: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor } as const, plain = new THREE.ShaderMaterial({ uniforms: live.uniforms, vertexShader: RAMP_VERT, fragmentShader: RAMP_FRAG, toneMapped: false, side: THREE.DoubleSide });
+    const strip = new THREE.ShaderMaterial({ ...glow, depthWrite: false, fragmentShader: BOOST_FRAG }); for (const q of BOOST_PADS) { const m = new THREE.Mesh(new THREE.PlaneGeometry(q.w, q.l).rotateX(-Math.PI / 2), strip); m.position.set(q.x, this.ph.floor(q.x, q.z) + 0.055, q.z); m.rotation.y = q.yaw; m.renderOrder = 1; this.park.add(m); }
+    { const r = MEGA, x = wx(r.sx), z = wz(r.sy), y = this.ph.floor(x, z), m = new THREE.Mesh(rampGeometry(r.w, r.h, r.l), plain); m.position.set(x, y, z); m.rotation.y = r.yaw; this.park.add(m); const c = this.ph.ramp(x, y, z, r.yaw, r.w, r.h, r.l); if (c) this.planks.push(c);
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(4.8, 0.3, 12, 40), new THREE.ShaderMaterial({ ...glow, fragmentShader: `${LIVE_LIGHT} varying vec3 vL; void main(){ float g = hidden(0.04); if (g <= 0.01) discard; float k = 0.65 + 0.35 * sin(vL.x * 3.0 + vL.y * 3.0 - time * 9.0); gl_FragColor = vec4(film(mix(vec3(2.8, 0.55, 0.1), vec3(3.4, 2.2, 0.25), k)) * g, g); }` })); ring.position.set(x, y + 7.4, z + r.l / 2 + 20); this.park.add(ring); }
+    // the loop: planks round a circle, a little further aside each, so that the way in and the way out lie side by side
+    const { r: R, w, aside, planks: n } = LOOP, x0 = wx(LOOP.sx), z0 = wz(LOOP.sy), y0 = this.ph.floor(x0, z0), l = 2 * Math.PI * R / n + 0.16, deck = new THREE.BoxGeometry(w, 0.28, l), edge = new THREE.BoxGeometry(0.16, 0.5, l);
+    const rail = new THREE.ShaderMaterial({ ...glow, fragmentShader: `${LIVE_LIGHT} void main(){ float g = hidden(0.04); if (g <= 0.01) discard; gl_FragColor = vec4(film(vec3(0.2, 1.8, 2.8) * (0.75 + 0.25 * sin(time * 5.0))) * g, g); }` });
+    for (let i = 0; i < n; i++) {
+      const a = i / n * Math.PI * 2, x = x0 - R * Math.sin(a), y = y0 + R * (1 - Math.cos(a)) - 0.13, z = z0 + ((i / n) - 0.5) * aside, m = new THREE.Mesh(deck, plain); m.position.set(x, y, z); m.rotation.set(-a, -Math.PI / 2, 0, 'YXZ'); this.park.add(m);
+      for (const s of [-1, 1]) { const e = new THREE.Mesh(edge, rail); e.position.set(s * (w / 2 - 0.08), 0.3, 0); m.add(e); } this.planks.push(this.ph.deck(x, y, z, -a, -Math.PI / 2, w, 0.28, l));
+    }
+    this.group.add(this.park); this.pads(false);
+  }
 
   private buildRamps(live: LivePass) {
     const mat = new THREE.ShaderMaterial({ uniforms: live.uniforms, vertexShader: RAMP_VERT, fragmentShader: RAMP_FRAG, toneMapped: false, side: THREE.DoubleSide });
@@ -374,6 +424,7 @@ export class Sandbox {
   }
 
   update(dt: number, x: number, z: number, ride: Drive | null = null, walker = false) {
+    if (mega && ride) this.round(ride);
     this.t += dt;
     this.due -= dt;
     if (this.due <= 0) {

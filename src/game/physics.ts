@@ -143,7 +143,9 @@ export class Physics {
   /** the player gets in: from now on drive.ts has a body of its own for it */
   take(v: Vehicle) { this.put(v); this.own = v; v.from = undefined; }
   /** he gets out: it stands there again like any other */
-  leave(v: Vehicle) { if (this.own === v) this.own = null; this.put(v); this.stand(v); }
+  leave(v: Vehicle, vx = 0, vz = 0) { if (this.own === v) this.own = null; this.put(v); const l = this.stand(v); if (vx || vz) { l.body.wakeUp(); l.body.setLinvel({ x: vx, y: 0, z: vz }, true); this.speeds.set(v, { x: vx, z: vz }); } }
+  /** a plank of the loop: fixed, tilted along its way */
+  deck(x: number, y: number, z: number, pitch: number, yaw: number, w: number, t: number, l: number) { const q = _q.setFromEuler(_e.set(pitch, yaw, 0, 'YXZ')); return this.world.createCollider(this.E.ColliderDesc.cuboid(w / 2, t / 2, l / 2).setTranslation(x, y, z).setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }).setFriction(1.05).setCollisionGroups(GROUP.floor)); }
   /** it was put somewhere else */
   moved(v: Vehicle) { this.put(v); const f = this.flow.get(v); if (f) { this.world.removeRigidBody(f.body); this.flow.delete(v); } }
 

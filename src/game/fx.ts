@@ -316,4 +316,47 @@ export class Noises {
     o.connect(g).connect(this.out); o.start(t); o.stop(t + 0.3);
   }
   stop() { this.active = false; this.drive(null, 0, 0); this.nitro(false); this.skid(0); this.rotor(0); this.wind(0); void this.c?.suspend().catch(() => {}); }
+  /** GTA-style police interceptor wail/yelp siren pulse */
+  sirenPulse(stars: number, level: number) {
+    const c = this.c; if (!c || !this.on || level <= 0.05) return; const t = c.currentTime;
+    const o = c.createOscillator(), g = c.createGain();
+    o.type = 'sawtooth';
+    const lo = 640 + stars * 30, hi = 1120 + stars * 55, dur = Math.max(0.28, 0.56 - stars * 0.05);
+    o.frequency.setValueAtTime(lo, t);
+    o.frequency.linearRampToValueAtTime(hi, t + dur * 0.5);
+    o.frequency.linearRampToValueAtTime(lo, t + dur);
+    const f = c.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 1100; f.Q.value = 1.6;
+    g.gain.setValueAtTime(0.001, t);
+    g.gain.linearRampToValueAtTime(0.095 * level, t + 0.05);
+    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    o.connect(f).connect(g).connect(this.out); o.start(t); o.stop(t + dur + 0.02);
+  }
+  /** crisp twin exhaust backfire pop on high-RPM upshift or lift-off */
+  backfire() {
+    const c = this.c; if (!c || !this.on) return;
+    for (const at of [0, 0.075]) {
+      const t = c.currentTime + at, s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+      s.buffer = this.static(c); f.type = 'bandpass'; f.frequency.value = 420 + Math.random() * 240; f.Q.value = 1.4;
+      g.gain.setValueAtTime(0.32, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.055);
+      s.connect(f).connect(g).connect(this.out); s.start(t, Math.random() * 0.4); s.stop(t + 0.065);
+    }
+  }
+  /** neon boost pad sonic surge */
+  boostPad() {
+    const c = this.c; if (!c || !this.on) return; const t = c.currentTime;
+    const o = c.createOscillator(), g = c.createGain();
+    o.type = 'triangle'; o.frequency.setValueAtTime(220, t); o.frequency.exponentialRampToValueAtTime(980, t + 0.36);
+    g.gain.setValueAtTime(0.18, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.4);
+    o.connect(g).connect(this.out); o.start(t); o.stop(t + 0.42);
+    this.bump(5);
+  }
+  /** the hook and its line go out */
+  chuteOpen() {
+    const c = this.c; if (!c || !this.on) return; const t = c.currentTime;
+    const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+    s.buffer = this.static(c); f.type = 'lowpass'; f.frequency.setValueAtTime(1400, t); f.frequency.exponentialRampToValueAtTime(240, t + 0.32);
+    g.gain.setValueAtTime(0.01, t); g.gain.linearRampToValueAtTime(0.45, t + 0.03); g.gain.exponentialRampToValueAtTime(0.001, t + 0.36);
+    s.connect(f).connect(g).connect(this.out); s.start(t); s.stop(t + 0.38);
+    this.bump(5);
+  }
 }

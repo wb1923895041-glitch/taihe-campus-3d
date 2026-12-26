@@ -6,8 +6,8 @@ import { SIGHT } from './patrol';
 
 /* The round-the-corner map and the big one (M). Drawn once from the real outlines of the model, then only turned and moved. */
 const HALF = 470, K = 1.7, S = Math.round(HALF * 2 * K), px = (v: number) => (v + HALF) * K;
-export type Blip = { x: number; z: number; kind: 'friend' | 'goal' | 'start' | 'bike' | 'car' | 'sport' | 'bus' | 'ramp' | 'wreck' | 'item' | 'pin' | 'watch' | 'jump' | 'speed' | 'drift' | 'bowl' | 'rider' | 'search' | 'event' | 'rival' | 'heli' | 'ring'; yaw?: number; /** metres: a round to be searched */ r?: number };
-const INK: Record<Blip['kind'], string> = { friend: '#5dff9b', goal: '#ffcf3f', start: '#ffcf3f', bike: '#8fd3ff', car: '#8fd3ff', sport: '#ff4d4f', bus: '#f5b726', ramp: '#ff8a2a', wreck: '#d97706', item: '#8be08b', pin: '#ff6b5e', watch: '#ff5a4d', jump: '#ff8a2a', speed: '#4aa8ff', drift: '#ff5fa8', bowl: '#ffffff', rider: '#ff5a4d', search: '#ffcf3f', event: '#3fe0c5', rival: '#c58bff', heli: '#38bdf8', ring: '#fde047' };
+export type Blip = { x: number; z: number; kind: 'friend' | 'goal' | 'start' | 'bike' | 'car' | 'sport' | 'bus' | 'ramp' | 'wreck' | 'item' | 'pin' | 'watch' | 'jump' | 'speed' | 'drift' | 'bowl' | 'rider' | 'search' | 'event' | 'rival' | 'heli' | 'ring' | 'spray' | 'interceptor'; yaw?: number; /** metres: a round to be searched */ r?: number };
+const INK: Record<Blip['kind'], string> = { spray: '#22d3ee', interceptor: '#3b82f6', friend: '#5dff9b', goal: '#ffcf3f', start: '#ffcf3f', bike: '#8fd3ff', car: '#8fd3ff', sport: '#ff4d4f', bus: '#f5b726', ramp: '#ff8a2a', wreck: '#d97706', item: '#8be08b', pin: '#ff6b5e', watch: '#ff5a4d', jump: '#ff8a2a', speed: '#4aa8ff', drift: '#ff5fa8', bowl: '#ffffff', rider: '#ff5a4d', search: '#ffcf3f', event: '#3fe0c5', rival: '#c58bff', heli: '#38bdf8', ring: '#fde047' };
 
 export class CityMap {
   private base = document.createElement('canvas');
@@ -32,8 +32,8 @@ export class CityMap {
   private pin(g: CanvasRenderingContext2D, x: number, y: number, b: Blip, r = 5) {
     if (b.kind === 'search') return;
     g.beginPath();
-    if (b.kind === 'goal' || b.kind === 'start' || b.kind === 'event') { g.arc(x, y, r + (b.kind === 'goal' ? 1.5 : 0), 0, 7); }
-    else if (b.kind === 'car' || b.kind === 'sport' || b.kind === 'rival') g.roundRect(x - r, y - r * 0.7, r * 2, r * 1.4, 2);
+    if (b.kind === 'goal' || b.kind === 'start' || b.kind === 'event' || b.kind === 'spray') { g.arc(x, y, r + (b.kind === 'goal' ? 1.5 : 0), 0, 7); }
+    else if (b.kind === 'car' || b.kind === 'sport' || b.kind === 'rival' || b.kind === 'interceptor') g.roundRect(x - r, y - r * 0.7, r * 2, r * 1.4, 2);
     else if (b.kind === 'bus') g.roundRect(x - r * 1.25, y - r * 0.72, r * 2.5, r * 1.44, 2);
     else if (b.kind === 'ramp') { g.moveTo(x, y - r * 1.15); g.lineTo(x + r * 1.05, y + r * 0.85); g.lineTo(x - r * 1.05, y + r * 0.85); g.closePath(); }
     else if (b.kind === 'heli') g.arc(x, y, r + 1, 0, 7);

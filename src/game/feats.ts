@@ -1,5 +1,5 @@
 import { wx, wz } from '../world/layout';
-import { RAMPS } from './sandbox';
+import { MEGA, RAMPS } from './sandbox';
 
 /* Challenges that stand about the place and can be tried again and again: how far off a ramp, how fast past a point, how long sideways, how many pins.
    Each keeps the best result and gives one to three stars; the stars open colours for the nitro flame and the light under the car. */
@@ -8,6 +8,7 @@ const at = (sx: number, sy: number) => ({ x: wx(sx), z: wz(sy) });
 /** from the end of the lane, looking north, to the pins */
 export const LANE = { sx: 326, from: 128, pins: 74 };
 export const FEATS: Feat[] = [
+  { id: 'mega', kind: 'jump', name: MEGA.name, unit: '米', ...at(MEGA.sx, MEGA.sy), r: 12, goals: [30, 48, 62], tip: '踩着加速带冲上去，从火圈中间穿过' },
   ...RAMPS.map((r, i): Feat => ({ id: 'jump' + i, kind: 'jump', name: r.name, unit: '米', ...at(r.sx, r.sy), r: 9, goals: r.name.startsWith('北操场') ? [15, 38, 62] : [10, 22, 36], tip: '看谁飞得远：助跑越长、氮气越足越远' })),
   { id: 'speed0', kind: 'speed', name: '国泰路南测速点', unit: 'km/h', ...at(14, 470), r: 12, goals: [85, 115, 150], tip: '全速冲过去' },
   { id: 'speed1', kind: 'speed', name: '国泰路北测速点', unit: 'km/h', ...at(14, 170), r: 12, goals: [85, 115, 150], tip: '全速冲过去' },
