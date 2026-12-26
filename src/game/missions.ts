@@ -1,5 +1,6 @@
 import type { Kind as Room } from '../world/plan';
 import type { Course } from './rivals';
+import type { Cargo } from './shift';
 import { STORY, type Tale } from './story';
 import type { Line } from './talk';
 
@@ -7,10 +8,10 @@ import type { Line } from './talk';
    Facts in `fact` steps come from research/README.md and the descriptions in layout.ts, nothing else. */
 export type Spot = [sx: number, sy: number];
 export type Step = { /** only where the player decided so before, see 'choose' */ when?: [key: string, value: string] } & (
-  | { do: 'go'; to: Spot; r?: number; say: string; ride?: boolean; lines?: Line[] }                 // ride: arrive in or on a vehicle
+  | { do: 'go'; to: Spot; r?: number; say: string; ride?: boolean; lines?: Line[]; /** it has to stand still there */ halt?: boolean; /** people wait there */ wait?: Spot; /** no line and no light: he has to find it from these words */ riddle?: string }                 // ride: arrive in or on a vehicle
   | { do: 'ride'; what: 'bike' | 'car' | 'sport' | 'bus' | 'any'; say: string; lines?: Line[] }
-  | { do: 'room'; id: string; kind: Room; f: number; say: string; /** the transmitter stands there */ rack?: boolean }
-  | { do: 'collect'; at: Spot[]; say: string }
+  | { do: 'room'; id: string; kind: Room; f: number; say: string; lines?: Line[]; /** the transmitter stands there */ rack?: boolean }
+  | { do: 'collect'; at: Spot[]; say: string; lines?: Line[]; /** what the places are called, when something is brought there rather than found */ names?: string[]; r?: number; /** so many of the places, others every time */ pick?: number; /** so many of them are blown on when he nearly has them */ gust?: number; /** what is brought to the place named first is urgent: so many seconds more than the way there takes */ rush?: number }
   | { do: 'stunt'; count: number; say: string }
   | { do: 'wreck'; count: number; say: string }
   | { do: 'escape'; say: string }                                                       // until no star is left; how many there are is the level of the drill
@@ -31,15 +32,15 @@ export type Step = { /** only where the player decided so before, see 'choose' *
   | { do: 'close'; ahead: number; far: number; pace: number; /** seconds right behind it */ hold: number; say: string; lines: Line[]; beats: { at: number; surge: number; lines: Line[] }[]; end: Line[] }
   | { do: 'flee'; who: string; from?: Spot; ways: Spot[]; /** he starts to run when one is that near */ head: number; shout: string[]; goal: string; say: string; lines?: Line[] }
   | { do: 'rest'; say?: string });                                                               // teachers and guards go off their rounds
-/** something extra to see to. calm: no star; gentle: at most so many knocks with a vehicle; ghost: never found out; quick: done in so many seconds */
-export type Bonus = { kind: 'calm'; text: string } | { kind: 'ghost'; text: string } | { kind: 'gentle'; most: number; text: string } | { kind: 'quick'; sec: number; text: string };
-export type Mission = { /** it is done at that hour, in that weather */ air?: { hour: number; weather: 'clear' | 'drizzle' | 'storm' | 'fog' }; id: string; name: string; brief: string; start: Spot; needs?: string; limit?: number; /** gold, silver, bronze in seconds */ medals?: [number, number, number]; steps: Step[]; credit: number; open?: boolean; /** teachers and guards are on their rounds */ sneak?: boolean; bonus?: Bonus; /** other steps for the same job: one of them is drawn each time */ vary?: { brief: string; steps: Step[] }[]; /** put together for this one time */ made?: boolean; /** part of the story: who gives it out and what is said */ tale?: Tale };
+/** something extra to see to. calm: no star; gentle: at most so many knocks with a vehicle; ghost: never found out; quick: done in so many seconds; whole: nothing of what is carried was lost */
+export type Bonus = { kind: 'calm'; text: string } | { kind: 'ghost'; text: string } | { kind: 'gentle'; most: number; text: string } | { kind: 'quick'; sec: number; text: string } | { kind: 'whole'; text: string };
+export type Mission = { /** it is done at that hour, in that weather */ air?: { hour: number; weather: 'clear' | 'drizzle' | 'storm' | 'fog' }; id: string; name: string; brief: string; start: Spot; needs?: string; limit?: number; /** seconds to start with, and what every place reached adds; together they are the limit */ legs?: number[]; cargo?: Cargo; /** somebody walks to the same place and is there when the time is up */ rival?: { who: string; from: Spot; to: Spot }; /** gold, silver, bronze in seconds */ medals?: [number, number, number]; steps: Step[]; credit: number; open?: boolean; /** teachers and guards are on their rounds */ sneak?: boolean; bonus?: Bonus; /** other steps for the same job: one of them is drawn each time */ vary?: { brief: string; steps: Step[] }[]; /** put together for this one time */ made?: boolean; /** part of the story: who gives it out and what is said */ tale?: Tale };
 
 export const MISSIONS: Mission[] = [
-  { id: 'first', name: '新生报到', brief: '第一天来太和中学。先认认路，再去综合楼报到。', start: [62, 335.5], credit: 20, steps: [
-    { do: 'go', to: [206, 317.5], say: '沿着黄线走到公园的喷泉' },
-    { do: 'go', to: [197, 266], say: '绕过树林，到综合楼门前' },
-    { do: 'room', id: 'zonghe', kind: 'office', f: 1, say: '上二楼，找到办公室报到' }] },
+  { id: 'first', name: '新生报到', brief: '第一天来太和中学，报到处马上要收摊了！沿黄线跑，每到一站加时间。按住 Shift 跑得更快。', start: [62, 335.5], credit: 20, legs: [60, 30, 45], steps: [
+    { do: 'go', to: [206, 317.5], say: '按住 Shift，沿黄线跑到公园的喷泉', lines: [['desk', '同学，报到处快收摊了，就等你一个！', 1], ['me', '马上到，马上到！']] },
+    { do: 'go', to: [197, 266], say: '绕过树林，跑到综合楼门前', lines: [['desk', '看见喷泉了？综合楼就在树林后面。', 1]] },
+    { do: 'room', id: 'zonghe', kind: 'office', f: 1, say: '上二楼，找到办公室报到', lines: [['desk', '二楼办公室，我把门给你留着。', 1]] }] },
   { id: 'stunt', name: '操场飞车秀', brief: '北运动场已架好飞坡与木箱阵！开跑车冲上飞坡完成 2 次特技飞跃或漂移，按 N 喷氮气、X 开慢动作更稳！', start: [332, 128], medals: [35, 55, 80], credit: 70, open: true, steps: [
     { do: 'ride', what: 'sport', say: '坐进旁边的黄色跑车（按 F）' },
     { do: 'go', to: [349, 108], r: 6, ride: true, say: '开进北运动场，对准跑道飞坡' },
@@ -54,44 +55,47 @@ export const MISSIONS: Mission[] = [
     { do: 'ride', what: 'car', say: '坐进旁边的车（按 F）' }, { do: 'race', course: 'track', n: 3, pace: [14.5, 13.5, 12.6], need: 3, say: '开到跑道上的起点' }] },
   { id: 'cup3', name: '雨夜长环赛', brief: '晚上，雷雨，路面湿滑。国泰路上跑两大圈，四辆车里进前三，早点刹车。', start: [50, 341], needs: 'cup1', credit: 130, open: true, air: { hour: 20.6, weather: 'storm' }, steps: [
     { do: 'ride', what: 'car', say: '找一辆快车（按 F），跑车最合适' }, { do: 'race', course: 'night', n: 3, pace: [21, 19.5, 18], need: 3, say: '开到国泰路上的起点' }] },
-  { id: 'wreck', name: '工地物理爆破', brief: '西门外空地有待拆除的违建脚手架与砖屋。用车撞击或按 2/3 用空气炮、弹力球拆毁 12 块构件！', start: [-4, 336], medals: [30, 50, 75], credit: 75, open: true, steps: [
+  { id: 'wreck', name: '工地物理爆破', brief: '西门外有一片要拆的脚手架、车棚和砖屋，拆掉 12 块。开车撞、空气炮（按 2）、弹力球（按 3）都行。一口气撞倒越多，时间减得越多！', start: [-4, 336], medals: [30, 50, 75], credit: 75, open: true, steps: [
     { do: 'wreck', count: 12, say: '拆毁西门空地的脚手架、车棚或砖屋' }] },
-  { id: 'bus', name: '校园专线巴士', brief: '驾驶大型校园巴士沿校内主干道与国泰路停靠四站。车体很长，转弯提前打方向，注意礼让行人！', start: [264, 344], needs: 'first', limit: 210, credit: 80, open: true, bonus: { kind: 'gentle', most: 2, text: '全程磕碰不超过 2 次' }, steps: [
+  { id: 'bus', name: '校园专线巴士', brief: '开校巴接四站人，每到一站加时间。进光圈停稳才能开门。车上的人怕颠：急刹、急转、磕碰都会掉满意度。', start: [264, 344], needs: 'first', legs: [70, 45, 55, 45], credit: 80, open: true, bonus: { kind: 'whole', text: '满意度一点不掉' },
+    cargo: { name: '满意度', n: 10, unit: '', bears: 6.5, from: 1, who: 'seat', ouch: ['哎哟，师傅慢点！', '我的早饭都要洒了！', '扶好扶好！', '这是校巴还是过山车呀？'], gone: '乘客都嚷着要下车' }, steps: [
     { do: 'ride', what: 'bus', say: '登上旁边的黄色校巴（按 F）' },
-    { do: 'go', to: [64, 337], r: 6, ride: true, say: '第一站：停靠西大门内广场' },
-    { do: 'go', to: [14, 420], r: 7, ride: true, say: '第二站：驶出西门，沿国泰路南行' },
-    { do: 'go', to: [19, 255], r: 7, ride: true, say: '第三站：掉头北行至国泰路北站' },
-    { do: 'go', to: [270, 346], r: 7, ride: true, say: '终点站：平安驶回集会广场' }] },
-  { id: 'bell', name: '上课铃响前', brief: '快迟到了！借一辆电动车，赶在上课铃响之前坐进教室。校内限速 23 公里，按住 Shift 会超速，保安看见了会来拦。', start: [70, 339], needs: 'first', limit: 170, credit: 40, bonus: { kind: 'calm', text: '全程不惊动保安' }, steps: [
-    { do: 'ride', what: 'bike', say: '骑上旁边的电动车（按 F）' },
-    { do: 'go', to: [279, 304], r: 4, ride: true, say: '骑到教学楼院子' },
-    { do: 'room', id: 'wing', kind: 'class', f: 1, say: '停好车，跑上北翼二楼的教室' }] },
-  { id: 'lost', name: '失物招领', brief: '有同学丢了八张校园卡，散落在校园各处。捡齐后送回综合楼。', start: [214, 333], needs: 'first', credit: 40, bonus: { kind: 'quick', sec: 300, text: '5 分钟内送回' }, steps: [
-    { do: 'collect', at: [[178, 291], [135.7, 319.7], [91.5, 293], [236, 341], [293, 303], [300, 262.5], [211, 380], [172, 328]], say: '捡起校园卡' },
-    { do: 'go', to: [197, 266], say: '把校园卡送回综合楼门前' }] },
-  { id: 'post', name: '校园快递', brief: '四个包裹要送到四栋楼，两分半钟内送完。骑车会快很多，但校内别超速。', start: [198, 341], needs: 'first', limit: 150, credit: 50, bonus: { kind: 'calm', text: '全程不惊动保安' }, steps: [
-    { do: 'go', to: [291, 356.5], say: '第一件：送到新教学楼' }, { do: 'go', to: [277, 299], say: '第二件：送到科技楼东门' },
-    { do: 'go', to: [299, 261.8], say: '第三件：送到花戏楼' }, { do: 'go', to: [197, 266], say: '第四件：送到综合楼' }] },
+    { do: 'go', to: [64, 337], r: 9, ride: true, halt: true, wait: [64, 331], say: '第一站：西大门内广场，进光圈停稳', lines: [['seat', '师傅，稳着点开，后面还站着人呢！']] },
+    { do: 'go', to: [14, 420], r: 9, ride: true, halt: true, wait: [-1, 420], say: '第二站：国泰路南段，进光圈停稳' },
+    { do: 'go', to: [19, 255], r: 9, ride: true, halt: true, wait: [29.5, 255], say: '第三站：掉头往北，国泰路北站' },
+    { do: 'go', to: [270, 346], r: 9, ride: true, halt: true, say: '终点站：回到集会广场停稳', lines: [['seat', '快到了快到了，千万别急刹！']] }] },
+  { id: 'bell', name: '上课铃响前', brief: '王老师已经端着茶杯往教室走了，你得比他先坐下！校内限速 23 公里，按住 Shift 会超速，超久了保安会来拦。', start: [70, 339], needs: 'first', legs: [95], credit: 40, bonus: { kind: 'calm', text: '全程不惊动保安' }, rival: { who: 'teach', from: [197, 268], to: [279, 304] }, steps: [
+    { do: 'ride', what: 'bike', say: '骑上旁边的电动车（按 F）', lines: [['pal', '你人呢？王老师刚从综合楼出来，往教室走了！', 1]] },
+    { do: 'go', to: [279, 304], r: 4, ride: true, say: '赶在王老师前面，骑到教学楼院子', lines: [['me', '帮我把书摆上，我马上到！']] },
+    { do: 'room', id: 'wing', kind: 'class', f: 1, say: '停好车，跑上北翼二楼的教室', lines: [['pal', '快上楼！我听见他的脚步声了！', 1]] }] },
+  { id: 'lost', name: '失物招领', brief: '风把同学的校园卡吹得到处都是，每次落的地方都不同。捡到一张加一次时间；有几张会被风再吹跑，追上去！', start: [214, 333], needs: 'first', credit: 40, legs: [30, 20, 20, 20, 20, 20, 25], steps: [
+    { do: 'collect', pick: 6, gust: 3, at: [[178, 291], [135.7, 319.7], [236, 341], [293, 303], [300, 262.5], [172, 328], [206, 317.5], [262, 338], [208, 328], [250, 268], [236, 268], [211, 356]], say: '追上被风吹跑的校园卡', lines: [['pal', '风太大了，我一沓校园卡全飞了！快帮我追！', 1]] },
+    { do: 'go', to: [197, 266], say: '卡齐了！最后一段，送回综合楼门前' }] },
+  { id: 'post', name: '校园快递', brief: '四件包裹送四个地方，先送哪件你来定，送到一件加一次时间。加急件早到另有奖励。骑车快，但校内超速会引来保安。', start: [198, 341], needs: 'first', legs: [40, 27, 27, 27], credit: 50, bonus: { kind: 'calm', text: '全程不惊动保安' }, steps: [
+    { do: 'collect', pick: 4, r: 2.6, rush: 12, at: [[291, 356.5], [277, 299], [299, 261.8], [197, 266], [178, 291], [272, 344], [92, 330]], names: ['新教学楼', '科技楼东门', '花戏楼', '综合楼', '公园小路', '集会广场', '状元湖西边'], say: '送快递', lines: [['boss', '四件都在这儿，顺序你自己排。加急那件可别忘了！']] }] },
   { id: 'race', name: '环校骑行赛', brief: '比赛期间校内不限速，按顺序穿过每一道光门。遇到同学车会自己刹住，绕着走更快。', start: [226, 346], needs: 'bell', medals: [55, 68, 90], credit: 60, open: true, steps: [
     { do: 'ride', what: 'bike', say: '骑上电动车，骑上去就开始计时' },
     ...([[212, 372], [210, 344], [208.3, 326], [193.5, 303], [187.7, 280], [176, 267.5], [152, 268], [113, 274.6], [91.5, 294], [88, 333]] as Spot[]).map((to, i, a): Step => ({ do: 'go', to, r: i === 3 ? 2.6 : 3.6, ride: true, say: `光门 ${i + 1} / ${a.length}` }))] },
-  { id: 'town', name: '城里兜一圈', brief: '开车从西大门出去，沿国泰路跑一趟，再平安回到校门口。路上车多，注意避让。', start: [58, 341], needs: 'bell', limit: 210, credit: 60, bonus: { kind: 'gentle', most: 0, text: '一次都不撞' }, steps: [
-    { do: 'ride', what: 'car', say: '坐进门内停着的车（按 F）' }, { do: 'go', to: [9, 337], r: 5, ride: true, say: '从西大门开出去，到国泰路' },
-    { do: 'go', to: [9, 520], r: 6, ride: true, say: '靠右行驶，往南开' }, { do: 'go', to: [19, 180], r: 6, ride: true, say: '掉头，往北开' }, { do: 'go', to: [31, 337], r: 5, ride: true, say: '回到西大门前' }] },
+  { id: 'town', name: '城里兜一圈', brief: '食堂等着做饭！开车去国泰路南头拉一筐鸡蛋，再到北头接上师傅回校。鸡蛋怕急刹、急转和磕碰，开快还是开稳你来定。', start: [58, 341], needs: 'bell', legs: [42, 40, 42], credit: 60, bonus: { kind: 'whole', text: '一个鸡蛋都不碎' },
+    cargo: { name: '鸡蛋', n: 12, unit: '个', bears: 6, from: 2, who: 'cook', ouch: ['哎，我听见响了！', '慢点慢点，那是全校的早饭！', '又碎一个，心疼死我了！', '转弯轻一点呀！'], gone: '一筐鸡蛋全碎了' }, steps: [
+    { do: 'ride', what: 'car', say: '坐进门内停着的车（按 F）', lines: [['cook', '小同学，帮个忙！食堂的鸡蛋还在国泰路南头呢。', 1]] },
+    { do: 'go', to: [9, 520], r: 7, ride: true, halt: true, wait: [-1, 520], say: '空车，放心开快点：到国泰路南头停稳装鸡蛋' },
+    { do: 'go', to: [19, 180], r: 7, ride: true, halt: true, wait: [29.5, 180], say: '掉头往北，去接食堂师傅，停稳', lines: [['cook', '十二个鸡蛋，一个都不能少啊！', 1]] },
+    { do: 'go', to: [31, 337], r: 6, ride: true, halt: true, say: '回到西大门前停稳', lines: [['cook', '锅都热好了，就等这筐蛋！']] }] },
   { id: 'skip', name: '逃课大作战', brief: '最后一节自习，你想溜出去。躲开巡逻的老师和保安的视线（看小地图上的扇形），别在他们身边跑。人堆里不显眼，按 T 丢个纸团能把人引开。', start: [279, 304], needs: 'first', limit: 300, credit: 40, sneak: true, bonus: { kind: 'ghost', text: '一次都没被发现' }, steps: [
     { do: 'go', to: [178, 291], r: 2.5, say: '避开视线，溜到公园的小路上' }, { do: 'go', to: [92, 330], r: 2.5, say: '绕过状元湖，摸到西大门里面' }, { do: 'go', to: [31, 337], r: 4, say: '等保安转身，溜出西大门' }], vary: [
     { brief: '西大门今天查得严，改走东大门。沿校园北路过去，别在老师身边跑。人堆里不显眼，按 T 丢个纸团能把人引开。', steps: [
       { do: 'go', to: [299, 261.8], r: 2.5, say: '避开视线，溜到花戏楼' }, { do: 'go', to: [340, 263], r: 2.5, say: '沿校园北路往东走' }, { do: 'go', to: [378, 261.5], r: 3, say: '趁没人看，溜出东大门' }] },
     { brief: '先去综合楼前把手机拿回来，再从西大门溜出去。别在老师身边跑。人堆里不显眼，按 T 丢个纸团能把人引开。', steps: [
       { do: 'go', to: [197, 266], r: 2.5, say: '摸到综合楼门前，拿回手机' }, { do: 'go', to: [92, 330], r: 2.5, say: '绕过状元湖，摸到西大门里面' }, { do: 'go', to: [31, 337], r: 4, say: '等保安转身，溜出西大门' }] }] },
-  { id: 'drill', name: '安保演练', brief: '保安队搞演练，请你扮演闯校园的人。甩开视线，躲到星星一颗颗熄灭。每过一关，来的保安就更多。', start: [240, 336], needs: 'first', credit: 30, steps: [
+  { id: 'drill', name: '安保演练', brief: '保安队搞演练，请你扮演闯校园的人。甩开视线躲到星星全灭，或者撑够时间，都算过关。每过一关，来的保安就更多。', start: [240, 336], needs: 'first', credit: 30, steps: [
     { do: 'escape', say: '甩开保安，躲到星星全灭' }] },
   { id: 'errand', name: '临时委托', brief: '有人托你跑腿。每次东西、地点都不一样，连着完成报酬更高。', start: [262, 338], needs: 'first', credit: 25, steps: [] },
-  { id: 'old', name: '寻访校史', brief: '学校 1938 年建校，校园里还有更老的东西。去看看吧，不限时间。', start: [282, 338], needs: 'first', credit: 50, steps: [
-    { do: 'go', to: [299, 261.8], say: '去校园北路的花戏楼' }, { do: 'fact', title: '花戏楼', text: '太和山西会馆，清道光十六年（1836）由旅居太和的山西商人所建，是太和县县级文物保护单位。' },
-    { do: 'go', to: [135.75, 319.7], say: '到状元湖的石拱桥上' }, { do: 'fact', title: '状元湖', text: '老城护城河留下的一段。三孔白石桥横跨湖面，北池里有一座绿瓦六角亭。' },
-    { do: 'go', to: [279, 299], say: '去科技楼东门，抬头找圆顶' }, { do: 'fact', title: '科技楼', text: '屋顶东南角的银色圆顶是天文观测室。' },
-    { do: 'go', to: [378, 261.5], say: '最后去东大门' }, { do: 'fact', title: '东大门', text: '面向观音堂街的传统牌楼式大门，匾额“太和中学”，两侧墙上写着“以人为本”“自主发展”。' }] },
+  { id: 'old', name: '寻访校史', brief: '照着线索找校园里的老地方，没有黄线带路。走近了会提示“很近了”，实在想不出，黄线过一会儿会来帮你。', start: [282, 338], needs: 'first', credit: 50, steps: [
+    { do: 'go', to: [299, 261.8], say: '去校园北路的花戏楼', riddle: '两百年前，山西商人在这里听戏。它在校园的北边' }, { do: 'fact', title: '花戏楼', text: '太和山西会馆，清道光十六年（1836）由旅居太和的山西商人所建，是太和县县级文物保护单位。' },
+    { do: 'go', to: [135.75, 319.7], say: '到状元湖的石拱桥上', riddle: '老城的护城河留下一段水，水上有三个白石桥洞' }, { do: 'fact', title: '状元湖', text: '老城护城河留下的一段。三孔白石桥横跨湖面，北池里有一座绿瓦六角亭。' },
+    { do: 'go', to: [279, 299], say: '去科技楼东门，抬头找圆顶', riddle: '抬头能看见银色的圆顶，晚上从那里看星星' }, { do: 'fact', title: '科技楼', text: '屋顶东南角的银色圆顶是天文观测室。' },
+    { do: 'go', to: [378, 261.5], say: '最后去东大门', riddle: '牌楼两侧的墙上写着“以人为本”“自主发展”，门外是观音堂街' }, { do: 'fact', title: '东大门', text: '面向观音堂街的传统牌楼式大门，匾额“太和中学”，两侧墙上写着“以人为本”“自主发展”。' }] },
   { id: 'sprint', name: '国泰路绕桩赛', brief: '开跑车在国泰路上左右穿过十道光门再冲回校门。最好的一次会留下幽灵车，下回就和自己比。', start: [62, 328], needs: 'first', medals: [45, 56, 75], credit: 60, open: true, steps: [
     { do: 'ride', what: 'sport', say: '坐进红色跑车（按 F），坐上就开始计时' }, { do: 'go', to: [27, 337], r: 6, ride: true, say: '从西大门开出去' },
     ...([[9, 380], [18, 430], [9, 480], [18, 530], [14, 575], [19, 510], [9, 455], [19, 400], [16, 350]] as Spot[]).map((to, i, a): Step => ({ do: 'go', to, r: i === 4 ? 6 : 4.5, ride: true, say: `光门 ${i + 1} / ${a.length}` })), { do: 'go', to: [31, 337], r: 6, ride: true, say: '冲回西大门' }] },
@@ -100,6 +104,7 @@ export const MISSIONS: Mission[] = [
     ...[1, 2].flatMap(k => ([[312, 100], [317, 50], [345, 42], [376, 52], [379, 95], [362, 128], [330, 132]] as Spot[]).map((to, i): Step => ({ do: 'go', to, r: 5.5, ride: true, say: `第 ${k} 圈，光门 ${i + 1} / 7` })))] },
   ...STORY,
 ];
+for (const m of MISSIONS) if (m.legs) m.limit = m.legs.reduce((a, b) => a + b, 0);
 /** where vehicles stand ready: kind (4 e-bike, 1 suv, 0 sedan, 5 sport, 6 bus), place, heading in degrees (0 = south, 90 = east), colour */
 export const READY: [4 | 1 | 0 | 5 | 6, number, number, number, string][] = [
   [4, 72, 336, 90, '#e9e9e6'], [4, 74, 337.5, 90, '#8e1b20'], [4, 216.5, 334.5, 90, '#2f4f7d'], [4, 208, 268, 90, '#d8d4c8'], [4, 284, 306, 270, '#17181b'], [4, 226, 341, 270, '#8e1b20'], [4, 228, 343, 270, '#e9e9e6'],
