@@ -58,7 +58,8 @@ export class Thrills {
     if (c.resprayed) { const had = n.stars; h.free(); if (n.ride) { n.ride.repair(); n.ride.nitro = 1; } if (had) h.title('喷漆换色，甩掉了！', `${c.resprayed.bay.name}　巡逻车认不出你了`); else h.toast(`${c.resprayed.bay.name}：换了新颜色，氮气加满`, 2.5); }
     this.held = c.pinned && n.stars >= 2 && !n.sky && !n.inside ? this.held + dt : 0; if (this.held > 1.2) { this.held = 0; h.caught(); }
     const x = this.chaos.update(dt, p.x, p.z, d, (a, b, r) => this.chase.spinOut(a, b, r), bodies); if (x.shake) h.shake(x.shake * 0.6);
-    if (x.blasts) { h.stunt('🎆 连环礼花！', `点响 ${x.blasts} 个烟花桶`, Math.min(40, 5 * x.blasts)); this.drops.recordFrenzyHit(x.blasts); this.react('boom'); if (this.drops.current?.kind !== 'frenzy') h.wanted(x.blasts * 3, '烟花动静太大，保安过来看看！', 2); }
+    // a car of the town that runs into one is not his doing
+    if (x.blasts && Math.hypot(x.blastPos!.x - p.x, x.blastPos!.z - p.z) < 60 && (n.ride ? Math.abs(n.ride.v) > 1 : n.sky || h.gadgets.active !== 'none')) { h.stunt('🎆 连环礼花！', `点响 ${x.blasts} 个烟花桶`, Math.min(40, 5 * x.blasts)); this.drops.recordFrenzyHit(x.blasts); this.react('boom'); if (this.drops.current?.kind !== 'frenzy') h.wanted(x.blasts * 3, '烟花动静太大，保安过来看看！', 2); }
     if (x.spunCars) h.stunt('🫧 泡沫打滑！', `${x.spunCars} 辆巡逻车原地转圈`, 10 * x.spunCars); if (x.mineHits) h.stunt('🏀 弹起来了！', '巡逻车被弹力垫顶上了天', 10 * x.mineHits);
     const e = this.drops.update(dt, p.x, n.ride ? p.y : h.feet().y, p.z, h.w.camera, n.busy, !!n.ride); if (e.banner !== undefined) this.banner = e.banner; if (e.toast) h.toast(e.toast, 4.2); if (e.credit) h.pay(e.credit); if (e.refillNitro && n.ride) n.ride.nitro = 1; if (e.respawnBarrelsAt) this.chaos.spawnTemporaryCluster(...e.respawnBarrelsAt);
     const k = this.hook.update(dt, foot ? h.feet() : p, !foot || !n.air, foot && n.thrust && (n.air || this.hook.jetActive) && !n.inside); if (!foot) { this.hook.cancelZip(); return { pull: null, lift: false }; }
