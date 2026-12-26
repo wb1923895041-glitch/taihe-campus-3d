@@ -1,0 +1,19 @@
+/* Scenes, calls, remarks and races, see life.ts */
+#c-sub { position: absolute; z-index: 1; left: 50%; bottom: 158px; transform: translateX(-50%); width: max-content; max-width: min(860px, calc(100vw - 580px)); padding: 9px 22px 11px; box-sizing: border-box; border-radius: 10px; background: rgba(8, 11, 18, .72); font-size: 21px; line-height: 1.55; text-align: center; text-shadow: 0 1px 3px #000; }
+#c-sub b { margin-right: 12px; font-weight: 700; } #c-sub b::after { content: '：'; margin-right: -12px; }
+#c-bars i { position: absolute; left: 0; right: 0; height: 0; background: #000; transition: height .35s; } #c-bars i:first-child { top: 0; } #c-bars i:nth-child(2) { bottom: 0; }
+#c-bars p { display: none; position: absolute; right: 28px; bottom: 3.4vh; font-size: 14px; color: rgba(255, 255, 255, .72); } #c-bars kbd, #c-call kbd { font: inherit; font-weight: 600; padding: 1px 8px; margin-right: 4px; border-radius: 5px; background: #fff; color: #17347f; }
+#game.film > :not(#c-sub):not(#c-bars):not(#g-menu) { visibility: hidden; } #game.film #c-bars i { height: 11vh; } #game.film #c-bars p { display: block; }
+#game.film #c-sub { bottom: 2.6vh; background: none; font-size: 24px; max-width: calc(100vw - 340px); }
+#c-call { position: absolute; right: 28px; top: 47%; display: flex; align-items: center; gap: 14px; padding: 14px 20px; border-radius: 14px; background: rgba(12, 18, 30, .88); border: 2px solid #4ade80; pointer-events: auto; cursor: pointer; animation: c-ring .5s ease-in-out infinite alternate; }
+#c-call i { font-style: normal; font-size: 28px; } #c-call b { display: block; font-size: 20px; } #c-call span { font-size: 13px; color: rgba(255, 255, 255, .78); } #c-call p { font-size: 15px; font-weight: 600; }
+@keyframes c-ring { from { border-color: #4ade80; } to { border-color: rgba(74, 222, 128, .25); } }
+.c-bub { position: absolute; left: 0; top: 0; max-width: 15em; padding: 6px 13px 7px; border-radius: 13px; background: rgba(255, 255, 255, .95); color: #17233f; font-size: 15px; font-weight: 600; line-height: 1.4; opacity: 0; transition: opacity .2s; transform-origin: 0 0; white-space: nowrap; } .c-bub.on { opacity: 1; }
+#c-race { position: absolute; left: 28px; top: 24px; display: grid; gap: 4px; padding: 10px 18px 12px; border-radius: 12px; background: rgba(12, 18, 30, .78); border: 1.5px solid rgba(255, 255, 255, .24); font-variant-numeric: tabular-nums; }
+#c-race b { font-size: 42px; line-height: 1; font-weight: 800; color: var(--go); } #c-race b small { font-size: 20px; color: #fff; } #c-race span { font-size: 14px; } #c-race.empty { display: none; }
+#c-mid { position: absolute; left: 50%; top: 34%; transform: translate(-50%, -50%); font-size: 120px; font-weight: 800; color: var(--go); text-shadow: 0 6px 30px rgba(0, 0, 0, .7); } #c-mid.empty { display: none; }
+#c-bar { position: absolute; left: 50%; top: 84px; transform: translateX(-50%); width: 340px; padding: 8px 16px 11px; border-radius: 12px; background: rgba(12, 18, 30, .78); font-size: 15px; font-weight: 600; text-align: center; } #c-bar.empty { display: none; }
+#c-bar i { position: relative; display: block; height: 9px; margin-top: 7px; border-radius: 5px; background: linear-gradient(90deg, #ff5b4a 0 14%, #4ade80 26% 70%, #ffcf3f 82%, #ff5b4a); } #c-bar u { position: absolute; top: -4px; width: 5px; height: 17px; margin-left: -2px; border-radius: 3px; background: #fff; box-shadow: 0 0 4px #000; }
+@media (max-width: 900px) { #c-sub { max-width: calc(100vw - 40px); font-size: 16px; } }
+@media (prefers-reduced-motion: reduce) { #c-call { animation: none; } #c-bars i { transition: none; } }
+#c-veil { position: absolute; inset: 0; z-index: 2; background: #05070c; opacity: 0; }

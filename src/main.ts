@@ -52,6 +52,7 @@ import { loadEngine } from './game/physics';
 import { MISSIONS } from './game/missions';
 import './game/game.css';
 import './game/tools.css';
+import './game/city.css';
 
 const $ = <T extends HTMLElement>(s: string) => document.querySelector(s) as T;
 const app = $('#app');

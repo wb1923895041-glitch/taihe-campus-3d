@@ -1,10 +1,13 @@
 import type { Kind as Room } from '../world/plan';
+import type { Course } from './rivals';
+import { STORY, type Tale } from './story';
+import type { Line } from './talk';
 
 /* The jobs of the game. Places are survey metres of the real campus (see world/layout.ts); what happens there is made up.
    Facts in `fact` steps come from research/README.md and the descriptions in layout.ts, nothing else. */
 export type Spot = [sx: number, sy: number];
 export type Step =
-  | { do: 'go'; to: Spot; r?: number; say: string; ride?: boolean }                 // ride: arrive in or on a vehicle
+  | { do: 'go'; to: Spot; r?: number; say: string; ride?: boolean; lines?: Line[] }                 // ride: arrive in or on a vehicle
   | { do: 'ride'; what: 'bike' | 'car' | 'sport' | 'bus' | 'any'; say: string }
   | { do: 'room'; id: string; kind: Room; f: number; say: string }
   | { do: 'collect'; at: Spot[]; say: string }
@@ -12,10 +15,19 @@ export type Step =
   | { do: 'wreck'; count: number; say: string }
   | { do: 'escape'; say: string }                                                       // until no star is left; how many there are is the level of the drill
   | { do: 'alarm'; stars: number; say: string }                                       // from here on the guards are after him
-  | { do: 'fact'; title: string; text: string };
+  | { do: 'fact'; title: string; text: string }
+  // those of the story, see life.ts; `lines` are said on the way there or, with 'talk', in a scene of their own
+  | { do: 'talk'; to: Spot | 'van'; who: string; say: string; lines: Line[] }
+  | { do: 'pick'; to: Spot; foot: Spot; who: string[]; say: string; lines: Line[] }        // stop beside them, they get in
+  | { do: 'drop'; to: Spot; r?: number; say: string; lines: Line[]; /** fireworks */ show?: boolean }
+  | { do: 'lead'; to: Spot; from: Spot; who: string[]; say: string; lines: Line[] }        // they come along on foot
+  | { do: 'tail'; far: number; say: string; lines: Line[] }
+  | { do: 'heli'; say: string }                                                         // at the controls of the helicopter
+  | { do: 'rings'; count: number; say: string }                                        // flown through, or fallen through
+  | { do: 'race'; course: Course; n: number; pace: number[]; /** at least this place */ need: number; say: string };
 /** something extra to see to. calm: no star; gentle: at most so many knocks with a vehicle; ghost: never found out; quick: done in so many seconds */
 export type Bonus = { kind: 'calm'; text: string } | { kind: 'ghost'; text: string } | { kind: 'gentle'; most: number; text: string } | { kind: 'quick'; sec: number; text: string };
-export type Mission = { id: string; name: string; brief: string; start: Spot; needs?: string; limit?: number; /** gold, silver, bronze in seconds */ medals?: [number, number, number]; steps: Step[]; credit: number; open?: boolean; /** teachers and guards are on their rounds */ sneak?: boolean; bonus?: Bonus; /** other steps for the same job: one of them is drawn each time */ vary?: { brief: string; steps: Step[] }[]; /** put together for this one time */ made?: boolean };
+export type Mission = { /** it is done at that hour, in that weather */ air?: { hour: number; weather: 'clear' | 'drizzle' | 'storm' | 'fog' }; id: string; name: string; brief: string; start: Spot; needs?: string; limit?: number; /** gold, silver, bronze in seconds */ medals?: [number, number, number]; steps: Step[]; credit: number; open?: boolean; /** teachers and guards are on their rounds */ sneak?: boolean; bonus?: Bonus; /** other steps for the same job: one of them is drawn each time */ vary?: { brief: string; steps: Step[] }[]; /** put together for this one time */ made?: boolean; /** part of the story: who gives it out and what is said */ tale?: Tale };
 
 export const MISSIONS: Mission[] = [
   { id: 'first', name: '新生报到', brief: '第一天来太和中学。先认认路，再去综合楼报到。', start: [62, 335.5], credit: 20, steps: [
@@ -26,6 +38,16 @@ export const MISSIONS: Mission[] = [
     { do: 'ride', what: 'sport', say: '坐进旁边的黄色跑车（按 F）' },
     { do: 'go', to: [349, 108], r: 6, ride: true, say: '开进北运动场，对准跑道飞坡' },
     { do: 'stunt', count: 2, say: '利用飞坡或漂移完成特技' }] },
+  { id: 'fly', name: '飞越太和', brief: '北运动场西边停着一架直升机。飞起来穿过四个空中光环，再跳伞或降落到状元湖边。', start: [318, 126], credit: 90, open: true, steps: [
+    { do: 'heli', say: '走到直升机旁，按 F 坐进去' },
+    { do: 'rings', count: 4, say: '驾驶直升机穿过空中光环' },
+    { do: 'go', to: [138, 325], r: 22, say: '跳伞或降落到状元湖边' }] },
+  { id: 'cup1', name: '国泰路环道杯', brief: '国泰路上跑两圈，两头掉头，四辆车里进前三。跟在别人车尾，氮气回得更快。', start: [50, 330], credit: 90, open: true, steps: [
+    { do: 'ride', what: 'car', say: '找一辆快车（按 F），跑车最合适' }, { do: 'race', course: 'road', n: 3, pace: [21.5, 20, 18.5], need: 3, say: '开到国泰路上的起点' }] },
+  { id: 'cup2', name: '运动场环形赛', brief: '北运动场的跑道上跑三圈，全程都在转弯，四辆车里进前三。', start: [322, 134], credit: 90, open: true, steps: [
+    { do: 'ride', what: 'car', say: '坐进旁边的车（按 F）' }, { do: 'race', course: 'track', n: 3, pace: [14.5, 13.5, 12.6], need: 3, say: '开到跑道上的起点' }] },
+  { id: 'cup3', name: '雨夜长环赛', brief: '晚上，雷雨，路面湿滑。国泰路上跑两大圈，四辆车里进前三，早点刹车。', start: [50, 341], needs: 'cup1', credit: 130, open: true, air: { hour: 20.6, weather: 'storm' }, steps: [
+    { do: 'ride', what: 'car', say: '找一辆快车（按 F），跑车最合适' }, { do: 'race', course: 'night', n: 3, pace: [21, 19.5, 18], need: 3, say: '开到国泰路上的起点' }] },
   { id: 'wreck', name: '工地物理爆破', brief: '西门外空地有待拆除的违建脚手架与砖屋。用车撞击或按 2/3 用空气炮、弹力球拆毁 12 块构件！', start: [-4, 336], medals: [30, 50, 75], credit: 75, open: true, steps: [
     { do: 'wreck', count: 12, say: '拆毁西门空地的脚手架、车棚或砖屋' }] },
   { id: 'bus', name: '校园专线巴士', brief: '驾驶大型校园巴士沿校内主干道与国泰路停靠四站。车体很长，转弯提前打方向，注意礼让行人！', start: [264, 344], needs: 'first', limit: 210, credit: 80, open: true, bonus: { kind: 'gentle', most: 2, text: '全程磕碰不超过 2 次' }, steps: [
@@ -70,6 +92,7 @@ export const MISSIONS: Mission[] = [
   { id: 'loop', name: '操场漂移赛', brief: '开跑车绕北操场跑两圈，弯道点空格甩尾更快。幽灵车是你自己的最好成绩。', start: [322, 137], medals: [36, 45, 60], credit: 60, open: true, steps: [
     { do: 'ride', what: 'sport', say: '坐进旁边的黄色跑车（按 F），坐上就开始计时' },
     ...[1, 2].flatMap(k => ([[312, 100], [317, 50], [345, 42], [376, 52], [379, 95], [362, 128], [330, 132]] as Spot[]).map((to, i): Step => ({ do: 'go', to, r: 5.5, ride: true, say: `第 ${k} 圈，光门 ${i + 1} / 7` })))] },
+  ...STORY,
 ];
 /** where vehicles stand ready: kind (4 e-bike, 1 suv, 0 sedan, 5 sport, 6 bus), place, heading in degrees (0 = south, 90 = east), colour */
 export const READY: [4 | 1 | 0 | 5 | 6, number, number, number, string][] = [

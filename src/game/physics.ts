@@ -145,7 +145,7 @@ export class Physics {
   /** he gets out: it stands there again like any other */
   leave(v: Vehicle) { if (this.own === v) this.own = null; this.put(v); this.stand(v); }
   /** it was put somewhere else */
-  moved(v: Vehicle) { this.put(v); }
+  moved(v: Vehicle) { this.put(v); const f = this.flow.get(v); if (f) { this.world.removeRigidBody(f.body); this.flow.delete(v); } }
 
   private around(x: number, z: number) {
     for (const v of this.traffic.all) {

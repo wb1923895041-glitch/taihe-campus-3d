@@ -108,7 +108,7 @@ export type PhoneHost = {
   clock(): string; where(): string;
   jobs(): JobLine[]; /** what the line at the foot of the screen says */ now(): { name: string; text: string } | null; track(id: string): void; drop(): void;
   /** draws the plan of the campus and tells where things lie on it */ map(c: HTMLCanvasElement): { at: (p: XZ) => XZ; spot: (x: number, y: number) => XZ }; place(s: Spot): XZ; me(): XZ; away(p: XZ): number; guide(p: XZ, name: string): void; teleport(s: Spot, name: string): void;
-  riding(): number | null; summon(kind: CarKind, cost: number): void; setPaint(hex: string): void; preview(c: HTMLCanvasElement, kind: CarKind, paint: string, yaw: number): void;
+  /** the helicopter, and the drones over the lake */ heli(): void; drones(on?: boolean): boolean; riding(): number | null; summon(kind: CarKind, cost: number): void; setPaint(hex: string): void; preview(c: HTMLCanvasElement, kind: CarKind, paint: string, yaw: number): void;
   buyUpgrade(key: keyof Upgrades, cost: number): void;
   hour(): number; setHour(h: number): void; season(): Season; setSeason(s: Season): void; /** the kinds of weather on offer in this season, and the one there is */ weathers(): { id: string; name: string; off?: boolean }[]; weather(id?: string): string; radio(n?: number): number; sound(on?: boolean): boolean;
   repair(): void; photo(): void; apologize(): void; close(): void;
@@ -217,6 +217,8 @@ export class CampusPhone {
       case 'weather': h.weather(arg); break;
       case 'radio': h.radio(+arg); break;
       case 'sound': h.sound(arg === '1'); break;
+      case 'heli': return h.heli();
+      case 'drones': h.drones(!h.drones()); break;
       case 'repair': h.repair(); break;
       case 'photo': return h.photo();
       case 'sorry': h.apologize(); break;
@@ -249,7 +251,7 @@ export class CampusPhone {
       <section class="ph-task">${task}</section>
       ${stars ? `<section class="ph-alarm">${ICON.guard}<p><b>保安正在找你，${stars} 星</b>躲开他们的视线，或者花 20 学分认错。</p>${btn('sorry', '认错，20 学分', { off: h.credit() < 20 })}</section>` : ''}
       <section class="ph-log"><h4>最近发生</h4>${this.log.length ? `<ol>${this.log.slice(0, stars ? 4 : 6).map(l => `<li><time>${l.at}</time>${l.text}</li>`).join('')}</ol>` : '<p class="ph-none">还没有记录。做任务、玩特技、升级改装后，会记在这里。</p>'}</section>
-      <section class="ph-quick"><h4>马上去做</h4>${btn('tab:cars', `${ICON.car}叫一辆车`)}${btn('tab:map', `${ICON.map}传送到别处`)}${btn('photo', `${ICON.camera}打开拍照模式`)}${btn('repair', `${ICON.broom}复原撞坏的东西`)}</section>`;
+      <section class="ph-quick"><h4>马上去做</h4>${btn('tab:cars', `${ICON.car}叫一辆车`)}${btn('heli', `${ICON.jump}叫直升机来`)}${btn('tab:map', `${ICON.map}传送到别处`)}${btn('photo', `${ICON.camera}打开拍照模式`)}${btn('repair', `${ICON.broom}复原撞坏的东西`)}</section>`;
   }
 
   private map() {
@@ -315,6 +317,7 @@ export class CampusPhone {
       ${group('天气', h.weathers().map(w => btn('weather:' + w.id, w.name, { on: w.id === sky, off: w.off })).join(''), s === 'winter' ? '瑞雪时节不下雨，路面有雪会打滑。' : '下雨时路面湿滑，更容易漂移。')}
       ${group('车载电台', RADIO_NAMES.map((n, i) => btn('radio:' + i, i ? n : '关闭', { on: i === radio })).join(''), '上车后播放，开车时按 C 换台。')}
       ${group('声音', btn('sound:1', '开', { on: sound }) + btn('sound:0', '关', { on: !sound }))}
+      <section class="ph-serve">${ICON.flag}<p><b>无人机表演</b>300 架无人机在状元湖上空排出图案，开始时会调到晚上。</p>${btn('drones', h.drones() ? '结束表演' : '开始表演')}</section>
       <section class="ph-serve">${ICON.broom}<p><b>复原校园</b>撞坏的墙、路灯、脚手架和砖屋全部恢复原样。</p>${btn('repair', '全部复原')}</section>
       <section class="ph-serve">${ICON.guard}<p><b>向保安认错</b>${stars ? `现在有 ${stars} 星，认错后保安不再追你。` : '现在没有保安在找你。'}</p>${btn('sorry', '认错，20 学分', { off: !stars || h.credit() < 20 })}</section>`;
   }
