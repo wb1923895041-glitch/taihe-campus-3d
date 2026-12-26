@@ -39,7 +39,7 @@ export type ChopperState = {
   wallHit: number;   // horizontal building collision impact impulse (>0 on contact)
 };
 
-export const HELIPAD: [number, number] = [305, 118]; // open ground west of the running track
+export const HELIPAD: [number, number] = [318, 106]; // open ground west of the running track, clear of the stacks of boxes
 export const SKY_RINGS: { sx: number; sy: number; alt: number; yaw: number; name: string }[] = [
   { sx: 349, sy: 108, alt: 22, yaw: 0, name: '运动场南起飞环' },
   { sx: 349, sy: 44, alt: 36, yaw: 0, name: '运动场北高空环' },

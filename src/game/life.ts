@@ -76,7 +76,7 @@ export class Life {
   /** the job is over, one way or the other */
   quit(m: Mission | null = null) { this.held = false; this.plot.off(); if (this.off.length) { this.empty(false); this.street?.show(true); } this.phase = 0; for (const k of this.riders) this.send(k); this.riders = []; if (this.rivals.on || this.rivals.waiting || this.rivals.flee) { if (m) this.rivals.stop(); else this.rivals.clear(); } this.put('race', ''); this.put('mid', ''); this.put('bar', ''); if (this.van?.lane) this.van.want = 9; for (const e of this.on.values()) e.after = 0; if (m?.tale?.end) this.talk.say(m.tale.end); else if (!m) this.talk.hush(); this.free = m?.tale ? 6.5 : 0; if (m?.tale) this.events.rest(45); }
 
-  private stood = 0; private lap = 0; private cry = 0;
+  private abreast = 0; private stood = 0; private lap = 0; private cry = 0;
   /** a step of the story begins */
   aim(s: Own) {
     const h = this.h, w = h.w; this.phase = 0; this.t = 0; this.lost = this.wary = 0; const spot = (q: Spot) => h.place(q);
@@ -107,7 +107,7 @@ export class Life {
       if (R.waiting) { if (near > 5.5) return false; if (!r?.car) { if (this.t > 2) { this.t = 0; h.toast('要开车来比', 2); } return false; } this.held = true; if (Math.abs(r.v) > 1) return false; R.go(); h.goal(R.goal().x, R.goal().z, 0, 5); }
       this.held = R.hold > 0.6; if (R.hold > 0 || (this.cry -= dt) <= 0) this.put('mid', R.hold > 0.6 ? String(Math.ceil(R.hold - 0.6)) : R.hold > 0 ? '冲！' : ''); const n = Math.ceil(R.hold - 0.6); if (n !== this.phase && n >= 0) { this.phase = n; h.noise.ping(); }
       const b = R.board(); this.put('race', `<b>${R.place}<small> / ${R.of}</small></b>${b.map((q, i) => `<span>${i + 1}　${q.name === '你' ? '<u>你</u>' : q.name}</span>`).join('')}${R.on && R.time > 3 ? R.gaps().map(g => `<span class="gap">${g}</span>`).join('') : ''}<span>第 ${R.lap} / ${R.laps} 圈　光门 ${Math.min(R.gate + 1, R.total)} / ${R.total}</span>${this.draft ? '<span class="wake">跟在车尾，氮气回充中</span>' : ''}`);
-      if (R.on && R.time > 3 && R.place !== this.stood) { if (this.stood) { if (R.place < this.stood) { h.noise.combo(5 - R.place); this.cry = 1.1; this.put('mid', `<small>超过去了，第 ${R.place} 名</small>`); } else h.noise.bump(6); } this.stood = R.place; }
+      this.abreast = R.place === this.stood ? 0 : this.abreast + dt; if (R.on && R.time > 3 && this.abreast > (this.stood ? 0.5 : 0)) { /* side by side the places change hands all the time */ if (this.stood) { if (R.place < this.stood) { h.noise.combo(5 - R.place); this.cry = 1.1; this.put('mid', `<small>超过去了，第 ${R.place} 名</small>`); } else h.noise.bump(6); } this.stood = R.place; }
       if (R.on && R.lap !== this.lap) { this.lap = R.lap; if (R.lap > 1 && R.lap === R.laps) { this.cry = 1.4; this.put('mid', '<small>最后一圈！</small>'); h.noise.bell(); } }
       this.draft = false; if (r && R.on) { const k = R.wake(p, r.body.yaw, r.v); this.draft = k > 0.1; if (k > 0.1) r.nitro = Math.min(1, r.nitro + dt * 0.16 * k); }
       if (R.on) { const g = R.goal(); h.goal(g.x, g.z, 0, 5); if (R.home >= s.need) { const lost = R.place; this.put('race', ''); h.noise.fail(); h.failed('比赛输了', `前${NUM[s.need]}名已经冲线，你跑第 ${lost}。按 R 马上重来`); } return false; }
