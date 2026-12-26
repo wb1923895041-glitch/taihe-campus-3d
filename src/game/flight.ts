@@ -4,12 +4,16 @@ import type { Roofs } from '../core/roofs';
 import { wx, wz } from '../world/layout';
 import type { Noises } from './fx';
 import type { Marks } from './marks';
-import { sampleWind3D } from './noise_field';
 
-/* Phase A: Vertical Airspace Revolution — Flyable "太和号" Light Turbine Helicopter,
-   High-Altitude Freefall / Wingsuit Glide / 3D Parachute Canopy, and 12 Golden Sky Rings. */
+/* The helicopter, the parachute and wingsuit, and twelve rings in the sky. Brought over from PR 53 (feat/project-titan-120hz); the flying is pure
+   arithmetic without three's scene, so that it can be tried without a browser. Who sits in it and what the camera does is in sky.ts. */
 
 const _gust = { x: 0, y: 0, z: 0 };
+
+/** gusts: a few slow waves laid over one another, never the same twice in a flight */
+export function sampleWind3D(x: number, y: number, z: number, t: number, k: number, out: { x: number; y: number; z: number }) {
+  out.x = (Math.sin(x * 0.021 + t * 0.7) + Math.sin(z * 0.034 - t * 1.1 + 2) * 0.6) * 3.2 * k; out.y = Math.sin(x * 0.027 + z * 0.019 + t * 1.3) * 1.4 * k; out.z = (Math.sin(z * 0.023 + t * 0.8 + 4) + Math.sin(y * 0.05 + t * 0.9) * 0.6) * 3.2 * k;
+}
 
 export type SkyMode = null | 'freefall' | 'wingsuit' | 'chute';
 
@@ -35,7 +39,7 @@ export type ChopperState = {
   wallHit: number;   // horizontal building collision impact impulse (>0 on contact)
 };
 
-export const HELIPAD: [number, number] = [349.3, 74.9]; // North Sports Ground center
+export const HELIPAD: [number, number] = [318, 106]; // open ground west of the running track, clear of the stacks of boxes
 export const SKY_RINGS: { sx: number; sy: number; alt: number; yaw: number; name: string }[] = [
   { sx: 349, sy: 108, alt: 22, yaw: 0, name: '运动场南起飞环' },
   { sx: 349, sy: 44, alt: 36, yaw: 0, name: '运动场北高空环' },
@@ -78,10 +82,11 @@ export function stepChopper(
 
   if (piloted && canFly) {
     // Intuitive GTA-style flight: A/D banks & carve-turns smoothly, Q/E adds crisp rudder spin
-    st.yaw += (inp.yaw * 1.65 - inp.strafe * 0.92) * h;
+    st.yaw += (inp.yaw * 1.3 - inp.strafe * 0.8) * h;
     const s = Math.sin(st.yaw), c = Math.cos(st.yaw);
-    const fx = s * inp.pitch + c * inp.strafe * 0.55;
-    const fz = c * inp.pitch - s * inp.strafe * 0.55;
+    // to the right of whoever looks along +z lies -x
+    const fx = s * inp.pitch - c * inp.strafe * 0.35;
+    const fz = c * inp.pitch + s * inp.strafe * 0.35;
     st.vel.x += fx * accel * h;
     st.vel.z += fz * accel * h;
     // Vertical thrust with automatic hover stability + real Ground-Effect Lift Cushion (< 7m AGL)
@@ -99,7 +104,7 @@ export function stepChopper(
     }
     // Visual fuselage pitch/roll banking
     const tPitch = THREE.MathUtils.clamp(inp.pitch * 0.28 + (st.boosting ? 0.08 : 0), -0.35, 0.36);
-    const tRoll = THREE.MathUtils.clamp(-inp.strafe * 0.38 - inp.yaw * 0.16 + _gust.x * 0.012, -0.46, 0.46);
+    const tRoll = THREE.MathUtils.clamp(inp.strafe * 0.38 - inp.yaw * 0.16 + _gust.x * 0.012, -0.46, 0.46);
     st.pitch += (tPitch - st.pitch) * (1 - Math.exp(-h * 6));
     st.roll += (tRoll - st.roll) * (1 - Math.exp(-h * 6));
   } else {
@@ -125,7 +130,7 @@ export function stepChopper(
   // 3D Horizontal Building Wall Collision & Elastic Deflection (prevents clipping through tall buildings!)
   const nx = THREE.MathUtils.clamp(st.pos.x + st.vel.x * h, -2160, 2160);
   const nz = THREE.MathUtils.clamp(st.pos.z + st.vel.z * h, -2160, 2160);
-  const ny = Math.min(240, st.pos.y + st.vel.y * h);
+  const ny = Math.min(145, st.pos.y + st.vel.y * h);
   const rad = 2.6;
   const blockedAt = (x: number, z: number, y: number) => {
     const wallY = Math.max(
@@ -151,7 +156,7 @@ export function stepChopper(
     st.pos.z = nz;
   }
   st.pos.y = ny;
-  if (st.pos.y >= 240 && st.vel.y > 0) st.vel.y = 0;
+  if (st.pos.y >= 145 && st.vel.y > 0) st.vel.y = 0;
 
   const groundY = floorAt(st.pos.x, st.pos.z);
   st.agl = Math.max(0, st.pos.y - groundY);
@@ -186,22 +191,26 @@ export function stepSkydive(
   const s = Math.sin(yaw), c = Math.cos(yaw);
   if (mode === 'freefall') {
     vel.y = Math.max(-34, vel.y - 16 * h);
-    vel.x += (s * fwd + c * side) * 14 * h;
-    vel.z += (c * fwd - s * side) * 14 * h;
+    vel.x += (s * fwd - c * side) * 14 * h;
+    vel.z += (c * fwd + s * side) * 14 * h;
     vel.x *= Math.exp(-h * 0.9);
     vel.z *= Math.exp(-h * 0.9);
   } else if (mode === 'wingsuit') {
-    const cruise = fwd > 0 ? 30 : fwd < 0 ? 16 : 23;
-    const sink = fwd > 0 ? -7.2 : fwd < 0 ? -3.4 : -4.8;
-    const tx = s * cruise + c * side * 12;
-    const tz = c * cruise - s * side * 12;
+    // height is turned into speed in a dive, and speed back into height by pulling up, for as long as it lasts
+    const v = Math.hypot(vel.x, vel.z);
+    const cruise = v + THREE.MathUtils.clamp((fwd > 0 ? 40 : fwd < 0 ? 15 : 23) - v, (fwd < 0 ? -8 : -3) * h, 10 * h);
+    const sink = fwd > 0 ? -14 : fwd < 0 ? (v > 17 ? (v - 17) * 0.55 - 1 : -3.4) : -4.8;
+    const tx = s * cruise - c * side * 12;
+    const tz = c * cruise + s * side * 12;
     vel.x += (tx - vel.x) * (1 - Math.exp(-h * 3.5));
     vel.z += (tz - vel.z) * (1 - Math.exp(-h * 3.5));
-    vel.y += (sink - vel.y) * (1 - Math.exp(-h * 4.2));
+    const l = Math.hypot(vel.x, vel.z);
+    if (l > 1) { vel.x *= cruise / l; vel.z *= cruise / l; } // turning costs no speed
+    vel.y += (sink - vel.y) * (1 - Math.exp(-h * 2.6));
   } else {
     const spd = fwd > 0 ? 12.5 : fwd < 0 ? 2.5 : 6.5;
-    const tx = s * spd + c * side * 6;
-    const tz = c * spd - s * side * 6;
+    const tx = s * spd - c * side * 6;
+    const tz = c * spd + s * side * 6;
     vel.x += (tx - vel.x) * (1 - Math.exp(-h * 4.5));
     vel.z += (tz - vel.z) * (1 - Math.exp(-h * 4.5));
     vel.y += (-3.8 - vel.y) * (1 - Math.exp(-h * 6.5));
@@ -237,6 +246,9 @@ export class Flight {
   private padX = wx(HELIPAD[0]);
   private padZ = wz(HELIPAD[1]);
   ringsHit = new Set<number>();
+  /** on a course: these rings in that order, only the next one counts; null: any of them, in any order */
+  private course: number[] | null = null;
+  private at = 0;
 
   constructor(private live: LivePass, private roofs: Roofs, private marks: Marks | null, private noise: Noises) {
     this.state = {
@@ -616,8 +628,20 @@ export class Flight {
     }
   }
 
+  /** the rings of a course, each of them turned the way one comes from; `from`: where it starts */
+  setCourse(order: number[] | null, from?: THREE.Vector3) {
+    this.course = order; this.at = 0;
+    this.rings.forEach((r, i) => { r.cd = 0; r.mesh.scale.setScalar(1); r.mesh.rotation.y = SKY_RINGS[i].yaw; });
+    let p = from; if (order && p) for (const i of order) { const q = this.rings[i].pos; this.rings[i].mesh.rotation.y = Math.atan2(q.x - p.x, q.z - p.z); p = q; }
+  }
+  ringAt(i: number): THREE.Vector3 { return this.rings[i].pos; }
+  /** the next ring of the course */
+  get nextRing(): THREE.Vector3 | null { return this.course && this.at < this.course.length ? this.rings[this.course[this.at]].pos : null; }
+
   setPaint(hex: string) { this.paintUniform.value.set(hex); }
   show(on: boolean) { this.group.visible = on; }
+  /** another one like it, for a friend who flies (src/net) */
+  twin(): THREE.Object3D { const g = this.chopper.clone(true), i = this.chopper.children.indexOf(this.mainRotor); g.visible = true; g.userData = { rotors: i < 0 ? [] : [g.children[i]] }; return g; }
 
   /** Place helicopter safely on open ground or helipad */
   summon(x: number, z: number, yaw: number) {
@@ -657,7 +681,8 @@ export class Flight {
     playerYaw: number,
     skyMode: SkyMode,
     wind = 0,
-  ): { hitRing: string | null; allCleared: boolean; wallHit: number } {
+    side = 0,
+  ): { hitRing: string | null; allCleared: boolean; wallHit: number; /** flown past beside the next ring of the course */ missed: boolean } {
     this.animT += dt;
     stepChopper(this.state, dt, inp, piloted, (x, z) => this.floorAt(x, z), wind, this.animT);
     this.rotorAngle += dt * (2.5 + this.state.rpm * 26);
@@ -683,37 +708,47 @@ export class Flight {
     if (skyMode === 'chute') {
       this.chuteGroup.position.copy(playerPos);
       this.chuteGroup.rotation.order = 'YXZ';
-      this.chuteGroup.rotation.set(0.08, playerYaw, -inp.strafe * 0.22);
+      this.chuteGroup.rotation.set(0.08, playerYaw, side * 0.22);
     }
     this.wingsuitGroup.visible = skyMode === 'wingsuit';
     if (skyMode === 'wingsuit') {
       this.wingsuitGroup.position.copy(playerPos);
       this.wingsuitGroup.rotation.order = 'YXZ';
-      this.wingsuitGroup.rotation.set(0.42 + inp.pitch * 0.16, playerYaw, -inp.strafe * 0.35);
+      this.wingsuitGroup.rotation.set(0.12 + inp.pitch * 0.1, playerYaw, side * 0.35);
     }
 
     // Sky rings rotation & fly-through detection (synced to simDt for slow-mo & pause)
     let hitRing: string | null = null;
     let allCleared = false;
+    let missed = false;
+    const up = piloted || skyMode !== null;
     const checkPos = piloted ? this.state.pos : playerPos;
     const hitR = piloted ? 6.5 : 5.8;
     for (let i = 0; i < this.rings.length; i++) {
       const r = this.rings[i];
       if (r.cd > 0) r.cd = Math.max(0, r.cd - dt);
       r.mat.uniforms.uCool.value = r.cd > 0 ? 1 : 0;
+      const turn = this.course ? this.course.indexOf(i) - this.at : 0;
+      r.mesh.visible = up && (!this.course || turn === 0 || turn === 1);
+      if (this.course) { r.mat.uniforms.uCool.value = turn ? 1 : 0; r.mesh.scale.setScalar(turn ? 1.2 : 1.6); }
       r.mesh.position.y = SKY_RINGS[i].alt + Math.sin(this.animT * 2.0 + i) * 0.45;
-      if (r.cd <= 0 && (piloted || skyMode !== null) && checkPos.distanceTo(r.pos) < hitR) {
-        r.cd = 22;
+      if (this.course && turn) continue;
+      const near = checkPos.distanceTo(r.pos), yaw = r.mesh.rotation.y;
+      const past = !!this.course && near < 32 && (checkPos.x - r.pos.x) * Math.sin(yaw) + (checkPos.z - r.pos.z) * Math.cos(yaw) > 5;
+      if (r.cd <= 0 && up && (near < hitR * (this.course ? 1.55 : 1) || past)) {
+        missed = near >= hitR * 1.55;
+        r.cd = this.course ? 0 : 22;
+        if (this.course) this.at++;
         hitRing = r.name;
-        this.ringsHit.add(i);
+        if (!this.course) this.ringsHit.add(i);
         if (this.ringsHit.size === this.rings.length) {
           allCleared = true;
           this.ringsHit.clear();
         }
-        this.marks?.puff(2, r.pos.x, r.pos.y, r.pos.z, 20, 6.5, 0.05, 0.8);
-        this.noise.ring();
+        if (!missed) { this.marks?.puff(2, r.pos.x, r.pos.y, r.pos.z, 20, 6.5, 0.05, 0.8); this.noise.ring(); }
+        if (this.course) break;
       }
     }
-    return { hitRing, allCleared, wallHit: this.state.wallHit };
+    return { hitRing, allCleared, wallHit: this.state.wallHit, missed };
   }
 }

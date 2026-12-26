@@ -1,4 +1,4 @@
-import type { RigidBody } from '@dimforge/rapier3d-compat';
+import type { Collider, RigidBody } from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import { LIVE_LIGHT, type LivePass } from '../core/live';
 import { wx, wz } from '../world/layout';
@@ -43,25 +43,24 @@ export const RAMPS: RampSpec[] = [
   { sx: 352.4, sy: 96, yaw: Math.PI, w: 5.4, h: 2.05, l: 8.2, name: '北操场南飞坡' },
   { sx: 345.6, sy: 56, yaw: 0, w: 5.4, h: 2.05, l: 8.2, name: '北操场北飞坡' },
   { sx: 291, sy: 341, yaw: -Math.PI / 2, w: 4.6, h: 1.55, l: 6.8, name: '集会广场飞坡' },
-  // Project GTA Mega Ramp: 6.2m tall, 22m long launch runway on east side of North Sports Field!
-  { sx: 364, sy: 112, yaw: Math.PI, w: 6.4, h: 6.2, l: 22, name: '太和天际超级飞坡' },
-];
-
-export type BoostPadSpec = { sx: number; sy: number; x: number; z: number; yaw: number; w: number; l: number; boost: number; name: string };
-export const BOOST_PADS: BoostPadSpec[] = [
-  { sx: 48, sy: 336, x: wx(48), z: wz(336), yaw: -Math.PI / 2, w: 4.4, l: 8.5, boost: 26, name: '西门出击加速带' },
-  { sx: 10.5, sy: 372, x: wx(10.5), z: wz(372), yaw: 0, w: 4.2, l: 9.5, boost: 34, name: '国泰南行超速带' },
-  { sx: 17.5, sy: 288, x: wx(17.5), z: wz(288), yaw: Math.PI, w: 4.2, l: 9.5, boost: 34, name: '国泰北行超速带' },
-  { sx: 364, sy: 132, x: wx(364), z: wz(132), yaw: Math.PI, w: 6.0, l: 10.5, boost: 40, name: '超级飞坡助推带' },
-  { sx: 330, sy: 100, x: wx(330), z: wz(100), yaw: Math.PI, w: 5.2, l: 10.0, boost: 38, name: '360°大回环助推带' },
-  { sx: 304, sy: 341, x: wx(304), z: wz(341), yaw: -Math.PI / 2, w: 4.4, l: 8.5, boost: 28, name: '集会广场冲刺带' },
 ];
 
 /** the middle of the open lot across the road from the west gate, south of the side street: hut (wreck.ts), carport and scaffolding stand round it */
 export const YARD: [sx: number, sy: number] = [-20, 311];
 /** how high a ramp is at a place, null beside it; `pad` widens it */
+/** a big ramp, a loop and strips that push a car on. They stand there only while no job, contest or game with friends is on (see thrills.ts): the ramp is by the running track */
+export type BoostPad = { x: number; z: number; yaw: number; w: number; l: number; boost: number; name: string };
+const pad = (sx: number, sy: number, yaw: number, w: number, l: number, boost: number, name: string): BoostPad => ({ x: wx(sx), z: wz(sy), yaw, w, l, boost, name });
+export const MEGA: RampSpec = { sx: 373, sy: 42, yaw: 0, w: 6.4, h: 4.6, l: 16, name: '太和天际超级飞坡' };
+/** where the loop stands; a car goes in heading west */ export const LOOP = { sx: -62, sy: 309, r: 8.4, w: 5.4, aside: 5.8, planks: 28 };
+export const BOOST_PADS: BoostPad[] = [
+  pad(48, 336, -Math.PI / 2, 4.4, 8.5, 26, '西门出击加速带'), pad(10.5, 372, 0, 4.2, 9.5, 34, '国泰南行超速带'), pad(17.5, 288, Math.PI, 4.2, 9.5, 34, '国泰北行超速带'),
+  pad(373, 27.5, 0, 6, 8, 27, '超级飞坡助推带'), pad(-46, 306.1, -Math.PI / 2, 5, 9, 30, '大回环助推带'), pad(304, 341, -Math.PI / 2, 4.4, 8.5, 28, '集会广场冲刺带'),
+];
+let mega = false;
+/** height of a ramp there, or null */
 export function rampAt(x: number, z: number, pad = 0): number | null {
-  for (const r of RAMPS) { const dx = x - wx(r.sx), dz = z - wz(r.sy); if (Math.abs(dx) > r.l + 4 || Math.abs(dz) > r.l + 4) continue; const s = Math.sin(r.yaw), c = Math.cos(r.yaw), a = dx * s + dz * c, b = dx * c - dz * s; if (Math.abs(a) < r.l / 2 + pad && Math.abs(b) < r.w / 2 + pad) return r.h * THREE.MathUtils.clamp(a / r.l + 0.5, 0, 1); }
+  for (const r of mega ? [...RAMPS, MEGA] : RAMPS) { const dx = x - wx(r.sx), dz = z - wz(r.sy); if (Math.abs(dx) > r.l || Math.abs(dz) > r.l) continue; const s = Math.sin(r.yaw), c = Math.cos(r.yaw), a = dx * s + dz * c, b = dx * c - dz * s; if (Math.abs(a) < r.l / 2 + pad && Math.abs(b) < r.w / 2 + pad) return r.h * THREE.MathUtils.clamp(a / r.l + 0.5, 0, 1); }
   return null;
 }
 
@@ -95,18 +94,6 @@ const RAMP_FRAG = /* glsl */ `${LIVE_LIGHT} varying vec3 vN, vW, vL; varying vec
     if (lamps > 0.0) amb += lamps * lampLight(vW, n, 0.1);
     vec3 lit = alb * (amb + sunC * nl * sh) + sunC * sh * pow(max(dot(n, normalize(dir - ray)), 0.0), 36.0) * 0.12;
     gl_FragColor = vec4(film(lit) * gone, gone);
-  }`;
-
-const BOOST_FRAG = /* glsl */ `${LIVE_LIGHT} varying vec2 vUv;
-  void main(){
-    float g = hidden(0.04); if (g <= 0.01) discard;
-    float edge = abs(vUv.x - 0.5) * 2.0;
-    float chev = abs(fract(vUv.y * 4.0 - abs(vUv.x - 0.5) * 1.9 - time * 2.6) - 0.5);
-    float arrow = smoothstep(0.22, 0.05, chev) * smoothstep(0.92, 0.68, edge);
-    float rail = smoothstep(0.82, 0.94, edge);
-    vec3 col = mix(vec3(0.06, 0.16, 0.28), vec3(0.15, 1.95, 2.6), arrow) + vec3(1.8, 0.45, 2.2) * rail;
-    float a = (0.45 + arrow * 0.52 + rail * 0.45) * g;
-    gl_FragColor = vec4(film(col) * a, a);
   }`;
 
 const BOX_VERT = /* glsl */ `attribute vec4 tint; varying vec4 vT; varying vec3 vN, vW, vL; void main(){ vT = tint; vL = position; mat4 M = modelMatrix * instanceMatrix; vN = mat3(M) * normal; vec4 w = M * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`;
@@ -169,6 +156,18 @@ function rampGeometry(w: number, h: number, l: number) {
   return g;
 }
 
+const BOOST_FRAG = /* glsl */ `${LIVE_LIGHT} varying vec2 vUv;
+  void main(){
+    float g = hidden(0.04); if (g <= 0.01) discard;
+    float edge = abs(vUv.x - 0.5) * 2.0;
+    float chev = abs(fract(vUv.y * 4.0 - abs(vUv.x - 0.5) * 1.9 - time * 2.6) - 0.5);
+    float arrow = smoothstep(0.22, 0.05, chev) * smoothstep(0.92, 0.68, edge);
+    float rail = smoothstep(0.82, 0.94, edge);
+    vec3 col = mix(vec3(0.06, 0.16, 0.28), vec3(0.15, 1.95, 2.6), arrow) + vec3(1.8, 0.45, 2.2) * rail;
+    float a = (0.45 + arrow * 0.52 + rail * 0.45) * g;
+    gl_FragColor = vec4(film(col) * a, a);
+  }`;
+
 export class Sandbox {
   private group = new THREE.Group();
   private mesh!: THREE.InstancedMesh;
@@ -177,20 +176,48 @@ export class Sandbox {
   private due = 0;
   private lastSound = 0;
   private t = 0;
-  broken = 0;
+  broken = 0; /** where the last piece came down */ readonly last = new THREE.Vector3();
   onBreak: ((name: string, weight: number) => void) | null = null;
   /** pieces that fell without being told of by onBreak, which speaks up at most every 0.14 s and never of more than 3 */
   onMore: ((pieces: number) => void) | null = null;
 
-  constructor(live: LivePass, private ph: Physics, private marks: Marks, private noise: Noises) {
+  constructor(live: LivePass, private ph: Physics, private marks: Marks, private noise: Noises, /** ramps and strips on the roads, no loop and nothing to knock down */ private plain = false) {
     this.buildRamps(live);
-    this.buildBoostPadsAndLoop(live);
+    this.buildPark(live);
     this.buildStructures(live);
     live.scene.add(this.group);
     live.casters.push(this.group);
   }
 
   show(on: boolean) { this.group.visible = on; }
+  private park = new THREE.Group(); private planks: Collider[] = [];
+  /** the big ramp, the loop and the strips are there or not */
+  pads(on: boolean) { mega = on && !this.plain; this.park.visible = on; for (const c of this.planks) c.setEnabled(on); }
+
+  /** in the loop a car is led along the planks, which draw aside, and is not let get too slow to hold on to them */
+  private round(d: Drive) {
+    d.looping = false; const { r: R, w, aside } = LOOP, p = d.rigid.translation(), x = wx(LOOP.sx) - p.x, y = p.y - this.ph.floor(wx(LOOP.sx), wz(LOOP.sy)); if (Math.abs(x) > R + 1 || y < 0.9 && x < 0 || y > R * 2 + 1) return;
+    const a = (Math.atan2(x, R - y) + Math.PI * 2) % (Math.PI * 2), z = wz(LOOP.sy) + (a / (Math.PI * 2) - 0.5) * aside; if (y < 0.9 && a > 0.4 || Math.abs(p.z - z) > w || Math.hypot(x, R - y) < R * 0.6) return;
+    const u = d.rigid.linvel(), c = Math.cos(a), s = Math.sin(a), v = -u.x * c + u.y * s; if (v < 5) return; d.looping = true; const k = Math.max(v, 19) - v;
+    d.rigid.setLinvel({ x: u.x - c * k, y: u.y + s * k, z: v / R * aside / (Math.PI * 2) + THREE.MathUtils.clamp((z - p.z) * 4, -4, 4) }, true);
+  }
+
+  /** the strips that are there: without loop and big ramp, not the ones before them */ get strips() { return this.plain ? BOOST_PADS.filter(q => !/回环|飞坡/.test(q.name)) : BOOST_PADS; }
+  private buildPark(live: LivePass) {
+    const glow = { uniforms: live.uniforms, vertexShader: RAMP_VERT, transparent: true, toneMapped: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor } as const, plain = new THREE.ShaderMaterial({ uniforms: live.uniforms, vertexShader: RAMP_VERT, fragmentShader: RAMP_FRAG, toneMapped: false, side: THREE.DoubleSide });
+    const strip = new THREE.ShaderMaterial({ ...glow, depthWrite: false, fragmentShader: BOOST_FRAG }); for (const q of this.strips) { const m = new THREE.Mesh(new THREE.PlaneGeometry(q.w, q.l).rotateX(-Math.PI / 2), strip); m.position.set(q.x, this.ph.floor(q.x, q.z) + 0.055, q.z); m.rotation.y = q.yaw; m.renderOrder = 1; this.park.add(m); }
+    if (this.plain) { this.group.add(this.park); this.pads(false); return; }
+    { const r = MEGA, x = wx(r.sx), z = wz(r.sy), y = this.ph.floor(x, z), m = new THREE.Mesh(rampGeometry(r.w, r.h, r.l), plain); m.position.set(x, y, z); m.rotation.y = r.yaw; this.park.add(m); const c = this.ph.ramp(x, y, z, r.yaw, r.w, r.h, r.l); if (c) this.planks.push(c);
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(4.8, 0.3, 12, 40), new THREE.ShaderMaterial({ ...glow, fragmentShader: `${LIVE_LIGHT} varying vec3 vL; void main(){ float g = hidden(0.04); if (g <= 0.01) discard; float k = 0.65 + 0.35 * sin(vL.x * 3.0 + vL.y * 3.0 - time * 9.0); gl_FragColor = vec4(film(mix(vec3(2.8, 0.55, 0.1), vec3(3.4, 2.2, 0.25), k)) * g, g); }` })); ring.position.set(x, y + 7.4, z + r.l / 2 + 20); this.park.add(ring); }
+    // the loop: planks round a circle, a little further aside each, so that the way in and the way out lie side by side
+    const { r: R, w, aside, planks: n } = LOOP, x0 = wx(LOOP.sx), z0 = wz(LOOP.sy), y0 = this.ph.floor(x0, z0), l = 2 * Math.PI * R / n + 0.16, deck = new THREE.BoxGeometry(w, 0.28, l), edge = new THREE.BoxGeometry(0.16, 0.5, l);
+    const rail = new THREE.ShaderMaterial({ ...glow, fragmentShader: `${LIVE_LIGHT} void main(){ float g = hidden(0.04); if (g <= 0.01) discard; gl_FragColor = vec4(film(vec3(0.2, 1.8, 2.8) * (0.75 + 0.25 * sin(time * 5.0))) * g, g); }` });
+    for (let i = 0; i < n; i++) {
+      const a = i / n * Math.PI * 2, x = x0 - R * Math.sin(a), y = y0 + R * (1 - Math.cos(a)) - 0.13, z = z0 + ((i / n) - 0.5) * aside, m = new THREE.Mesh(deck, plain); m.position.set(x, y, z); m.rotation.set(-a, -Math.PI / 2, 0, 'YXZ'); this.park.add(m);
+      for (const s of [-1, 1]) { const e = new THREE.Mesh(edge, rail); e.position.set(s * (w / 2 - 0.08), 0.3, 0); m.add(e); } this.planks.push(this.ph.deck(x, y, z, -a, -Math.PI / 2, w, 0.28, l));
+    }
+    this.group.add(this.park); this.pads(false);
+  }
 
   private buildRamps(live: LivePass) {
     const mat = new THREE.ShaderMaterial({ uniforms: live.uniforms, vertexShader: RAMP_VERT, fragmentShader: RAMP_FRAG, toneMapped: false, side: THREE.DoubleSide });
@@ -204,75 +231,10 @@ export class Sandbox {
     }
   }
 
-  private buildBoostPadsAndLoop(live: LivePass) {
-    // 1. 6 Glowing Neon Boost Pads
-    const boostMat = new THREE.ShaderMaterial({
-      uniforms: live.uniforms, vertexShader: RAMP_VERT, fragmentShader: BOOST_FRAG,
-      transparent: true, depthWrite: false, toneMapped: false, side: THREE.DoubleSide,
-      blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
-    });
-    for (const pad of BOOST_PADS) {
-      const y = this.ph.floor(pad.x, pad.z);
-      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(pad.w, pad.l).rotateX(-Math.PI / 2), boostMat);
-      mesh.position.set(pad.x, y + 0.055, pad.z);
-      mesh.rotation.y = pad.yaw;
-      mesh.renderOrder = 1;
-      this.group.add(mesh);
-    }
-
-    // 2. Giant Floating Flame Stunt Ring ahead of the Mega Ramp!
-    const flameMat = new THREE.ShaderMaterial({
-      uniforms: live.uniforms, vertexShader: RAMP_VERT,
-      fragmentShader: `${LIVE_LIGHT} varying vec3 vL;
-        void main(){
-          float g = hidden(0.04); if (g <= 0.01) discard;
-          float wave = 0.65 + 0.35 * sin(vL.x * 3.0 + vL.y * 3.0 - time * 9.0);
-          vec3 c = mix(vec3(2.8, 0.55, 0.1), vec3(3.4, 2.2, 0.25), wave);
-          gl_FragColor = vec4(film(c) * g, g);
-        }`,
-      transparent: true, toneMapped: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
-    });
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(4.8, 0.36, 12, 32), flameMat);
-    ring.position.set(wx(364), this.ph.floor(wx(364), wz(82)) + 12.2, wz(82));
-    this.group.add(ring);
-
-    // 3. GTA Online 360° Vertical Corkscrew Stunt Loop on North Sports Field west straight!
-    const loopX = wx(330), loopZ = wz(76), y0 = this.ph.floor(loopX, loopZ);
-    const R = 8.4, segs = 24, deckW = 5.4, deckT = 0.28, segL = (2 * Math.PI * R) / segs + 0.14;
-    const loopMat = new THREE.ShaderMaterial({ uniforms: live.uniforms, vertexShader: RAMP_VERT, fragmentShader: RAMP_FRAG, toneMapped: false, side: THREE.DoubleSide });
-    const deckGeo = new THREE.BoxGeometry(deckW, deckT, segL);
-    const railGeo = new THREE.BoxGeometry(0.16, 0.55, segL);
-    const railMat = new THREE.ShaderMaterial({
-      uniforms: live.uniforms, vertexShader: RAMP_VERT,
-      fragmentShader: `${LIVE_LIGHT} void main(){ float g = hidden(0.04); if (g <= 0.01) discard; float p = 0.75 + 0.25 * sin(time * 5.0); gl_FragColor = vec4(film(vec3(0.2, 1.8, 2.8) * p) * g, g); }`,
-      transparent: true, toneMapped: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
-    });
-    for (let i = 0; i < segs; i++) {
-      const t = (i + 0.5) / segs;
-      const ang = t * Math.PI * 2; // 0 = bottom entry heading north (-z), PI = inverted top, 2PI = bottom exit
-      const xOff = (t - 0.5) * 5.8; // smooth corkscrew lateral shift so entry & exit clear each other cleanly
-      const y = y0 + R * (1 - Math.cos(ang));
-      const z = loopZ - R * Math.sin(ang);
-      const x = loopX + xOff;
-      // Local pitch matching loop tangent (heading -z at ang=0)
-      const rx = -ang;
-      const plank = new THREE.Mesh(deckGeo, loopMat);
-      plank.position.set(x, y, z);
-      plank.rotation.set(rx, Math.PI, 0, 'YXZ');
-      this.group.add(plank);
-      for (const sx of [-deckW / 2 + 0.08, deckW / 2 - 0.08]) {
-        const rail = new THREE.Mesh(railGeo, railMat);
-        rail.position.set(sx, 0.35, 0);
-        plank.add(rail);
-      }
-      this.ph.deck(x, y, z, rx, Math.PI, 0, deckW, deckT, segL);
-    }
-  }
-
   private buildStructures(live: LivePass) {
     const all: PieceSpec[] = [];
     const addCluster = (id: string, name: string, sx: number, sy: number, build: (cx: number, cy: number, cz: number, push: (p: PieceSpec) => void) => void) => {
-      const cx = wx(sx), cz = wz(sy), cy = this.ph.floor(cx, cz), start = all.length, specs: PieceSpec[] = [];
+      if (this.plain) return; const cx = wx(sx), cz = wz(sy), cy = this.ph.floor(cx, cz), start = all.length, specs: PieceSpec[] = [];
       build(cx, cy, cz, p => { specs.push(p); all.push(p); });
       const mats = specs.map(p => new THREE.Matrix4().compose(
         new THREE.Vector3(p.x, p.y, p.z),
@@ -358,46 +320,14 @@ export class Sandbox {
       }
     });
 
-    // 5. Phase D Megastructure: 36-piece S-curve Giant Domino Wave (west demolition arena)
-    addCluster('mega-domino', '36 块巨型弧形多米诺奇观', -28, 360, (cx, cy, cz, push) => {
-      const n = 36;
-      const colors: [number, number, number][] = [[0.94, 0.24, 0.24], [0.96, 0.62, 0.12], [0.95, 0.84, 0.16], [0.18, 0.76, 0.44], [0.16, 0.64, 0.94], [0.64, 0.34, 0.92]];
-      for (let i = 0; i < n; i++) {
-        const t = i / (n - 1);
-        const z = cz - 26 + i * 1.48;
-        const x = cx + Math.sin(t * Math.PI * 2.2) * 5.2;
-        const slope = Math.cos(t * Math.PI * 2.2) * 5.2 * (Math.PI * 2.2 / (n * 1.48));
-        const ry = Math.atan2(slope, 1);
-        push({ x, y: cy + 1.55, z, ry, w: 1.45, h: 3.1, d: 0.28, mass: 38, kind: 'domino', color: colors[i % colors.length], metal: 0.08 });
-      }
-    });
-
-    // 6. Phase D Megastructure: 7-story 18m Collapsible Mega Steel & Masonry Tower (west lot)
-    addCluster('mega-tower', '18 米七层钢构巨塔奇观', -36, 326, (cx, cy, cz, push) => {
-      const floors = 7, fH = 2.45, baseW = 5.4;
-      const steel: [number, number, number] = [0.22, 0.28, 0.38], gold: [number, number, number] = [0.92, 0.66, 0.14], brick: [number, number, number] = [0.74, 0.34, 0.22];
-      for (let f = 0; f < floors; f++) {
-        const w = Math.max(2.6, baseW - f * 0.36);
-        const y0 = cy + f * fH;
-        const postH = fH - 0.24;
-        for (const sx of [-w / 2 + 0.26, w / 2 - 0.26]) for (const sz of [-w / 2 + 0.26, w / 2 - 0.26]) {
-          push({ x: cx + sx, y: y0 + postH / 2 + 0.01, z: cz + sz, ry: 0, w: 0.44, h: postH, d: 0.44, mass: 46 - f * 4, kind: f % 2 ? 'metal' : 'brick', color: f % 2 ? steel : brick, metal: f % 2 ? 0.68 : 0.06 });
-        }
-        // Floor slab resting cleanly atop the 4 columns
-        push({ x: cx, y: y0 + postH + 0.13, z: cz, ry: 0, w: w + 0.25, h: 0.22, d: w + 0.25, mass: 52 - f * 4, kind: 'metal', color: f === floors - 1 ? gold : steel, metal: 0.72 });
-      }
-      // Golden beacon spire crown on top of floor 7
-      push({ x: cx, y: cy + floors * fH + 1.1, z: cz, ry: 0, w: 0.65, h: 2.1, d: 0.65, mass: 22, kind: 'metal', color: gold, metal: 0.85 });
-    });
-
     for (const b of BUILDS) addCluster(b.id, b.name, b.sx, b.sy, b.build);
 
     const g = new THREE.BoxGeometry(1, 1, 1);
-    const tint = new THREE.InstancedBufferAttribute(new Float32Array(all.length * 4), 4);
+    const tint = new THREE.InstancedBufferAttribute(new Float32Array(Math.max(1, all.length) * 4), 4);
     all.forEach((p, i) => tint.setXYZW(i, p.color[0], p.color[1], p.color[2], p.metal));
     g.setAttribute('tint', tint);
     const mat = new THREE.ShaderMaterial({ uniforms: live.uniforms, vertexShader: BOX_VERT, fragmentShader: BOX_FRAG, toneMapped: false });
-    this.mesh = new THREE.InstancedMesh(g, mat, all.length);
+    this.mesh = new THREE.InstancedMesh(g, mat, Math.max(1, all.length)); this.mesh.visible = all.length > 0;
     this.mesh.frustumCulled = false;
     for (const cl of this.clusters) cl.mats.forEach((m, i) => this.mesh.setMatrixAt(cl.start + i, m));
     this.mesh.instanceMatrix.needsUpdate = true;
@@ -496,14 +426,15 @@ export class Sandbox {
   }
 
   update(dt: number, x: number, z: number, ride: Drive | null = null, walker = false) {
+    if (mega && ride) this.round(ride);
     this.t += dt;
     this.due -= dt;
     if (this.due <= 0) {
       this.due = 0.3;
       for (const cl of this.clusters) {
         const d = Math.hypot(cl.cx - x, cl.cz - z);
-        if (d < 64 && this.ph.laid(cl.cx, cl.cz)) this.activate(cl, true);
-        else if (d > 115) this.activate(cl, false);
+        if (d < 46 && this.ph.laid(cl.cx, cl.cz)) this.activate(cl, true);
+        else if (d > 95) this.activate(cl, false);
       }
       this.sweep(b => { const p = b.body.translation(); return p.y < -4 || Math.hypot(p.x - x, p.z - z) > 95; });
     }
@@ -519,7 +450,7 @@ export class Sandbox {
         dirty = true;
         const p = b.translation(), r = b.rotation(), u = b.linvel(), blow = Math.hypot(u.x - W[i * 3], u.y - W[i * 3 + 1], u.z - W[i * 3 + 2]); W[i * 3] = u.x; W[i * 3 + 1] = u.y; W[i * 3 + 2] = u.z;
         if (cl.cells[i] && Math.hypot(u.x, u.z) > 0.3) { this.ph.grid.free4(cl.cells[i]!); cl.cells[i] = null; }
-        if (blow > SNAP[sp.kind]) { this.splinter(cl, i); if (!cl.displaced[i]) { cl.displaced[i] = 1; this.broken++; } newlyMoved++; lastX = p.x; lastY = p.y; lastZ = p.z; lastKind = sp.kind; continue; }
+        if (blow > SNAP[sp.kind]) { this.splinter(cl, i); if (!cl.displaced[i]) { cl.displaced[i] = 1; this.broken++; } newlyMoved++; lastX = p.x; lastY = p.y; lastZ = p.z; lastKind = sp.kind; this.last.set(p.x, p.y, p.z); continue; }
         cl.under[i] = beneath(b, sp, !!cl.under[i]) ? 1 : 0; this.heed(b, sp, x, z, walker);
         _m.compose(_p.set(p.x, p.y, p.z), _q.set(r.x, r.y, r.z, r.w), _s.set(sp.w, sp.h, sp.d));
         this.mesh.setMatrixAt(cl.start + i, _m);
@@ -529,7 +460,7 @@ export class Sandbox {
             cl.displaced[i] = 1;
             this.broken++;
             newlyMoved++;
-            lastX = p.x; lastY = p.y; lastZ = p.z; lastKind = sp.kind;
+            lastX = p.x; lastY = p.y; lastZ = p.z; lastKind = sp.kind; this.last.set(p.x, p.y, p.z);
           }
         }
       }
@@ -546,8 +477,8 @@ export class Sandbox {
         for (let i = 0; i < cl.displaced.length; i++) count += cl.displaced[i];
         if (count >= Math.max(3, Math.floor(cl.count * 0.45))) {
           cl.collapsed = true;
-          this.marks.puff(1, cl.cx, this.ph.floor(cl.cx, cl.cz) + 1.0, cl.cz, 28, 3.4, 1.1, 2.8);
-          this.noise.crash('stone', 0.95);
+          const heavy = cl.specs.reduce((n, s) => n + s.mass, 0) / cl.count > 50; /* light posts and boxes raise no cloud that hides them */ this.marks.puff(1, cl.cx, this.ph.floor(cl.cx, cl.cz) + (heavy ? 1.0 : 0.3), cl.cz, heavy ? 28 : 8, 3.4, heavy ? 1.1 : 0.4, heavy ? 2.8 : 1.2);
+          this.noise.crash(heavy ? 'stone' : 'wood', 0.95);
           this.onBreak?.(cl.name, 4);
         }
       }
@@ -567,4 +498,13 @@ export class Sandbox {
   rebuild(id: string) { const cl = this.clusters.find(c => c.id === id); if (!cl) return; const on = cl.bodies.length > 0; this.clean(cl); this.activate(cl, false); if (on) this.activate(cl, true); }
   /** how many pieces of it have fallen, out of how many */
   fallen(id: string): [number, number] { const cl = this.clusters.find(c => c.id === id); return cl ? [cl.displaced.reduce((a, b) => a + b, 0), cl.count] : [0, 0]; }
+  /** nothing of it moves any more */
+  still(id: string) { const cl = this.clusters.find(c => c.id === id); return !cl || cl.bodies.every((b, i) => cl.gone[i] || b.isSleeping()); }
+  /** what lies in ruins nearby and could stand again: nobody and no vehicle is where its pieces go */
+  ruin(x: number, z: number, taken: (x: number, z: number, r: number) => boolean): { id: string; name: string } | null {
+    let best: Cluster | null = null, bd = 16; for (const cl of this.clusters) { if (!cl.collapsed || !cl.bodies.length) continue; const d = Math.min(...cl.specs.map(s => Math.hypot(s.x - x, s.z - z))); if (d < bd) { bd = d; best = cl; } }
+    return best && this.still(best.id) && !best.specs.some(s => taken(s.x, s.z, Math.hypot(s.w, s.d) / 2 + 0.4)) ? best : null;
+  }
+  /** it stands again, and its splinters are gone */
+  raise(id: string) { const cl = this.clusters.find(c => c.id === id); if (!cl) return; const xs = cl.specs.map(s => [s.x, s.z]); this.sweep(b => { const p = b.body.translation(); return xs.some(([x, z]) => Math.hypot(p.x - x, p.z - z) < 7); }); this.rebuild(id); this.marks.puff(1, cl.cx, this.ph.floor(cl.cx, cl.cz) + 0.6, cl.cz, 20, 3, 0.8, 1.2); }
 }

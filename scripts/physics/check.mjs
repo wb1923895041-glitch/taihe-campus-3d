@@ -4,7 +4,7 @@ import fs from 'node:fs'; import path from 'node:path'; import zlib from 'node:z
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..'), tmp = root + '/shots/.check';
 await build({ root, configFile: false, logLevel: 'error', publicDir: false, define: { __FILE_SIZES__: '{}', __FILE_MARKS__: '{}' }, ssr: { noExternal: true }, build: { ssr: root + '/scripts/physics/check.entry.ts', outDir: tmp, emptyOutDir: false, minify: false, rollupOptions: { output: { format: 'es', entryFileNames: 'physics.mjs' } } } });
 globalThis.addEventListener ??= () => {}; globalThis.document ??= { addEventListener() {}, pointerLockElement: null };
-const { THREE, Grid, Levels, HULLS, makePlan, annexes, RAPIER, Physics, Sandbox, Drive, Ride, READY, wx, wz } = await import(pathToFileURL(tmp + '/physics.mjs').href); await RAPIER.init();
+const { THREE, Grid, Levels, HULLS, makePlan, annexes, RAPIER, Physics, Sandbox, BOOST_PADS, LOOP, MEGA, Drive, Ride, READY, wx, wz } = await import(pathToFileURL(tmp + '/physics.mjs').href); await RAPIER.init();
 const world = JSON.parse(fs.readFileSync(tmp + '/world.json', 'utf8')), g = world.grid; HULLS.push(...world.hulls); const grid = new Grid(g.x0, g.z0, g.x0 + g.w * g.cell, g.z0 + g.h * g.cell, g.cell); grid.data = new Uint8Array(zlib.gunzipSync(Buffer.from(g.data, 'base64'))); grid.w = g.w; grid.h = g.h;
 const plans = HULLS.map(h => makePlan(h)); annexes(plans); const levels = new Levels(grid, plans), ground = () => 0.03, H = 1 / 60, q = v => v.toFixed(2); let bad = 0;
 const make = (kind, x, z, yaw) => ({ kind, half: [2.36, 2.31, 2.21, 0.9, 0.9, 2.25, 3.9][kind], v: 0, brake: 0, roll: 0, flags: 0, pos: new THREE.Vector3(x, 0.03, z), yaw, lane: null }), say = (ok, what) => { if (!ok) bad++; console.log(ok ? 'ok  ' : 'FAIL', what); };
@@ -36,6 +36,14 @@ for (const kind of [0, 5, 6]) { // over a ramp: sheet metal and springs swallow 
   for (const c of sb.clusters) {
     const hit = c.specs.filter(p => [-1, 0, 1].some(a => [-1, 0, 1].some(b => grid.blocked(p.x + a * p.w / 2, p.z + b * p.d / 2)))).length; ph.settle(c.cx + 12, c.cz); for (let i = 0; i < 60; i++) { ph.step(H, c.cx + 12, c.cz, null); sb.update(H, c.cx + 12, c.cz); }
     for (const b of c.bodies) b.wakeUp(); for (let i = 0; i < 180; i++) { ph.step(H, c.cx + 12, c.cz, null); sb.update(H, c.cx + 12, c.cz); } const down = c.displaced.reduce((a, b) => a + b, 0); say(!hit && c.bodies.length > 0 && !down, `${c.id}: ${hit} pieces in a wall, ${down} of ${c.count} fall when nudged awake`); sb.tidy();
+  }
+}
+{ // the stunt park: a car pushed on by the strip before it goes once round the loop and comes out on its wheels, or flies off the big ramp and lands on them
+  const live = { uniforms: {}, scene: new THREE.Scene(), casters: [] }, people = { list: [], ground, aside() {}, startle() {} };
+  for (const [name, back, n] of [['大回环', 14, 700], ['超级飞坡', 9, 700]]) for (const kind of [5, 0]) for (const off of [0, 0.7]) {
+    const pad = BOOST_PADS.find(q => q.name.startsWith(name)), s = Math.sin(pad.yaw), c = Math.cos(pad.yaw), v = make(kind, pad.x - s * back + c * off, pad.z - c * back - s * off, pad.yaw), traffic = { all: [v], knock() {}, rejoin() {} }, ph = new Physics(RAPIER, grid, levels, people, traffic), sb = new Sandbox(live, ph, { puff() {} }, { crash() {} }), r = new Drive(v, grid, levels, people, traffic, ph); sb.pads(true);
+    let top = 0, went = false, tilt = 0, still = 0, far = 0, from = null; for (let i = 0; i < n; i++) { r.update(H, { go: i > 30 ? 1 : 0, steer: 0, stop: false }); sb.update(H, v.pos.x, v.pos.z, r, false); if (!went && Math.hypot(v.pos.x - pad.x, v.pos.z - pad.z) < pad.l / 2) { r.surge(pad.yaw, pad.boost); went = true; } const p = r.rigid.translation(), q0 = r.rigid.rotation(); top = Math.max(top, p.y); if (r.airborne && name === '超级飞坡') { from ??= [p.x, p.z]; } else if (from && !far) far = Math.hypot(p.x - from[0], p.z - from[1]); if (i > n - 60) tilt = Math.max(tilt, Math.hypot(q0.x, q0.z) * 2); if (process.env.TRACE && i % 12 === 0) console.log(i, q(p.x - pad.x), q(p.y), q(p.z - pad.z), q(r.v), r.airborne); }
+    say(went && tilt < 0.25 && (name === '大回环' ? top > LOOP.r * 1.6 && r.v > 10 && (v.pos.x - wx(LOOP.sx)) * s > LOOP.r : far > 20), `${name}, ${kind === 5 ? 'sports car' : 'sedan'} ${off} m off the middle: ${q(top)} m up${far ? `, ${q(far)} m far` : ''}, ends ${q((v.pos.x - pad.x) * s + (v.pos.z - pad.z) * c)} m on, tilted ${q(tilt)}`);
   }
 }
 { // round the campus at random: never inside a wall, rarely held fast

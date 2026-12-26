@@ -152,7 +152,7 @@ export class PhotoPass extends Pass {
         float dist = length(w - eye);
         // walls and roofs of the school wear their own materials, set after photographs: the painted pictures show tiles, windows and colours that are not there. The ground keeps them
         bool town = (w.x < -181.0 && !(w.x > -190.2 && w.z > -18.0 && w.z < 33.0 && w.y < 0.2)) || w.x > 192.0 || w.z > 112.0 || (w.z < -85.0 && w.z > -172.0) || (w.z < -172.0 && (w.x < 60.0 || w.x > 192.0)), bridge = w.x > -112.0 && w.x < -52.0 && w.z > -16.0 && w.z < -4.0 && w.y < 5.0, leafy = own.a > 0.35 && own.a < 0.75;
-        float aloft = town ? smoothstep(115.0, 160.0, eye.y) : 1.0; bool yard = (w.x > -13.0 && w.x < 157.0 && w.z > -4.0) || (w.x > 150.0 && w.x < 192.0 && w.z > -59.0) || (w.x > -87.0 && w.z > 62.0) || (w.x > -63.0 && w.x < 157.0 && w.z > -74.0 && w.z < -59.0); // cast concrete, as the aerial photographs show
+        float aloft = town ? smoothstep(115.0, 160.0, eye.y) : 1.0; bool yard = (w.x > -13.0 && w.x < 157.0 && w.z > -4.0) || (w.x > 150.0 && w.x < 192.0 && w.z > -59.0) || (w.x > -87.0 && w.z > 62.0) || (w.x > -63.0 && w.x < 157.0 && w.z > (w.x > 46.0 && w.x < 108.6 ? -85.0 : -74.0) && w.z < -59.0); // cast concrete, as the aerial photographs show
         if (!sky && !leafy && (aloft <= 0.0 /* pictures drawn from far off: up close they were a blur over streets and houses that have materials of their own; from high up they are what makes the town dense (aloft fades them in) */ || !town && (yard ? w.y > -0.3 : w.y > (bridge ? -0.5 : nor.y > 0.8 ? (own.g > max(own.r * 1.06, own.b * 1.25) ? 0.55 : -0.02) : 0.16)))) { gl_FragColor = vec4(0.0); fineness = vec4(0.0, 0.0, own.a, 0.0); return; }
         vec3 sum = vec3(0.0); float tot = 0.0, best = 0.0, res = 0.0;
         for (int i = 0; i < N; i++) {
@@ -303,7 +303,7 @@ export class PhotoPass extends Pass {
           if (leaf > 0.5 && w.y > 0.36) { float l = dot(c, vec3(0.3, 0.55, 0.15)); c = mix(c, l * vec3(0.98, 1.10, 0.62), 0.42 * (1.0 - max(autumn, winter)) * step(c.r, c.g)); } // crowns and hedges: olive rather than emerald
           vec2 water = vec2(0.0); bool gate = w.x > -190.2 && w.x < -169.0 && w.z > -18.0 && w.z < 36.0; bool ours = (gate || w.x > -181.0) && w.x < 192.0 && w.z < 112.0 && w.z > -85.0;
           if (ours && glass < 0.5 && leaf < 0.5 && pond < 0.5 && flatN.y > 0.93 && w.y < 0.36 && w.y > -0.03 && c.g < max(c.r * 1.05, c.b * 1.2)) {
-            bool castG = (w.x > -169.2 && w.x < -109.0 && w.z > -18.0 && w.z < 29.4 + 0.13 * max(0.0, w.x + 158.0)) || (w.x > -13.0 && w.x < 157.0 && w.z > -4.0) || (w.x > 150.0 && w.x < 192.0 && w.z > -59.0) || (w.x > -87.0 && w.z > 62.0) || (w.x > -63.0 && w.x < 157.0 && w.z > -74.0 && w.z < -59.0);
+            bool castG = (w.x > -169.2 && w.x < -109.0 && w.z > -18.0 && w.z < 29.4 + 0.13 * max(0.0, w.x + 158.0)) || (w.x > -13.0 && w.x < 157.0 && w.z > -4.0) || (w.x > 150.0 && w.x < 192.0 && w.z > -59.0) || (w.x > -87.0 && w.z > 62.0) || (w.x > -63.0 && w.x < 157.0 && w.z > (w.x > 46.0 && w.x < 108.6 ? -85.0 : -74.0) && w.z < -59.0);
             water = worn(c, w, dist, open, castG ? 0.0 : smoothstep(0.42, 0.56, dot(c, vec3(0.3, 0.55, 0.15)))); if (winter > 0.5) water = vec2(0.0);
             if (autumn + winter < 0.5 && dist < 60.0) { vec4 f = litter(w, dist, 0.16 + 0.30 * (1.0 - smoothstep(0.35, 0.7, open))); c = mix(c, f.rgb * vec3(0.72, 0.74, 0.70), f.a * 0.85); } }
           if (autumn > 0.0 && glass < 0.5 && leaf < 0.5) {

@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { std } from '../core/materials';
 import { T, seed, rand, rr, canvas, toTex } from '../core/textures';
 import { limb } from './treeshapes';
-import { NEIGHBOUR_TREES, YARD_TREES, WEST_TREES, PARK_ROW, LANE_TREES } from './layout';
+import { NEIGHBOUR_TREES, YARD_TREES, WEST_TREES, PARK_ROW, LANE_TREES, NORTH_WILLOWS } from './layout';
 
 /* Procedural trees (branching skeleton + leaf-cluster cards with crown normals). */
 
@@ -297,7 +297,7 @@ export function hedgeMaterial() {
 
 /* ---------------------------- placement ---------------------------- */
 
-export type Placement = { sp: Species; x: number; z: number; s: number; r?: number; /** stands in a yard of the town: from afar a plainer shape will do */ yard?: boolean };
+export type Placement = { sp: Species; x: number; z: number; s: number; r?: number; /** stands in a yard of the town: from afar a plainer shape will do */ yard?: boolean; /** 0…1, young yellow-green leaves */ fresh?: number };
 type Rect = [number, number, number, number];
 
 /**
@@ -341,7 +341,8 @@ export function campusTreePlacements(avoid: Rect[], shore: { x: number; y: numbe
   row('osmanthus', 215, 282, 215, 324, 6, 0.3);
   // north lane, east of 花戏楼
   row('camphor', 326, 251, 372, 251, 8, 0.5);
-  for (const [x, y, s] of LANE_TREES) P.push({ sp: 'camphor', x: x - O.ox, z: y - O.oy, s });
+  for (const [x, y, s, fresh] of LANE_TREES) P.push({ sp: 'camphor', x: x - O.ox, z: y - O.oy, s, fresh });
+  for (const [x, y, s] of NORTH_WILLOWS) P.push({ sp: 'willow', x: x - O.ox, z: y - O.oy, s });
   // courtyards of the new block (footprint is conservative, so planted directly)
   for (const [x, y] of [[262, 384], [272, 392], [262, 398], [316, 388], [326, 396], [314, 402]] as [number, number][]) P.push({ sp: x % 4 < 2 ? 'osmanthus' : 'ginkgo', x: x - O.ox, z: y - O.oy, s: rr(0.8, 1) });
   // west wall line along 国泰路, south road

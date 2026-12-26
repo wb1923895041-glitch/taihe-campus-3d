@@ -19,8 +19,8 @@ const VERT = /* glsl */ `varying vec3 vN, vW, vL; varying vec2 vUv; void main(){
 
 export type SprayBay = { id: string; name: string; sx: number; sy: number; x: number; z: number; yaw: number };
 export const SPRAY_BAYS: SprayBay[] = [
-  { id: 'guotai', name: '国泰路喷漆消星坊', sx: 27.5, sy: 384, x: wx(27.5), z: wz(384), yaw: 0 },
-  { id: 'track', name: '北操场快修喷漆坊', sx: 319, sy: 142, x: wx(319), z: wz(142), yaw: Math.PI / 2 },
+  { id: 'guotai', name: '国泰路喷漆消星坊', sx: 27.5, sy: 370, x: wx(27.5), z: wz(370), yaw: 0 },
+  { id: 'track', name: '北操场快修喷漆坊', sx: 350, sy: 143, x: wx(350), z: wz(143), yaw: Math.PI / 2 },
 ];
 
 export const RESPRAY_COLORS = [

@@ -18,7 +18,7 @@ export type News = { k: 'lost' | 'found' | 'dodged' | 'caught' | 'bikes' } | { k
 /** foot guards and riders for each number of stars */
 const CREW: [number, number][] = [[0, 0], [2, 0], [3, 0], [3, 1], [4, 1], [5, 2]];
 /** m/s of a guard who runs; the player runs at 5. They get out of breath, he does not */
-const RUN = [0, 4.2, 4.6, 4.9, 5.15, 5.4], POINTS = [0, 8, 22, 40, 60, 80];
+const RUN = [0, 4.2, 4.5, 4.7, 4.85, 5.0], POINTS = [0, 8, 22, 40, 60, 80];
 /** how far from the school they still go */
 const near = (x: number, z: number) => x > wx(-42) && x < wx(410) && z > wz(60) && z < wz(430);
 const turnTo = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos(b - a));

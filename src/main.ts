@@ -52,6 +52,7 @@ import { loadEngine } from './game/physics';
 import { MISSIONS } from './game/missions';
 import './game/game.css';
 import './game/tools.css';
+import './game/city.css';
 
 const $ = <T extends HTMLElement>(s: string) => document.querySelector(s) as T;
 const app = $('#app');
@@ -183,9 +184,9 @@ async function startPlay() {
   busy = true; setTour(false); flight = null; dodge.set(0, 0, 0); await fade(true, '正在进入校园…'); await nextFrame();
   const engine = play ? null : await engineWithin(2000);
   walkLevels(); if (mode === 'walk') walker.stop(); setMode('walk');
-  play ??= new Play({ camera, gl: R.renderer, dom: R.renderer.domElement, live: R.live, people, traffic: traffic!, levels: levels!, grid: ground(), roofs, enter: { find: findCell, coming: () => enter ? null : arrived(...ROOM_FILES) }, hour: () => env.hour, setTime: h => { timeAnim = null; setTime(h); }, getSeason: () => season, season: s => { applySeason(s); env.setTime(env.hour); }, rain: on => { if (on !== undefined) { env.rain = on; env.setTime(env.hour); R.settle.still = 0; } return env.rain; }, air: skyDoes, sun: env.sunDir, night: () => env.night, focus: R.focus, capture: () => { R.render(0.016); return R.renderer.domElement; }, sound: on => { if (on !== undefined) $('#sound').classList.toggle('on', sound.set(on)); return sound.on; }, leave: stopPlay, engine, scene: world, changed: () => { env.redrawShadows(); R.settle.still = 0; }, look: p => { if (p) R.setPlay(p); return R.play; }, getVisuals: () => R.getVisuals(), setVisuals: v => R.setVisuals(v) });
+  play ??= new Play({ camera, gl: R.renderer, dom: R.renderer.domElement, live: R.live, people, traffic: traffic!, levels: levels!, grid: ground(), roofs, enter: { find: findCell, coming: () => enter ? null : arrived(...ROOM_FILES) }, hour: () => env.hour, setTime: h => { timeAnim = null; setTime(h); }, getSeason: () => season, season: s => { applySeason(s); env.setTime(env.hour); }, air: skyDoes, sun: env.sunDir, night: () => env.night, focus: R.focus, capture: () => { R.render(0.016); return R.renderer.domElement; }, sound: on => { if (on !== undefined) $('#sound').classList.toggle('on', sound.set(on)); return sound.on; }, leave: stopPlay, engine, scene: world, changed: () => { env.redrawShadows(); R.settle.still = 0; }, look: p => { if (p) R.setPlay(p); return R.play; } });
   begin(R); if (PHONE) setTimeout(() => lighten(world), 2500); R.setBrisk(true); reflection.every = 3;
-  naiwa.met = (n, all) => play!.meet(n, all); family.met = (...a) => play!.greet(...a); naiwa.laughs = () => { if (play!.on) play!.noise.giggle(); }; play.start(); warmRooms(); camera.updateMatrixWorld(); enter?.update(camera, true); if (play.noise.on && !sound.on) $('#sound').classList.toggle('on', sound.set(true)); busy = false; await fade(false);
+  naiwa.met = (n, all) => play!.meet(n, all); family.met = (...a) => play!.greet(...a); naiwa.laughs = () => { if (play!.on) play!.noise.giggle(); }; play.start(); play.net.begun(); warmRooms(); camera.updateMatrixWorld(); enter?.update(camera, true); if (play.noise.on && !sound.on) $('#sound').classList.toggle('on', sound.set(true)); busy = false; await fade(false);
 }
 function stopPlay() {
   if (!play?.on) return; const p = play.pos.clone(); play.stop(); R.setBrisk(false); reflection.every = 1; setMode('orbit'); camera.fov = 42; camera.near = 0.5; camera.updateProjectionMatrix(); controls.target.set(p.x, 0, p.z); camera.position.set(p.x + 40, 70, p.z + 80); controls.update();
@@ -505,6 +506,7 @@ function frame(now = 0) {
   }
   updateFlight(dt);
   if (play?.on) play.update(dt, t); else { walker.update(dt); if (levels?.knocked) { levels.knocked = false; shutAt = t; } const say = levels?.shut && t - shutAt < 2 ? `教室还在布置（${Math.floor(arrived(...ROOM_FILES) * 100)}%），稍等一下再进` : ''; if ($('#walk-wait').textContent !== say) $('#walk-wait').textContent = say; }
+  play?.net.update(dt);
   // slow cinematic drift when idle or touring
   if (mode === 'orbit' && !flight && (touring || idle > 25)) {
     const off = camera.position.clone().sub(controls.target);
