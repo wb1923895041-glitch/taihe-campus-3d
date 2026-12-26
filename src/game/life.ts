@@ -123,7 +123,7 @@ export class Life {
     const back = v.half + 0.9, west = v.pos.x < wx(14), road = v.pos.x < wx(40), out: XZ = road ? w.levels.nearestFree(wx(west ? -0.8 : 29.4), 0, v.pos.z - c * back, 0.3) : w.levels.nearestFree(x + c * 2, 0, z - s * 2, 0.3); this.cast.send(e, road ? [[x - s * back, z - c * back], out] : [out], 1.7);
   }
   private returns() {
-    const p = this.h.pos, own = this.h.ride()?.body; for (const b of [...this.borrowed]) { const v = b.v; if (v.lane) { this.borrowed.splice(this.borrowed.indexOf(b), 1); continue; } if (v === own || v.pos.distanceTo(p) < 130) continue; v.from = b.lane; if (this.h.w.traffic.rejoin(v)) { this.h.phys?.moved(v); this.borrowed.splice(this.borrowed.indexOf(b), 1); } else v.from = undefined; }
+    const p = this.h.pos, own = this.h.ride()?.body; for (const b of [...this.borrowed]) { const v = b.v; if (v.lane) { this.borrowed.splice(this.borrowed.indexOf(b), 1); continue; } if (v === own || v.pos.distanceTo(p) < 130) continue; v.from = b.lane; if (this.h.w.traffic.rejoin(v, p.x, p.z)) { this.h.phys?.moved(v); this.borrowed.splice(this.borrowed.indexOf(b), 1); } else v.from = undefined; }
     for (const e of [...this.drivers]) if (e.s.pos.distanceTo(p) > 60) { this.cast.drop(e); this.drivers.splice(this.drivers.indexOf(e), 1); }
   }
 
