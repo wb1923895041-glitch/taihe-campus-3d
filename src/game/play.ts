@@ -357,13 +357,14 @@ export class Play {
     const name = UPGRADE_SPECS.find(u => u.key === key)!.name; this.phone.tell(`${name}升到 ${this.saved.up[key]} 级`); this.toast(`${name}已升到 ${this.saved.up[key]} 级`, 3);
   }
   private teleportTo(spot: Spot, name: string) {
-    if (this.stars || this.job?.sneak || this.job?.limit || this.job?.medals) { this.toast(this.stars ? '保安正在找你，甩掉他们才能传送' : '这件任务要靠自己跑，做完或放弃后才能传送', 3); return; }
+    if (this.stars || this.job?.tale || this.job?.sneak || this.job?.limit || this.job?.medals) { this.toast(this.stars ? '保安正在找你，甩掉他们才能传送' : '这件任务要靠自己跑，做完或放弃后才能传送', 3); return; }
     if (!this.grounded() || this.trip.on) return; if (this.ride) this.leaveRide(this.ride);
     const [x, z] = this.w.levels.nearestFree(wx(spot[0]), 0, wz(spot[1]), 0.35);
     const y = this.w.levels.ground(x, z, 3);
     this.closePhone(); this.calm(); this.trip.go(this.pos, new THREE.Vector3(x, y, z), () => { this.pos.set(x, y, z); this.floorY = y; this.halt(); this.head.set(0, 0, 0); this.phys?.settle(x, z); this.route(); this.toast(`到了 <b>${name}</b>`, 2.4); });
   }
   private apologizeClear() {
+    if (this.job?.steps.some(s => s.do === 'escape' || s.do === 'alarm')) { this.toast('这件任务要靠自己甩掉保安，道歉没有用', 3); return; } // else the pursuit that makes the job could be bought off
     if (this.stars <= 0 || this.saved.credit < 20) return; if (this.hunt.kept) { this.toast('演练中不能认错，靠自己甩掉他们', 3); return; }
     this.saved.credit -= 20; this.save();
     this.clearWanted();
@@ -397,6 +398,7 @@ export class Play {
   private drillLevel() { return Math.min(5, this.saved.drill + 1); }
   begin(from: Mission, step = 0) {
     if (from.limit && this.w.enter.coming() !== null && from.steps.some(s => s.do === 'room')) { this.toast(`这件事要赶时间，而${this.wait()}`, 3); return; }
+    if (this.job) return; // one at a time: a new one never does away with what the other asks for
     if (this.stars) { this.toast('保安还在找你，先甩掉他们再接任务', 3); return; }
     if (from.tale?.open && !step && !this.told) { this.beacon.off(); this.starts.forEach(b => b.off()); this.life.open(from, () => { this.told = true; this.begin(from); }); return; } this.told = false; this.life.events.clear(); if (from.tale && !step) { this.mark = null; if (from.tale.hour !== undefined) this.w.setTime(from.tale.hour); }
     if (this.sky.on) return; const m = this.made(from); if (m.air) { this.before ??= this.weather.kind; this.w.setTime(m.air.hour); this.weather.set(m.air.weather); } this.slips = { stars: 0, knocks: 0, knockAt: -9 }; this.pellets = 3;
