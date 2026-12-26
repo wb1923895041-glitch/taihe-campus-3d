@@ -108,7 +108,7 @@ export class Life {
       const b = R.board(); this.put('race', `<b>${R.place}<small> / ${R.of}</small></b>${b.map((q, i) => `<span>${i + 1}　${q.name === '你' ? '<u>你</u>' : q.name}</span>`).join('')}<span>光门 ${Math.min(R.gate + 1, R.total)} / ${R.total}</span>`);
       if (r && R.on) { const k = R.wake(p, r.body.yaw, r.v); if (k > 0.1) r.nitro = Math.min(1, r.nitro + dt * 0.16 * k); }
       if (R.on) { const g = R.goal(); h.goal(g.x, g.z, 0, 5); if (R.home >= s.need) { const lost = R.place; this.put('race', ''); h.noise.fail(); h.failed('比赛输了', `前${NUM[s.need]}名已经冲线，你跑第 ${lost}。可以马上重来`); } return false; }
-      this.put('mid', ''); return true; }
+      this.put('mid', ''); this.put('race', ''); return true; }
     return false;
   }
   private tail(dt: number, far: number): boolean {
