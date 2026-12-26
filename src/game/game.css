@@ -232,3 +232,7 @@ body.phone-open #game > :not(#g-phone) { visibility: hidden; }
 #g-pill span { display: flex; align-items: center; gap: 8px; padding: 4px 12px; border-radius: 8px; background: rgba(12, 18, 30, .72); border: 1px solid rgba(255, 255, 255, .2); } #g-pill span.on { border-color: var(--go); color: var(--go); } #g-pill small { opacity: .75; font-weight: 500; }
 #g-pill i { width: 74px; height: 6px; border-radius: 99px; background: rgba(255, 255, 255, .2); overflow: hidden; } #g-pill u { display: block; height: 100%; background: linear-gradient(90deg, #38bdf8, #818cf8); }
 #g-event.empty, #g-pill.empty, #game.titled #g-event, .fingers #g-pill { display: none; }
+/* ---- what stands on the glass of the jet ---- */
+#g-jet { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; } #g-jet.empty { display: none; }
+#g-jet svg { width: min(720px, 86vw); height: min(460px, 68vh); filter: drop-shadow(0 0 5px rgba(74, 222, 128, .45)); font-family: inherit; }
+#g-jet .jh-warn { animation: jh .45s infinite alternate; } @keyframes jh { from { opacity: .4; } }

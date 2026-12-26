@@ -975,6 +975,7 @@ export class Play {
     if (this.frame % 10 === 0) { let n = 0; if (!r) for (const q of this.w.people.list) if (q.pose !== 'sit' && Math.abs(q.pos.x - this.pos.x) < 3.2 && Math.abs(q.pos.z - this.pos.z) < 3.2 && !h.list.some(g => g.body === q) && !this.patrol.list.some(g => g.body === q)) n++; this.crowd = n >= 2 && this.speed < 3.5; }
     if (r && r.bump > 2 && this.simTime - this.slips.knockAt > 1) { this.slips.knocks++; this.slips.knockAt = this.simTime; }
     if (this.job?.sneak || this.net.busy) return;
+    if (Math.max(Math.abs(this.pos.x), Math.abs(this.pos.z)) > 455) { if (this.stars) { this.hunt.over(); this.thrills?.clear(); this.toast('出了县城，保安不追了', 3); } return; } // their map ends there
     const quick = !!r && here && !this.job?.open && Math.abs(r.v) > LIMIT;
     if (quick) { if (!this.stars && h.score < 1 && !this.pardon && this.toastT <= 0) this.toast('校内限速 23 公里，松开 Shift 就不会引来保安', 2.5); this.addWanted(dt * 4, '校内超速，保安正在赶来！', 2); } else if (!this.stars) h.score = Math.max(0, h.score - dt * 3);
     const me: Runner = { pos: this.pos, floorY: this.air && !r ? Math.max(this.floorY, this.hero.pos.y) : this.floorY, speed: this.speed, indoors: inside, crowd: this.crowd, onCampus: here, ride: r }, peak = h.peak;
@@ -1100,7 +1101,7 @@ export class Play {
     if (this.bigT > 0 && (this.bigT -= dt) <= 0) { this.$('#g-big').classList.remove('on'); this.ui.classList.remove('titled'); }
     if (this.stuntT > 0 && (this.stuntT -= dt) <= 0) this.$('#g-stunt').classList.remove('on');
     if (this.again && (this.againT -= dt) <= 0) this.again = null;
-    if (this.frame % 2) this.map.small(this.$('#g-map canvas') as HTMLCanvasElement, this.pos.x, this.pos.z, this.north ? 0 : this.look, this.yaw + Math.PI, this.sky.jetting ? 0.2 : this.sky.on ? 0.62 : this.ride?.car ? 1.0 : this.ride ? 1.35 : this.inner && this.indoors() ? 5 : 1.8, this.way, this.blips());
+    if (this.frame % 2) this.put('#g-jet', this.sky.hud()); else this.map.small(this.$('#g-map canvas') as HTMLCanvasElement, this.pos.x, this.pos.z, this.north ? 0 : this.look, this.yaw + Math.PI, this.sky.jetting ? 0.2 : this.sky.on ? 0.62 : this.ride?.car ? 1.0 : this.ride ? 1.35 : this.inner && this.indoors() ? 5 : 1.8, this.way, this.blips());
     // Smooth Focus bar update
     const fw = this.$('#g-focus-wrap');
     fw.classList.toggle('on', this.slowMoOn);
@@ -1138,7 +1139,7 @@ export class Play {
     } else {
       this.put('#g-speed', this.sky.on ? this.sky.card() : '');
     }
-    this.put('#g-event', this.thrills && !this.job && !this.net.busy ? this.thrills.banner : ''); this.put('#g-pill', this.thrills?.pill(r, this.sky.on, !!this.surf) ?? '');
+    this.put('#g-event', this.thrills && !this.job && !this.net.busy && !this.sky.jetting ? this.thrills.banner : ''); this.put('#g-pill', this.thrills?.pill(r, this.sky.on, !!this.surf) ?? '');
     this.put('#g-ask', this.net.busy ? '' : this.sky.flying ? this.sky.flight.state.agl < 1.2 ? '<kbd>F</kbd> 下直升机' : this.sky.high >= 14 ? '<kbd>F</kbd> 跳伞' : '' : this.sky.jetting ? this.sky.jet.state.grounded ? Math.abs(this.sky.speed) < 4 ? '<kbd>F</kbd> 下飞机' : '' : this.sky.jet.state.agl >= 14 ? '<kbd>F</kbd> 弹射跳伞' : '' : this.sky.mode ? `<kbd>空格</kbd> ${this.sky.mode === 'wingsuit' ? '打开降落伞' : '展开滑翔翼'}` : this.sky.nearJet && !m ? '<kbd>F</kbd> 驾驶战斗机' : this.sky.near && !m ? '<kbd>F</kbd> 驾驶直升机' : !this.job && !m && this.life.ask ? this.life.ask : this.job?.trial ? '' : a ? `<kbd>R</kbd> ${this.from ? '从上一个地点接着来' : '马上重来'}：${a.name}` : m && !r ? `<kbd>E</kbd> ${m.id in this.saved.done && m.id !== 'errand' && m.id !== 'drill' ? '再做一次' : '开始任务'}：${m.id === 'drill' ? `安保演练 第 ${this.drillLevel()} 关` : m.name}${m.trial ? this.trial.about(m)!.best && `　<small>最好 ${this.trial.about(m)!.best}</small>` : (m.medals || m.limit) && m.id in this.saved.done && m.id !== 'errand' ? `　<small>最好 ${clock(this.saved.done[m.id])}${['', '，铜牌', '，银牌', '，金牌'][this.saved.grade[m.id] ?? 0]}</small>` : ''}` : m?.trial ? `<kbd>E</kbd> 开始：${m.name}` : m ? `<kbd>F</kbd> 下车后可接任务：${m.name}` : this.redo && !this.job ? `<kbd>R</kbd> ${this.redo.name}` : game ? `<kbd>E</kbd> ${this.fair!.label(game)}` : v ? `<kbd>F</kbd> 驾驶${vehicleLabel(v.kind)}` : ball ? '<kbd>E</kbd> 踢球　按住蓄力射门，往上看踢得更高' : !r && !this.job && !this.stars && !this.fair?.now && !this.fair?.over && this.toys?.away(this.pos) ? '<kbd>R</kbd> 把球拿回来' : this.ruin && !this.fair?.now && !this.fair?.over ? `<kbd>R</kbd> 把${this.ruin.name}重新立起来` : !r && this.life.asked() ? '<kbd>F</kbd> 向司机借车' : '');
     this.$('#g-use').textContent = a ? '重来' : r ? '下车' : m ? '接任务' : v ? '上车' : ball ? '踢球' : '';
     if (this.fingers) { this.$('#g-run').textContent = r ? '氮气' : '冲刺'; this.$('#g-run').classList.toggle('on', this.rush); this.$('#g-stop').hidden = this.$('#g-horn').hidden = !r; this.$('#g-jump').hidden = !!r; }
@@ -1160,7 +1161,7 @@ export class Play {
       <div id="g-dot" hidden></div><div id="g-fair" hidden></div>
       <div id="g-combo"></div>
       <div id="g-stunt"></div>
-      <div id="g-trick"></div><div id="g-event" class="empty"></div><div id="g-pill" class="empty"></div>
+      <div id="g-trick"></div><div id="g-jet" class="empty"></div><div id="g-event" class="empty"></div><div id="g-pill" class="empty"></div>
       <div id="g-big"><b></b><span></span></div><div id="g-fact"><b></b><span></span></div>
       <div id="g-low"><p id="g-ask"></p><p id="g-task"></p><p id="g-toast"></p></div><div id="g-speed"></div>
       <button id="g-use" type="button"></button><button id="g-more" type="button">菜单</button><button id="g-run" type="button">冲刺</button><button id="g-stop" type="button" hidden>刹车</button><button id="g-jump" type="button">跳</button><button id="g-horn" type="button" hidden>喇叭</button><button id="g-eye" type="button">远近</button><button id="g-fire" type="button" hidden>发射</button>

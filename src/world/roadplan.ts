@@ -20,21 +20,33 @@ export const AIRBASE = {
   ],
 };
 
-export const RING_BOUNDS = { west: -1380, east: 1220, north: -1250, south: 1150, width: 28 };
+export const RING_BOUNDS = { west: -1380, east: 1220, north: -1250, south: 1150, width: 28, cornerR: 260 };
+
+/** Generate smooth filleted rounded-rectangle loop points (R = 260m sweeping corners) */
+function buildRingLoopPoints(): [number, number][] {
+  const { west: x0, east: x1, north: z0, south: z1, cornerR: R } = RING_BOUNDS;
+  const pts: [number, number][] = [];
+  const addArc = (cx: number, cz: number, a0: number, a1: number, steps = 12) => {
+    for (let i = 0; i <= steps; i++) {
+      const a = a0 + (a1 - a0) * (i / steps);
+      pts.push([cx + Math.cos(a) * R, cz + Math.sin(a) * R]);
+    }
+  };
+  // Clockwise loop: NW -> NE -> SE -> SW -> close back to NW
+  addArc(x0 + R, z0 + R, Math.PI, Math.PI * 1.5);         // NW corner (west -> north)
+  addArc(x1 - R, z0 + R, -Math.PI * 0.5, 0);               // NE corner (north -> east)
+  addArc(x1 - R, z1 - R, 0, Math.PI * 0.5);                // SE corner (east -> south)
+  addArc(x0 + R, z1 - R, Math.PI * 0.5, Math.PI);          // SW corner (south -> west)
+  pts.push(pts[0]);                                         // close loop smoothly
+  return pts;
+}
+
+const RING_LOOP_PTS = buildRingLoopPoints();
 
 /** Road polylines (world x, z) rendered on both 3D world and radar/full map */
-export const HIGHWAY_SEGMENTS: { pts: [number, number][]; w: number }[] = [
-  // Grand Ring Loop (closed)
-  {
-    pts: [
-      [RING_BOUNDS.west, RING_BOUNDS.north],
-      [RING_BOUNDS.east, RING_BOUNDS.north],
-      [RING_BOUNDS.east, RING_BOUNDS.south],
-      [RING_BOUNDS.west, RING_BOUNDS.south],
-      [RING_BOUNDS.west, RING_BOUNDS.north],
-    ],
-    w: RING_BOUNDS.width,
-  },
+export const HIGHWAY_SEGMENTS: { pts: [number, number][]; w: number; closed?: boolean }[] = [
+  // Grand Ring Loop with sweeping 260m corners
+  { pts: RING_LOOP_PTS, w: RING_BOUNDS.width, closed: true },
   // West Connector (extends sy=300 road past Airbase to West Ring)
   { pts: [[wx(-460), wz(300)], [RING_BOUNDS.west, wz(300)]], w: 18 },
   // North Connector (extends 国泰路 x=wx(14)=-201 north to North Ring)
@@ -43,8 +55,8 @@ export const HIGHWAY_SEGMENTS: { pts: [number, number][]; w: number }[] = [
   { pts: [[wx(14), wz(900)], [wx(14), RING_BOUNDS.south]], w: 22 },
   // East Connector (extends sy=200 east road to East Ring)
   { pts: [[wx(760), wz(200)], [RING_BOUNDS.east, wz(200)]], w: 18 },
-  // Airbase Taxiway Connector (links West Connector directly onto Runway apron)
-  { pts: [[AIRBASE.runwayX + 22, wz(300)], [AIRBASE.runwayX + 55, wz(300)], [AIRBASE.runwayX + 55, 540], [AIRBASE.runwayX + 20, 540]], w: 16 },
+  // Airbase Taxiway Connector (links West Connector smoothly onto Runway apron)
+  { pts: [[AIRBASE.runwayX + 23, wz(300)], [AIRBASE.runwayX + 54, wz(300)], [AIRBASE.runwayX + 54, 540], [AIRBASE.runwayX + 20, 540]], w: 16 },
 ];
 
 export type HighwayBoost = { x: number; z: number; yaw: number; w: number; l: number; boost: number; name: string };
@@ -72,6 +84,15 @@ export const WORLD_EXPANSION_SPOTS = {
   ringNorth: { x: -200, z: RING_BOUNDS.north, name: '🏎️ 太和环城超跑高速（北环极速段）' },
 };
 
+/** The rails of the ring road, metres from its middle. */
+export const RAIL = RING_BOUNDS.width / 2 + 1.55;
+/** a road from the town, or the way to the airfield, meets the ring road here */
+export function junction(x: number, z: number) { return HIGHWAY_SEGMENTS.some(({ pts: [[ax, az], [bx, bz]], w, closed }) => { if (closed) return false; const dx = bx - ax, dz = bz - az, l = Math.hypot(dx, dz), t = ((x - ax) * dx + (z - az) * dz) / l; return t > 0 && t < l + 20 && Math.abs((x - ax) * dz - (z - az) * dx) / l < w / 2 + 7; }); }
+/** where its rails stand in the way */
+export function railAt(x: number, z: number) {
+  const { west, east, north, south, cornerR: r } = RING_BOUNDS, u = Math.abs(x - (west + east) / 2) - (east - west) / 2 + r, v = Math.abs(z - (north + south) / 2) - (south - north) / 2 + r;
+  const d = Math.min(Math.max(u, v), 0) + Math.hypot(Math.max(u, 0), Math.max(v, 0)) - r; return Math.abs(Math.abs(d) - RAIL) < 0.2 && !junction(x, z);
+}
 /** Would something that big stand on a road out there, or on the airfield and the way in to it? */
 export function inTheWay(x: number, z: number, room = 45) {
   if (x > AIRBASE.runwayX - 90 - room && x < -900 + room && z > AIRBASE.runwayZMin - 220 - room && z < AIRBASE.runwayZMax + 220 + room) return true;

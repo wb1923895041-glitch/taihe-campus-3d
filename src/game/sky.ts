@@ -7,6 +7,7 @@ import { Festival } from './festival';
 import { FighterJet, JET_RINGS } from './jet';
 import { Flight, HELIPAD, SKY_RINGS, stepSkydive, type SkyMode } from './flight';
 import type { Noises } from './fx';
+import { jetHud } from './jethud';
 import type { Blip } from './map';
 import type { Marks } from './marks';
 import type { XZ } from './nav';
@@ -127,9 +128,10 @@ export class Sky {
     cam.position.copy(from).addScaledVector(back, this.arm); cam.position.y = Math.max(cam.position.y, this.floor(cam.position.x, cam.position.z) + 0.35); cam.quaternion.setFromEuler(e); const fov = 58; if (Math.abs(cam.fov - fov) > 0.05) { cam.fov += (fov - cam.fov) * (1 - Math.exp(-dt * 5)); cam.updateProjectionMatrix(); } cam.updateMatrixWorld(); h.w.people.hero = this.mode ? h.hero() : null; return look;
   }
 
+  /** on the glass of the jet */ hud() { return this.jetting ? jetHud(this.jet.state, `${this.jet.ringsHit.size} / ${JET_RINGS.length}`) : ''; }
   /** the card at the lower right */
   card(): string {
-    if (this.jetting) { const s = this.jet.state, k = Math.round(Math.abs(s.speed) * 3.6), chip = s.grounded ? k > 125 ? '空格拉起' : '滑跑' : s.afterburner ? '加力' : s.vel.y > 2 ? '爬升' : s.vel.y < -2 ? '下降' : '平飞'; return `<div class="v-head"><span class="v-gear">战斗机</span><span><span class="v-num">${k}</span><span class="v-unit">km/h</span></span></div><div class="v-bars"><div class="v-bar v-rpm"><i style="width:${Math.round(s.throttle * 100)}%"></i></div></div><div class="v-meta"><span class="v-chip on">${chip}</span><span class="v-chip">高 ${Math.round(s.agl)} 米</span><span class="v-chip">${s.mach.toFixed(1)} 倍音速</span></div>`; }
+    if (this.jetting) return ''; // it has a glass of its own
     const st = this.flight.state, v = Math.round(this.speed * 3.6), y = Math.round(this.high), climb = this.flying ? st.vel.y : this.vel.y, chip = this.flying ? st.agl < 0.3 ? '停在地面' : climb > 1 ? '上升' : climb < -1 ? '下降' : '平飞' : this.mode === 'chute' ? '降落伞' : this.mode === 'wingsuit' ? '滑翔翼' : '自由下落';
     return `<div class="v-head"><span class="v-gear">${this.flying ? '直升机' : '空中'}</span><span><span class="v-num">${y}</span><span class="v-unit">米高</span></span></div><div class="v-bars"><div class="v-bar v-rpm"><i style="width:${Math.min(100, Math.round(y / 1.45))}%"></i></div></div><div class="v-meta"><span class="v-chip on">${chip}</span><span class="v-chip">${v} km/h</span></div>`;
   }
