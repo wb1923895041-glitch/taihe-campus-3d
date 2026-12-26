@@ -123,7 +123,7 @@ export const castFore = yard(/* glsl */ `
 export const townYard = yard('', 0);
 /** The lane by 花戏楼: the strip over the drain was cast later, paler and straighter than the rest; wet runs come out from the wall side. */
 export const castLane = yard(/* glsl */ `
-      { float off = abs(q.y + 66.9 + 0.10 * (snowNoise(vec2(q.x * 1.9, 1.0)) - 0.5)), band = 1.0 - smoothstep(0.62, 0.66 + px, off); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.60, 0.585, 0.54) * (0.86 + 0.22 * agF(q * vec2(0.5, 2.0))), 0.42 * band);
+      { float off = abs(q.y + 68.2 + 0.45 * (agF(vec2(q.x * 0.5, 1.0)) - 0.5)), band = 1.0 - smoothstep(0.80, 0.90 + px, off); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.60, 0.585, 0.54) * (0.86 + 0.22 * agF(q * vec2(0.5, 2.0))), 0.55 * band);
         float wet = smoothstep(0.60, 0.63, agF(vec2(q.x * 0.24, q.y * 0.5) + 13.0) + 0.12 * smoothstep(-68.0, -64.0, q.y)); diffuseColor.rgb *= 1.0 - 0.30 * wet; }`);
 /** Cement, stone trims: blotches and dark runs, no storeys known. */
 export const plainWear = wallWear(3.6);

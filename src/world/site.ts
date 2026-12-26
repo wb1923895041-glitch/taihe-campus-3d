@@ -150,7 +150,7 @@ export function buildSite(root: THREE.Group, season: () => string) {
   flat(b, toShape([[202, 326], [272, 326], [330, 326], [372, 327.5], [340, 332], [308, 347], [359, 354], [355, 366], [292, 360], [214, 352], [202, 352]]), cast, 0.045, 4); // 集会广场
   flat(b, toShape([[202, 340], [226, 340], [222, 424], [202, 421]]), cast, 0.04, 4);             // N–S road west of the new block
   flat(b, toShape([[152, 260], [222, 260], [222, 271], [152, 271.5]]), patch(std({ map: T.concrete().map, normalMap: T.concrete().normal, color: 0xbfb29e, roughness: 0.9 }), 'cast', castYard), 0.05, 4);           // 综合楼 forecourt
-  flat(b, toShape([[221, 256.5], [372, 256.5], [372, 267], [221, 270]]), patch(std({ map: T.concrete().map, normalMap: T.concrete().normal, color: 0xc8baa4, roughness: 0.9 }), 'lane', castLane), 0.05, 4);         // north lane
+  flat(b, toShape([[221, 256.5], [261, 256.5], [261, 245], [323.6, 245], [323.6, 256.5], [372, 256.5], [372, 267], [221, 270]]), patch(std({ map: T.concrete().map, normalMap: T.concrete().normal, color: 0xcebca6, roughness: 0.9 }), 'lane', castLane), 0.05, 4);         // north lane
   flat(b, toShape([[219, 270], [223.5, 270], [223.5, 327], [219, 327]]), paveGrey, 0.05, 2.4);         // walk west of 科技楼
   flat(b, toShape([[226, 353], [358, 362], [349, 434], [222.5, 423]]), cast, 0.05, 4);            // around the new block
   flat(b, toShape([[330, 268], [395, 268], [394, 325], [364, 346], [330, 350]]), cast, 0, 4);              // open ground between the teaching block and the east street
@@ -221,7 +221,7 @@ export function buildSite(root: THREE.Group, season: () => string) {
   wallRun([210, 426], [341, 437]);
   wallRun([341, 437], [352, 436]); wallRun([352, 436], [359, 354]); wallRun([359, 354], [308, 347]);
   wallRun([308, 347], [340, 332]); wallRun([340, 332], [372, 327]); wallRun([372, 327], [392, 332]); wallRun([392, 332], [397.5, 324]); wallRun([397.5, 324], [397.5, 285]);
-  wallRun([114, 253.5], [150, 253.5]); wallRun([222, 255.5], [266, 255.5]); wallRun([324, 248], [382, 248]);
+  wallRun([114, 253.5], [150, 253.5]); wallRun([222, 255.5], [261.4, 255.5]); wallRun([324, 248], [382, 248]);
 
   root.add(b.build('site'));
   /** trees that stand in the paving get a kerbed square of earth */
