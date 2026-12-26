@@ -9,7 +9,7 @@ import type { Stage } from './index';
    picture to go on to. They take their place in people.list and traffic.all, which is why everybody walks and drives round them and nobody can be run over. */
 export const CLIPS = ['idle', 'walk', 'run', 'idle2', 'talk', 'listen'], LAG = 220;
 const turn = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos(b - a)), mix = (a: number, b: number, k: number) => a + (b - a) * k;
-export type Friend = { peer: Peer; man: Someone; listed: boolean; car: Vehicle | null; heli: THREE.Object3D | null; tag: HTMLElement; word: string; until: number; at: THREE.Vector3; now: Snap | null; v: number; /** ms he is shown in the past */ lag: number; /** what is left of a jump, worked off bit by bit */ slip: THREE.Vector3 };
+export type Friend = { peer: Peer; man: Someone; listed: boolean; car: Vehicle | null; heli: THREE.Object3D | null; /** which: 0 the helicopter, 1 the jet */ craft: number; tag: HTMLElement; word: string; until: number; at: THREE.Vector3; now: Snap | null; v: number; /** ms he is shown in the past */ lag: number; /** what is left of a jump, worked off bit by bit */ slip: THREE.Vector3 };
 
 /** where he was at that moment (his clock); goes on a little past the last picture */
 export function at(l: Snap[], t: number): Snap | null {
@@ -25,7 +25,7 @@ export class Friends {
   constructor(private s: Stage) { this.box.id = 'n-tags'; s.ui.prepend(this.box); }
   add(peer: Peer) {
     const tag = document.createElement('div'); tag.innerHTML = '<q></q><b></b>'; tag.lastElementChild!.textContent = nameOf(peer.info?.n ?? 0); tag.hidden = true; this.box.append(tag);
-    const man = this.s.w.people.make(0, { pose: 'idle', clip: 'idle', size: 0.965, glasses: false, tint: 0.5 }, 700 + peer.id % 97); man.rate = 0; man.pos.y = -60; this.all.set(peer.id, { peer, man, listed: false, car: null, heli: null, tag, word: '', until: 0, at: new THREE.Vector3(0, -99, 0), now: null, v: 0, lag: LAG, slip: new THREE.Vector3() });
+    const man = this.s.w.people.make(0, { pose: 'idle', clip: 'idle', size: 0.965, glasses: false, tint: 0.5 }, 700 + peer.id % 97); man.rate = 0; man.pos.y = -60; this.all.set(peer.id, { peer, man, listed: false, car: null, heli: null, craft: 0, tag, word: '', until: 0, at: new THREE.Vector3(0, -99, 0), now: null, v: 0, lag: LAG, slip: new THREE.Vector3() });
   }
   name(p: Peer) { return nameOf(p.info?.n ?? 0); }
   drop(id: number) { const f = this.all.get(id); if (!f) return; this.list(f, false); this.park(f, null); if (f.heli) { this.s.w.live.scene.remove(f.heli); f.heli = null; } f.tag.remove(); this.all.delete(id); }
@@ -51,7 +51,7 @@ export class Friends {
       else if (n.mode === 3) { m.clip = CLIPS[n.sub] ?? 'run'; m.phase = 0.3; m.tip = { x: n.pitch, y: n.roll }; }
       else { const clip = CLIPS[n.sub] ?? 'idle', q = (w.people as any).bodies[m.body]?.clips[clip]; if (m.clip !== clip) { m.clip = clip; m.phase = 0; } if (q) m.phase = (m.phase + (n.sub === 1 || n.sub === 2 ? Math.abs(n.v) * dt / (q.speed * m.size * q.len) : dt / q.len)) % 1; }
       this.list(f, seen);
-      if (n.mode === 2) { f.heli ??= s.chopper(); if (f.heli) { if (!f.heli.parent) w.live.scene.add(f.heli); f.heli.visible = true; f.heli.position.set(n.x, n.y, n.z); f.heli.rotation.set(n.pitch, n.yaw, n.roll, 'YXZ'); for (const r of (f.heli.userData.rotors ?? []) as THREE.Object3D[]) r.rotation.y += dt * 26; } } else if (f.heli) f.heli.visible = false;
+      if (n.mode === 2) { if (f.heli && f.craft !== n.sub) { w.live.scene.remove(f.heli); f.heli = null; } f.craft = n.sub; f.heli ??= s.chopper(n.sub === 1); if (f.heli) { if (!f.heli.parent) w.live.scene.add(f.heli); f.heli.visible = true; f.heli.position.set(n.x, n.y, n.z); f.heli.rotation.set(n.pitch, n.yaw, n.roll, 'YXZ'); for (const r of (f.heli.userData.rotors ?? []) as THREE.Object3D[]) r.rotation.y += dt * 26; } } else if (f.heli) f.heli.visible = false;
       // the name over his head
       const top = this.p.set(n.x, n.y + (n.mode === 2 ? 3.4 : c && isCar(c.kind) ? (c.kind === 6 ? 3.4 : 2) : 1.95), n.z), d = top.distanceTo(cam.position), say = t < f.until, show = (!hidden || known(f.peer.id)) && d < 160; let vis = false;
       if (show) { this.q.copy(top).project(cam); vis = this.q.z < 1 && Math.abs(this.q.x) < 1.05 && Math.abs(this.q.y) < 1.05; }

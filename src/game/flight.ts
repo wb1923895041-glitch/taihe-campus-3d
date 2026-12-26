@@ -11,7 +11,7 @@ import type { Marks } from './marks';
 const _gust = { x: 0, y: 0, z: 0 };
 
 /** gusts: a few slow waves laid over one another, never the same twice in a flight */
-function sampleWind3D(x: number, y: number, z: number, t: number, k: number, out: { x: number; y: number; z: number }) {
+export function sampleWind3D(x: number, y: number, z: number, t: number, k: number, out: { x: number; y: number; z: number }) {
   out.x = (Math.sin(x * 0.021 + t * 0.7) + Math.sin(z * 0.034 - t * 1.1 + 2) * 0.6) * 3.2 * k; out.y = Math.sin(x * 0.027 + z * 0.019 + t * 1.3) * 1.4 * k; out.z = (Math.sin(z * 0.023 + t * 0.8 + 4) + Math.sin(y * 0.05 + t * 0.9) * 0.6) * 3.2 * k;
 }
 
@@ -128,8 +128,8 @@ export function stepChopper(
   }
 
   // 3D Horizontal Building Wall Collision & Elastic Deflection (prevents clipping through tall buildings!)
-  const nx = THREE.MathUtils.clamp(st.pos.x + st.vel.x * h, -420, 420);
-  const nz = THREE.MathUtils.clamp(st.pos.z + st.vel.z * h, -430, 430);
+  const nx = THREE.MathUtils.clamp(st.pos.x + st.vel.x * h, -2160, 2160);
+  const nz = THREE.MathUtils.clamp(st.pos.z + st.vel.z * h, -2160, 2160);
   const ny = Math.min(145, st.pos.y + st.vel.y * h);
   const rad = 2.6;
   const blockedAt = (x: number, z: number, y: number) => {
@@ -221,8 +221,8 @@ export function stepSkydive(
     vel.z += _gust.z * h;
   }
   pos.addScaledVector(vel, h);
-  pos.x = THREE.MathUtils.clamp(pos.x, -420, 420);
-  pos.z = THREE.MathUtils.clamp(pos.z, -430, 430);
+  pos.x = THREE.MathUtils.clamp(pos.x, -2160, 2160);
+  pos.z = THREE.MathUtils.clamp(pos.z, -2160, 2160);
 }
 
 const VERT = /* glsl */ `varying vec3 vN, vW, vL; varying vec2 vUv; void main(){ vL = position; vUv = uv; mat4 M = modelMatrix; vN = mat3(M) * normal; vec4 w = M * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`;

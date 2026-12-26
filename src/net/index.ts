@@ -14,10 +14,10 @@ import './net.css';
    belong to a game, may he start a job. Without a room nothing here costs anything, and if the relay cannot be reached the game goes on as ever. */
 export type Stage = {
   w: World; noise: Noises; ui: HTMLElement; pos: THREE.Vector3; on: () => boolean; hero: () => Someone; ride: () => Ride | null; yaw: () => number; look: () => number; speed: () => number;
-  /** 0 not, 1 helicopter, 2 out in the air */ air: () => number; tilt: () => [number, number]; /** paused, in the terminal, taking pictures */ away: () => boolean; /** in the middle of a job or a scene */ busy: () => boolean;
+  /** 0 not, 1 helicopter, 2 out in the air, 3 jet */ air: () => number; tilt: () => [number, number]; /** paused, in the terminal, taking pictures */ away: () => boolean; /** in the middle of a job or a scene */ busy: () => boolean;
   toast: (t: string, s?: number) => void; title: (a: string, b: string) => void; /** big figures in the middle, list at the side */ panel: (mid: string, side: string) => void; ask: (t: string) => void; /** eyes shut */ shut: (on: boolean) => void; calm: () => void;
   /** out of vehicles, guards, menus and pictures */ free: () => void; /** back to what the campus offers */ resume: () => void; stand: (x: number, z: number, yaw: number) => void; board: (kind: 5, x: number, z: number, yaw: number, color: string) => void; right: (x: number, z: number, yaw: number) => void; unboard: () => void;
-  /** another figure, null: his own */ dress: (body: number | null) => void; /** how he stands when he stands still */ pose: (clip: string | null) => void; chopper: () => THREE.Object3D | null; /** takes or gives back the mouse */ mouse: (free: boolean) => void;
+  /** another figure, null: his own */ dress: (body: number | null) => void; /** how he stands when he stands still */ pose: (clip: string | null) => void; chopper: (jet?: boolean) => THREE.Object3D | null; /** takes or gives back the mouse */ mouse: (free: boolean) => void;
 };
 export const SAYINGS = ['来这里！', '等等我', '跟我走', '来比一场', '厉害！', '哈哈哈'];
 
@@ -53,7 +53,7 @@ export class Together {
   }
   private snap(): Snap {
     const s = this.s, r = s.ride(), h = s.hero(), a = s.air(), b = r?.body, [pitch, roll] = b?.lie ? [b.lie.x, b.lie.y] : a ? s.tilt() : [0, 0], on = r || a === 1 ? s.pos : h.pos;
-    return { t: this.room.now(), x: on.x, y: r ? b!.pos.y : on.y, z: on.z, yaw: s.yaw(), v: r ? r.v : s.speed(), mode: r ? 1 : a === 1 ? 2 : a ? 3 : 0, sub: b ? b.kind : Math.max(0, CLIPS.indexOf(h.clip)), body: h.body, pitch, roll, steer: b?.lie?.z ?? 0, flags: b ? (b.brake > 0.5 ? 1 : 0) | b.flags & 4 : 0, paint: b ? [b.paint.x, b.paint.y, b.paint.z] : [0, 0, 0], way: this.party.way };
+    return { t: this.room.now(), x: on.x, y: r ? b!.pos.y : on.y, z: on.z, yaw: s.yaw(), v: r ? r.v : s.speed(), mode: r ? 1 : a === 1 || a === 3 ? 2 : a ? 3 : 0, sub: a === 3 ? 1 : a === 1 ? 0 : b ? b.kind : Math.max(0, CLIPS.indexOf(h.clip)), body: h.body, pitch, roll, steer: b?.lie?.z ?? 0, flags: b ? (b.brake > 0.5 ? 1 : 0) | b.flags & 4 : 0, paint: b ? [b.paint.x, b.paint.y, b.paint.z] : [0, 0, 0], way: this.party.way };
   }
   /** eight times a second while something changes, else now and then */
   private send(slow = false) {

@@ -13,7 +13,7 @@ export const NAMES = FIRST.length * SECOND.length, nameOf = (n: number) => { con
 export function codeOf(s: string): string | null { const m = /#?room=([\w-]+)/i.exec(s), c = (m ? m[1] : s).toUpperCase().replace(/[\s-]/g, ''); return c.length === LENGTH && c[0] in RELAYS && [...c.slice(1)].every(l => LETTERS.includes(l)) ? c : null; }
 const pick = (n: number) => { const out: number[] = [], b = new Uint8Array(1); while (out.length < n) { crypto.getRandomValues(b); if (b[0] < 248) out.push(b[0] % 31); } return out; };
 
-/** one moment of a player. mode 0 on foot, 1 riding, 2 helicopter, 3 in the air; sub: number of the motion or kind of the vehicle */
+/** one moment of a player. mode 0 on foot, 1 riding, 2 helicopter (sub 1: the jet), 3 in the air; sub: number of the motion or kind of the vehicle */
 export type Snap = { t: number; x: number; y: number; z: number; yaw: number; v: number; mode: number; sub: number; body: number; pitch: number; roll: number; steer: number; flags: number; paint: [number, number, number]; /** metres along a race */ way: number };
 /** what is told once a second and whenever it changes: name, host, points, busy, seconds of the finish, found, the game under way */
 export type Info = { n: number; h: number; s: number; b: number; f: number; c: number; /** the game he is really in */ r: number; g: Round | null };
@@ -34,7 +34,7 @@ function write(s: Snap): Uint8Array {
 function read(b: Uint8Array): Snap | null {
   if (b.length < 41) return null; const d = new DataView(b.buffer, b.byteOffset, b.length); let i = 0; const f = () => { const v = d.getFloat32(i); i += 4; return v; }, h = () => { const v = d.getInt16(i); i += 2; return v; }, u = () => d.getUint8(i++), t = d.getFloat64(i); i = 8;
   const x = f(), y = f(), z = f(), way = f(), yaw = h() / 10000, v = h() / 100, pitch = h() / 10000, roll = h() / 10000, steer = h() / 10000, mode = u(), sub = u(), body = u(), flags = u(), paint: [number, number, number] = [u() / 255, u() / 255, u() / 255];
-  if (![t, x, y, z, way].every(Number.isFinite) || Math.abs(x) > 2000 || Math.abs(z) > 2000 || y < -60 || y > 400 || mode > 3 || body > 7) return null; return { t, x, y, z, way, yaw, v, pitch, roll, steer, mode, sub, body, flags, paint };
+  if (![t, x, y, z, way].every(Number.isFinite) || Math.abs(x) > 2300 || Math.abs(z) > 2300 || y < -60 || y > 620 || mode > 3 || body > 7) return null; return { t, x, y, z, way, yaw, v, pitch, roll, steer, mode, sub, body, flags, paint };
 }
 
 export type Status = 'off' | 'joining' | 'on' | 'lost' | 'full' | 'failed';

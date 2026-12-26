@@ -57,7 +57,7 @@ export const UPGRADE_SPECS: { key: keyof Upgrades; name: string; icon: IconName;
   { key: 'pad', name: '弹射板强化', icon: 'pad', desc: '人和车都弹得更高，对应道具栏的 5 号。', costs: [40, 80], at: [['弹起速度', lv => `${100 + lv * 28}%`]] },
 ];
 
-export const TELEPORTS: { name: string; spot: Spot }[] = [
+export const TELEPORTS: { name: string; spot: Spot; /** too far out for the plan */ out?: boolean }[] = [
   { name: '西大门', spot: [58, 335.5] },
   { name: '西门爆破场', spot: [-4, 336] },
   { name: '状元湖', spot: [136, 320] },
@@ -65,6 +65,8 @@ export const TELEPORTS: { name: string; spot: Spot }[] = [
   { name: '集会广场', spot: [272, 344] },
   { name: '新运动场', spot: [336, 122] },
   { name: '东大门', spot: [374, 262] },
+  { name: '机场', spot: [-806, 862], out: true },
+  { name: '环城高速', spot: [-1165, 890], out: true },
 ];
 
 export const RANKS = [
@@ -108,7 +110,7 @@ export type PhoneHost = {
   clock(): string; where(): string;
   jobs(): JobLine[]; /** what the line at the foot of the screen says */ now(): { name: string; text: string } | null; track(id: string): void; drop(): void;
   /** draws the plan of the campus and tells where things lie on it */ map(c: HTMLCanvasElement): { at: (p: XZ) => XZ; spot: (x: number, y: number) => XZ }; place(s: Spot): XZ; me(): XZ; away(p: XZ): number; guide(p: XZ, name: string): void; teleport(s: Spot, name: string): void;
-  /** the helicopter, and the drones over the lake */ heli(): void; drones(on?: boolean): boolean; riding(): number | null; summon(kind: CarKind, cost: number): void; setPaint(hex: string): void; preview(c: HTMLCanvasElement, kind: CarKind, paint: string, yaw: number): void;
+  /** the helicopter, and the drones over the lake */ heli(): void; /** the jet on its runway */ jet(): void; drones(on?: boolean): boolean; riding(): number | null; summon(kind: CarKind, cost: number): void; setPaint(hex: string): void; preview(c: HTMLCanvasElement, kind: CarKind, paint: string, yaw: number): void;
   buyUpgrade(key: keyof Upgrades, cost: number): void;
   hour(): number; setHour(h: number): void; season(): Season; setSeason(s: Season): void; /** the kinds of weather on offer in this season, and the one there is */ weathers(): { id: string; name: string; off?: boolean }[]; weather(id?: string): string; radio(n?: number): number; sound(on?: boolean): boolean;
   repair(): void; photo(): void; apologize(): void; close(): void;
@@ -218,6 +220,7 @@ export class CampusPhone {
       case 'radio': h.radio(+arg); break;
       case 'sound': h.sound(arg === '1'); break;
       case 'heli': return h.heli();
+      case 'jet': return h.jet();
       case 'drones': h.drones(!h.drones()); break;
       case 'repair': h.repair(); break;
       case 'photo': return h.photo();
@@ -251,7 +254,7 @@ export class CampusPhone {
       <section class="ph-task">${task}</section>
       ${stars ? `<section class="ph-alarm">${ICON.guard}<p><b>保安正在找你，${stars} 星</b>躲开他们的视线，或者花 20 学分认错。</p>${btn('sorry', '认错，20 学分', { off: h.credit() < 20 })}</section>` : ''}
       <section class="ph-log"><h4>最近发生</h4>${this.log.length ? `<ol>${this.log.slice(0, stars ? 4 : 6).map(l => `<li><time>${l.at}</time>${l.text}</li>`).join('')}</ol>` : '<p class="ph-none">还没有记录。做任务、玩特技、升级改装后，会记在这里。</p>'}</section>
-      <section class="ph-quick"><h4>马上去做</h4>${btn('tab:cars', `${ICON.car}叫一辆车`)}${btn('heli', `${ICON.jump}叫直升机来`)}${btn('tab:map', `${ICON.map}传送到别处`)}${btn('photo', `${ICON.camera}打开拍照模式`)}${btn('repair', `${ICON.broom}复原撞坏的东西`)}</section>`;
+      <section class="ph-quick"><h4>马上去做</h4>${btn('tab:cars', `${ICON.car}叫一辆车`)}${btn('heli', `${ICON.jump}叫直升机来`)}${btn('jet', `${ICON.jump}去机场开战斗机`)}${btn('tab:map', `${ICON.map}传送到别处`)}${btn('photo', `${ICON.camera}打开拍照模式`)}${btn('repair', `${ICON.broom}复原撞坏的东西`)}</section>`;
   }
 
   private map() {
@@ -262,7 +265,7 @@ export class CampusPhone {
   /** the plan with its pins. Drawn twice: the names on it keep clear of the pins, and those are only placed once the scale is known */
   private chart() {
     const c = this.body.querySelector<HTMLCanvasElement>('#ph-map')!, box = c.parentElement!, h = this.host, taken: XZ[] = [], put = (p: XZ, html: string, aside = false) => { let [x, y] = this.plan!.at(p); if (aside) while (taken.some(q => Math.hypot(q[0] - x, q[1] - y) < 24)) { x += 15; y -= 15; } taken.push([x, y]); const e = document.createElement('div'); e.className = 'ph-pin'; e.style.cssText = `left:${x}px;top:${y}px`; e.innerHTML = html; box.append(e); };
-    this.plan = h.map(c); TELEPORTS.forEach((t, i) => put(h.place(t.spot), btn('pick:' + i, ICON.pin, { on: this.pick?.spot === t.spot, label: t.name })));
+    this.plan = h.map(c); TELEPORTS.forEach((t, i) => t.out || put(h.place(t.spot), btn('pick:' + i, ICON.pin, { on: this.pick?.spot === t.spot, label: t.name })));
     if (!h.now()) for (const j of h.jobs()) if (j.state === 'open') put(j.at, btn('pickjob:' + j.id, '!', { cls: 'job', on: this.pick?.job === j.id, label: `任务：${j.name}` }), true); if (this.pick && !this.pick.spot) put(this.pick.p, '<i></i>'); put(h.me(), '<b>你在这里</b>'); this.plan = h.map(c);
   }
   private spot(e: MouseEvent) { const b = (e.target as HTMLElement).getBoundingClientRect(), k = (e.target as HTMLElement).clientWidth / b.width; this.pick = { name: '图上选的位置', p: this.plan!.spot((e.clientX - b.left) * k, (e.clientY - b.top) * k) }; this.render(); }

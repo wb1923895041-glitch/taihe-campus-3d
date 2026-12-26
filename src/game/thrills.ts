@@ -12,6 +12,7 @@ import type { Marks } from './marks';
 import type { Physics } from './physics';
 import type { Ride } from './ride';
 import { BOOST_PADS, type Sandbox } from './sandbox';
+import { HIGHWAY_BOOSTS } from '../world/roadplan';
 
 /* What there is to do at large, without a job: patrol cars from two stars on and the spray bays that shake them off, barrels of fireworks, things a car
    leaves behind it, the grappling hook and the jetpack, boost pads, and something new every now and then. All of it rests while a job, a contest or a
@@ -52,7 +53,7 @@ export class Thrills {
     const d = n.ride instanceof Drive ? n.ride : null, foot = !n.ride && !n.sky, v = h.velocity(), bodies = this.chase.getBodies();
     if (d?.backfired) { const b = d.body, s = Math.sin(b.yaw), c = Math.cos(b.yaw), r = d.half + 0.15; h.marks.puff(5, b.pos.x - s * r, b.pos.y + 0.36, b.pos.z - c * r, 5, 3.2, 0.18, 0.42, -s * 3, -c * 3); h.noise.backfire(); }
     this.padCd = Math.max(0, this.padCd - dt);
-    if (d && !this.padCd) { const q = BOOST_PADS.find(q => Math.hypot(p.x - q.x, p.z - q.z) < Math.max(q.w, q.l) * 0.52); if (q) { d.surge(q.yaw, q.boost); this.padCd = 1.35; h.noise.boostPad(); h.shake(0.3); h.marks.puff(5, p.x, p.y + 0.35, p.z, 18, 6.5, 0.32, 0.72); h.stunt('⚡ 极速加速带！', `${q.name}　氮气全满`, 4); } }
+    if (d && !this.padCd) { const q = [...BOOST_PADS, ...HIGHWAY_BOOSTS].find(q => Math.hypot(p.x - q.x, p.z - q.z) < Math.max(q.w, q.l) * 0.52); if (q) { d.surge(q.yaw, q.boost); this.padCd = 1.35; h.noise.boostPad(); h.shake(0.3); h.marks.puff(5, p.x, p.y + 0.35, p.z, 18, 6.5, 0.32, 0.72); h.stunt('⚡ 极速加速带！', `${q.name}　氮气全满`, 4); } }
     const c = this.chase.update(dt, n.stars, p.x, p.y, p.z, v.x, v.z, n.ride?.car ? n.ride.body : null, h.speed(), h.w.camera);
     if (c.resprayed) { const had = n.stars; h.free(); if (n.ride) { n.ride.repair(); n.ride.nitro = 1; } if (had) h.title('喷漆换色，甩掉了！', `${c.resprayed.bay.name}　巡逻车认不出你了`); else h.toast(`${c.resprayed.bay.name}：换了新颜色，氮气加满`, 2.5); }
     this.held = c.pinned && n.stars >= 2 && !n.sky && !n.inside ? this.held + dt : 0; if (this.held > 1.2) { this.held = 0; h.caught(); }

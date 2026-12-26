@@ -8,6 +8,7 @@ import { rowAt, goOn } from '../core/random';
 import { tower, bmats, building, hipRoof, towerDetail } from './buildings';
 import { CAMPUS_POLY, wx, wz } from './layout';
 import { StreetFronts } from './shops';
+import { inTheWay } from './roadplan';
 
 /**
  * Surrounding 太和县城, traced from the satellite mosaic: high-rise compounds to the
@@ -48,6 +49,9 @@ const KEEP_OUT: Box[] = [
   [24, 398, 180, 424], [180, 414, 356, 446], [356, 434, 760, 478], [355, 324, 410, 362], [346, 356, 368, 800],
   [-2000, 293, -6, 307], [-2000, 53, -6, 67], [401, 193, 2000, 207], [401, 33, 2000, 47],
 ];
+
+/** Houses of the town as they stand in the world: x0, z0, x1, z1, height. The walking grid ends 470 m out; beyond it these are what one runs into. */
+export const TOWN_BLOCKS: [number, number, number, number, number][] = [];
 
 function inPoly(x: number, y: number, poly: [number, number][]) {
   let c = false;
@@ -153,6 +157,7 @@ export function buildCity(root: THREE.Group) {
     const ghost = style === 'ghost', target = ghost ? new Batch() : Math.hypot(x, z) > 560 ? far : near; // a ghost only draws its random numbers, so that the rest of the town stays as it was
     const body = new THREE.BoxGeometry(w, H, d), uv = body.attributes.uv, nor = body.attributes.normal; for (let i = 0; i < uv.count; i++) { const len = Math.abs(nor.getX(i)) > 0.5 ? d : w; uv.setXY(i, uv.getX(i) * len, len); }
     target.add(body, style === 'dorm' ? PAL[8] : pick(TOWN), mat4(x, H / 2, z));
+    if (!ghost) TOWN_BLOCKS.push([x - w / 2, z - d / 2, x + w / 2, z + d / 2, H]);
     if (target === near) houses.push([bx, floors, H]);
     target.add(crate(w + 0.4, 0.8, d + 0.4), target === near ? ledge : silTop, mat4(x, H + 0.4, z), { cast: false });
     if (floors > 10) target.add(crate(w * 0.4, 3.6, d * 0.45), silTop, mat4(x, H + 1.8, z), { cast: false });
@@ -220,7 +225,8 @@ export function buildCity(root: THREE.Group) {
   for (let i = 0; i < 180; i++) {
     const a = rand() * Math.PI * 2, r = rr(1100, 1900);
     const w = rr(20, 50), h = rr(20, 90);
-    far.add(crate(w, h, rr(15, 30)), hazeMat, mat4(Math.cos(a) * r, h / 2, Math.sin(a) * r, rand() * 3), { cast: false });
+    const deep = rr(15, 30), turned = rand() * 3, x = Math.cos(a) * r, z = Math.sin(a) * r; if (inTheWay(x, z)) continue; // the airfield and the ring road of the game, see world_ext.ts
+    far.add(crate(w, h, deep), hazeMat, mat4(x, h / 2, z, turned), { cast: false }); const half = Math.max(w, deep) / 2; TOWN_BLOCKS.push([x - half, z - half, x + half, z + half, h]);
   }
   // every face that looks on a street within reach, with nothing standing in between, gets its shops
   for (const [bx, floors] of houses) {

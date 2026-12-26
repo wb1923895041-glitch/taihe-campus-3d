@@ -227,7 +227,7 @@ body.phone-open #game > :not(#g-phone) { visibility: hidden; }
 #g-chart p { box-sizing: border-box; width: max-content; max-width: calc(100vw - 40px); white-space: normal; line-height: 1.6; }
 
 /* ---- at large: what is going on somewhere, and what the car or the jetpack has left ---- */
-#g-event { position: absolute; left: 50%; top: 18px; transform: translateX(-50%); padding: 6px 16px; border-radius: 99px; background: rgba(12, 18, 30, .78); border: 1.5px solid rgba(255, 207, 63, .5); color: #ffe9a8; font-size: 14px; font-weight: 700; white-space: nowrap; }
+#g-event { position: absolute; left: 50%; top: 56px; transform: translateX(-50%); padding: 6px 16px; border-radius: 99px; background: rgba(12, 18, 30, .78); border: 1.5px solid rgba(255, 207, 63, .5); color: #ffe9a8; font-size: 14px; font-weight: 700; white-space: nowrap; }
 #g-pill { position: absolute; right: 28px; bottom: 172px; display: grid; gap: 6px; justify-items: end; font-size: 13px; font-weight: 600; }
 #g-pill span { display: flex; align-items: center; gap: 8px; padding: 4px 12px; border-radius: 8px; background: rgba(12, 18, 30, .72); border: 1px solid rgba(255, 255, 255, .2); } #g-pill span.on { border-color: var(--go); color: var(--go); } #g-pill small { opacity: .75; font-weight: 500; }
 #g-pill i { width: 74px; height: 6px; border-radius: 99px; background: rgba(255, 255, 255, .2); overflow: hidden; } #g-pill u { display: block; height: 100%; background: linear-gradient(90deg, #38bdf8, #818cf8); }
