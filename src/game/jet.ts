@@ -2,53 +2,82 @@ import * as THREE from 'three';
 import { LIVE_LIGHT, type LivePass } from '../core/live';
 import type { Roofs } from '../core/roofs';
 import { toTex } from '../core/textures';
+import {
+  computeApproachGuidance,
+  DRY_DETENT,
+  FlightModel,
+  MouseAimInstructor,
+  type ApproachGuidance,
+} from './flight_fdm';
+export { DRY_DETENT };
 import type { Noises } from './fx';
 import type { Marks } from './marks';
 import { sampleWind3D } from './noise_field';
 import { AIRBASE, WORLD_LIMIT } from './world_ext';
 
 /* Supersonic Stealth Fighter Jet ("太和苍穹号 · TH-20"):
-   - Museum-grade 5th-gen canard-delta stealth fighter (J-20 inspired):
-     14-station chined stealth lofted fuselage, NACA airfoil-profile swept delta wings,
-     articulated trapezoidal canards & trailing-edge elevons, canted twin V-tails & ventral strakes,
-     12-petal serrated titanium sawtooth exhaust nozzles with volumetric Mach shock-diamond plumes,
-     iridescent gold-tinted bubble canopy with visible interior cockpit (ejection seat, pilot, HUD glass),
-     detailed retractable tricycle landing gear, and 1024px procedural RAM stealth panel-line skin
-     lit with full LIVE_LIGHT (sunny3 real shadows + bounce GI + streetlamps + Fresnel metallic sheen). */
+   - Powered by a true 240 Hz 6-DOF Quaternion Flight Dynamics Model & Fly-By-Wire
+     adapted from jeanjerome/OpenSkyFlight (MIT License):
+     ISA 1976 atmosphere, delta-canard CL(α, M) & transonic wave-drag polar,
+     twin WS-15 class afterburning turbofans with spool lag & dry detent,
+     +9.0G / -3.2G & 29° AoA FBW envelope protection, ground effect,
+     spring-damper tricycle oleo landing gear + nose-wheel steering + wheel brakes,
+     War-Thunder-style Mouse-Aim Instructor + Direct 6-DOF Stick dual control,
+     and Runway 36/18 3° ILS glideslope & virtual PAPI guidance. */
 
 const BLEND = { transparent: true, toneMapped: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor } as const;
 const VERT = /* glsl */ `varying vec3 vN, vW, vL; varying vec2 vUv; void main(){ vL = position; vUv = uv; mat4 M = modelMatrix; vN = mat3(M) * normal; vec4 w = M * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`;
 
 const _gust = { x: 0, y: 0, z: 0 };
+const _nose = new THREE.Vector3();
+const _right = new THREE.Vector3();
+const _up = new THREE.Vector3();
+const _aimSteer = { pitch: 0, roll: 0, yaw: 0 };
 
-/** Game-scaled Mach 1.0 in m/s (~414 km/h -> Mach 1.6 at 185 m/s = 666 km/h) */
-export const MACH_1_MS = 115;
-export const JET_VR_MS = 36;
-export const JET_MAX_ALT = 560;
-const GEAR_CLEARANCE = 1.62;
+/** Real sea-level speed of sound (ISA 1976) = 340.3 m/s */
+export const MACH_1_MS = 340.3;
+export const JET_VR_MS = 64;
+export const JET_MAX_ALT = 4500;
+const GEAR_REST_CLEARANCE = 1.50;
+const FIXED_SUBSTEP = 1 / 240;
 
 export type JetInput = {
-  throttle: number;     // -1 brake/reverse .. +1 throttle up (W/S)
-  pitch: number;        // -1 nose down (Ctrl/Down) .. +1 nose up (Space/Up)
+  throttle: number;     // -1 throttle down / brake .. +1 throttle up (W/S)
+  pitch: number;        // -1 push nose down .. +1 pull nose up (Space/↑ / Ctrl/↓)
   roll: number;         // -1 roll left (A) .. +1 roll right (D)
   yaw: number;          // -1 rudder left (Q) .. +1 rudder right (E)
-  afterburner: boolean; // Shift / N full afterburner
+  afterburner: boolean; // Shift / N instant full afterburner
+  airbrake?: boolean;   // Z airbrake / wheel brakes
+  wheelDelta?: number;  // Mouse wheel throttle micro-adjust
 };
 
 export type JetState = {
   pos: THREE.Vector3;
   vel: THREE.Vector3;
+  quaternion: THREE.Quaternion;
+  /** Legacy yaw (atan2(nose.x, nose.z)) for minimap & play.ts compatibility */
   yaw: number;
   pitch: number;
   roll: number;
+  headingDeg: number;
   throttle: number;
   afterburner: boolean;
+  reheat: number;
+  coreRpm: number;
+  airbrake: number;
   speed: number;
+  iasKmh: number;
+  tasKmh: number;
   mach: number;
+  alphaDeg: number;
+  betaDeg: number;
+  vsiMs: number;
   agl: number;
   gLoad: number;
+  peakG: number;
   grounded: boolean;
   gearDown: boolean;
+  gearPos: number;
   smokeOn: boolean;
   smokeColorIdx: number;
   justBrokeMach: boolean;
@@ -56,6 +85,12 @@ export type JetState = {
   touchdown: boolean;
   pitchCmd: number;
   rollCmd: number;
+  controlMode: 'mouse' | 'stick';
+  aimDir: THREE.Vector3;
+  approach: ApproachGuidance;
+  /** Underlying 6-DOF flight dynamics engine & mouse-aim instructor */
+  fdm: FlightModel;
+  instructor: MouseAimInstructor;
 };
 
 /** 8 High-Altitude Supersonic Airshow Sky Rings spanning the 4.4km open world */
@@ -73,7 +108,56 @@ export const JET_RINGS: { x: number; z: number; alt: number; yaw: number; name: 
 const SMOKE_COLORS = ['#ef4444', '#38bdf8', '#facc15', '#22c55e', '#f472b6', '#ffffff'];
 const SMOKE_HUES = [0.0, 0.56, 0.14, 0.36, 0.9, 0.0];
 
-/** Pure deterministic 6-DOF supersonic fixed-wing aerodynamics integrator (headless-testable) */
+/** Create a freshly initialized 6-DOF JetState parked on Runway 36 facing North (-Z) */
+export function createJetState(x = AIRBASE.jetSpawn.x, y = GEAR_REST_CLEARANCE + 0.06, z = AIRBASE.jetSpawn.z, yaw = AIRBASE.jetSpawn.yaw): JetState {
+  const fdm = new FlightModel();
+  const instructor = new MouseAimInstructor();
+  // Legacy yaw=Math.PI means nose facing North (-Z), which is identity quaternion in -Z forward body frame
+  const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw - Math.PI);
+  fdm.reset(new THREE.Vector3(x, y, z), q, 0, 0, true);
+  instructor.syncTo(q);
+  return {
+    pos: fdm.position,
+    vel: fdm.velocity,
+    quaternion: fdm.quaternion,
+    yaw,
+    pitch: 0,
+    roll: 0,
+    headingDeg: 0,
+    throttle: 0,
+    afterburner: false,
+    reheat: 0,
+    coreRpm: 0,
+    airbrake: 0,
+    speed: 0,
+    iasKmh: 0,
+    tasKmh: 0,
+    mach: 0,
+    alphaDeg: 0,
+    betaDeg: 0,
+    vsiMs: 0,
+    agl: 0,
+    gLoad: 1,
+    peakG: 1,
+    grounded: true,
+    gearDown: true,
+    gearPos: 1,
+    smokeOn: false,
+    smokeColorIdx: 0,
+    justBrokeMach: false,
+    wallHit: 0,
+    touchdown: false,
+    pitchCmd: 0,
+    rollCmd: 0,
+    controlMode: 'mouse',
+    aimDir: instructor.direction.clone(),
+    approach: { active: false, runway: '36', distM: 0, locDev: 0, glideDev: 0, papiRed: 2 },
+    fdm,
+    instructor,
+  };
+}
+
+/** Pure deterministic 240Hz 6-DOF supersonic aerodynamics & FBW integrator (headless-testable) */
 export function stepJet(
   st: JetState,
   dt: number,
@@ -83,165 +167,178 @@ export function stepJet(
   wind = 0,
   simTime = 0,
 ) {
-  const h = Math.min(dt, 0.05);
+  const fdm = st.fdm;
+  const inst = st.instructor;
+  const frameDt = Math.min(dt, 0.05);
+  const prevMach = st.mach;
+  const wasGrounded = st.grounded;
   st.justBrokeMach = false;
   st.wallHit = 0;
   st.touchdown = false;
-  st.pitchCmd = piloted ? inp.pitch : 0;
-  st.rollCmd = piloted ? inp.roll : 0;
 
-  const prevMach = st.mach;
-  const maxBound = WORLD_LIMIT - 40;
+  // ── 1. Throttle Lever (0 .. 0.80 Military Dry Detent .. 1.00 Full Afterburner) + Airbrake / Wheel Brakes ──
+  let lever = fdm.controls.lever;
+  let airbrake = 0;
+  let wheelBrake = 0;
 
   if (!piloted) {
-    st.afterburner = false;
-    st.throttle = Math.max(0, st.throttle - h * 0.7);
-    if (st.grounded) {
-      st.speed *= Math.exp(-h * 2.5);
-      st.pitch *= Math.exp(-h * 5);
-      st.roll *= Math.exp(-h * 5);
-    } else {
-      st.speed = Math.max(24, st.speed * Math.exp(-h * 0.4));
-      st.pitch += (-0.12 - st.pitch) * (1 - Math.exp(-h * 2.5));
-      st.roll *= Math.exp(-h * 3);
-    }
+    lever = Math.max(0, lever - frameDt * 0.65);
+    wheelBrake = fdm.onGround ? 0.85 : 0;
+    airbrake = !fdm.onGround ? 0.45 : 0;
   } else {
     if (inp.afterburner) {
-      st.throttle = Math.min(1, st.throttle + h * 1.4);
-      st.afterburner = st.throttle > 0.75;
+      lever = Math.min(1, lever + frameDt * 1.45);
     } else {
-      st.afterburner = false;
-      if (inp.throttle > 0.05) st.throttle = Math.min(1, st.throttle + inp.throttle * h * 0.85);
-      else if (inp.throttle < -0.05) st.throttle = Math.max(0, st.throttle + inp.throttle * h * 1.05);
-      else if (!st.grounded && st.throttle < 0.48) st.throttle += (0.48 - st.throttle) * (1 - Math.exp(-h * 2));
-    }
-  }
-
-  const curGround = floorAt(st.pos.x, st.pos.z) + (st.gearDown ? GEAR_CLEARANCE : 0.95);
-  st.agl = Math.max(0, st.pos.y - curGround);
-
-  if (st.grounded) {
-    const thrust = st.afterburner ? 56 : st.throttle * 34;
-    const brake = piloted && inp.throttle < -0.1 ? 30 : (!piloted ? 14 : 0);
-    const drag = 0.0022 * st.speed * st.speed + 0.45;
-    st.speed = THREE.MathUtils.clamp(st.speed + (thrust - brake - drag) * h, piloted && inp.throttle < -0.1 && st.speed <= 1 ? -8 : 0, st.afterburner ? 165 : 108);
-
-    if (piloted) {
-      const steerAuth = Math.min(1, Math.abs(st.speed) / 8);
-      const steerSign = st.speed >= 0 ? 1 : -1;
-      st.yaw += (-inp.roll * 1.15 + inp.yaw * 0.85) * steerAuth * steerSign * h;
-    }
-    st.roll *= Math.exp(-h * 8);
-
-    if (piloted && st.speed >= JET_VR_MS && inp.pitch > 0.1) {
-      st.pitch = Math.min(0.45, st.pitch + inp.pitch * 1.35 * h);
-      if (st.pitch > 0.08) {
-        st.grounded = false;
-        st.pos.y = curGround + 0.28;
+      if (inp.throttle > 0.05) {
+        // W increases smoothly up to full afterburner (pauses gently near 0.80 dry detent)
+        lever = Math.min(1, lever + inp.throttle * frameDt * 0.72);
+      } else if (inp.throttle < -0.05) {
+        lever = Math.max(0, lever + inp.throttle * frameDt * 0.88);
+        // Holding S near idle automatically deploys Airbrake & Wheel Brakes for effortless landing rollout!
+        if (lever < 0.06) {
+          airbrake = 1;
+          wheelBrake = 1;
+        }
       }
-    } else if (st.speed >= 88 && piloted && st.afterburner) {
-      st.pitch = Math.min(0.24, st.pitch + 0.45 * h);
-      st.grounded = false;
-      st.pos.y = curGround + 0.25;
+      if (inp.wheelDelta) {
+        lever = THREE.MathUtils.clamp(lever + inp.wheelDelta * 0.08, 0, 1);
+      }
+    }
+    if (inp.airbrake) {
+      airbrake = 1;
+      wheelBrake = 1;
+    }
+  }
+
+  fdm.controls.lever = lever;
+  fdm.controls.airbrake = airbrake;
+  fdm.controls.brake = wheelBrake;
+  fdm.controls.gear = st.gearDown;
+
+  // ── 2. Dual Control Mixing: War Thunder Mouse-Aim Instructor + Seamless Keyboard Stick Override ──
+  const manualStick = piloted && (Math.abs(inp.pitch) > 0.04 || Math.abs(inp.roll) > 0.04);
+  const manualYaw = piloted && Math.abs(inp.yaw) > 0.04;
+
+  // Airspace soft-turnback near 4.4km perimeter so jet banks smoothly back over the world
+  const maxBound = WORLD_LIMIT - 80;
+  const nearEdge = !fdm.onGround && (Math.abs(fdm.position.x) > maxBound - 180 || Math.abs(fdm.position.z) > maxBound - 180);
+
+  let cmdPitch = 0;
+  let cmdRoll = 0;
+  let cmdYaw = 0;
+
+  if (!piloted) {
+    if (!fdm.onGround) {
+      // Gentle wings-level glide when pilot ejects
+      inst.syncTo(fdm.quaternion);
+      inst.pitch = -0.08;
+      inst.steer(fdm, _aimSteer);
+      cmdPitch = _aimSteer.pitch;
+      cmdRoll = _aimSteer.roll;
+    }
+  } else if (nearEdge) {
+    // Gently arc back toward Taihe airspace center
+    const toCenterYaw = Math.atan2(fdm.position.x, fdm.position.z);
+    inst.set(toCenterYaw, Math.max(0.05, Math.min(0.25, inst.pitch)));
+    inst.steer(fdm, _aimSteer);
+    cmdPitch = _aimSteer.pitch;
+    cmdRoll = _aimSteer.roll;
+  } else if (st.controlMode === 'mouse' && !manualStick) {
+    if (fdm.onGround) {
+      inst.steerOnGround(fdm, _aimSteer);
+      cmdPitch = _aimSteer.pitch;
+      cmdRoll = 0;
+      cmdYaw = manualYaw ? inp.yaw : _aimSteer.yaw;
     } else {
-      st.pitch *= Math.exp(-h * 8);
+      inst.steer(fdm, _aimSteer);
+      cmdPitch = _aimSteer.pitch;
+      cmdRoll = _aimSteer.roll;
+      cmdYaw = manualYaw ? inp.yaw : 0;
     }
-
-    const sx = Math.sin(st.yaw), cz = Math.cos(st.yaw);
-    st.vel.set(sx * st.speed, 0, cz * st.speed);
-    st.gLoad += (1 - st.gLoad) * (1 - Math.exp(-h * 8));
   } else {
-    const pitchInput = piloted ? inp.pitch : 0;
-    const rollInput = piloted ? inp.roll : 0;
-    const yawInput = piloted ? inp.yaw : 0;
-
-    const auth = THREE.MathUtils.clamp(st.speed / 48, 0.35, 1.35);
-    const pitchRate = pitchInput * 1.65 * auth;
-    const rollRate = rollInput * 2.95 * auth;
-
-    st.pitch = THREE.MathUtils.clamp(st.pitch + pitchRate * h, -1.38, 1.38);
-    if (Math.abs(rollInput) > 0.05) {
-      st.roll += rollRate * h;
-      if (st.roll > Math.PI) st.roll -= Math.PI * 2;
-      if (st.roll < -Math.PI) st.roll += Math.PI * 2;
-    } else if (Math.abs(st.roll) < 1.1) {
-      st.roll *= Math.exp(-h * 1.8);
-    }
-
-    const bankTurn = -Math.sin(st.roll) * Math.cos(st.pitch) * 1.18 * Math.min(1.25, auth);
-    const yawRate = bankTurn + yawInput * 0.72;
-    st.yaw += yawRate * h;
-
-    if (Math.abs(st.pos.x) > maxBound - 110 || Math.abs(st.pos.z) > maxBound - 110) {
-      const toCenter = Math.atan2(-st.pos.x, -st.pos.z);
-      const diff = Math.atan2(Math.sin(toCenter - st.yaw), Math.cos(toCenter - st.yaw));
-      st.yaw += diff * h * 1.6;
-    }
-
-    const targetCruise = st.afterburner ? 186 : 42 + st.throttle * 76;
-    const accelRate = st.afterburner ? 42 : 22;
-    const gravityEffect = -Math.sin(st.pitch) * 15.5;
-    const airbrake = piloted && inp.throttle < -0.15 ? -38 : 0;
-    const gearDrag = st.gearDown ? -8 : 0;
-    const speedDelta = THREE.MathUtils.clamp(targetCruise - st.speed, -28, accelRate) + gravityEffect + airbrake + gearDrag;
-    st.speed = THREE.MathUtils.clamp(st.speed + speedDelta * h, 26, 192);
-
-    const cp = Math.cos(st.pitch), sp = Math.sin(st.pitch);
-    const fx = Math.sin(st.yaw) * cp, fy = sp, fz = Math.cos(st.yaw) * cp;
-    st.vel.set(fx * st.speed, fy * st.speed, fz * st.speed);
-
-    if (st.speed < 34) st.vel.y -= (34 - st.speed) * 0.45;
-
-    if (wind > 0.02) {
-      sampleWind3D(st.pos.x, st.pos.y, st.pos.z, simTime, wind * 0.55, _gust);
-      st.vel.x += _gust.x * 0.45;
-      st.vel.y += _gust.y * 0.25;
-      st.vel.z += _gust.z * 0.45;
-    }
-
-    const turnG = Math.abs(yawRate) * st.speed / 9.81;
-    const pullG = pitchRate * st.speed / 9.81;
-    const targetG = THREE.MathUtils.clamp(Math.cos(st.pitch) * Math.cos(st.roll) + pullG + turnG * 0.7, -3.2, 9.2);
-    st.gLoad += (targetG - st.gLoad) * (1 - Math.exp(-h * 7));
-
-    if (st.agl < 18 && st.speed < 66 && st.vel.y < 1.5 && !st.gearDown) {
-      st.gearDown = true;
-    }
+    // Direct 6-DOF Fly-By-Wire Stick control (or instant keyboard override!)
+    cmdPitch = inp.pitch;
+    cmdRoll = inp.roll;
+    // On ground, A/D also assists nose-wheel steering if Q/E rudder isn't held
+    cmdYaw = fdm.onGround ? THREE.MathUtils.clamp(inp.yaw + inp.roll * 0.85, -1, 1) : inp.yaw;
+    // Sync mouse-aim circle smoothly to nose while overriding with keyboard so returning to mouse is seamless
+    if (st.controlMode === 'mouse') inst.syncTo(fdm.quaternion);
   }
 
-  const nx = THREE.MathUtils.clamp(st.pos.x + st.vel.x * h, -maxBound, maxBound);
-  const nz = THREE.MathUtils.clamp(st.pos.z + st.vel.z * h, -maxBound, maxBound);
-  const ny = Math.min(JET_MAX_ALT, st.pos.y + st.vel.y * h);
+  fdm.controls.pitch = THREE.MathUtils.clamp(cmdPitch, -1, 1);
+  fdm.controls.roll = THREE.MathUtils.clamp(cmdRoll, -1, 1);
+  fdm.controls.yaw = THREE.MathUtils.clamp(cmdYaw, -1, 1);
 
-  const roofAt = Math.max(floorAt(nx, nz), floorAt(nx + 4, nz), floorAt(nx - 4, nz), floorAt(nx, nz + 4), floorAt(nx, nz - 4));
-  if (!st.grounded && roofAt > ny + 1.5) {
-    st.wallHit = st.speed * 0.4;
-    st.pos.y = Math.max(ny, roofAt + 2.5);
-    st.pitch = Math.max(0.28, st.pitch);
-    st.speed = Math.max(38, st.speed * 0.72);
+  // Sample 3D atmospheric wind vector once per frame
+  if (wind > 0.02) {
+    sampleWind3D(fdm.position.x, fdm.position.y, fdm.position.z, simTime, wind * 6.5, _gust);
   } else {
-    st.pos.x = nx;
-    st.pos.z = nz;
-    st.pos.y = ny;
+    _gust.x = _gust.y = _gust.z = 0;
   }
 
-  if (st.pos.y >= JET_MAX_ALT && st.pitch > 0) st.pitch *= 0.85;
-
-  const newGround = floorAt(st.pos.x, st.pos.z) + (st.gearDown ? GEAR_CLEARANCE : 0.95);
-  st.agl = Math.max(0, st.pos.y - newGround);
-  if (st.pos.y <= newGround + 0.08) {
-    if (!st.grounded && st.vel.y < -0.8) {
-      st.touchdown = true;
-      st.gearDown = true;
-    }
-    st.pos.y = newGround;
-    st.agl = 0;
-    st.grounded = true;
-    if (st.pitch < 0) st.pitch = 0;
-    st.roll *= 0.3;
+  // ── 3. Fixed 240 Hz Sub-Stepped 6-DOF Physics Integration ──
+  const steps = Math.max(1, Math.min(16, Math.ceil(frameDt / FIXED_SUBSTEP)));
+  const subDt = frameDt / steps;
+  let maxTouchdownSink = 0;
+  for (let i = 0; i < steps; i++) {
+    fdm.step(subDt, floorAt, wind > 0.02 ? _gust : undefined);
+    if (fdm.wheels.touchdownSink > maxTouchdownSink) maxTouchdownSink = fdm.wheels.touchdownSink;
   }
 
-  st.mach = st.speed / MACH_1_MS;
+  // Soft ceiling & building roof clearance protection
+  if (fdm.position.y > JET_MAX_ALT) {
+    fdm.position.y = JET_MAX_ALT;
+    if (fdm.velocity.y > 0) fdm.velocity.y *= 0.85;
+  }
+  const roofAt = Math.max(
+    floorAt(fdm.position.x, fdm.position.z),
+    floorAt(fdm.position.x + 4, fdm.position.z),
+    floorAt(fdm.position.x - 4, fdm.position.z),
+    floorAt(fdm.position.x, fdm.position.z + 4),
+    floorAt(fdm.position.x, fdm.position.z - 4),
+  );
+  if (!fdm.onGround && roofAt > fdm.position.y + 1.2) {
+    st.wallHit = fdm.airspeed * 0.35;
+    fdm.position.y = roofAt + 2.4;
+    if (fdm.velocity.y < 14) fdm.velocity.y = 14;
+  }
+  fdm.position.x = THREE.MathUtils.clamp(fdm.position.x, -maxBound, maxBound);
+  fdm.position.z = THREE.MathUtils.clamp(fdm.position.z, -maxBound, maxBound);
+
+  // ── 4. Sync Telemetry & Legacy Angles from True Quaternion ──
+  _nose.set(0, 0, -1).applyQuaternion(fdm.quaternion);
+  _right.set(1, 0, 0).applyQuaternion(fdm.quaternion);
+  _up.set(0, 1, 0).applyQuaternion(fdm.quaternion);
+
+  st.yaw = Math.atan2(_nose.x, _nose.z);
+  st.pitch = Math.asin(THREE.MathUtils.clamp(_nose.y, -1, 1));
+  st.roll = fdm.bank;
+  st.headingDeg = ((Math.atan2(_nose.x, -_nose.z) * 180) / Math.PI + 360) % 360;
+  st.throttle = lever;
+  st.reheat = fdm.engines.reheat;
+  st.coreRpm = fdm.engines.core;
+  st.afterburner = fdm.engines.reheat > 0.08;
+  st.airbrake = airbrake;
+  st.speed = fdm.airspeed;
+  st.tasKmh = fdm.airspeed * 3.6;
+  st.iasKmh = fdm.indicatedAirspeed * 3.6;
+  st.mach = fdm.mach;
+  st.alphaDeg = (fdm.alpha * 180) / Math.PI;
+  st.betaDeg = (fdm.beta * 180) / Math.PI;
+  st.vsiMs = fdm.velocity.y;
+  st.agl = Math.max(0, fdm.position.y - floorAt(fdm.position.x, fdm.position.z) - GEAR_REST_CLEARANCE);
+  st.gLoad = fdm.loadFactor;
+  st.peakG = fdm.peakLoadFactor;
+  st.grounded = fdm.onGround;
+  st.gearPos = fdm.gear.legs;
+  st.pitchCmd = fdm.surfaces.pitch;
+  st.rollCmd = fdm.surfaces.roll;
+  st.aimDir.copy(inst.direction);
+  st.approach = computeApproachGuidance(fdm.position, _nose, AIRBASE.runwayX, AIRBASE.runwayZMin, AIRBASE.runwayZMax);
+
+  if (!wasGrounded && fdm.onGround && maxTouchdownSink > 0.6) {
+    st.touchdown = true;
+  }
   if (prevMach < 1.0 && st.mach >= 1.0 && !st.grounded) {
     st.justBrokeMach = true;
   }
@@ -476,6 +573,8 @@ type AirPod = { mesh: THREE.Mesh; pos: THREE.Vector3; vel: THREE.Vector3; age: n
 export class FighterJet {
   readonly group = new THREE.Group();
   readonly jet = new THREE.Group();
+  /** Rotated 180° around Y so sculpted +Z-nose geometry aligns with -Z-forward 6-DOF body frame */
+  private airframe = new THREE.Group();
   readonly state: JetState;
 
   private paintUniform = { value: new THREE.Color('#3b4758') };
@@ -485,7 +584,9 @@ export class FighterJet {
   private canardR = new THREE.Group();
   private elevonL = new THREE.Group();
   private elevonR = new THREE.Group();
+  private airbrakePivot = new THREE.Group();
   private gearGroup = new THREE.Group();
+  private gearLegs: THREE.Group[] = [];
   private shockCone!: THREE.Mesh;
   private shockMat!: THREE.ShaderMaterial;
   private shockT = 0;
@@ -497,7 +598,6 @@ export class FighterJet {
   private fireCd = 0;
   private flareCd = 0;
   private animT = 0;
-  private gearDeploy = 1;
   ringsHit = new Set<number>();
 
   constructor(
@@ -507,28 +607,14 @@ export class FighterJet {
     private noise: Noises,
     private extraHeight: (x: number, z: number) => number = () => 0,
   ) {
-    this.state = {
-      pos: new THREE.Vector3(AIRBASE.jetSpawn.x, GEAR_CLEARANCE + 0.06, AIRBASE.jetSpawn.z),
-      vel: new THREE.Vector3(),
-      yaw: AIRBASE.jetSpawn.yaw,
-      pitch: 0,
-      roll: 0,
-      throttle: 0,
-      afterburner: false,
-      speed: 0,
-      mach: 0,
-      agl: 0,
-      gLoad: 1,
-      grounded: true,
-      gearDown: true,
-      smokeOn: false,
-      smokeColorIdx: 0,
-      justBrokeMach: false,
-      wallHit: 0,
-      touchdown: false,
-      pitchCmd: 0,
-      rollCmd: 0,
-    };
+    this.state = createJetState(
+      AIRBASE.jetSpawn.x,
+      this.floorAt(AIRBASE.jetSpawn.x, AIRBASE.jetSpawn.z) + GEAR_REST_CLEARANCE,
+      AIRBASE.jetSpawn.z,
+      AIRBASE.jetSpawn.yaw,
+    );
+    this.airframe.rotation.y = Math.PI;
+    this.jet.add(this.airframe);
     this.buildJetMesh();
     this.buildAirshowRings();
     this.group.add(this.jet);
@@ -543,31 +629,59 @@ export class FighterJet {
   }
 
   setPaint(hex: string) {
-    // Keep stealth aircraft livery refined and slightly desaturated/metallic
     const c = new THREE.Color(hex);
     c.lerp(new THREE.Color('#2c3646'), 0.35);
     this.paintUniform.value.copy(c);
   }
 
+  /** Switch between War Thunder Mouse-Aim Instructor and Direct 6-DOF Stick mode */
+  toggleControlMode(): 'mouse' | 'stick' {
+    this.state.controlMode = this.state.controlMode === 'mouse' ? 'stick' : 'mouse';
+    this.state.instructor.syncTo(this.state.fdm.quaternion);
+    this.state.aimDir.copy(this.state.instructor.direction);
+    this.noise.ping();
+    return this.state.controlMode;
+  }
+
+  /** Move the Mouse-Aim Instructor target circle by mouse radians (dYaw: left +, dPitch: up +) */
+  moveMouseAim(dYaw: number, dPitch: number) {
+    this.state.instructor.move(dYaw, dPitch);
+    this.state.aimDir.copy(this.state.instructor.direction);
+  }
+
+  /** Align Mouse-Aim Instructor target circle with current nose attitude */
+  syncMouseAim() {
+    this.state.instructor.syncTo(this.state.fdm.quaternion);
+    this.state.aimDir.copy(this.state.instructor.direction);
+  }
+
   resetRunway() {
-    const s = this.state;
-    s.pos.set(AIRBASE.jetSpawn.x, this.floorAt(AIRBASE.jetSpawn.x, AIRBASE.jetSpawn.z) + GEAR_CLEARANCE, AIRBASE.jetSpawn.z);
-    s.vel.set(0, 0, 0);
-    s.yaw = AIRBASE.jetSpawn.yaw;
-    s.pitch = 0; s.roll = 0;
-    s.throttle = 0; s.afterburner = false; s.speed = 0; s.mach = 0;
-    s.agl = 0; s.gLoad = 1; s.grounded = true; s.gearDown = true;
+    const y = this.floorAt(AIRBASE.jetSpawn.x, AIRBASE.jetSpawn.z) + GEAR_REST_CLEARANCE;
+    const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), AIRBASE.jetSpawn.yaw - Math.PI);
+    this.state.fdm.reset(new THREE.Vector3(AIRBASE.jetSpawn.x, y, AIRBASE.jetSpawn.z), q, 0, 0, true);
+    this.state.instructor.syncTo(q);
+    this.state.yaw = AIRBASE.jetSpawn.yaw;
+    this.state.pitch = 0; this.state.roll = 0; this.state.headingDeg = 0;
+    this.state.throttle = 0; this.state.afterburner = false; this.state.reheat = 0; this.state.coreRpm = 0;
+    this.state.speed = 0; this.state.iasKmh = 0; this.state.tasKmh = 0; this.state.mach = 0;
+    this.state.alphaDeg = 0; this.state.betaDeg = 0; this.state.vsiMs = 0;
+    this.state.agl = 0; this.state.gLoad = 1; this.state.peakG = 1;
+    this.state.grounded = true; this.state.gearDown = true; this.state.gearPos = 1;
+    this.state.aimDir.copy(this.state.instructor.direction);
     this.syncVisual(0.016, false);
   }
 
   summon(x: number, z: number, yaw: number) {
-    const s = this.state;
-    const y = this.floorAt(x, z) + GEAR_CLEARANCE;
-    s.pos.set(x, y, z);
-    s.vel.set(0, 0, 0);
-    s.yaw = yaw; s.pitch = 0; s.roll = 0;
-    s.throttle = 0; s.afterburner = false; s.speed = 0; s.mach = 0;
-    s.agl = 0; s.gLoad = 1; s.grounded = true; s.gearDown = true;
+    const y = this.floorAt(x, z) + GEAR_REST_CLEARANCE;
+    const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw - Math.PI);
+    this.state.fdm.reset(new THREE.Vector3(x, y, z), q, 0, 0, true);
+    this.state.instructor.syncTo(q);
+    this.state.yaw = yaw; this.state.pitch = 0; this.state.roll = 0;
+    this.state.throttle = 0; this.state.afterburner = false; this.state.reheat = 0; this.state.coreRpm = 0;
+    this.state.speed = 0; this.state.iasKmh = 0; this.state.tasKmh = 0; this.state.mach = 0;
+    this.state.agl = 0; this.state.gLoad = 1; this.state.peakG = 1;
+    this.state.grounded = true; this.state.gearDown = true; this.state.gearPos = 1;
+    this.state.aimDir.copy(this.state.instructor.direction);
     this.syncVisual(0.016, false);
   }
 
@@ -582,6 +696,7 @@ export class FighterJet {
   toggleGear(): boolean {
     if (this.state.grounded) return true;
     this.state.gearDown = !this.state.gearDown;
+    this.state.fdm.controls.gear = this.state.gearDown;
     this.noise.ping();
     return this.state.gearDown;
   }
@@ -602,12 +717,11 @@ export class FighterJet {
     if (this.fireCd > 0) return false;
     this.fireCd = 0.55;
     const s = this.state;
-    const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(-s.pitch, s.yaw, -s.roll, 'YXZ'));
-    const fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(q);
-    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(q);
+    const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(s.quaternion);
+    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(s.quaternion);
     for (const side of [-1, 1]) {
-      const pos = s.pos.clone().addScaledVector(fwd, 2.8).addScaledVector(right, side * 3.4);
-      const vel = fwd.clone().multiplyScalar(Math.max(120, s.speed + 95));
+      const pos = s.pos.clone().addScaledVector(fwd, 3.2).addScaledVector(right, side * 3.4);
+      const vel = fwd.clone().multiplyScalar(Math.max(140, s.speed + 110));
       const mesh = new THREE.Mesh(new THREE.SphereGeometry(0.32, 8, 6), this.podMat);
       mesh.position.copy(pos);
       this.group.add(mesh);
@@ -622,10 +736,9 @@ export class FighterJet {
     if (this.flareCd > 0) return false;
     this.flareCd = 1.4;
     const s = this.state;
-    const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(-s.pitch, s.yaw, -s.roll, 'YXZ'));
-    const fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(q);
-    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(q);
-    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(q);
+    const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(s.quaternion);
+    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(s.quaternion);
+    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(s.quaternion);
     for (let i = 0; i < 8; i++) {
       const side = i % 2 === 0 ? -1 : 1;
       const spread = 12 + (i >> 1) * 5.5;
@@ -721,7 +834,7 @@ export class FighterJet {
       { z: -5.55, hw: 1.48, topH: 0.54,  botH: -0.40,  chineY: 0.02 }, // twin exhaust plane
     ]);
     const fuselage = new THREE.Mesh(fuselageGeo, hull);
-    this.jet.add(fuselage);
+    this.airframe.add(fuselage);
 
     // Distinct radar-transparent matte dielectric radome cone + pitot probe
     const radome = new THREE.Mesh(
@@ -734,7 +847,7 @@ export class FighterJet {
     );
     const pitot = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.024, 0.75, 8).rotateX(Math.PI / 2), chrome);
     pitot.position.set(0, 0, 9.76);
-    this.jet.add(radome, pitot);
+    this.airframe.add(radome, pitot);
 
     // Sculpted DSI (Diverterless Supersonic Inlet) cheek intakes with dark recessed splitter cavities
     for (const side of [-1, 1]) {
@@ -745,7 +858,7 @@ export class FighterJet {
       const cavity = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.56, 0.4), darkTi);
       cavity.position.set(side * 1.45, 0.04, 3.15);
       cavity.rotation.y = side * -0.32;
-      this.jet.add(cowl, cavity);
+      this.airframe.add(cowl, cavity);
     }
 
     // 2. Visible Detailed Interior Cockpit + Semi-Transparent Golden Bubble Canopy
@@ -771,7 +884,7 @@ export class FighterJet {
     const hudGlass = new THREE.Mesh(new THREE.PlaneGeometry(0.32, 0.28), hudGreen);
     hudGlass.position.set(0, 1.01, 4.46);
     hudGlass.rotation.x = -0.52;
-    this.jet.add(tub, seatBack, headrest, helmet, visor, dash, mfd, hudGlass);
+    this.airframe.add(tub, seatBack, headrest, helmet, visor, dash, mfd, hudGlass);
 
     // Iridescent golden stealth bubble canopy + titanium bow frame
     const canopy = new THREE.Mesh(buildBubbleCanopy(), glassGold);
@@ -779,7 +892,7 @@ export class FighterJet {
     bow.position.set(0, 0.56, 4.45);
     const bow2 = new THREE.Mesh(new THREE.TorusGeometry(0.60, 0.035, 8, 18, Math.PI), darkTi);
     bow2.position.set(0, 0.56, 2.55);
-    this.jet.add(canopy, bow, bow2);
+    this.airframe.add(canopy, bow, bow2);
 
     // 3. NACA Airfoil Swept Delta Main Wings (12.8m wingspan) + Articulated Elevons
     for (const side of [-1, 1]) {
@@ -787,7 +900,7 @@ export class FighterJet {
         buildAirfoilSurface(side * 1.72, side * 6.42, 1.45, -3.55, -2.55, -4.35, 0.44, 0.11, 0.06, -0.06),
         hull,
       );
-      this.jet.add(wing);
+      this.airframe.add(wing);
 
       // Crimson & gold tactical wing stripe
       const stripe = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.06, 0.42), accentRed);
@@ -796,15 +909,15 @@ export class FighterJet {
       const gStripe = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.062, 0.16), accentGold);
       gStripe.position.set(side * 4.45, 0.042, -2.85);
       gStripe.rotation.y = side * 0.65;
-      this.jet.add(stripe, gStripe);
+      this.airframe.add(stripe, gStripe);
 
-      // Wingtip formation LED lights (Red port / Green starboard)
+      // Wingtip formation LED lights (Red port / Green starboard; +x in 180°-rotated airframe is Port)
       const navLight = new THREE.Mesh(
         new THREE.BoxGeometry(0.18, 0.12, 0.95),
-        this.pbrMat(side < 0 ? '#ef4444' : '#22c55e', { metal: 0.1, rough: 0.2, emissive: 2.6 }),
+        this.pbrMat(side > 0 ? '#ef4444' : '#22c55e', { metal: 0.1, rough: 0.2, emissive: 2.6 }),
       );
       navLight.position.set(side * 6.46, -0.05, -3.45);
-      this.jet.add(navLight);
+      this.airframe.add(navLight);
 
       // Articulated trailing-edge elevon control surface
       const elevPivot = side < 0 ? this.elevonL : this.elevonR;
@@ -814,7 +927,7 @@ export class FighterJet {
         darkTi,
       );
       elevPivot.add(elevMesh);
-      this.jet.add(elevPivot);
+      this.airframe.add(elevPivot);
     }
 
     // 4. Forward Articulated Trapezoidal Stealth Canards (airfoil profile, dynamic pitch!)
@@ -829,7 +942,7 @@ export class FighterJet {
       trim.position.set(side * 1.15, 0.08, -0.45);
       trim.rotation.y = side * 0.45;
       piv.add(canMesh, trim);
-      this.jet.add(piv);
+      this.airframe.add(piv);
     }
 
     // 5. Twin Canted All-Moving V-Tail Vertical Stabilizers + Twin Ventral Stability Strakes
@@ -844,7 +957,7 @@ export class FighterJet {
       const finCap = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.34, 1.35), accentGold);
       finCap.position.set(side * 2.52, 2.86, -4.92);
       finCap.rotation.z = -side * 0.44;
-      this.jet.add(fin, finCap);
+      this.airframe.add(fin, finCap);
 
       // Ventral stability strakes under twin engine nacelles
       const ventral = new THREE.Mesh(
@@ -853,7 +966,7 @@ export class FighterJet {
       );
       ventral.rotation.z = -Math.PI / 2 + side * 0.28;
       ventral.position.set(side * 1.32, -0.42, -3.75);
-      this.jet.add(ventral);
+      this.airframe.add(ventral);
     }
 
     // 6. Twin 12-Petal Serrated Titanium Sawtooth Exhaust Nozzles + Volumetric Mach Shock-Diamond Plumes
@@ -914,13 +1027,22 @@ export class FighterJet {
       fGrp.add(outerCone, innerCone);
       nGrp.add(fGrp);
 
-      this.jet.add(nGrp);
+      this.airframe.add(nGrp);
       return fGrp;
     };
     this.flameL = makeVectorNozzle(-0.76);
     this.flameR = makeVectorNozzle(0.76);
 
-    // 7. Detailed Retractable Tricycle Landing Gear (oleo chrome pistons, drag braces, alloy hubs & doors)
+    // 7. Dorsal Articulated Stealth Airbrake Panel + Retractable Tricycle Landing Gear (oleo chrome pistons, drag braces & steering)
+    this.airbrakePivot.position.set(0, 0.92, -0.65);
+    const brakePlate = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.08, 1.85), darkTi);
+    brakePlate.position.set(0, 0.04, -0.92);
+    const brakeActuator = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.9, 8), chrome);
+    brakeActuator.position.set(0, -0.22, -0.55);
+    brakeActuator.rotation.x = 0.55;
+    this.airbrakePivot.add(brakePlate, brakeActuator);
+    this.airframe.add(this.airbrakePivot);
+
     const addDetailedGear = (x: number, z: number, dual: boolean) => {
       const gSub = new THREE.Group();
       gSub.position.set(x, -0.45, z);
@@ -944,10 +1066,12 @@ export class FighterJet {
         gSub.add(tire, rim);
       }
       this.gearGroup.add(gSub);
+      this.gearLegs.push(gSub);
     };
+    // Order matches TH20.gearLegs: [nose, left (-X in body => +X in 180°-rotated airframe), right (+X in body => -X in airframe)]
     addDetailedGear(0, 4.45, true);
-    addDetailedGear(-1.82, -1.15, false);
     addDetailedGear(1.82, -1.15, false);
+    addDetailedGear(-1.82, -1.15, false);
 
     // 8. Prandtl-Glauert Supersonic Vapor Shock Cone
     this.shockMat = new THREE.ShaderMaterial({
@@ -972,7 +1096,7 @@ export class FighterJet {
     this.podMat = this.pbrMat('#f97316', { metal: 0.2, rough: 0.2, emissive: 2.8 });
     this.flareMat = this.pbrMat('#fef08a', { metal: 0.1, rough: 0.1, emissive: 3.8 });
 
-    this.jet.add(this.gearGroup, this.shockCone);
+    this.airframe.add(this.gearGroup, this.shockCone);
   }
 
   private buildAirshowRings() {
@@ -1000,39 +1124,54 @@ export class FighterJet {
 
   private syncVisual(dt: number, piloted: boolean) {
     const s = this.state;
+    const fdm = s.fdm;
+    const surf = fdm.surfaces;
+
+    // True zero-gimbal-lock 6-DOF quaternion pose!
     this.jet.position.copy(s.pos);
-    this.jet.rotation.order = 'YXZ';
-    this.jet.rotation.set(-s.pitch, s.yaw, -s.roll);
+    this.jet.quaternion.copy(s.quaternion);
 
-    // Retractable landing gear smooth fold animation
-    const wantGear = s.gearDown ? 1 : 0;
-    this.gearDeploy += (wantGear - this.gearDeploy) * (1 - Math.exp(-dt * 5.5));
-    this.gearGroup.visible = this.gearDeploy > 0.04;
-    this.gearGroup.scale.y = Math.max(0.05, this.gearDeploy);
-    this.gearGroup.position.y = (1 - this.gearDeploy) * 0.55;
+    // Hydraulic landing gear sequence + real oleo spring-damper compression + nose-wheel steering
+    const deploy = fdm.gear.legs;
+    this.gearGroup.visible = deploy > 0.02;
+    this.gearGroup.scale.y = Math.max(0.05, deploy);
+    this.gearGroup.position.y = (1 - deploy) * 0.55;
+    for (let i = 0; i < this.gearLegs.length && i < fdm.wheels.legs.length; i++) {
+      const comp = fdm.wheels.legs[i].compression;
+      this.gearLegs[i].position.y = -0.45 + comp * 0.85;
+    }
+    if (this.gearLegs[0]) {
+      this.gearLegs[0].rotation.y = -fdm.wheels.steering;
+    }
 
-    // Articulated canards & differential trailing-edge elevons respond live to flight controls!
-    const targetCanard = THREE.MathUtils.clamp(s.pitchCmd * 0.34 + s.pitch * 0.16, -0.35, 0.35);
-    this.canardL.rotation.x += (targetCanard - this.canardL.rotation.x) * (1 - Math.exp(-dt * 12));
+    // Articulated canards, differential elevons & dorsal airbrake driven directly by FBW surfaces!
+    const targetCanard = THREE.MathUtils.clamp(-surf.canard * 0.42, -0.42, 0.42);
+    this.canardL.rotation.x += (targetCanard - this.canardL.rotation.x) * (1 - Math.exp(-dt * 14));
     this.canardR.rotation.x = this.canardL.rotation.x;
 
-    const targetElevL = THREE.MathUtils.clamp(-s.pitchCmd * 0.32 + s.rollCmd * 0.34, -0.45, 0.45);
-    const targetElevR = THREE.MathUtils.clamp(-s.pitchCmd * 0.32 - s.rollCmd * 0.34, -0.45, 0.45);
-    this.elevonL.rotation.x += (targetElevL - this.elevonL.rotation.x) * (1 - Math.exp(-dt * 14));
-    this.elevonR.rotation.x += (targetElevR - this.elevonR.rotation.x) * (1 - Math.exp(-dt * 14));
+    // In 180°-rotated airframe: elevonL sits on body right (+X), elevonR on body left (-X)
+    const targetElevBodyRight = THREE.MathUtils.clamp(-surf.pitch * 0.36 - surf.roll * 0.38, -0.48, 0.48);
+    const targetElevBodyLeft = THREE.MathUtils.clamp(-surf.pitch * 0.36 + surf.roll * 0.38, -0.48, 0.48);
+    this.elevonL.rotation.x += (targetElevBodyRight - this.elevonL.rotation.x) * (1 - Math.exp(-dt * 16));
+    this.elevonR.rotation.x += (targetElevBodyLeft - this.elevonR.rotation.x) * (1 - Math.exp(-dt * 16));
 
-    // Volumetric afterburner twin flame scaling
-    const showFlame = piloted && (s.throttle > 0.15 || s.afterburner);
-    const pulse = Math.sin(this.animT * 58) * 0.16;
-    const fLen = s.afterburner ? 1.38 + pulse : 0.25 + s.throttle * 0.45;
-    const fRad = s.afterburner ? 1.08 : 0.68;
+    const targetBrake = surf.airbrake * 0.82;
+    this.airbrakePivot.rotation.x += (targetBrake - this.airbrakePivot.rotation.x) * (1 - Math.exp(-dt * 10));
+
+    // Volumetric afterburner twin flame scaling from real turbine core spool & reheat stage!
+    const core = fdm.engines.core;
+    const reheat = fdm.engines.reheat;
+    const showFlame = (piloted || core > 0.25) && (core > 0.18 || reheat > 0.02);
+    const pulse = Math.sin(this.animT * 62) * (0.08 + reheat * 0.14);
+    const fLen = reheat > 0.02 ? 0.65 + reheat * 0.95 + pulse : 0.16 + core * 0.36;
+    const fRad = 0.62 + reheat * 0.48;
     this.flameL.visible = this.flameR.visible = showFlame;
     if (showFlame) {
       this.flameL.scale.set(fRad, fRad, fLen);
       this.flameR.scale.set(fRad, fRad, fLen);
     }
 
-    // Supersonic vapor shock cone animation
+    // Supersonic Prandtl-Glauert vapor shock cone animation
     if (this.shockT > 0) {
       this.shockT = Math.max(0, this.shockT - dt * 1.4);
       this.shockCone.visible = this.shockT > 0.02;
@@ -1063,25 +1202,29 @@ export class FighterJet {
       this.noise.sonicBoom();
     }
     if (s.touchdown && this.marks) {
-      this.marks.puff(0, s.pos.x, s.pos.y - GEAR_CLEARANCE + 0.2, s.pos.z, 16, 4.5, 0.5, 1.2);
+      this.marks.puff(0, s.pos.x, s.pos.y - GEAR_REST_CLEARANCE + 0.15, s.pos.z, 18, 4.8, 0.5, 1.3);
       this.noise.bump(5);
     }
 
     this.syncVisual(dt, piloted);
 
-    // Wingtip condensation vapor trails (high-G / supersonic) + aerobatic rainbow smoke
+    // Wingtip condensation vapor trails (high-G / transonic) + high-AoA LEX strake vortices + aerobatic smoke
     if (piloted && !s.grounded && this.marks) {
-      const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(-s.pitch, s.yaw, -s.roll, 'YXZ'));
-      const right = new THREE.Vector3(1, 0, 0).applyQuaternion(q);
-      const fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(q);
+      const right = new THREE.Vector3(1, 0, 0).applyQuaternion(s.quaternion);
+      const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(s.quaternion);
       if (s.smokeOn && Math.random() < dt * 48) {
         const tail = s.pos.clone().addScaledVector(fwd, -6.2);
         this.marks.puff(6, tail.x, tail.y, tail.z, 2, 1.6, 0.9, 1.35, 0, 0, SMOKE_HUES[s.smokeColorIdx], 0.4);
       }
-      if ((s.gLoad > 2.4 || s.mach > 0.9) && Math.random() < dt * 40) {
+      if ((s.gLoad > 3.2 || s.mach > 0.88 || Math.abs(s.alphaDeg) > 13) && Math.random() < dt * 44) {
         for (const side of [-1, 1]) {
           const tip = s.pos.clone().addScaledVector(right, side * 6.4).addScaledVector(fwd, -3.5);
-          this.marks.puff(0, tip.x, tip.y, tip.z, 1, 0.8, 0.55, 0.95);
+          this.marks.puff(0, tip.x, tip.y, tip.z, 1, 0.75, 0.5, 0.9);
+          // High-AoA LEX strake vortex sheets over delta wings!
+          if (Math.abs(s.alphaDeg) > 14) {
+            const lex = s.pos.clone().addScaledVector(right, side * 1.9).addScaledVector(fwd, 0.6);
+            this.marks.puff(0, lex.x, lex.y + 0.35, lex.z, 1, 0.95, 0.45, 0.85);
+          }
         }
       }
     }

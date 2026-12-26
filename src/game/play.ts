@@ -94,6 +94,7 @@ export class Play {
   ride: Ride | null = null; job: Mission | null = null; step = 0; time = 0;
   /** Project TITAN airspace & events state */
   flying = false; jetFlying = false; skyMode: SkyMode = null; private skyVel = new THREE.Vector3();
+  private jetCamQuat = new THREE.Quaternion(); private jetCamYaw = 0; private jetCamPitch = 0; private jetWheelDelta = 0;
   private raceStatus: RaceStatus | null = null; private dispatchT = 0; private lastRaceWin: RaceId | null = null;
   private yaw = 0; private look = 0; private tilt = -0.16; private away = 1; private arm = 3.4; private idleLook = 9; private hero!: Someone; private head = new THREE.Vector3(); private speed = 0;
   /** on foot: speed over the ground, height of the feet, how fast they rise */ private vx = 0; private vz = 0; private vy = 0; private air = false; private dip = 0; /** seconds: a jump asked for just before landing; feet sliding along something */ private hop = 0; private rub = 0;
@@ -278,9 +279,13 @@ export class Play {
     if (this.jet.nearJet(this.pos.x, this.hero.pos.y, this.pos.z)) {
       if (this.job?.sneak) { this.toast('开战斗机太显眼了，走着溜出去', 2.5); return; }
       this.jetFlying = true; this.skyMode = null; this.halt(); this.away = Math.max(this.away, 1); this.idleLook = 9;
+      this.jet.syncMouseAim();
+      this.jetCamQuat.copy(this.jet.state.quaternion);
+      this.jetCamYaw = this.jet.state.instructor.yaw;
+      this.jetCamPitch = this.jet.state.instructor.pitch;
       this.look = this.jet.state.yaw + Math.PI;
       this.noise.ping();
-      this.toast('✈️ 「太和苍穹号」已启动：<b>W/Shift</b> 加力加速 · 过 130 km/h 按 <b>空格</b> 拉杆起飞 · <b>A/D</b> 滚转 · <b>F</b> 弹射！', 5.5);
+      this.toast('✈️ 「太和苍穹号」6-DOF 飞控已启动：<b>鼠标指哪飞哪</b> · <b>W/滚轮/Shift</b> 油门加力 · <b>H</b> 切键盘直控 · <b>Z</b> 减速板 · <b>V</b> 驾驶舱视角！', 6);
       return;
     }
     if (this.flight.nearChopper(this.pos.x, this.hero.pos.y, this.pos.z)) {
@@ -527,14 +532,17 @@ export class Play {
     this.jet.resetRunway();
     const st = this.jet.state;
     this.jetFlying = true;
+    this.jetCamQuat.copy(st.quaternion);
+    this.jetCamYaw = st.instructor.yaw;
+    this.jetCamPitch = st.instructor.pitch;
     this.pos.copy(st.pos); this.floorY = st.pos.y; this.yaw = st.yaw;
-    this.look = st.yaw + Math.PI; this.tilt = -0.12; this.away = Math.max(this.away, 1); this.idleLook = 9;
+    this.look = st.yaw + Math.PI; this.tilt = -0.07; this.away = Math.max(this.away, 1); this.idleLook = 9;
     this.head.set(0, 0, 0);
     this.phys?.settle(st.pos.x, st.pos.z);
     this.noise.repair();
     this.closePhone();
-    this.title('✈️ 「太和苍穹号」TH-20 跑道就绪！', '1.6km 跑道直通 4.4km 空域 · W/Shift 加力，过 130 km/h 按空格拉杆起飞！');
-    this.toast('✈️ <b>W/Shift</b> 加力 · <b>空格/Ctrl</b> 拉杆/俯冲 · <b>A/D</b> 滚转 · <b>左键</b>礼花弹 · <b>右键</b>干扰弹 · <b>C</b> 彩烟 · <b>G</b> 起落架', 6);
+    this.title('✈️ 「太和苍穹号」TH-20 跑道就绪！', 'OpenSkyFlight 240Hz 6-DOF 拟真飞控 · 鼠标指哪飞哪 · W/Shift 推满加力拉杆升空！');
+    this.toast('✈️ <b>鼠标</b>瞄准引导（<b>H</b> 切 6-DOF 直控）· <b>W/滚轮/Shift</b> 加力 · <b>Z</b> 减速板 · <b>G</b> 起落架 · <b>V</b> 驾驶舱', 6);
   }
   /** ahead of the player, a place where a vehicle of that kind fits: clear of walls, of other vehicles, of people and of himself */
   private standing(kind: Vehicle['kind'], spare?: Vehicle): XZ | null {
@@ -1157,9 +1165,12 @@ export class Play {
       throttle: (has('KeyW') ? 1 : 0) - (has('KeyS') ? 1 : 0),
       pitch: (has('Space', 'ArrowUp') ? 1 : 0) - (has('ControlLeft', 'ControlRight', 'ArrowDown') ? 1 : 0),
       roll: (has('KeyD', 'ArrowRight') ? 1 : 0) - (has('KeyA', 'ArrowLeft') ? 1 : 0),
-      yaw: (has('KeyQ') ? 1 : 0) - (has('KeyE') ? 1 : 0),
+      yaw: (has('KeyE') ? 1 : 0) - (has('KeyQ') ? 1 : 0),
       afterburner: fast || has('KeyN'),
+      airbrake: has('KeyZ'),
+      wheelDelta: this.jetWheelDelta,
     };
+    this.jetWheelDelta = 0;
     const jr = this.jet.update(simDt, this.jetFlying, jetInp, wind, (bx, by, bz, r) => { this.chaos?.igniteNear(bx, by, bz, r, true); });
     if (this.jetFlying) {
       if (jr.brokeMach) {
@@ -1185,9 +1196,9 @@ export class Play {
       this.hero.pos.set(st.pos.x, -50, st.pos.z);
       this.phys?.step(simDt, st.pos.x, st.pos.z, this.hero.pos);
       this.noise.rotor(0);
-      this.noise.jetEngine(0.25 + st.throttle * 0.75, st.afterburner ? 1 : 0);
-      this.noise.wind(THREE.MathUtils.clamp((st.speed - 38) / 110, 0, 0.95));
-      const rushA = THREE.MathUtils.clamp((st.mach - 0.65) * 1.15 + (st.afterburner ? 0.28 : 0), 0, 0.92);
+      this.noise.jetEngine(0.2 + st.coreRpm * 0.8, st.reheat);
+      this.noise.wind(THREE.MathUtils.clamp((st.speed - 45) / 180, 0, 0.95));
+      const rushA = THREE.MathUtils.clamp((st.mach - 0.65) * 1.15 + st.reheat * 0.3, 0, 0.92);
       this.setRush(rushA > 0.02 ? rushA.toFixed(2) : '0');
     } else if (this.flying) {
       const st = this.flight.state;
@@ -1509,6 +1520,62 @@ export class Play {
   /* ---- camera ---- */
   private steer(dt: number) {
     const cam = this.w.camera, r = this.ride, fl = this.flying, jf = this.jetFlying, sky = !!this.skyMode, first = !this.away, inside = !r && !fl && !jf && !sky && !!this.w.levels.where(this.pos.x, this.floorY + 0.1, this.pos.z), calm = this.steady; this.idleLook += dt;
+    if (jf) {
+      // Dedicated OpenSkyFlight-style 6-DOF Fighter Jet Camera (Zero Gimbal Lock!)
+      const st = this.jet.state;
+      const freeLook = this.keys.has('AltLeft') || this.keys.has('AltRight');
+      if (first) {
+        // First-Person Pilot Eye inside sculpted golden bubble canopy (-Z forward body frame)
+        const gSag = THREE.MathUtils.clamp(-(st.gLoad - 1) * 0.014, -0.1, 0.05);
+        const eyeOff = new THREE.Vector3(0, 1.12 + gSag, -3.55).applyQuaternion(st.quaternion);
+        cam.position.copy(st.pos).add(eyeOff);
+        cam.quaternion.copy(st.quaternion);
+      } else if (freeLook) {
+        const q = new THREE.Euler(this.tilt, this.look, 0, 'YXZ');
+        const reach = this.away === 2 ? 28 : 19.5;
+        const back = new THREE.Vector3(0, 0, 1).applyEuler(q);
+        cam.position.copy(st.pos).addScaledVector(back, reach);
+        cam.position.y += 2.6;
+        cam.quaternion.setFromEuler(q);
+      } else if (st.controlMode === 'mouse') {
+        // War Thunder / OpenSkyFlight Mouse-Aim horizon-leveled spring chase camera looking along aim circle
+        const inst = st.instructor;
+        const dYaw = Math.atan2(Math.sin(inst.yaw - this.jetCamYaw), Math.cos(inst.yaw - this.jetCamYaw));
+        this.jetCamYaw += dYaw * (1 - Math.exp(-dt * 8.5));
+        this.jetCamPitch += (inst.pitch - this.jetCamPitch) * (1 - Math.exp(-dt * 8.5));
+        const boomQ = new THREE.Quaternion().setFromEuler(new THREE.Euler(this.jetCamPitch - 0.07, this.jetCamYaw, 0, 'YXZ'));
+        const dist = (this.away === 2 ? 27 : 19.5) + st.reheat * 3.2;
+        const offset = new THREE.Vector3(0, 3.2, dist).applyQuaternion(boomQ);
+        cam.position.copy(st.pos).add(offset);
+        cam.quaternion.copy(boomQ);
+        this.look = this.jetCamYaw;
+        this.tilt = this.jetCamPitch - 0.07;
+      } else {
+        // Direct 6-DOF Stick mode: full quaternion-attached spring chase (follows airframe through 360° loops & rolls!)
+        this.jetCamQuat.slerp(st.quaternion, 1 - Math.exp(-dt * 8.2));
+        const dist = (this.away === 2 ? 27 : 19.5) + st.reheat * 3.2;
+        const offset = new THREE.Vector3(0, 3.2, dist).applyQuaternion(this.jetCamQuat);
+        cam.position.copy(st.pos).add(offset);
+        cam.quaternion.copy(this.jetCamQuat);
+      }
+      if (!calm && this.shake > 0.01) {
+        const sh = sampleCameraShake(this.shake, this.simTime || this.frame * 0.016);
+        cam.rotateX(sh.pitch); cam.rotateY(sh.yaw); cam.rotateZ(sh.roll);
+        this.shake *= Math.exp(-dt * 5.2);
+      }
+      // Subtle high-G / transonic buffet vibration
+      if (!calm && !st.grounded && (Math.abs(st.gLoad) > 6.5 || (st.mach > 0.94 && st.mach < 1.06))) {
+        const buf = Math.max(0, Math.abs(st.gLoad) - 6.5) * 0.0012 + (st.mach > 0.94 && st.mach < 1.06 ? 0.0022 : 0);
+        cam.rotateX((Math.random() - 0.5) * buf);
+        cam.rotateZ((Math.random() - 0.5) * buf);
+      }
+      let fov = (first ? 68 : 62) + Math.min(18, st.mach * 14) + st.reheat * 7;
+      if (cam.aspect < 1) fov = Math.max(fov, Math.min(86, THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(fov * 0.4)) / cam.aspect))));
+      if (Math.abs(cam.fov - fov) > 0.05) { cam.fov += (fov - cam.fov) * (1 - Math.exp(-dt * 5)); cam.updateProjectionMatrix(); }
+      cam.updateMatrixWorld();
+      this.w.people.hero = null;
+      return;
+    }
     if (this.bustedT > 0) this.look += dt * 0.48;
     if (r && this.idleLook <= dt) this.hold = Math.abs(turnTo(this.look, r.body.yaw + Math.PI)) > 0.6 ? 1.8 : 0.7; // a real look aside is left alone for longer than a nudge of the mouse
     const behind = !!r && this.idleLook > this.hold && Math.abs(r.v) > 0.8; if (!behind) this.swing = 0;
@@ -1651,22 +1718,36 @@ export class Play {
     const fw = this.$('#g-focus-wrap');
     fw.classList.toggle('on', this.slowMoOn);
     (this.$('#g-focus-bar i') as HTMLElement).style.width = `${Math.round(this.focus * 100)}%`;
-    // 30Hz Ace Combat / Top Gun Emerald Holographic Fighter Jet HUD
+    // 30Hz Aerospace 6-DOF Holographic Fighter Jet HUD (Projected FPM, Nose Cross, Mouse-Aim Reticle, AoA & 3° ILS)
     if (this.frame % 2 === 0) {
       const jhud = this.$('#g-jet-hud');
       if (this.jetFlying) {
         const st = this.jet.state;
-        const kmh = Math.round(st.speed * 3.6);
+        const kmh = Math.round(st.iasKmh);
         const agl = Math.max(0, Math.round(st.agl));
-        const vsi = Math.round(st.vel.y);
-        const hdg = ((Math.round((-st.yaw * 180) / Math.PI) % 360) + 360) % 360;
+        const vsi = Math.round(st.vsiMs);
+        const hdg = Math.round(st.headingDeg) % 360;
         const rollDeg = ((-st.roll * 180) / Math.PI).toFixed(1);
         const pitchDeg = (st.pitch * 180) / Math.PI;
         const pitchPx = (pitchDeg * 3.4).toFixed(1);
-        const thrPct = Math.round(THREE.MathUtils.clamp(st.afterburner ? 1 : st.throttle, 0, 1) * 100);
-        const pullUp = !st.grounded && agl < 22 && st.pitch < -0.16;
+        const thrPct = Math.round(THREE.MathUtils.clamp(st.throttle, 0, 1) * 100);
+        const pullUp = !st.grounded && agl < 28 && st.vsiMs < -12;
         const sup = st.mach >= 1.0;
-        // Compass ticks centered on current heading
+
+        // Project 3D world directions into HUD SVG coordinates (620×390 centered at 310,192)
+        const cam = this.w.camera;
+        const projDir = (d: THREE.Vector3): [number, number] | null => {
+          const p = _p.copy(cam.position).addScaledVector(d, 600).project(cam);
+          if (p.z > 1) return null;
+          return [THREE.MathUtils.clamp(310 + p.x * 310, 178, 442), THREE.MathUtils.clamp(192 - p.y * 195, 82, 302)];
+        };
+        const noseDir = _v.set(0, 0, -1).applyQuaternion(st.quaternion);
+        const nosePt = projDir(noseDir) ?? [310, 192];
+        const velDir = st.speed > 5 ? _b.copy(st.vel).divideScalar(st.speed) : noseDir;
+        const fpmPt = projDir(velDir) ?? nosePt;
+        const aimPt = st.controlMode === 'mouse' ? (projDir(st.aimDir) ?? [310, 192]) : null;
+
+        // Magnetic compass ticks centered on true heading (000° = N / Runway 36)
         const cBase = Math.floor(hdg / 10) * 10;
         let ticks = '';
         for (let off = -40; off <= 40; off += 10) {
@@ -1677,51 +1758,88 @@ export class Play {
           ticks += `<line x1="${x.toFixed(1)}" y1="42" x2="${x.toFixed(1)}" y2="${deg % 30 === 0 ? 52 : 48}" stroke="#4ade80" stroke-width="1.4"/>`;
           if (deg % 30 === 0) ticks += `<text x="${x.toFixed(1)}" y="36" fill="#4ade80" font-size="11" text-anchor="middle" font-weight="700">${lbl}</text>`;
         }
-        // Pitch ladder rungs (-30..+30 deg)
-        let rungs = `<line x1="-115" y1="0" x2="-22" y2="0" stroke="#4ade80" stroke-width="1.8"/><line x1="22" y1="0" x2="115" y2="0" stroke="#4ade80" stroke-width="1.8"/>`;
-        for (const deg of [-30, -20, -10, 10, 20, 30]) {
+
+        // Pitch ladder rungs (-40..+40 deg)
+        let rungs = `<line x1="-118" y1="0" x2="-22" y2="0" stroke="#4ade80" stroke-width="1.8"/><line x1="22" y1="0" x2="118" y2="0" stroke="#4ade80" stroke-width="1.8"/>`;
+        for (const deg of [-40, -30, -20, -10, 10, 20, 30, 40]) {
           const y = (-deg * 3.4).toFixed(1);
           const dash = deg < 0 ? ' stroke-dasharray="6 4"' : '';
           const tip = deg > 0 ? 7 : -7;
           rungs += `<path d="M-64 ${y}h34v${tip} M64 ${y}h-34v${tip}" fill="none" stroke="#4ade80" stroke-width="1.35"${dash}/><text x="-70" y="${Number(y) + 4}" fill="#4ade80" font-size="10" text-anchor="end">${Math.abs(deg)}</text><text x="70" y="${Number(y) + 4}" fill="#4ade80" font-size="10" text-anchor="start">${Math.abs(deg)}</text>`;
         }
+
+        // Virtual 3° ILS Approach Guidance & 4-Light PAPI when aligned with Runway 36 / 18
+        let ilsSvg = '';
+        if (st.approach.active && !st.grounded) {
+          const ap = st.approach;
+          const dx = (-ap.locDev * 44).toFixed(1);
+          const dy = (ap.glideDev * 34).toFixed(1);
+          const papiDots = [0, 1, 2, 3].map(i => `<circle cx="${292 + i * 12}" cy="332" r="3.6" fill="${i < ap.papiRed ? '#ef4444' : '#f8fafc'}" stroke="#052e16" stroke-width="0.8"/>`).join('');
+          ilsSvg = `<g opacity="0.9">
+            <line x1="264" y1="316" x2="356" y2="316" stroke="#38bdf8" stroke-width="1" stroke-dasharray="3 3"/>
+            <line x1="310" y1="292" x2="310" y2="326" stroke="#38bdf8" stroke-width="1" stroke-dasharray="3 3"/>
+            <polygon points="${310 + Number(dx)},${312 + Number(dy) * 0.35} ${315 + Number(dx)},${316 + Number(dy) * 0.35} ${310 + Number(dx)},${320 + Number(dy) * 0.35} ${305 + Number(dx)},${316 + Number(dy) * 0.35}" fill="#38bdf8"/>
+            ${papiDots}
+            <text x="310" y="347" fill="#38bdf8" font-size="9.5" font-weight="800" text-anchor="middle">ILS RWY ${ap.runway} · ${Math.round(ap.distM)}m · PAPI</text>
+          </g>`;
+        }
+
         const warnSvg = pullUp
-          ? `<g class="jh-warn"><rect x="236" y="294" width="148" height="24" rx="3" fill="rgba(220,38,38,0.28)" stroke="#ef4444" stroke-width="1.6"/><text x="310" y="311" fill="#fca5a5" font-size="13" font-weight="900" text-anchor="middle">PULL UP · 拉起!</text></g>`
+          ? `<g class="jh-warn"><rect x="236" y="278" width="148" height="24" rx="3" fill="rgba(220,38,38,0.28)" stroke="#ef4444" stroke-width="1.6"/><text x="310" y="295" fill="#fca5a5" font-size="13" font-weight="900" text-anchor="middle">PULL UP · 拉起!</text></g>`
           : sup
-            ? `<text x="310" y="312" fill="#facc15" font-size="13" font-weight="900" text-anchor="middle" letter-spacing="2">⚡ SUPERSONIC MACH ${st.mach.toFixed(2)}</text>`
+            ? `<text x="310" y="295" fill="#facc15" font-size="13" font-weight="900" text-anchor="middle" letter-spacing="2">⚡ SUPERSONIC MACH ${st.mach.toFixed(2)}</text>`
             : '';
+
+        const aimSvg = aimPt
+          ? `<g transform="translate(${aimPt[0].toFixed(1)} ${aimPt[1].toFixed(1)})" stroke="#38bdf8" fill="none" stroke-width="1.6">
+              <circle r="15" stroke-dasharray="5 4" stroke-opacity="0.9"/>
+              <circle r="1.8" fill="#38bdf8"/>
+            </g>`
+          : '';
+
+        const gearLbl = st.gearPos > 0.96 ? 'GEAR DN' : st.gearPos < 0.04 ? 'GEAR UP' : 'GEAR MOV';
+        const thrLbl = st.airbrake > 0.1 ? 'AIRBRAKE' : st.afterburner ? `AB ${Math.round(st.reheat * 100)}%` : `THR ${thrPct}%`;
+
         jhud.innerHTML = `<svg viewBox="0 0 620 390">
-          <defs><clipPath id="jh-clip"><rect x="170" y="74" width="280" height="236"/></clipPath></defs>
+          <defs><clipPath id="jh-clip"><rect x="170" y="74" width="280" height="220"/></clipPath></defs>
           <line x1="170" y1="52" x2="450" y2="52" stroke="#4ade80" stroke-width="1" stroke-opacity="0.55"/>
           ${ticks}
           <polygon points="310,53 305,61 315,61" fill="#4ade80"/>
           <rect x="286" y="62" width="48" height="17" rx="2" fill="rgba(6,24,14,0.45)" stroke="#4ade80" stroke-width="1.2"/>
           <text x="310" y="74" fill="#86efac" font-size="11" font-weight="800" text-anchor="middle">${String(hdg).padStart(3, '0')}°</text>
           <g clip-path="url(#jh-clip)"><g transform="translate(310 192) rotate(${rollDeg}) translate(0 ${pitchPx})">${rungs}</g></g>
-          <g stroke="#4ade80" fill="none" stroke-width="1.8" stroke-linecap="round">
-            <circle cx="310" cy="192" r="5"/>
-            <line x1="292" y1="192" x2="305" y2="192"/><line x1="315" y1="192" x2="328" y2="192"/><line x1="310" y1="181" x2="310" y2="187"/>
-            <path d="M298 192h-14 M322 192h14" stroke-opacity="0.45"/>
+          <!-- Projected Airframe Nose Waterline Cross -->
+          <g transform="translate(${nosePt[0].toFixed(1)} ${nosePt[1].toFixed(1)})" stroke="#86efac" fill="none" stroke-width="1.4" stroke-opacity="0.72">
+            <path d="M-12 0h7l5 4l5-4h7"/>
+          </g>
+          <!-- Projected True Velocity Vector / Flight Path Marker (-o-) -->
+          <g transform="translate(${fpmPt[0].toFixed(1)} ${fpmPt[1].toFixed(1)})" stroke="#4ade80" fill="none" stroke-width="1.9" stroke-linecap="round">
+            <circle r="5.5"/>
+            <line x1="-17" y1="0" x2="-5.5" y2="0"/><line x1="5.5" y1="0" x2="17" y2="0"/><line x1="0" y1="-11" x2="0" y2="-5.5"/>
+          </g>
+          ${aimSvg}
+          <g fill="#4ade80" font-weight="700">
+            <path d="M138 106h12v176h-12" fill="none" stroke="#4ade80" stroke-width="1.5" stroke-opacity="0.75"/>
+            <rect x="40" y="174" width="100" height="32" rx="3" fill="rgba(6,24,14,0.48)" stroke="#4ade80" stroke-width="1.5"/>
+            <text x="48" y="185" font-size="9" fill="#86efac">IAS KM/H</text>
+            <text x="132" y="201" font-size="18" text-anchor="end">${kmh}</text>
+            <text x="136" y="224" font-size="11" text-anchor="end" fill="${sup ? '#facc15' : '#4ade80'}">M ${st.mach.toFixed(2)}</text>
+            <text x="136" y="241" font-size="11" text-anchor="end" fill="${Math.abs(st.alphaDeg) > 20 ? '#fb923c' : '#4ade80'}">α ${st.alphaDeg.toFixed(1)}°</text>
+            <text x="136" y="258" font-size="11" text-anchor="end" fill="${st.gLoad > 6 ? '#ef4444' : st.gLoad > 4 ? '#facc15' : '#4ade80'}">${st.gLoad.toFixed(1)} G</text>
+            <text x="136" y="275" font-size="11" text-anchor="end" fill="${st.airbrake > 0.1 ? '#f87171' : st.afterburner ? '#facc15' : '#86efac'}">${thrLbl}</text>
           </g>
           <g fill="#4ade80" font-weight="700">
-            <path d="M138 112h12v160h-12" fill="none" stroke="#4ade80" stroke-width="1.5" stroke-opacity="0.75"/>
-            <rect x="44" y="176" width="96" height="32" rx="3" fill="rgba(6,24,14,0.48)" stroke="#4ade80" stroke-width="1.5"/>
-            <text x="52" y="187" font-size="9" fill="#86efac">IAS KM/H</text>
-            <text x="132" y="203" font-size="18" text-anchor="end">${kmh}</text>
-            <text x="136" y="226" font-size="11" text-anchor="end" fill="${sup ? '#facc15' : '#4ade80'}">M ${st.mach.toFixed(2)}</text>
-            <text x="136" y="244" font-size="11" text-anchor="end" fill="${st.gLoad > 4.5 ? '#fb923c' : '#4ade80'}">${st.gLoad.toFixed(1)} G</text>
-            <text x="136" y="262" font-size="11" text-anchor="end" fill="${st.afterburner ? '#facc15' : '#86efac'}">${st.afterburner ? 'AB MAX' : `THR ${thrPct}%`}</text>
+            <path d="M482 106h-12v176h12" fill="none" stroke="#4ade80" stroke-width="1.5" stroke-opacity="0.75"/>
+            <rect x="480" y="174" width="100" height="32" rx="3" fill="rgba(6,24,14,0.48)" stroke="#4ade80" stroke-width="1.5"/>
+            <text x="488" y="185" font-size="9" fill="#86efac">ALT AGL</text>
+            <text x="572" y="201" font-size="18" text-anchor="end">${agl}m</text>
+            <text x="484" y="224" font-size="11">VSI ${vsi >= 0 ? '+' : ''}${vsi}</text>
+            <text x="484" y="241" font-size="11" fill="${st.gearPos > 0.04 ? '#facc15' : '#86efac'}">${gearLbl}</text>
+            <text x="484" y="258" font-size="11" fill="#38bdf8">${st.controlMode === 'mouse' ? 'MOUSE AIM' : '6DOF STICK'}</text>
+            <text x="484" y="275" font-size="11" fill="${st.smokeOn ? '#38bdf8' : '#86efac'}">SMK ${st.smokeOn ? 'ON' : 'OFF'}</text>
           </g>
-          <g fill="#4ade80" font-weight="700">
-            <path d="M482 112h-12v160h12" fill="none" stroke="#4ade80" stroke-width="1.5" stroke-opacity="0.75"/>
-            <rect x="480" y="176" width="96" height="32" rx="3" fill="rgba(6,24,14,0.48)" stroke="#4ade80" stroke-width="1.5"/>
-            <text x="488" y="187" font-size="9" fill="#86efac">ALT AGL</text>
-            <text x="568" y="203" font-size="18" text-anchor="end">${agl}m</text>
-            <text x="484" y="226" font-size="11">VSI ${vsi >= 0 ? '+' : ''}${vsi}</text>
-            <text x="484" y="244" font-size="11" fill="${st.gearDown ? '#facc15' : '#86efac'}">GEAR ${st.gearDown ? 'DN' : 'UP'}</text>
-            <text x="484" y="262" font-size="11" fill="${st.smokeOn ? '#38bdf8' : '#86efac'}">SMK ${st.smokeOn ? 'ON' : 'OFF'}</text>
-          </g>
-          <text x="310" y="340" fill="#86efac" font-size="10" text-anchor="middle" opacity="0.78">TH-20 STEALTH AVIONICS  ·  RINGS ${this.jet.ringsHit.size}/${JET_RINGS.length}</text>
+          ${ilsSvg}
+          <text x="310" y="366" fill="#86efac" font-size="10" text-anchor="middle" opacity="0.78">TH-20 6-DOF FBW  ·  RINGS ${this.jet.ringsHit.size}/${JET_RINGS.length}</text>
           ${warnSvg}
         </svg>`;
         jhud.classList.add('on');
@@ -1774,13 +1892,13 @@ export class Play {
     // AAA Cockpit Telemetry HUD: Supersonic Fighter Jet / Helicopter Avionics / Skydiving / 120Hz Vehicle Dynamics
     if (jf) {
       const st = this.jet.state;
-      const kmh = Math.round(st.speed * 3.6);
+      const kmh = Math.round(st.iasKmh);
       const agl = Math.max(0, Math.round(st.agl));
-      const hdg = ((Math.round((-st.yaw * 180) / Math.PI) % 360) + 360) % 360;
-      const thrPct = Math.round(THREE.MathUtils.clamp(st.afterburner ? 1 : st.throttle, 0, 1) * 100);
+      const hdg = Math.round(st.headingDeg) % 360;
+      const thrPct = Math.round(THREE.MathUtils.clamp(st.throttle, 0, 1) * 100);
       const rollDeg = Math.round((-st.roll * 180) / Math.PI);
       const pitchPx = Math.round(THREE.MathUtils.clamp(st.pitch * 26, -16, 16));
-      this.put('#g-speed', `<div class="v-tach"><div class="v-adi"><svg viewBox="0 0 54 54"><g transform="translate(27 27) rotate(${rollDeg}) translate(0 ${pitchPx})"><rect x="-40" y="-40" width="80" height="40" fill="#0c4a6e"/><rect x="-40" y="0" width="80" height="40" fill="#3f2e1d"/><line x1="-30" y1="0" x2="30" y2="0" stroke="#4ade80" stroke-width="1.5"/></g><path d="M13 27h9l5 4 5-4h9" fill="none" stroke="#4ade80" stroke-width="2" stroke-linecap="round"/></svg></div><div class="v-read"><span class="v-num">${kmh}</span><span class="v-unit">km/h</span><div class="v-flags"><span class="v-flag ${st.mach >= 1 ? 'hot' : 'on'}">M ${st.mach.toFixed(2)}</span><span class="v-flag ice">ALT ${agl}m</span><span class="v-flag ${st.gLoad > 4.5 ? 'hot' : ''}">${st.gLoad.toFixed(1)}G</span><span class="v-flag">HDG ${String(hdg).padStart(3, '0')}°</span></div></div></div><div class="v-bars"><div class="v-bar ${st.afterburner ? 'v-nos' : 'v-rpm'}"><i style="width:${thrPct}%"></i></div></div><div class="v-meta"><span class="v-chip on">✈️ TH-20 太和苍穹</span><span class="v-chip ${st.afterburner ? 'on' : ''}">${st.afterburner ? '🔥 加力全开' : st.grounded ? '空格拉杆起飞' : 'Shift 加力'}</span><span class="v-chip ${st.gearDown ? 'on' : ''}">${st.gearDown ? '🛞 起落架下' : '起落架收'}</span></div>`);
+      this.put('#g-speed', `<div class="v-tach"><div class="v-adi"><svg viewBox="0 0 54 54"><g transform="translate(27 27) rotate(${rollDeg}) translate(0 ${pitchPx})"><rect x="-40" y="-40" width="80" height="40" fill="#0c4a6e"/><rect x="-40" y="0" width="80" height="40" fill="#3f2e1d"/><line x1="-30" y1="0" x2="30" y2="0" stroke="#4ade80" stroke-width="1.5"/></g><path d="M13 27h9l5 4 5-4h9" fill="none" stroke="#4ade80" stroke-width="2" stroke-linecap="round"/></svg></div><div class="v-read"><span class="v-num">${kmh}</span><span class="v-unit">km/h</span><div class="v-flags"><span class="v-flag ${st.mach >= 1 ? 'hot' : 'on'}">M ${st.mach.toFixed(2)}</span><span class="v-flag ice">α ${st.alphaDeg.toFixed(0)}°</span><span class="v-flag ${st.gLoad > 5.5 ? 'hot' : ''}">${st.gLoad.toFixed(1)}G</span><span class="v-flag">HDG ${String(hdg).padStart(3, '0')}°</span></div></div></div><div class="v-bars"><div class="v-bar ${st.afterburner ? 'v-nos' : 'v-rpm'}"><i style="width:${thrPct}%"></i></div></div><div class="v-meta"><span class="v-chip on">✈️ ${st.controlMode === 'mouse' ? '鼠标瞄准教官' : '6-DOF 直控'}</span><span class="v-chip ${st.afterburner ? 'on' : ''}">${st.airbrake > 0.1 ? '🛑 减速板' : st.afterburner ? '🔥 加力全开' : st.grounded ? `推力 ${thrPct}%` : `ALT ${agl}m`}</span><span class="v-chip ${st.gearDown ? 'on' : ''}">${st.gearDown ? '🛞 起落架下' : '起落架收'}</span></div>`);
     } else if (fl) {
       const st = this.flight.state;
       const kmh = Math.round(st.speed * 3.6);
@@ -1819,7 +1937,8 @@ export class Play {
     this.put('#g-event', this.eventBanner);
     this.$('#g-event').classList.toggle('empty', !this.eventBanner);
     if (jf) {
-      this.put('#g-gta-pill', `<div class="gta-chip hot">✈️ W/Shift 加力 · 空格拉杆 · Ctrl 俯冲 · A/D 滚转</div><div class="gta-chip">🎆 左键礼花弹 · 右键干扰弹 · C 彩烟 · G 起落架 · F 弹射</div>`);
+      const m = this.jet.state.controlMode === 'mouse';
+      this.put('#g-gta-pill', `<div class="gta-chip hot">✈️ ${m ? '鼠标指哪飞哪 (Alt 自由看)' : '6-DOF 全姿态直控 (空格/Ctrl 俯仰 · A/D 滚转)'} · <b>H</b> 切换模式</div><div class="gta-chip">🔥 W/S/滚轮 油门 · Shift 加力 · Z 减速板 · Q/E 方向舵 · G 起落架 · V 驾驶舱 · C 彩烟 · F 弹射</div>`);
     } else if (r instanceof Drive && this.chaos) {
       const ct = CAR_TOOLS.find(t => t.id === this.chaos!.carTool) ?? CAR_TOOLS[0];
       this.put('#g-gta-pill', `<div class="gta-chip hot">${ct.icon} ${ct.name} <small>Q/左键 · 右键切换</small></div><div class="gta-chip">🦘 J 液压跳车 · F 高速跳车</div>`);
@@ -1957,7 +2076,15 @@ export class Play {
       if (e.code === 'KeyT' && !this.flying && !this.jetFlying) this.throwPaper();
       if (e.code === 'Space' && !this.jetFlying) this.jump();
       if (e.code === 'KeyV') { this.away = (this.away + 1) % 3; this.toast(['视角：第一人称/驾驶舱', '视角：近距第三人称', '视角：广角第三人称'][this.away], 1.6); }
-      if (e.code === 'KeyH' && this.ride) { this.noise.horn(this.ride.car, this.ride.body.kind === 6); this.w.traffic.honk(this.ride.body.pos.x, this.ride.body.pos.z, this.ride.body.yaw); }
+      if (e.code === 'KeyH' && this.jetFlying) {
+        const mode = this.jet.toggleControlMode();
+        this.jetCamQuat.copy(this.jet.state.quaternion);
+        this.jetCamYaw = this.jet.state.instructor.yaw;
+        this.jetCamPitch = this.jet.state.instructor.pitch;
+        this.toast(mode === 'mouse'
+          ? '🎯 飞控模式：<b>鼠标瞄准教官</b>（鼠标指哪飞哪，Alt 自由视角）'
+          : '🕹️ 飞控模式：<b>6-DOF 全姿态键盘直控</b>（零万向锁，支持 360° 筋斗与桶滚！）', 2.8);
+      } else if (e.code === 'KeyH' && this.ride) { this.noise.horn(this.ride.car, this.ride.body.kind === 6); this.w.traffic.honk(this.ride.body.pos.x, this.ride.body.pos.z, this.ride.body.yaw); }
       if (e.code === 'KeyL' && this.ride) { this.ride.body.flags ^= 4; this.noise.ping(); this.toast(this.ride.body.flags & 4 ? '💡 车灯：远光已开启' : '💡 车灯：自动模式', 1.8); }
       if (e.code === 'KeyG' && this.jetFlying) { const dn = this.jet.toggleGear(); this.toast(dn ? '🛞 起落架已放下（可降落跑道/高速）' : '✈️ 起落架已收起（气动减阻）', 2); }
       else if (e.code === 'KeyG' && this.ride) { this.ride.repair(); this.noise.repair(); this.wreck?.marks.puff(2, this.pos.x, this.pos.y + 1, this.pos.z, 16, 3.5, 0.02, 0.5); this.toast('🔧 车辆已修复，氮气补充！', 2); }
@@ -1979,7 +2106,12 @@ export class Play {
         if (!(e.target as HTMLElement).closest?.('.pm-side')) this.photo.zoom(Math.sign(e.deltaY));
         return;
       }
-      if (!live() || !this.gadgets) return;
+      if (!live()) return;
+      if (this.jetFlying) {
+        this.jetWheelDelta += e.deltaY < 0 ? 1 : -1;
+        return;
+      }
+      if (!this.gadgets) return;
       if (this.gadgets.isHolding) {
         this.gadgets.adjustHoldDist(-Math.sign(e.deltaY) * 1.15);
         return;
@@ -2001,6 +2133,11 @@ export class Play {
     document.addEventListener('pointerlockchange', () => { const on = document.pointerLockElement === d; if (!on && this.locked && live()) this.menu(true); this.locked = on; });
     const turn = (dx: number, dy: number, k: number) => {
       if (this.photoMode) { this.photo.look(dx * k, dy * k); return; }
+      if (this.jetFlying && this.jet.state.controlMode === 'mouse' && !this.keys.has('AltLeft') && !this.keys.has('AltRight')) {
+        this.jet.moveMouseAim(-dx * k * 1.15, -dy * k * 1.15);
+        this.idleLook = 0;
+        return;
+      }
       this.look -= dx * k; this.tilt = THREE.MathUtils.clamp(this.tilt - dy * k, -1.15, 0.75); this.idleLook = 0;
     };
     addEventListener('mousemove', e => { if (!live() && !this.photoMode) return; const l = document.pointerLockElement === d; if (l || this.drag) { const c = (v: number) => THREE.MathUtils.clamp(v, -160, 160); turn(c(e.movementX), c(e.movementY), (l ? 0.0012 : 0.0028) * this.feel); } });
