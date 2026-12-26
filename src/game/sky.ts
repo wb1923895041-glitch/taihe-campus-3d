@@ -86,7 +86,7 @@ export class Sky {
   aim(dx: number, dy: number, free: boolean) { if (!this.jetting || free || this.jet.state.controlMode !== 'mouse') return false; this.jet.moveMouseAim(-dx * 1.15, -dy * 1.15); return true; }
   /** the wheel of the mouse: throttle */ notch(n: number) { this.wheel += n; }
   /** H: flown by the mouse, or by the keys as a stick */
-  hands() { const m = this.jet.toggleControlMode(); this.h.toast(m === 'mouse' ? '鼠标指哪飞哪，按住 <b>Alt</b> 四处看' : '键盘操纵：<b>空格 Ctrl</b> 抬头低头　<b>A D</b> 横滚　<b>Q E</b> 方向舵', 3); }
+  hands() { const m = this.jet.toggleControlMode(); this.h.toast(m === 'mouse' ? '鼠标指哪飞哪，按住 <b>Alt</b> 四处看' : '键盘操纵：<b>空格 C</b> 抬头低头　<b>A D</b> 横滚　<b>Q E</b> 方向舵', 3); }
   gear() { if (this.jet.state.grounded) return; this.h.toast(this.jet.toggleGear() ? '起落架放下' : '起落架收起', 1.6); }
   private fly(dt: number, q: Stick, gale: number) {
     const h = this.h, r = this.jet.update(dt, this.jetting, { throttle: q.go, pitch: q.pull, roll: q.side, yaw: -q.yaw, afterburner: q.fast, wheelDelta: this.wheel }, gale); this.wheel = 0; if (!this.jetting) return; const st = this.jet.state;

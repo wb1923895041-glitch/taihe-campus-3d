@@ -181,7 +181,7 @@ export class Sandbox {
   /** pieces that fell without being told of by onBreak, which speaks up at most every 0.14 s and never of more than 3 */
   onMore: ((pieces: number) => void) | null = null;
 
-  constructor(live: LivePass, private ph: Physics, private marks: Marks, private noise: Noises) {
+  constructor(live: LivePass, private ph: Physics, private marks: Marks, private noise: Noises, /** ramps and strips on the roads, no loop and nothing to knock down */ private plain = false) {
     this.buildRamps(live);
     this.buildPark(live);
     this.buildStructures(live);
@@ -192,7 +192,7 @@ export class Sandbox {
   show(on: boolean) { this.group.visible = on; }
   private park = new THREE.Group(); private planks: Collider[] = [];
   /** the big ramp, the loop and the strips are there or not */
-  pads(on: boolean) { mega = on; this.park.visible = on; for (const c of this.planks) c.setEnabled(on); }
+  pads(on: boolean) { mega = on && !this.plain; this.park.visible = on; for (const c of this.planks) c.setEnabled(on); }
 
   /** in the loop a car is led along the planks, which draw aside, and is not let get too slow to hold on to them */
   private round(d: Drive) {
@@ -202,9 +202,11 @@ export class Sandbox {
     d.rigid.setLinvel({ x: u.x - c * k, y: u.y + s * k, z: v / R * aside / (Math.PI * 2) + THREE.MathUtils.clamp((z - p.z) * 4, -4, 4) }, true);
   }
 
+  /** the strips that are there: without loop and big ramp, not the ones before them */ get strips() { return this.plain ? BOOST_PADS.filter(q => !/回环|飞坡/.test(q.name)) : BOOST_PADS; }
   private buildPark(live: LivePass) {
     const glow = { uniforms: live.uniforms, vertexShader: RAMP_VERT, transparent: true, toneMapped: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor } as const, plain = new THREE.ShaderMaterial({ uniforms: live.uniforms, vertexShader: RAMP_VERT, fragmentShader: RAMP_FRAG, toneMapped: false, side: THREE.DoubleSide });
-    const strip = new THREE.ShaderMaterial({ ...glow, depthWrite: false, fragmentShader: BOOST_FRAG }); for (const q of BOOST_PADS) { const m = new THREE.Mesh(new THREE.PlaneGeometry(q.w, q.l).rotateX(-Math.PI / 2), strip); m.position.set(q.x, this.ph.floor(q.x, q.z) + 0.055, q.z); m.rotation.y = q.yaw; m.renderOrder = 1; this.park.add(m); }
+    const strip = new THREE.ShaderMaterial({ ...glow, depthWrite: false, fragmentShader: BOOST_FRAG }); for (const q of this.strips) { const m = new THREE.Mesh(new THREE.PlaneGeometry(q.w, q.l).rotateX(-Math.PI / 2), strip); m.position.set(q.x, this.ph.floor(q.x, q.z) + 0.055, q.z); m.rotation.y = q.yaw; m.renderOrder = 1; this.park.add(m); }
+    if (this.plain) { this.group.add(this.park); this.pads(false); return; }
     { const r = MEGA, x = wx(r.sx), z = wz(r.sy), y = this.ph.floor(x, z), m = new THREE.Mesh(rampGeometry(r.w, r.h, r.l), plain); m.position.set(x, y, z); m.rotation.y = r.yaw; this.park.add(m); const c = this.ph.ramp(x, y, z, r.yaw, r.w, r.h, r.l); if (c) this.planks.push(c);
       const ring = new THREE.Mesh(new THREE.TorusGeometry(4.8, 0.3, 12, 40), new THREE.ShaderMaterial({ ...glow, fragmentShader: `${LIVE_LIGHT} varying vec3 vL; void main(){ float g = hidden(0.04); if (g <= 0.01) discard; float k = 0.65 + 0.35 * sin(vL.x * 3.0 + vL.y * 3.0 - time * 9.0); gl_FragColor = vec4(film(mix(vec3(2.8, 0.55, 0.1), vec3(3.4, 2.2, 0.25), k)) * g, g); }` })); ring.position.set(x, y + 7.4, z + r.l / 2 + 20); this.park.add(ring); }
     // the loop: planks round a circle, a little further aside each, so that the way in and the way out lie side by side
@@ -232,7 +234,7 @@ export class Sandbox {
   private buildStructures(live: LivePass) {
     const all: PieceSpec[] = [];
     const addCluster = (id: string, name: string, sx: number, sy: number, build: (cx: number, cy: number, cz: number, push: (p: PieceSpec) => void) => void) => {
-      const cx = wx(sx), cz = wz(sy), cy = this.ph.floor(cx, cz), start = all.length, specs: PieceSpec[] = [];
+      if (this.plain) return; const cx = wx(sx), cz = wz(sy), cy = this.ph.floor(cx, cz), start = all.length, specs: PieceSpec[] = [];
       build(cx, cy, cz, p => { specs.push(p); all.push(p); });
       const mats = specs.map(p => new THREE.Matrix4().compose(
         new THREE.Vector3(p.x, p.y, p.z),
@@ -321,11 +323,11 @@ export class Sandbox {
     for (const b of BUILDS) addCluster(b.id, b.name, b.sx, b.sy, b.build);
 
     const g = new THREE.BoxGeometry(1, 1, 1);
-    const tint = new THREE.InstancedBufferAttribute(new Float32Array(all.length * 4), 4);
+    const tint = new THREE.InstancedBufferAttribute(new Float32Array(Math.max(1, all.length) * 4), 4);
     all.forEach((p, i) => tint.setXYZW(i, p.color[0], p.color[1], p.color[2], p.metal));
     g.setAttribute('tint', tint);
     const mat = new THREE.ShaderMaterial({ uniforms: live.uniforms, vertexShader: BOX_VERT, fragmentShader: BOX_FRAG, toneMapped: false });
-    this.mesh = new THREE.InstancedMesh(g, mat, all.length);
+    this.mesh = new THREE.InstancedMesh(g, mat, Math.max(1, all.length)); this.mesh.visible = all.length > 0;
     this.mesh.frustumCulled = false;
     for (const cl of this.clusters) cl.mats.forEach((m, i) => this.mesh.setMatrixAt(cl.start + i, m));
     this.mesh.instanceMatrix.needsUpdate = true;

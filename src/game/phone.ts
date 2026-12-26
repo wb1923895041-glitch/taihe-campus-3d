@@ -1,3 +1,4 @@
+import { PLAIN } from './plain';
 import type { Album, Shot } from './album';
 import { RADIO_NAMES } from './fx';
 import { ICON, type IconName } from './icons';
@@ -48,7 +49,7 @@ export const GARAGE_CARS: { kind: CarKind; name: string; desc: string; cost: num
 ];
 
 /** at: what a level is worth, from the numbers in drive.ts, gadgets.ts */
-export const UPGRADE_SPECS: { key: keyof Upgrades; name: string; icon: IconName; desc: string; costs: [number, number]; at: [string, (lv: number) => string][] }[] = [
+const ALL_UPGRADES: { key: keyof Upgrades; name: string; icon: IconName; desc: string; costs: [number, number]; at: [string, (lv: number) => string][] }[] = [
   { key: 'turbo', name: '涡轮增压', icon: 'turbo', desc: '平时加速和极速都提高，氮气喷得更久、推力更足。', costs: [40, 80], at: [['极速', lv => `${100 + lv * 5}%`], ['满罐能喷', lv => `${((1 + lv * 0.35) / 0.34).toFixed(1)} 秒`], ['氮气推力', lv => `${Math.round((3.2 + lv * 0.9) / 3.2 * 100)}%`]] },
   { key: 'tires', name: '赛事轮胎', icon: 'tyre', desc: '过弯更稳，雨天和雪天也抓得住路面。', costs: [35, 70], at: [['干地抓地', lv => `${100 + lv * 14}%`], ['雨天抓地', lv => `${Math.round((0.72 + lv * 0.10) * (1 + lv * 0.14) * 100)}%`]] },
   { key: 'drift', name: '漂移套件', icon: 'drift', desc: '甩尾时掉速更少，弯划得更紧。点一下空格甩尾，松开后按住油门一直漂。', costs: [35, 70], at: [['漂移掉速', lv => `${100 - lv * 22}%`], ['转弯力', lv => `${100 + lv * 8}%`]] },
@@ -56,6 +57,8 @@ export const UPGRADE_SPECS: { key: keyof Upgrades; name: string; icon: IconName;
   { key: 'cannon', name: '空气炮超频', icon: 'cannon', desc: '气浪更宽更猛，对应道具栏的 2 号。', costs: [45, 90], at: [['气浪半径', lv => `${13.5 + lv * 5} 米`], ['推力', lv => `${100 + lv * 40}%`]] },
   { key: 'pad', name: '弹射板强化', icon: 'pad', desc: '人和车都弹得更高，对应道具栏的 5 号。', costs: [40, 80], at: [['弹起速度', lv => `${100 + lv * 28}%`]] },
 ];
+
+export const UPGRADE_SPECS = PLAIN ? ALL_UPGRADES.filter(u => u.key !== 'cannon' && u.key !== 'pad') : ALL_UPGRADES;
 
 export const TELEPORTS: { name: string; spot: Spot; /** too far out for the plan */ out?: boolean }[] = [
   { name: '西大门', spot: [58, 335.5] },

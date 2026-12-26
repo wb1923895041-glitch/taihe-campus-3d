@@ -13,6 +13,7 @@ import type { Traffic, Vehicle } from '../world/traffic';
 import { carSpec, isCar } from '../world/vehicles';
 import { Beacon, Noises, RADIO_NAMES, Things } from './fx';
 import { GADGETS, Gadgets, type GadgetId } from './gadgets';
+import { PLAIN } from './plain';
 import { ICON } from './icons';
 import { Indoors } from './indoors';
 import { Life, owns, type Town } from './life';
@@ -148,14 +149,14 @@ export class Play {
       this.phys = new Physics(w.engine, w.grid, w.levels, w.people, w.traffic);
       this.toys = new Toys(w.live, this.phys, w.levels, w.people);
       this.wreck = new Wreck(w.live, this.phys, w.grid, w.levels, w.people, w.traffic, w.scene, this.noise, w.changed);
-      this.sandbox = new Sandbox(w.live, this.phys, this.wreck.marks, this.noise);
+      this.sandbox = new Sandbox(w.live, this.phys, this.wreck.marks, this.noise, PLAIN);
       this.gadgets = new Gadgets(w.live, this.phys, this.wreck, this.sandbox, w.people, w.levels, this.wreck.marks, this.noise, w.roofs);
       this.thrills = new Thrills({
         w, phys: this.phys, marks: this.wreck.marks, noise: this.noise, sandbox: this.sandbox, gadgets: this.gadgets, pos: this.pos, feet: () => this.hero.pos, heli: () => this.sky.flight.state.pos, speed: () => this.speed,
         velocity: () => this.ride ? { x: Math.sin(this.yaw) * this.ride.v, z: Math.cos(this.yaw) * this.ride.v } : { x: this.vx, z: this.vz }, shake: k => { this.shake = Math.max(this.shake, k); }, toast: (t, s) => this.toast(t, s), title: (a, b) => this.title(a, b),
         stunt: (a, b, pay) => { this.awardStunt(a, b, pay, false); this.thrills?.react('stunt'); }, pay: n => { this.saved.credit += n; this.save(); this.noise.unlock(); this.checkAchievements(); }, wanted: (n, note, most) => this.addWanted(n, note, most), free: () => { if (this.stars) { this.hunt.over(); this.pardon = 6; } }, caught: () => { this.title('BUSTED', '巡逻车把你堵住了'); this.caught(this.hunt.peak || this.stars); },
       });
-      this.fair = new Fair(w.live, this.sandbox, this.gadgets, this.wreck.marks, this.noise, (x, z) => this.phys!.floor(x, z), {
+      if (!PLAIN) this.fair = new Fair(w.live, this.sandbox, this.gadgets, this.wreck.marks, this.noise, (x, z) => this.phys!.floor(x, z), {
         pay: (n, text) => { this.saved.credit += n; this.save(); this.phone.tell(`${text}，学分 +${n}`); this.checkAchievements(); }, say: (t, s) => this.toast(t, s), title: (a, b) => this.title(a, b), select: id => { this.gadgets!.select(id); this.syncGadgetUI(); },
         face: (x, z) => { const d = Math.hypot(this.pos.x - x, this.pos.z - z); this.look = Math.atan2(this.pos.x - x, this.pos.z - z) + (this.away ? Math.asin(Math.min(0.2, OUTER / d)) : 0); this.tilt = -0.05; this.idleLook = 0; }, put: (x, z) => { const [a, b] = this.w.levels.nearestFree(x, 0, z, 0.3); this.pos.set(a, 0, b); this.floorY = 0; this.halt(); },
         pop: (text, at, size, ink, key) => this.pops.say(text, at, size, ink, key), beat: q => { this.hitStopT = Math.max(this.hitStopT, q); },
@@ -254,7 +255,7 @@ export class Play {
     this.ride = this.phys ? new Drive(v, this.w.grid, this.w.levels, this.w.people, this.w.traffic, this.phys) : new Ride(v, this.w.grid, this.w.levels, this.w.people, this.w.traffic);
     this.applyUpgrades();
     v.flags |= 1; this.rush = this.brake = false; this.away = Math.max(this.away, 1); this.idleLook = 9; this.tricks.reset(); this.watch.reset(); this.track.reset(); if (quiet) return; this.noise.ping(); this.route();
-    if (taken) { this.addWanted(26, '有人在路上拦车，巡逻车出动了！', 2); this.thrills?.react('siren'); this.toast(`<b>接管了这辆${this.ride.body.kind === 6 ? '巴士' : '车'}</b>　<b>Y</b> 弹跳　<b>Q</b> 车尾道具　开快了按 <b>F</b> 跳车　开进喷漆坊换色就能甩掉巡逻车`, 5.5); return; }
+    if (taken) { this.addWanted(26, '有人在路上拦车，巡逻车出动了！', 2); this.thrills?.react('siren'); this.toast(`<b>接管了这辆${this.ride.body.kind === 6 ? '巴士' : '车'}</b>　${PLAIN ? '' : '<b>Y</b> 弹跳　<b>Q</b> 车尾道具　'}开快了按 <b>F</b> 跳车　开进喷漆坊换色就能甩掉巡逻车`, 5.5); return; }
     this.toast(this.fingers ? '摇杆<b>向上</b>前进　点<b>氮气</b>极速冲刺　点右上角<b>专注</b>慢动作' : this.ride.car ? '<b>W S</b> 油门刹车　<b>N</b> 氮气　<b>X</b> 焦点慢动作　<b>空格</b> 漂移，腾空时按住它加 <b>W A S D</b> 翻转　<b>L</b> 远光　<b>G</b> 瞬修　<b>C</b> 电台　<b>B</b> 终端' : '<b>W S</b> 加速刹车　<b>A D</b> 转向　<b>N / Shift</b> 加速　<b>X</b> 慢动作　<b>F</b> 下车', 6.5);
   }
   private dismount(force = false) {
@@ -279,7 +280,7 @@ export class Play {
     this.phys?.settle(x, z); this.phys?.tidy(); this.toys?.show(true); this.wreck?.tidy(); this.wreck?.show(true); this.sandbox?.tidy(); this.sandbox?.show(true); this.thrills?.show(true); this.arena?.tidy(); this.arena?.show(true); this.gadgets?.clear(); this.gadgets?.show(true); this.fair?.show(true); this.life.show(true); this.sky.open(true);
     this.yaw = Math.PI / 2; this.look = -Math.PI / 2; this.tilt = -0.14; this.idleLook = 0; this.head.set(0, 0, 0); this.marks(); this.syncGadgetUI(); this.steer(0.001); this.lead(8);
     this.title('太和中学', !this.saved.done.first ? '按 B 打开校园终端叫车改装；西门外与北操场还有物理爆破与飞车挑战！' : this.next ? '跟着黄线去下一件事，按 B 打开校园终端改装与传送' : '任务都做完了！试试焦点慢动作 (X)、极限擦车连击与满级物理改装');
-    this.toast(this.fingers ? '点右上角<b>终端</b>叫车/改装/传送　点<b>专注</b>开慢动作　底部切<b>趣味道具</b>' : '<b>B</b> 校园终端(叫车/改装/传送)　<b>X</b> 焦点慢动作　<b>1-6/Tab</b> 物理道具　<b>F</b> 上车　<b>K</b> 拍照', 9);
+    this.toast(this.fingers ? '点右上角<b>终端</b>叫车/改装/传送　点<b>专注</b>开慢动作' : `<b>B</b> 校园终端(叫车/改装/传送)　<b>X</b> 焦点慢动作　${PLAIN ? '' : '<b>1-7/Tab</b> 物理道具　'}<b>F</b> 上车　<b>K</b> 拍照`, 9);
   }
   stop() {
     this.net.leave(); this.weather.stop();
@@ -762,7 +763,7 @@ export class Play {
     if (res.hop && !this.ride && this.hero.pos.y - this.floorY < 2.2 && !this.indoors()) { this.air = true; this.vy = Math.max(this.vy, res.hop); this.hop = 0; }
   }
   private selectGadget(id: GadgetId) {
-    if (!this.gadgets) return;
+    if (!this.gadgets || PLAIN) return;
     this.gadgets.select(id);
     this.syncGadgetUI();
     const spec = GADGETS.find(g => g.id === id);
@@ -779,7 +780,7 @@ export class Play {
     if (fire) fire.hidden = cur === 'none';
   }
   private setWheel(on: boolean) {
-    if (on && (!this.gadgets || this.paused || this.mapOpen || this.photoMode || this.phone.open)) return;
+    if (on && (PLAIN || !this.gadgets || this.paused || this.mapOpen || this.photoMode || this.phone.open)) return;
     this.wheelOpen = on;
     this.$('#g-wheel').hidden = !on;
     if (on && document.pointerLockElement) { this.locked = false; document.exitPointerLock(); }
@@ -837,7 +838,7 @@ export class Play {
     for (const q of this.touch.values()) if (q.walk) { const l = Math.hypot(q.dx, q.dy); if (l > 7) { const k = Math.min(1, l / RING) / l; if (this.ride) { const w = q.dx * k; s += Math.sign(w) * Math.max(0, Math.abs(w) - 0.12) / 0.88; f += q.dy > l * 0.5 ? -q.dy * k : l * k; } else { f -= q.dy * k; s += q.dx * k; gain = Math.min(1, l / RING); } fast ||= l > RING * 1.7; } }
     if (this.phys) { this.phys.slippery = this.w.live.uniforms.winter.value > 0; this.phys.wetRoad = this.weather.slick; }
     const x0 = this.pos.x, z0 = this.pos.z;
-    const lit = this.sky.update(simDt, this.trial.held ? { go: 0, side: 0, yaw: 0, lift: 0, fast: false, pull: 0 } : { go: THREE.MathUtils.clamp(f, -1, 1), side: THREE.MathUtils.clamp(s, -1, 1), yaw: (has('KeyQ') ? 1 : 0) - (has('KeyE') ? 1 : 0), lift: (has('Space') ? 1 : 0) - (has('KeyC', 'ControlLeft', 'ControlRight') ? 1 : 0), fast: fast || has('KeyN') && this.sky.jetting, pull: (has('Space', 'ArrowUp') ? 1 : 0) - (has('ControlLeft', 'ControlRight', 'ArrowDown') ? 1 : 0) }, this.stars, this.indoors());
+    const lit = this.sky.update(simDt, this.trial.held ? { go: 0, side: 0, yaw: 0, lift: 0, fast: false, pull: 0 } : { go: this.sky.jetting ? (has('KeyW') ? 1 : 0) - (has('KeyS') ? 1 : 0) : THREE.MathUtils.clamp(f, -1, 1), side: THREE.MathUtils.clamp(s, -1, 1), yaw: (has('KeyQ') ? 1 : 0) - (has('KeyE') ? 1 : 0), lift: (has('Space') ? 1 : 0) - (has('KeyC', 'ControlLeft', 'ControlRight') ? 1 : 0), fast: fast || has('KeyN') && this.sky.jetting, pull: (has('Space', 'ArrowUp') ? 1 : 0) - (has('KeyC', 'ControlLeft', 'ControlRight', 'ArrowDown') ? 1 : 0) }, this.stars, this.indoors());
     if (lit && this.hunt.searching) { this.hunt.lure(this.pos.x, this.pos.z); if (this.simTime - this.litAt > 9) { this.litAt = this.simTime; this.toast('探照灯照到你了，进楼里躲一躲', 2.6); } }
     if (this.sky.on) {
       this.floorY = this.pos.y; this.yaw = this.sky.yaw; this.speed = this.sky.speed; this.phys?.step(simDt, this.pos.x, this.pos.z, this.hero.pos); const kp = this.w.people.keep; kp.x = this.pos.x; kp.z = this.pos.z; kp.r = this.pos.y < 4 ? 5 : 0;
@@ -898,7 +899,7 @@ export class Play {
       if (!isCar(v.kind)) continue; const dx = this.pos.x - v.pos.x, dz = this.pos.z - v.pos.z; if (Math.abs(dx) > 6 || Math.abs(dz) > 6) continue; const sn = Math.sin(v.yaw), c = Math.cos(v.yaw), top = v.pos.y + (v.kind === 6 ? 2.65 : v.kind === 5 ? 1.2 : 1.5);
       if (Math.abs(dx * sn + dz * c) < v.half + 0.18 && Math.abs(dx * c - dz * sn) < carSpec(v.kind).W / 2 + 0.18 && feet >= top - 0.4 && feet <= top + 1.1 && top > roof) { roof = top; on = v; }
     }
-    if (on) { if (!this.surf && Math.abs(on.v) > 2.5 && !this.job) this.awardStunt('🏄 车顶冲浪！', '站稳了，别掉下来', 6, false); this.pos.x += Math.sin(on.yaw) * on.v * dt; this.pos.z += Math.cos(on.yaw) * on.v * dt; } this.surf = on;
+    if (on) { if (!PLAIN && !this.surf && Math.abs(on.v) > 2.5 && !this.job) this.awardStunt('🏄 车顶冲浪！', '站稳了，别掉下来', 6, false); this.pos.x += Math.sin(on.yaw) * on.v * dt; this.pos.z += Math.cos(on.yaw) * on.v * dt; } this.surf = on;
     if (this.speed > 0.05) { const way = this.speed * dt, n = Math.max(1, Math.ceil(way / 0.08)); for (let i = 0; i < n; i++) if (!stepOn(this.w.levels, this, this.vx * dt / n, this.vz * dt / n, [0.24, 0.2])) break; }
     const L = this.w.levels, slip = Math.hypot(this.pos.x - x0, this.pos.z - z0) * 0.8, shove = (dx: number, dz: number) => { const x = this.pos.x + dx, z = this.pos.z + dz; if (L.free(x, this.floorY, z, 0.2)) { this.pos.x = x; this.pos.z = z; this.floorY = L.ground(x, z, this.floorY); } };
     for (const g of [this.w.people.list, this.w.people.guests]) for (const q of g) { const dx = this.pos.x - q.pos.x, dz = this.pos.z - q.pos.z, d = Math.hypot(dx, dz); if (d < 0.46 && d > 1e-3 && Math.abs(q.pos.y - this.floorY) < 1 && q.pose !== 'sit') { const u = dx / d, v = dz / d, into = -(u * Math.sin(this.yaw) + v * Math.cos(this.yaw)), k = into > 0.85 ? slip : 0; if (into > 0.3 && slip > 0) this.w.people.aside(q, Math.sign(v * Math.sin(this.yaw) - u * Math.cos(this.yaw)) || 1, this.yaw, dt); if (into > 0.7 && this.speed > 4) this.w.people.startle(q, Math.sign(v * Math.sin(this.yaw) - u * Math.cos(this.yaw)) || 1, this.yaw, (x, z) => L.free(x, L.ground(x, z, q.pos.y), z, 0.25), 0.55); shove(u * (0.46 - d) - v * k, v * (0.46 - d) + u * k); } }
@@ -1168,7 +1169,7 @@ export class Play {
       <div id="g-stick"><i></i></div>
       <div id="g-wheel" hidden><div class="w-ring"><div class="w-mid"></div>${wheelBtns}</div></div>
       <div id="g-held" hidden><section><h2>保安把你拦下了</h2><p></p><button type="button"></button><button type="button"></button><button type="button"></button><small></small></section></div>
-      <div id="g-chart" hidden><canvas></canvas><p>点地图定一个目的地，黄线会带你过去（绿问号=路上的事，橙三角=飞坡，粉圆=漂移区，蓝圆=测速点，白圆=保龄球和道具挑战，红车=跑车，金车=校巴，菱形=爆破场）<span class="keys">。按 M 关闭</span></p><button id="g-shut" type="button">关闭地图</button></div>
+      <div id="g-chart" hidden><canvas></canvas><p>点地图定一个目的地，黄线会带你过去（绿问号=路上的事，橙三角=飞坡，粉圆=漂移区，蓝圆=测速点，白圆=保龄球${PLAIN ? '' : '和道具挑战'}，红车=跑车，金车=校巴${PLAIN ? '' : '，菱形=爆破场'}）<span class="keys">。按 M 关闭</span></p><button id="g-shut" type="button">关闭地图</button></div>
       <div id="g-menu" hidden><section><h2>暂停</h2><div id="g-now"></div>
         <button data-a="go" class="main">继续</button><button data-a="phone">校园终端 (B)</button><button data-a="net">和朋友联机 (J)</button><button data-a="map">地图</button><button data-a="photo">📸 拍照模式 (K)</button><button data-a="repair">🔧 复原破坏场景与建筑</button><button data-a="drop">放弃当前任务</button><button data-a="gate">回到西大门</button><button data-a="quit">退出游戏</button>
         <div class="g-set"><span>时辰</span><button data-t="6.4">清晨</button><button data-t="14">下午</button><button data-t="17.2">黄昏</button><button data-t="20.2">夜晚</button></div>
@@ -1181,11 +1182,11 @@ export class Play {
         <div class="g-set"><span>镜头</span><button data-c="1">平稳</button><button data-c="0">动感</button><small>容易头晕选平稳</small></div>
         <div class="g-set"><span>小地图</span><button data-n="0">跟着转</button><button data-n="1">固定朝北</button></div>
         <div class="g-set"><span>声音</span><button data-a="mute">开</button>${document.documentElement.requestFullscreen ? '<button data-a="full">全屏</button>' : ''}</div>
-        <dl class="touch"><dt>终端</dt><dd>右上角打开：地图传送、任务、叫车喷漆、改装、相册</dd><dt>专注</dt><dd>点击专注条开启焦点慢动作</dd><dt>道具栏</dt><dd>点选趣味道具，按黄色“发射”使用</dd><dt>小地图</dt><dd>点开大地图定位飞坡与挑战</dd></dl>
-        <dl class="keys"><dt>W A S D</dt><dd>移动、驾驶</dd><dt>B / X</dt><dd>校园终端(地图/任务/车库/改装) / 焦点慢动作</dd><dt>C / Y</dt><dd>空手飞索，空中按住空格喷气 / 跑动时滑铲，开车时弹跳</dd><dt>N / Shift</dt><dd>氮气加速 / 冲刺</dd><dt>空格</dt><dd>跳跃 / 甩尾，松开后按住油门一直漂</dd><dt>空中按住空格</dt><dd>W S 前后空翻，A D 侧滚，松开自动摆正</dd><dt>1-6 / Tab</dt><dd>切换趣味道具 / 轮盘</dd><dt>左键 / Q</dt><dd>使用道具（空气炮可按住蓄力）</dd><dt>右键</dt><dd>道具的第二种用法</dd><dt>T</dt><dd>丢纸团引开保安</dd><dt>F / G / L</dt><dd>上下车、向停下的司机借车 / 瞬修 / 远光灯</dd><dt>E / Y</dt><dd>接任务、答应路上的事 / 接电话</dd><dt>直升机</dt><dd>空格 / C 升降，W S 前后，A D 转弯，F 上下机、高处跳伞，再按空格开滑翔翼、降落伞</dd><dt>C / H / V</dt><dd>电台 / 喇叭 / 视角(含车内)</dd><dt>K / U / M</dt><dd>拍照模式 / 换天气 / 地图</dd></dl>
+        <dl class="touch"><dt>终端</dt><dd>右上角打开：地图传送、任务、叫车喷漆、改装、相册</dd><dt>专注</dt><dd>点击专注条开启焦点慢动作</dd>${PLAIN ? '' : '<dt>道具栏</dt><dd>点选趣味道具，按黄色“发射”使用</dd>'}<dt>小地图</dt><dd>点开大地图定位飞坡与挑战</dd></dl>
+        <dl class="keys"><dt>W A S D</dt><dd>移动、驾驶</dd><dt>B / X</dt><dd>校园终端(地图/任务/车库/改装) / 焦点慢动作</dd>${PLAIN ? '' : '<dt>C / Y</dt><dd>空手飞索，空中按住空格喷气 / 跑动时滑铲，开车时弹跳</dd>'}<dt>N / Shift</dt><dd>氮气加速 / 冲刺</dd><dt>空格</dt><dd>跳跃 / 甩尾，松开后按住油门一直漂</dd><dt>空中按住空格</dt><dd>W S 前后空翻，A D 侧滚，松开自动摆正</dd>${PLAIN ? '' : '<dt>1-7 / Tab</dt><dd>切换趣味道具 / 轮盘</dd><dt>左键 / Q</dt><dd>使用道具（空气炮可按住蓄力）</dd><dt>右键</dt><dd>道具的第二种用法</dd>'}<dt>T</dt><dd>丢纸团引开保安</dd><dt>F / G / L</dt><dd>上下车、向停下的司机借车 / 瞬修 / 远光灯</dd><dt>E / Y</dt><dd>接任务、答应路上的事 / 接电话</dd><dt>直升机</dt><dd>空格 / C 升降，W S 前后，A D 转弯，F 上下机、高处跳伞，再按空格开滑翔翼、降落伞</dd><dt>C / H / V</dt><dd>电台 / 喇叭 / 视角(含车内)</dd><dt>K / U / M</dt><dd>拍照模式 / 换天气 / 地图</dd></dl>
         </section></div></div>`);
     for (const id of ['stars', 'chase', 'extra', 'time', 'ask', 'task', 'toast', 'speed', 'trick']) u.querySelector('#g-' + id)!.classList.add('empty');
-    document.body.append(u); return u;
+    u.classList.toggle('plain', PLAIN); document.body.append(u); return u;
   }
   private looks() {
     const now = this.w.look(), h = this.w.hour(), s = this.w.getSeason(), sky = WEATHERS(s === 'winter');
@@ -1269,7 +1270,7 @@ export class Play {
       if (this.trip.on && e.code === 'Space') { e.preventDefault(); this.trip.skip(); return; }
       if (!live()) return;
       if (this.life.film) { e.preventDefault(); if (!e.repeat) this.life.key(e.code); return; }
-      this.keys.add(e.code); if (/^Arrow|Space/.test(e.code)) e.preventDefault(); if (e.repeat) return;
+      this.keys.add(e.code); if (/^Arrow|Space/.test(e.code) || this.sky.jetting && /^Alt/.test(e.code)) e.preventDefault(); if (e.repeat) return;
       if (!(e.code === 'KeyE' && (this.near()?.trial || this.near() && !this.ride)) && this.life.key(e.code)) return;
       if (e.code === 'KeyX') this.setSlowMo(!this.slowMoOn);
       if (e.code === 'KeyF') this.use();
@@ -1285,7 +1286,7 @@ export class Play {
       if (this.sky.jetting) { if (e.code === 'KeyH') this.sky.hands(); if (e.code === 'KeyG') this.sky.gear(); }
       if (e.code === 'KeyC' && this.ride?.car) { this.noise.cycleRadio(); this.noise.ping(); this.toast(`📻 车载电台：<b>${this.noise.radioName}</b>`, 2.4); }
       if (e.code === 'KeyC' && !this.ride && !this.sky.on && this.thrills) { const { origin, dir } = this.aimOriginDir(), q = this.thrills.zip(origin, dir); if (q.note) this.toast(q.note, 2); }
-      if (e.code === 'KeyY') { if (this.ride instanceof Drive) { if (this.ride.car && !this.trial.on && !this.net.busy && this.ride.bounce()) { this.noise.bump(5); this.awardStunt('🦘 弹跳！', '悬挂把车顶了起来', 1, false); } } else if (!this.sky.on && !this.air && this.speed > 3.6 && this.slideT <= 0 && !this.indoors()) { this.slideT = 0.75; const k = 7.2 / this.speed; this.vx *= k; this.vz *= k; this.noise.bump(2); } }
+      if (e.code === 'KeyY' && !PLAIN) { if (this.ride instanceof Drive) { if (this.ride.car && !this.trial.on && !this.net.busy && this.ride.bounce()) { this.noise.bump(5); this.awardStunt('🦘 弹跳！', '悬挂把车顶了起来', 1, false); } } else if (!this.sky.on && !this.air && this.speed > 3.6 && this.slideT <= 0 && !this.indoors()) { this.slideT = 0.75; const k = 7.2 / this.speed; this.vx *= k; this.vz *= k; this.noise.bump(2); } }
       if (e.code === 'KeyU') { this.setWeather(this.weather.cycle()); }
       if (/^Digit[1-7]$/.test(e.code)) { const idx = +e.code[5] - 1; if (GADGETS[idx]) this.selectGadget(GADGETS[idx].id); }
     });
@@ -1300,7 +1301,7 @@ export class Play {
         return;
       }
       if (live() && this.sky.jetting) { this.sky.notch(e.deltaY < 0 ? 1 : -1); return; }
-      if (!live() || !this.gadgets) return;
+      if (!live() || !this.gadgets || PLAIN) return;
       const next = this.gadgets.cycle(e.deltaY > 0 ? 1 : -1);
       this.syncGadgetUI();
       const spec = GADGETS.find(g => g.id === next);
@@ -1382,7 +1383,7 @@ export class Play {
       if (a === 'net') { this.menu(false); this.net.show(true); }
       if (a === 'map') { this.menu(false); this.showMap(true); }
       if (a === 'photo') { this.setPhotoMode(true); }
-      if (a === 'repair') { this.wreck?.tidy(); this.sandbox?.tidy(); this.thrills?.tidy(); this.gadgets?.clear(); this.noise.repair(); this.menu(false); this.toast('🔧 校园与沙盒建筑已全部复原！', 3); }
+      if (a === 'repair') { this.wreck?.tidy(); this.sandbox?.tidy(); this.thrills?.tidy(); this.gadgets?.clear(); this.noise.repair(); this.menu(false); this.toast('撞坏的东西都复原了', 3); }
       if (a === 'drop') { this.cancel(); this.lead(); this.menu(false); }
       if (a === 'gate') { if (this.ride) this.leaveRide(this.ride); this.cancel(); this.menu(false); this.start(); }
       if (a === 'quit') this.w.leave();

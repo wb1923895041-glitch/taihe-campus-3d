@@ -11,7 +11,8 @@ import type { Blip } from './map';
 import type { Marks } from './marks';
 import type { Physics } from './physics';
 import type { Ride } from './ride';
-import { BOOST_PADS, type Sandbox } from './sandbox';
+import { PLAIN } from './plain';
+import type { Sandbox } from './sandbox';
 import { HIGHWAY_BOOSTS } from '../world/roadplan';
 
 /* What there is to do at large, without a job: patrol cars from two stars on and the spray bays that shake them off, barrels of fireworks, things a car
@@ -36,16 +37,16 @@ export class Thrills {
     gadgets.onHook = (mode, origin, dir) => { if (mode === 'zip') return this.zip(origin, dir); if (this.lull) return { ok: false, note: '做任务时用不了牵引索' }; return this.hook.fireTether(origin, dir, [...[...phys.loose.values()].map(l => l.body), ...this.chase.getBodies(), ...sandbox.getBodies()]); };
     this.chaos.extraBodies = () => [...this.chase.getBodies(), ...sandbox.getBodies()];
   }
-  zip(origin: THREE.Vector3, dir: THREE.Vector3) { if (this.lull) return { ok: false, note: '做任务时用不了钩索' }; return this.hook.fireZip(origin, dir, this.h.heli()); }
-  show(on: boolean) { this.on = on; this.lull = false; this.chaos.tidy(); for (const s of [this.chase, this.chaos, this.hook, this.drops]) s.show(on); this.h.sandbox.pads(on); this.banner = ''; }
+  zip(origin: THREE.Vector3, dir: THREE.Vector3) { if (PLAIN) return { ok: false, note: '' }; if (this.lull) return { ok: false, note: '做任务时用不了钩索' }; return this.hook.fireZip(origin, dir, this.h.heli()); }
+  show(on: boolean) { this.on = on; this.lull = false; this.chaos.tidy(); for (const s of PLAIN ? [this.chase] : [this.chase, this.chaos, this.hook, this.drops]) s.show(on); this.h.sandbox.pads(on); this.banner = ''; }
   tidy() { this.chaos.tidy(); }
   clear() { this.chase.clearInterceptors(); }
   /** he is out of whatever carried him */ let() { this.hook.cancelZip(); }
-  react(kind: 'stunt' | 'boom' | 'siren' | 'fly') { if (!this.lull) this.drops.react(kind, this.h.pos.x, this.h.pos.z); }
+  react(kind: 'stunt' | 'boom' | 'siren' | 'fly') { if (!this.lull && !PLAIN) this.drops.react(kind, this.h.pos.x, this.h.pos.z); }
   /** patrol cars, and the cars of friends and rivals, are not for him to take */ owns(v: object) { return this.chase.interceptors.some(i => i.v === v); }
 
   /** a job begins or is over: everything steps back, or returns */
-  private hush(on: boolean) { this.lull = on; this.chaos.tidy(); this.hook.clear(); this.drops.clear(); this.banner = ''; for (const s of [this.chase, this.chaos, this.drops]) s.show(!on); this.h.sandbox.pads(!on); }
+  private hush(on: boolean) { this.lull = on; this.chaos.tidy(); this.hook.clear(); this.drops.clear(); this.banner = ''; for (const s of PLAIN ? [this.chase] : [this.chase, this.chaos, this.drops]) s.show(!on); this.h.sandbox.pads(!on); }
 
   /** what pulls him along, if anything does */
   update(dt: number, n: Now): { pull: THREE.Vector3 | null; lift: boolean } {
@@ -53,10 +54,11 @@ export class Thrills {
     const d = n.ride instanceof Drive ? n.ride : null, foot = !n.ride && !n.sky, v = h.velocity(), bodies = this.chase.getBodies();
     if (d?.backfired) { const b = d.body, s = Math.sin(b.yaw), c = Math.cos(b.yaw), r = d.half + 0.15; h.marks.puff(5, b.pos.x - s * r, b.pos.y + 0.36, b.pos.z - c * r, 5, 3.2, 0.18, 0.42, -s * 3, -c * 3); h.noise.backfire(); }
     this.padCd = Math.max(0, this.padCd - dt);
-    if (d && !this.padCd) { const q = [...BOOST_PADS, ...HIGHWAY_BOOSTS].find(q => { const x = p.x - q.x, z = p.z - q.z, s = Math.sin(q.yaw), c = Math.cos(q.yaw); return Math.abs(x * s + z * c) < q.l / 2 + 0.5 && Math.abs(x * c - z * s) < q.w / 2 - 0.4; }); if (q) { d.surge(q.yaw, q.boost); this.padCd = 1.35; h.noise.boostPad(); h.shake(0.3); h.marks.puff(5, p.x, p.y + 0.35, p.z, 18, 6.5, 0.32, 0.72); h.stunt('⚡ 极速加速带！', `${q.name}　氮气全满`, 4); } }
+    if (d && !this.padCd) { const q = [...h.sandbox.strips, ...HIGHWAY_BOOSTS].find(q => { const x = p.x - q.x, z = p.z - q.z, s = Math.sin(q.yaw), c = Math.cos(q.yaw); return Math.abs(x * s + z * c) < q.l / 2 + 0.5 && Math.abs(x * c - z * s) < q.w / 2 - 0.4; }); if (q) { d.surge(q.yaw, q.boost); this.padCd = 1.35; h.noise.boostPad(); h.shake(0.3); h.marks.puff(5, p.x, p.y + 0.35, p.z, 18, 6.5, 0.32, 0.72); h.stunt('⚡ 极速加速带！', `${q.name}　氮气全满`, 4); } }
     const c = this.chase.update(dt, n.stars, p.x, p.y, p.z, v.x, v.z, n.ride?.car ? n.ride.body : null, h.speed(), h.w.camera);
     if (c.resprayed) { const had = n.stars; h.free(); if (n.ride) { n.ride.repair(); n.ride.nitro = 1; } if (had) h.title('喷漆换色，甩掉了！', `${c.resprayed.bay.name}　巡逻车认不出你了`); else h.toast(`${c.resprayed.bay.name}：换了新颜色，氮气加满`, 2.5); }
     this.held = c.pinned && n.stars >= 2 && !n.sky && !n.inside ? this.held + dt : 0; if (this.held > 1.2) { this.held = 0; h.caught(); }
+    if (PLAIN) return { pull: null, lift: false };
     const x = this.chaos.update(dt, p.x, p.z, d, (a, b, r) => this.chase.spinOut(a, b, r), bodies); if (x.shake) h.shake(x.shake * 0.6);
     // a car of the town that runs into one is not his doing
     if (x.blasts && Math.hypot(x.blastPos!.x - p.x, x.blastPos!.z - p.z) < 60 && (n.ride ? Math.abs(n.ride.v) > 1 : n.sky || h.gadgets.active !== 'none')) { h.stunt('🎆 连环礼花！', `点响 ${x.blasts} 个烟花桶`, Math.min(40, 5 * x.blasts)); this.drops.recordFrenzyHit(x.blasts); this.react('boom'); if (this.drops.current?.kind !== 'frenzy') h.wanted(x.blasts * 3, '烟花动静太大，保安过来看看！', 2); }
@@ -67,16 +69,16 @@ export class Thrills {
   }
   /** driving, with nothing in his hand: what the car leaves behind it. True: that is what the button was for */
   tool(how: 1 | 0 | -1 | 2, d: Drive): boolean {
-    if (this.lull || !this.on) return false; if (how === 1) { const r = this.chaos.fireCarTool(d); if (r.fired) { this.h.shake(r.shake * 0.6); if (r.note) this.h.toast(r.note, 2.2); } }
+    if (PLAIN || this.lull || !this.on) return false; if (how === 1) { const r = this.chaos.fireCarTool(d); if (r.fired) { this.h.shake(r.shake * 0.6); if (r.note) this.h.toast(r.note, 2.2); } }
     if (how === 2) { const t = this.chaos.cycleCarTool(); this.h.noise.ping(); this.h.toast(`${t.icon} 车尾道具：<b>${t.name}</b>　${t.desc}`, 3); } return true;
   }
   /** the line beside the speedometer */
   pill(r: Ride | null, sky: boolean, surfing: boolean): string {
-    if (this.lull || !this.on || sky) return ''; if (r instanceof Drive) { if (!r.car) return ''; const t = CAR_TOOLS.find(t => t.id === this.chaos.carTool)!; return `<span class="on">${t.icon} ${t.name}<small>Q 用　右键换</small></span><span>Y 弹跳　F 跳车</span>`; }
+    if (PLAIN || this.lull || !this.on || sky) return ''; if (r instanceof Drive) { if (!r.car) return ''; const t = CAR_TOOLS.find(t => t.id === this.chaos.carTool)!; return `<span class="on">${t.icon} ${t.name}<small>Q 用　右键换</small></span><span>Y 弹跳　F 跳车</span>`; }
     const fuel = Math.round(this.hook.jetFuel * 20) * 5; return fuel < 100 || this.hook.jetActive || surfing ? `<span class="${this.hook.jetActive ? 'on' : ''}">${surfing ? '🏄 站在车顶上' : '🚀 喷气背包'}<i><u style="width:${fuel}%"></u></i></span>` : '';
   }
   blips(): Blip[] {
-    if (this.lull || !this.on) return []; const e = this.drops.current, run = e?.state === 'running' && e.finishX !== undefined;
+    if (this.lull || !this.on) return []; const e = PLAIN ? null : this.drops.current, run = e?.state === 'running' && e.finishX !== undefined;
     return [...SPRAY_BAYS.map((b): Blip => ({ x: b.x, z: b.z, kind: 'spray' })), ...this.chase.interceptors.map((i): Blip => ({ x: i.v.pos.x, z: i.v.pos.z, kind: 'interceptor', yaw: i.v.yaw })), ...(e ? [{ x: run ? e.finishX! : e.x, z: run ? e.finishZ! : e.z, kind: 'event' } as Blip] : [])];
   }
 }

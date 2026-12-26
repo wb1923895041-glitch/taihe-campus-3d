@@ -1,3 +1,4 @@
+import { PLAIN } from './plain';
 import type { Kind as Room } from '../world/plan';
 import type { Course } from './rivals';
 import type { Cargo } from './shift';
@@ -40,7 +41,7 @@ export type Step = { /** only where the player decided so before, see 'choose' *
 export type Bonus = { kind: 'calm'; text: string } | { kind: 'ghost'; text: string } | { kind: 'gentle'; most: number; text: string } | { kind: 'quick'; sec: number; text: string } | { kind: 'whole'; text: string };
 export type Mission = { /** it is done at that hour, in that weather */ air?: { hour: number; weather: 'clear' | 'drizzle' | 'storm' | 'fog' }; id: string; name: string; brief: string; start: Spot; needs?: string; limit?: number; /** seconds to start with, and what every place reached adds; together they are the limit */ legs?: number[]; cargo?: Cargo; /** somebody walks to the same place and is there when the time is up */ rival?: { who: string; from: Spot; to: Spot }; /** gold, silver, bronze in seconds */ medals?: [number, number, number]; steps: Step[]; credit: number; /** a contest with a start line, see trial.ts */ trial?: Trial; open?: boolean; /** teachers and guards are on their rounds */ sneak?: boolean; bonus?: Bonus; /** other steps for the same job: one of them is drawn each time */ vary?: { brief: string; steps: Step[] }[]; /** put together for this one time */ made?: boolean; /** part of the story: who gives it out and what is said */ tale?: Tale };
 
-export const MISSIONS: Mission[] = [
+const ALL: Mission[] = [
   { id: 'first', name: '新生报到', brief: '第一天来太和中学，报到处马上要收摊了！沿黄线跑，每到一站加时间。按住 Shift 跑得更快。', start: [62, 335.5], credit: 20, legs: [60, 30, 45], steps: [
     { do: 'go', to: [206, 317.5], say: '按住 Shift，沿黄线跑到公园的喷泉', lines: [['desk', '同学，报到处快收摊了，就等你一个！', 1], ['me', '马上到，马上到！']] },
     { do: 'go', to: [197, 266], say: '绕过树林，跑到综合楼门前', lines: [['desk', '看见喷泉了？综合楼就在树林后面。', 1]] },
@@ -109,6 +110,7 @@ export const MISSIONS: Mission[] = [
     steps: [1, 2].flatMap(k => ([[312, 100], [317, 50], [345, 42], [376, 52], [379, 95], [362, 128], [330, 132]] as Spot[]).map((to, i): Step => ({ do: 'go', to, r: 5.5, ride: true, say: `第 ${k} 圈，光门 ${i + 1} / 7` }))) },
   ...STORY,
 ];
+/** the yard is not there in the plain game */ export const MISSIONS = PLAIN ? ALL.filter(m => m.id !== 'wreck') : ALL;
 for (const m of MISSIONS) if (m.legs) m.limit = m.legs.reduce((a, b) => a + b, 0);
 /** where vehicles stand ready: kind (4 e-bike, 1 suv, 0 sedan, 5 sport, 6 bus), place, heading in degrees (0 = south, 90 = east), colour */
 export const READY: [4 | 1 | 0 | 5 | 6, number, number, number, string][] = [
