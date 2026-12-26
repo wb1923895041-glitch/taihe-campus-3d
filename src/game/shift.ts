@@ -71,7 +71,7 @@ export class Shift {
     const m = this.job; if (!m) return ''; const out: string[] = [], c = m.cargo, q = this.rival;
     if (c && step >= (c.from ?? 0)) { const k = this.left / c.n, hot = this.push > c.bears * 0.75; out.push(`<s class="${hot ? 'hot' : k < 0.5 ? 'low' : ''}">${c.name} ${this.left} / ${c.n}${hot ? '　要倒了，慢点！' : ''}</s>`); }
     if (q) { const w = q.e.way.length, f = q.off ? w / q.way.length * q.len : q.len; out.push(`<s class="${f < 30 ? 'hot' : ''}">王老师离教室 ${Math.round(f / 5) * 5} 米</s>`); }
-    const g = m.legs && !m.made ? marksOf(m) : undefined; if (g) { const i = g.findIndex(s => time <= s); if (i >= 0 && i < 2) out.push(`<s class="medal">${['金牌', '银牌'][i]}还剩 ${Math.ceil(g[i] - time)} 秒</s>`); }
+    const g = m.legs && !m.made ? marksOf(m) : undefined; if (g) { const i = g.findIndex(s => time <= s); if (i >= 0 && i < 2 && (!c || this.left / c.n >= (i ? 0.5 : 0.8))) out.push(`<s class="medal">${['金牌', '银牌'][i]}还剩 ${Math.ceil(g[i] - time)} 秒</s>`); }
     return out.join('');
   }
 }
