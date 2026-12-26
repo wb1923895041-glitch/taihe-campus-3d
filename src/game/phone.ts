@@ -102,7 +102,7 @@ export const earned = (a: Achievement, s: CareerStats, u: Upgrades) => { const [
 
 export type Season = 'summer' | 'autumn' | 'winter';
 /** on: being done now; open: can be started; done: finished once; shut: another one comes first */
-export type JobLine = { id: string; name: string; brief: string; credit: number; limit?: number; medals?: [number, number, number]; steps: string[]; state: 'on' | 'open' | 'done' | 'shut'; /** seconds */ best: number; first?: string; away: number; at: XZ; spot: Spot };
+export type JobLine = { id: string; name: string; brief: string; credit: number; limit?: number; medals?: [number, number, number]; /** 3 gold, 2 silver, 1 bronze */ grade?: number; steps: string[]; state: 'on' | 'open' | 'done' | 'shut'; /** seconds */ best: number; first?: string; away: number; at: XZ; spot: Spot };
 export type PhoneHost = {
   credit(): number; score(): number; doneCount(): number; upgrades(): Upgrades; stats(): CareerStats; paint(): string; stars(): number;
   clock(): string; where(): string;
@@ -123,7 +123,7 @@ const HOURS: [string, number][] = [['清晨', 6.4], ['下午', 14], ['黄昏', 1
 const safe = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 const mins = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`, far = (d: number) => d < 1000 ? `${Math.round(d)} 米` : `${(d / 1000).toFixed(1)} 公里`;
 const oclock = (h: number) => { const m = Math.round(h * 60); return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; };
-const medalOf = (j: JobLine) => { if (!j.medals || j.state !== 'done') return ''; const k = j.medals.findIndex(q => j.best <= q); return k < 0 ? '' : ['金牌', '银牌', '铜牌'][k]; };
+const medalOf = (j: JobLine) => { if (!j.medals || j.state !== 'done') return ''; if (j.grade) return ['铜牌', '银牌', '金牌'][j.grade - 1]; const k = j.medals.findIndex(q => j.best <= q); return k < 0 ? '' : ['金牌', '银牌', '铜牌'][k]; };
 /** a button: what it does goes into data-do, `on` marks the chosen one of several */
 const btn = (what: string, text: string, o: { cls?: string; on?: boolean; off?: boolean; label?: string } = {}) => `<button type="button" data-do="${what}"${o.cls || o.on ? ` class="${o.cls ?? ''}${o.on ? ' on' : ''}"` : ''}${o.on !== undefined ? ` aria-pressed="${o.on}"` : ''}${o.off ? ' disabled' : ''}${o.label ? ` aria-label="${o.label}" title="${o.label}"` : ''}>${text}</button>`;
 const bar = (k: number) => `<span class="ph-line"><i style="width:${Math.round(Math.min(1, Math.max(0, k)) * 100)}%"></i></span>`;

@@ -37,10 +37,10 @@ export class Patrol {
   }
 
   /** other rounds every time: `along` is the way he will go, `from` where he starts; most of them walk near the way, none stands about at its start */
-  begin(from: XZ = [1e9, 0], along: XZ[] = []) {
+  begin(from: XZ = [1e9, 0], along: XZ[] = [], most = 6) {
     this.end(); this.spots = this.hold = 0;
     const off = ([x, z]: XZ) => along.reduce((m, p) => Math.min(m, Math.hypot(p[0] - x, p[1] - z)), 999), mid = (r: (typeof ROUNDS)[number]): XZ => [wx((r[1][0] + r[2][0]) / 2), wz((r[1][1] + r[2][1]) / 2)];
-    const order = ROUNDS.map((r, i) => ({ i, k: (along.length ? off(mid(r)) : 0) + Math.random() * 90 })).sort((a, b) => a.k - b.k).slice(0, 6);
+    const order = ROUNDS.map((r, i) => ({ i, k: (along.length ? off(mid(r)) : 0) + Math.random() * 90 })).sort((a, b) => a.k - b.k).slice(0, most);
     for (const { i } of order) {
       const w = this.spawn(i); let best = 0, bd = -1; // somewhere on the round, turned either way, but well away from him
       for (let n = 0; n < 8; n++) { const at = Math.floor(Math.random() * w.round.length), d = Math.min(45, Math.hypot(w.round[at][0] - from[0], w.round[at][1] - from[1])); if (d > bd) { bd = d; best = at; } }
@@ -68,7 +68,7 @@ export class Patrol {
       if (w.chase) {
         if (sees && d < 1.1) by = true;
         w.lost = sees ? 0 : w.lost + dt; go = CHASE; w.think -= dt;
-        if (w.lost > 4) { w.chase = false; w.sus = 0.3; w.way = this.nav.route(w.pos.x, w.pos.z, ...w.round[w.at]); if (!this.chased) news = 'shaken'; }
+        if (w.lost > 3) { w.chase = false; w.sus = 0.3; w.way = this.nav.route(w.pos.x, w.pos.z, ...w.round[w.at]); if (!this.chased) news = 'shaken'; }
         else if (sees) { to = [me.x, me.z]; w.way = []; } else { if (w.think <= 0) { w.think = 1; w.way = this.nav.route(w.pos.x, w.pos.z, me.x, me.z); } to = w.way[0] ?? null; }
       } else {
         w.sus = THREE.MathUtils.clamp(w.sus + (sees ? dt * (0.45 + 2 * (1 - d / FAR)) : hears ? dt * 0.5 : -dt * 0.22), 0, 1);
@@ -88,7 +88,7 @@ export class Patrol {
       b.phase = (b.phase + (clip === 'idle' ? dt / c.len : go * dt / (c.speed * b.size * c.len))) % 1; if (face !== null) b.yaw += turnTo(b.yaw, face) * (1 - Math.exp(-dt * 6));
       const y = w.floorY < 0.05 ? this.people.ground(w.pos.x, w.pos.z, 0.4) : w.floorY; b.pos.set(w.pos.x, b.pos.y + (y - b.pos.y) * (1 - Math.exp(-dt * 14)), w.pos.z);
     }
-    this.hold = THREE.MathUtils.clamp(this.hold + (by ? dt / 0.65 : -dt * 1.5), 0, 1); return this.hold >= 1 ? 'caught' : news;
+    this.hold = THREE.MathUtils.clamp(this.hold + (by ? dt / 0.8 : -dt * 1.5), 0, 1); return this.hold >= 1 ? 'caught' : news;
   }
 }
 export const SIGHT = { far: FAR, half: Math.acos(NARROW) };
