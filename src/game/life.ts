@@ -81,7 +81,7 @@ export class Life {
   aim(s: Own) {
     const h = this.h, w = h.w; this.phase = 0; this.t = 0; this.lost = this.wary = 0; const spot = (q: Spot) => h.place(q);
     if (twists(s)) { this.plot.aim(s); return; }
-    if (s.do === 'talk') { const v = this.plot.car ?? this.van, [x, z] = s.to === 'runner' ? [h.pos.x, h.pos.z] as XZ : s.to === 'van' ? (v ? w.levels.nearestFree(wx(-0.6), 0, v.pos.z + 1, 0.3) : spot([-0.6, 700])) : spot(s.to); if (s.to === 'runner') { const e = this.on.get('shade'); if (e) { this.on.delete('shade'); this.on.set(s.who, e); e.who = s.who; } else this.bring(s.who, x, z); } else this.bring(s.who, x, z); this.at = [x, z]; h.goal(x, z, 1.7); }
+    if (s.do === 'talk') { const v = this.plot.car ?? this.van, [x, z] = s.to === 'runner' ? [h.pos.x, h.pos.z] as XZ : s.to === 'van' ? (v ? w.levels.nearestFree(wx(-0.6), 0, v.pos.z + 1, 0.3) : spot([-0.6, 700])) : spot(s.to); if (s.to === 'runner') { const e = this.on.get('shade') ?? this.on.get(s.who); for (const [i, k] of (s.with ?? []).entries()) this.bring(k, x, z, i + 2); if (e) { this.on.delete('shade'); this.on.set(s.who, e); e.who = s.who; } else this.bring(s.who, x, z); } else [s.who, ...(s.with ?? [])].forEach((k, i) => this.bring(k, x, z, i)); this.at = [x, z]; h.goal(x, z, 1.7); }
     if (s.do === 'pick') { const [x, z] = spot(s.to), f = spot(s.foot); s.who.forEach((k, i) => { this.send(k); const e = this.cast.take(k, f[0], f[1] + i * 0.8, Math.atan2(x - f[0], z - f[1])); if (e) { this.cast.pose(e, 'talk'); this.on.set(k, e); } }); this.at = [x, z]; h.goal(x, z, 6.5); }
     if (s.do === 'drop') { this.at = spot(s.to); h.goal(...this.at, s.r ?? 7); }
     if (s.do === 'lead') { this.at = spot(s.to); h.goal(...this.at, 2.4); s.who.forEach((k, i) => { if (!this.on.has(k)) this.bring(k, ...spot(s.from), i); }); this.cast.follow(s.who.map(k => this.on.get(k)).filter((e): e is Extra => !!e)); }
@@ -92,7 +92,7 @@ export class Life {
   /** true once it is done */
   step(s: Own, dt: number): boolean {
     if (twists(s)) return this.plot.step(s, dt); const h = this.h, p = h.pos, r = h.ride(), near = dist(this.at, p); this.t += dt;
-    if (s.do === 'talk') { if (this.phase) return this.phase === 2; if (near > (s.to === 'van' ? 4.5 : 2.4)) return false; if (r) { if (this.t > 2) { this.t = 0; h.toast('先下车再说', 2); } return false; } this.phase = 1; this.scene(s.lines, ...this.at, [s.who], () => { this.phase = 2; }); return false; }
+    if (s.do === 'talk') { if (this.phase) return this.phase === 2; if (near > (s.to === 'van' ? 4.5 : 2.4)) return false; if (r) { if (this.t > 2) { this.t = 0; h.toast('先下车再说', 2); } return false; } this.phase = 1; this.scene(s.lines, ...this.at, [s.who, ...(s.with ?? [])], () => { this.phase = 2; }); return false; }
     if (s.do === 'pick' || s.do === 'drop') {
       if (!this.phase) { if (near > (s.do === 'drop' ? s.r ?? 7 : 6.5)) return false; if (!r?.car) { if (this.t > 2.5) { this.t = 0; h.toast('要开车来，才坐得下', 2); } return false; } if (Math.abs(r.v) > 1.4) { if (this.t > 2) { this.t = 0; h.toast('停稳，等他们上下车', 1.6); } return false; }
         this.phase = 1; this.t = 0; this.held = true; const c = Math.cos(r.body.yaw), q = Math.sin(r.body.yaw), door = (side: number, i: number): XZ => [r.body.pos.x + c * (r.wide + 0.45) * side - q * i * 0.9, r.body.pos.z - q * (r.wide + 0.45) * side - c * i * 0.9];

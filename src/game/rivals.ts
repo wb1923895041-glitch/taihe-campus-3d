@@ -53,6 +53,11 @@ export class Rivals {
     this.clear(); const l = this.lane = this.traffic.course(down(y - 20, y + far)); this.bends(l); this.flee = true; this.pulled = false; this.pace = pace; this.hold = 0; const v = this.spare[4] ??= this.traffic.park(2, 4036, 4000, 0, '#e3a21a'); v.flags |= 1; v.hurt = v.lie = v.sway = undefined; v.astray = false; v.from = undefined; v.v = pace * 0.8; v.lane = l; l.list.push(v);
     this.list.push({ v, name: '', s: 20, pace, off: 0, want: 0, stuck: 0, done: 0 }); this.lay(this.list[0]); this.phys?.moved(v); return v;
   }
+  /** a grey car that keeps behind the player, on his way north */
+  follow(y: number): Vehicle {
+    this.clear(); const l = this.lane = this.traffic.course(down(y + 60, Math.min(y - 60, 20))); this.bends(l); this.flee = true; this.pulled = false; this.pace = 12; this.hold = 0; const v = this.spare[5] ??= this.traffic.park(0, 4045, 4000, 0, '#6d737a'); v.flags |= 1; v.hurt = v.lie = v.sway = undefined; v.astray = false; v.from = undefined; v.v = 8; v.lane = l; l.list.push(v);
+    this.list.push({ v, name: '', s: 30, pace: 12, off: 0, want: 0, stuck: 0, done: 0 }); this.lay(this.list[0]); this.phys?.moved(v); return v;
+  }
   /** it gives in and draws up at the kerb */ pull() { this.pulled = true; }
   /** metres it still has to go */ left() { const r = this.list[0]; return r && this.lane ? this.lane.total - r.s : 0; }
   /** three, two, one */

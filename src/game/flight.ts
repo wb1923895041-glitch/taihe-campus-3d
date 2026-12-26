@@ -39,7 +39,7 @@ export type ChopperState = {
   wallHit: number;   // horizontal building collision impact impulse (>0 on contact)
 };
 
-export const HELIPAD: [number, number] = [332, 37]; // open ground north-west of the running track
+export const HELIPAD: [number, number] = [305, 118]; // open ground west of the running track
 export const SKY_RINGS: { sx: number; sy: number; alt: number; yaw: number; name: string }[] = [
   { sx: 349, sy: 108, alt: 22, yaw: 0, name: '运动场南起飞环' },
   { sx: 349, sy: 44, alt: 36, yaw: 0, name: '运动场北高空环' },
@@ -634,6 +634,7 @@ export class Flight {
     this.rings.forEach((r, i) => { r.cd = 0; r.mesh.scale.setScalar(1); r.mesh.rotation.y = SKY_RINGS[i].yaw; });
     let p = from; if (order && p) for (const i of order) { const q = this.rings[i].pos; this.rings[i].mesh.rotation.y = Math.atan2(q.x - p.x, q.z - p.z); p = q; }
   }
+  ringAt(i: number): THREE.Vector3 { return this.rings[i].pos; }
   /** the next ring of the course */
   get nextRing(): THREE.Vector3 | null { return this.course && this.at < this.course.length ? this.rings[this.course[this.at]].pos : null; }
 

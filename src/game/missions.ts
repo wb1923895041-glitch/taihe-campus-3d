@@ -18,18 +18,21 @@ export type Step = { /** only where the player decided so before, see 'choose' *
   | { do: 'alarm'; stars: number; say: string }                                       // from here on the guards are after him
   | { do: 'fact'; title: string; text: string }
   // those of the story, see life.ts; `lines` are said on the way there or, with 'talk', in a scene of their own
-  | { do: 'talk'; to: Spot | 'van' | /** who was caught up with */ 'runner'; who: string; say: string; lines: Line[] }
+  | { do: 'talk'; to: Spot | 'van' | /** who was caught up with */ 'runner'; who: string; /** and who else stands there */ with?: string[]; say: string; lines: Line[] }
   | { do: 'pick'; to: Spot; foot: Spot; who: string[]; say: string; lines: Line[] }        // stop beside them, they get in
   | { do: 'drop'; to: Spot; r?: number; say: string; lines: Line[]; /** fireworks */ show?: boolean }
   | { do: 'lead'; to: Spot; from: Spot; who: string[]; say: string; lines: Line[] }        // they come along on foot
   | { do: 'tail'; far: number; say: string; lines: Line[] }
-  | { do: 'rings'; order: number[]; say: string }                                       // SKY_RINGS one after the other, flown or fallen through
+  | { do: 'hoops'; order: number[]; say: string }                                       // SKY_RINGS one after the other, flown or fallen through
   | { do: 'land'; to: Spot; say: string }                                              // on the target, however one comes down
+  | { do: 'heli'; say: string }                                                         // at the controls of the helicopter
+  | { do: 'rings'; count: number; say: string; lines?: Line[] }                                        // flown through, or fallen through
   | { do: 'race'; course: Course; n: number; pace: number[]; /** at least this place */ need: number; say: string }
   // those of the story that thrill, see plot.ts
   | { do: 'hear'; say: string; lines: Line[] }                                            // go on listening
   | { do: 'choose'; key: string; ask: string; sec: number; say: string; lines?: Line[]; /** the last one when the time runs out */ options: { text: string; value: string; lines: Line[] }[] }
   | { do: 'close'; ahead: number; far: number; pace: number; /** seconds right behind it */ hold: number; say: string; lines: Line[]; beats: { at: number; surge: number; lines: Line[] }[]; end: Line[] }
+  | { do: 'shake'; /** seconds out of his sight */ hold: number; say: string; lines: Line[]; end: Line[] }                                 // a car that follows
   | { do: 'flee'; who: string; from?: Spot; ways: Spot[]; /** he starts to run when one is that near */ head: number; shout: string[]; goal: string; say: string; lines?: Line[] }
   | { do: 'rest'; say?: string });                                                               // teachers and guards go off their rounds
 /** something extra to see to. calm: no star; gentle: at most so many knocks with a vehicle; ghost: never found out; quick: done in so many seconds */
@@ -46,7 +49,7 @@ export const MISSIONS: Mission[] = [
     steps: [{ do: 'show', say: '冲上飞坡，在空中翻起来' }] },
   { id: 'fly', name: '飞越太和', brief: '开直升机按顺序穿过六个光环，再跳伞落到西大门里的靶心。', start: [318, 126], credit: 90, open: true,
     trial: { kind: 'time', rule: '按顺序穿过六个光环，再跳伞落到靶心。正中靶心减 5 秒。', keys: '<kbd>W</kbd> 前进　<kbd>A D</kbd> 转弯　<kbd>空格 C</kbd> 升降　<kbd>Shift</kbd> 加速　<kbd>F</kbd> 跳伞', ride: 'heli', goals: [32, 42, 60] },
-    steps: [{ do: 'rings', order: [0, 3, 6, 5, 4, 10], say: '穿过光环' }, { do: 'land', to: [66, 335], say: '按 F 跳伞，落到靶心' }] },
+    steps: [{ do: 'hoops', order: [0, 3, 6, 5, 4, 10], say: '穿过光环' }, { do: 'land', to: [66, 335], say: '按 F 跳伞，落到靶心' }] },
   { id: 'cup1', name: '国泰路环道杯', brief: '国泰路上跑两圈，两头掉头，和三辆车比名次。', start: [50, 330], credit: 90, open: true,
     trial: { kind: 'place', rule: '两圈，四辆车，前三名有奖牌。跟在别人车尾，氮气回得更快。', keys: '<kbd>N</kbd> 氮气　<kbd>空格</kbd> 甩尾过弯', ride: 5, road: 'few', goals: [1, 2, 3] },
     steps: [{ do: 'race', course: 'road', n: 3, pace: [21.5, 20, 18.5], need: 3, say: '准备起跑' }] },
