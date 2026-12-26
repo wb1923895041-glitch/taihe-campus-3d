@@ -79,17 +79,19 @@ export const TH20 = {
   cd0Subsonic: 0.020,      // clean internal-bay stealth airframe
   cd0Transonic: 0.041,     // transonic wave drag peak near Mach 1.08
   cd0Supersonic: 0.034,    // supercruise-optimized supersonic drag
-  kSubsonic: 0.145,        // induced drag factor k = 1/(pi*e*AR)
-  kSupersonic: 0.36,
+  kSubsonic: 0.24,         // induced drag factor: a short delta wing pulling hard pays more than 1/(pi*e*AR), so a 9 G turn bleeds speed
+  kSupersonic: 0.45,
   sideForceSlope: -0.92,
   airbrakeDrag: 0.085,     // split-rudder + dorsal airbrake
   gearDrag: 0.024,
 
   // Twin WS-15 class afterburning turbofans (high T/W for supercruise & brisk runway acceleration)
   engineCount: 2,
-  dryThrust: 76000,        // N per engine dry (152 kN total -> supercruise capable!)
+  dryThrust: 72000,        // N per engine dry (144 kN total: just supersonic at sea level, supercruise higher up)
   reheatThrust: 128000,    // N per engine full AB (256 kN total -> T/W ~ 1.55)
   idleThrustShare: 0.04,
+  thrustCurve: 1.8,        // thrust against engine power below the dry detent: 1 straight, above 1 less thrust at part throttle
+  ramRecovery: 1.8,        // how much the intake's ram pressure adds thrust at speed (3.5 ideal; lower is more like a real fighter)
   minReheatShare: 0.25,
   throttleRatio: 1.09,     // Mach ~1.8+ sea-level / high-alt envelope
   tsfcDry: 21.5e-6,
@@ -232,13 +234,13 @@ export class TwinEngines {
 
     const ram = 1 + 0.2 * mach * mach;
     const theta0 = (air.temperature / T_SL) * ram;
-    const delta0 = (air.pressure / P_SL) * Math.pow(ram, 3.5);
+    const delta0 = (air.pressure / P_SL) * Math.pow(ram, TH20.ramRecovery);
     const over = Math.max(0, theta0 - TH20.throttleRatio) / theta0;
     const dryLapse = Math.max(0, delta0 * (1 - 3.6 * over));
     const reheatLapse = Math.max(0, delta0 * (1 - 3.2 * over));
     const thinAir = Math.min(1, air.pressure / P_SL / 0.12);
 
-    const coreShare = TH20.idleThrustShare + (1 - TH20.idleThrustShare) * this.core;
+    const coreShare = TH20.idleThrustShare + (1 - TH20.idleThrustShare) * Math.pow(this.core, TH20.thrustCurve);
     const dry = TH20.dryThrust * dryLapse * coreShare * thinAir;
     const boost = Math.max(0, TH20.reheatThrust * reheatLapse - TH20.dryThrust * dryLapse) * this.reheat * thinAir;
     this.thrust = TH20.engineCount * (dry + boost);
