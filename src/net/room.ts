@@ -19,14 +19,14 @@ export type Snap = { t: number; x: number; y: number; z: number; yaw: number; v:
 export type Info = { n: number; h: number; s: number; b: number; f: number; c: number; /** the game he is really in */ r: number; g: Round | null };
 export type Round = { id: number; kind: 'race' | 'hide'; /** host's clock, ms */ t0: number; pick: number; who: number[]; seek: number };
 export type Word = { say: number } | { found: number } | { hour: number };
-export type Peer = { id: number; snaps: Snap[]; info: Info | null; /** their clock minus ours, ms, at the least delay so far */ off: number; seen: number };
+export type Peer = { id: number; snaps: Snap[]; info: Info | null; /** their clock minus ours, ms, at the least delay so far */ off: number; /** ms by which the slowest of the last messages came later than the quickest */ late: number; seen: number };
 
 const num = (v: unknown, lo: number, hi: number) => typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : lo;
 function roundOf(o: any): Round | null {
   if (!o || typeof o !== 'object' || (o.kind !== 'race' && o.kind !== 'hide') || !Array.isArray(o.who)) return null;
   return { id: Math.floor(num(o.id, 0, 1e9)), kind: o.kind, t0: num(o.t0, 0, 1e12), pick: Math.floor(num(o.pick, 0, 9)), who: o.who.slice(0, MOST).map((v: unknown) => Math.floor(num(v, 0, 2 ** 32 - 1))), seek: Math.floor(num(o.seek, 0, 2 ** 32 - 1)) };
 }
-const STATE = 1, INFO = 2, WORD = 3, BYE = 4, SIZE = 46;
+const STATE = 1, INFO = 2, WORD = 3, BYE = 4, GONE = 5, SIZE = 46;
 function write(s: Snap): Uint8Array {
   const d = new DataView(new ArrayBuffer(SIZE)), a = (v: number) => Math.round(Math.atan2(Math.sin(v), Math.cos(v)) * 10000); let i = 0; const f = (v: number) => { d.setFloat32(i, v); i += 4; }, h = (v: number) => { d.setInt16(i, Math.max(-32768, Math.min(32767, v))); i += 2; }, b = (v: number) => { d.setUint8(i++, Math.max(0, Math.min(255, Math.round(v)))); };
   d.setFloat64(i, s.t); i += 8; f(s.x); f(s.y); f(s.z); f(s.way); h(a(s.yaw)); h(Math.round(s.v * 100)); h(a(s.pitch)); h(a(s.roll)); h(a(s.steer)); b(s.mode); b(s.sub); b(s.body); b(s.flags); for (const c of s.paint) b(c * 255); return new Uint8Array(d.buffer, 0, i);
@@ -41,16 +41,25 @@ export type Status = 'off' | 'joining' | 'on' | 'lost' | 'full' | 'failed';
 export class Room {
   readonly id = crypto.getRandomValues(new Uint32Array(1))[0] || 1; code = ''; status: Status = 'off'; readonly peers = new Map<number, Peer>(); host = 0; info: Info = { n: 0, h: 0, s: 0, b: 0, f: 0, c: 0, r: 0, g: null };
   onStatus = () => {}; onJoin = (_: Peer) => {}; onLeave = (_: Peer) => {}; onWord = (_: Peer, __: Word) => {}; onInfo = (_: Peer) => {};
-  private line: Mqtt | null = null; private key: CryptoKey | null = null; private topic = ''; private run = 0; private tries = 0; private since = 0; private told = 0; private timer = 0; private made = false; private counting = false; private ticked = 0; private quiet = new Map<number, number>();
+  private line: Mqtt | null = null; private key: CryptoKey | null = null; private topic = ''; private run = 0; private tries = 0; private since = 0; private told = 0; private timer = 0; private made = false; private counting = false; /** attempts to connect that failed */ attempt = 0; private ticked = 0; private bye: Uint8Array | null = null; private quiet = new Map<number, number>();
   now() { return performance.now(); }
   /** the host's clock, on which games are timed */ get clock() { return this.now() + (this.host === this.id ? 0 : this.peers.get(this.host)?.off ?? 0); }
   get mine() { return this.status === 'on' && this.host === this.id; }
   private set(s: Status) { if (this.status === s) return; this.status = s; this.onStatus(); }
 
   /** a new room, at the first relay that answers */
-  async create() { const tail = pick(LENGTH - 1).map(i => LETTERS[i]).join(''); this.made = true; const run = ++this.run; this.set('joining'); for (const r of Object.keys(RELAYS)) { await this.keys(r + tail); if (run !== this.run) return; if (await this.dial(run)) return; if (run !== this.run) return; } this.code = ''; this.set('failed'); }
-  async join(code: string) { this.made = false; const run = ++this.run; this.set('joining'); await this.keys(code); if (run === this.run && !await this.dial(run) && run === this.run) { this.code = ''; this.set('failed'); } }
-  leave() { if (this.line?.ready) void this.post(BYE, new Uint8Array(0)).then(() => this.shut()); this.run++; if (!this.line?.ready) this.shut(); clearInterval(this.timer); this.timer = 0; this.code = ''; this.host = 0; this.info.g = null; this.quiet.clear(); this.set('off'); for (const p of [...this.peers.values()]) this.drop(p); }
+  async create() { const tail = pick(LENGTH - 1).map(i => LETTERS[i]).join(''); this.made = true; await this.reach(Object.keys(RELAYS).flatMap(r => [r + tail, r + tail])); }
+  async join(code: string) { this.made = false; await this.reach([code, code, code]); }
+  /** one after the other until a relay answers: on a poor line every third attempt fails */
+  private async reach(codes: string[]) {
+    const run = ++this.run; this.attempt = 0; this.set('joining');
+    for (const [i, c] of codes.entries()) {
+      if (c !== this.code || !this.key) await this.keys(c); if (run !== this.run) return; if (await this.dial(run, i ? 12000 : 7000) || run !== this.run) return;
+      if (i < codes.length - 1) { this.attempt = i + 1; this.onStatus(); await new Promise(r => setTimeout(r, 600)); if (run !== this.run) return; }
+    }
+    this.code = ''; this.set('failed');
+  }
+  leave() { if (this.line?.ready && this.bye) this.line.send(this.bye); this.shut(); this.run++; clearInterval(this.timer); this.timer = 0; this.code = ''; this.host = 0; this.info.g = null; this.quiet.clear(); this.set('off'); for (const p of [...this.peers.values()]) this.drop(p); }
   private shut() { const l = this.line; this.line = null; if (l) { l.onClose = () => {}; l.onMessage = () => {}; l.close(); } }
 
   /** topic and key from the code; made slow on purpose, so that nobody finds the code by trying them all */
@@ -65,10 +74,11 @@ export class Room {
   private async post(kind: number, body: Uint8Array) { const l = this.line; if (!l?.ready) return; const b = await this.seal(kind, body); l.send(b); }
   private json(kind: number, o: unknown) { return this.post(kind, new TextEncoder().encode(JSON.stringify(o))); }
 
-  private async dial(run: number): Promise<boolean> {
-    const will = await this.seal(BYE, new Uint8Array(0)); if (run !== this.run) return false; this.shut();
+  private async dial(run: number, patience?: number): Promise<boolean> {
+    const will = await this.seal(GONE, new Uint8Array(0)); this.bye = await this.seal(BYE, new Uint8Array(0)); // sealed beforehand: a page that is being closed has no time for it
+    if (run !== this.run) return false; this.shut();
     return new Promise(done => {
-      const l = this.line = new Mqtt(RELAYS[this.code[0]], this.topic, will); let up = false;
+      const l = this.line = new Mqtt(RELAYS[this.code[0]], this.topic, will, patience); let up = false;
       l.onReady = () => { up = true; this.tries = 0; this.since = this.now(); if (this.made && !this.host) { this.host = this.id; this.set('on'); } else if (this.host) this.set('on'); if (!this.timer) this.timer = window.setInterval(() => this.tick(), 1000); this.tell(); done(true); };
       l.onMessage = b => void this.open(b, run); l.onClose = () => { if (this.line === l) this.line = null; if (!up) { done(false); return; } this.again(run); };
     });
@@ -79,10 +89,11 @@ export class Room {
   private async open(b: Uint8Array, run: number) {
     if (b.length < 33 || b.length > 4096 || !this.key) return; let p: Uint8Array; try { p = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.slice(0, 12) }, this.key, b.slice(12))); } catch { return; } if (run !== this.run) return;
     const id = new DataView(p.buffer).getUint32(1), body = p.subarray(5); if (id === this.id || !id) return; let q = this.peers.get(id);
+    if (p[0] === GONE) { if (q) q.seen = Math.min(q.seen, this.now() - 8000); return; } // his line broke: he has a while to come back before he counts as gone
     if (p[0] === BYE) { this.quiet.set(id, this.now()); if (q) this.drop(q); return; }
     if ((this.quiet.get(id) ?? -1e9) > this.now() - 1500) return; // a last picture that arrives after the farewell
-    let fresh = false; if (!q) { if (this.peers.size >= MOST + 4 || p[0] !== INFO) return; q = { id, snaps: [], info: null, off: -Infinity, seen: 0 }; fresh = true; } q.seen = this.now();
-    if (p[0] === STATE) { const s = read(body); if (!s) return; this.time(q, s.t); const last = q.snaps[q.snaps.length - 1]; if (last && s.t <= last.t) return; q.snaps.push(s); if (q.snaps.length > 40) q.snaps.shift(); return; }
+    let fresh = false; if (!q) { if (this.peers.size >= MOST + 4 || p[0] !== INFO) return; q = { id, snaps: [], info: null, off: -Infinity, late: 0, seen: 0 }; fresh = true; } q.seen = this.now();
+    if (p[0] === STATE) { const s = read(body); if (!s) return; this.time(q, s.t); q.late = Math.max(q.off - s.t + this.now(), q.late * 0.985); const last = q.snaps[q.snaps.length - 1]; if (last && s.t <= last.t) return; q.snaps.push(s); if (q.snaps.length > 40) q.snaps.shift(); return; }
     let o: any; try { o = JSON.parse(new TextDecoder().decode(body)); } catch { return; } if (!o || typeof o !== 'object') return;
     if (p[0] === INFO) {
       q.info = { n: Math.floor(num(o.n, 0, NAMES - 1)), h: Math.floor(num(o.h, 0, 2 ** 32 - 1)), s: Math.floor(num(o.s, 0, 9999)), b: num(o.b, 0, 1), f: num(o.f, 0, 1e4), c: num(o.c, 0, 1), r: Math.floor(num(o.r, 0, 1e9)), g: roundOf(o.g) }; this.time(q, num(o.t, 0, 1e12));
@@ -101,7 +112,7 @@ export class Room {
   private heir() { const all = [this.id, ...this.peers.keys()].sort((a, b) => a - b); this.host = this.status === 'on' || this.status === 'lost' ? all[0] : 0; if (this.host === this.id) this.tell(); }
   private tick() {
     const t = this.now(); if (t - this.ticked > 4000) this.since = Math.max(this.since, t - 1000); this.ticked = t; // he himself was away (a hitch, a tab in the background): what the others sent meanwhile is still to be read
-    if (this.line?.ready) for (const p of [...this.peers.values()]) if (t - p.seen > 20000 && t - this.since > 20000) this.drop(p);
+    this.line?.check(); if (this.line?.ready) for (const p of [...this.peers.values()]) if (t - p.seen > 20000 && t - this.since > 20000) this.drop(p);
     if (this.status === 'joining' && this.line?.ready && t - this.since > 3500 && !this.host) { this.host = this.id; this.set('on'); } // nobody there yet: he opens the room and the others come later
     if (t - this.told > 900) this.tell();
   }

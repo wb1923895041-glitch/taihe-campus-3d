@@ -13,7 +13,7 @@ export class Mqtt {
   private ws: WebSocket | null = null; private rest = new Uint8Array(0); private beat = 0; private heard = 0; private late = 0; private over = false;
   /** the topic is subscribed and messages may go out */ ready = false;
   onReady = () => {}; onMessage = (_: Uint8Array) => {}; onClose = () => {};
-  constructor(relay: Relay, private topic: string, will: Uint8Array, patience = 7000) {
+  constructor(relay: Relay, private topic: string, will: Uint8Array, patience = 12000) {
     const id = 'th' + Array.from(crypto.getRandomValues(new Uint8Array(9)), b => (b % 36).toString(36)).join('');
     this.late = window.setTimeout(() => this.fail(), patience);
     let ws: WebSocket; try { ws = this.ws = new WebSocket(relay.url, 'mqtt'); } catch { setTimeout(() => this.fail()); return; }
@@ -37,6 +37,8 @@ export class Mqtt {
     if (kind === 9) { if (b[2] === 0x80) { this.fail(); return; } this.ready = true; clearTimeout(this.late); this.beat = window.setInterval(() => { if (performance.now() - this.heard > 60000) this.fail(); else this.ws?.send(packet(0xc0, [])); }, 18000); this.onReady(); }
     if (kind === 3) { const l = b[0] << 8 | b[1], from = 2 + l + (head & 6 ? 2 : 0); if (from <= b.length && dec.decode(b.subarray(2, 2 + l)) === this.topic) this.onMessage(b.slice(from)); }
   }
+  /** the relay sends us back our own messages too: silence means that the line is dead, whatever the browser believes */
+  check() { if (this.ready && performance.now() - this.heard > 8000) this.fail(); }
   /** what waits to be sent; when the line is slow it is better to leave out a picture than to send it late */ get queue() { return this.ws?.bufferedAmount ?? 0; }
   send(data: Uint8Array) { if (!this.ready || !this.ws) return; const t = str(this.topic), body = new Uint8Array(t.length + data.length); body.set(t); body.set(data, t.length); this.ws.send(packet(0x30, body)); }
   /** leaves properly: the last will is not sent */
