@@ -10,8 +10,8 @@ import type { Talk } from './talk';
 
 /* What makes the chapters of the story tense: a decision against the clock, somebody who drives away, somebody who runs away. life.ts asks it once in
    every picture while such a step is on. Nobody is ever touched: whoever is caught up with gives up by himself. */
-export type Twist = Extract<Step, { do: 'choose' | 'close' | 'flee' | 'hear' }>;
-const KINDS = ['choose', 'close', 'flee', 'hear'];
+export type Twist = Extract<Step, { do: 'choose' | 'close' | 'shake' | 'flee' | 'hear' }>;
+const KINDS = ['choose', 'close', 'shake', 'flee', 'hear'];
 export const twists = (s: Step): s is Twist => KINDS.includes(s.do);
 export type Stage = {
   cast: Cast; talk: Talk; rivals: Rivals; bubbles: Bubbles; noise: Noises; ui: HTMLElement; pos: THREE.Vector3; ride: () => { v: number; body: Vehicle; car: boolean } | null; inside: () => boolean;
@@ -35,6 +35,7 @@ export class Plot {
     if (s.do === 'hear') h.talk.say(s.lines, () => { this.phase = 1; });
     if (s.do === 'choose') { if (s.lines) h.talk.say(s.lines, () => this.ask(s)); else this.ask(s); }
     if (s.do === 'close') { const y = h.pos.z + 330; this.car = h.rivals.run(y + s.ahead, s.far, s.pace); h.talk.say(s.lines); }
+    if (s.do === 'shake') { this.car = h.rivals.follow(h.pos.z + 330); h.talk.say(s.lines); h.goal(h.pos.x, h.pos.z, 0, 0.01); }
     if (s.do === 'flee') {
       const at = s.from ? h.place(s.from) : this.car ? [this.car.pos.x - 2, this.car.pos.z] as XZ : [h.pos.x, h.pos.z] as XZ, to = h.place(s.ways[0]); h.gone(s.who);
       const e = this.run = h.cast.take(s.who, at[0], at[1], Math.atan2(to[0] - at[0], to[1] - at[1])); if (e) h.stay(s.who, e); if (s.lines) h.talk.say(s.lines); h.goal(at[0], at[1], 0, 3);
@@ -50,7 +51,7 @@ export class Plot {
     this.t += dt; const h = this.h;
     if (s.do === 'hear') return this.phase === 1;
     if (s.do === 'choose') { if (this.asks) { const left = 1 - this.t / s.sec; (this.box.querySelector('u') as HTMLElement).style.width = pct(left) + '%'; this.pulse(dt, 1 - left); if (left <= 0) this.pick(s.options.length - 1); } return this.phase === 2; }
-    return s.do === 'close' ? this.close(s, dt) : this.flee(s, dt);
+    return s.do === 'close' ? this.close(s, dt) : s.do === 'shake' ? this.shake(s, dt) : this.flee(s, dt);
   }
 
   /** drive up behind the van and stay there until its driver gives in, before it is out of town */
@@ -64,6 +65,16 @@ export class Plot {
     h.bar(`<b>${near ? '贴住他，别松油门' : '追上去，贴到面包车后面'}</b><small class="${left < 130 ? 'hot' : ''}">离出城口 ${Math.max(0, Math.round(left / 10) * 10)} 米</small><i class="go"><u style="width:${pct(this.fill)}%"></u></i>`);
     if (this.fill >= 1) { this.phase = 1; h.noise.unlock(); h.rivals.pull(); h.talk.say(s.end); return false; }
     if (left < 6 || d > 230) { h.bar(''); h.noise.fail(); h.failed('面包车出城了', '按 R 从开上国泰路那里再追一次'); } return false;
+  }
+
+  /** a car keeps behind him: get out of its sight, and do not let it come alongside */
+  private shake(s: Extract<Step, { do: 'shake' }>, dt: number): boolean {
+    const h = this.h, v = this.car!, d = v.pos.distanceTo(h.pos), r = h.ride(), sp = Math.abs(r?.v ?? 0); const over = !v.lane || h.rivals.left() < 6; /* he has come to the end of the road, or to grief */ h.goal(v.pos.x, v.pos.z, 0, 0.01);
+    h.rivals.pace = d > 60 ? 21 : d > 26 ? Math.min(26, sp + 4) : d > 15 ? Math.min(19, sp + 1) : sp < 5 ? 7 : Math.min(17, sp); if (sp > 5 && d < 12) h.rivals.pace = sp * 0.8;
+    this.fill = THREE.MathUtils.clamp(this.fill + (d > 62 || over ? dt / s.hold : -dt / 6), 0, 1); this.lost = d < 11 && this.t > 5 ? this.lost + dt : Math.max(0, this.lost - dt * 0.5); this.pulse(dt, d < 25 ? 1 : 0.5);
+    h.bar(`<b>${this.lost > 2 ? '他要看清你的车牌了，快加速！' : d > 62 ? '他看不见你了，保持住' : '按住 Shift 加速，甩开灰色轿车'}</b><small class="${d < 20 ? 'hot' : ''}">相距 ${Math.round(d)} 米</small><i class="go"><u style="width:${pct(this.fill)}%"></u></i>`);
+    if (this.fill >= 1) { h.bar(''); h.noise.unlock(); h.rivals.stop(); h.talk.say(s.end); return true; }
+    if (this.lost > 7) { h.bar(''); h.noise.fail(); h.failed('被他记下了车牌', '按 R 从刚才那里再来，起步就要快'); } return false;
   }
 
   /** on foot after somebody who runs; he looks round, puts on speed when one is close, and tires */
