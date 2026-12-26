@@ -16,7 +16,7 @@ const pick = (n: number) => { const out: number[] = [], b = new Uint8Array(1); w
 /** one moment of a player. mode 0 on foot, 1 riding, 2 helicopter, 3 in the air; sub: number of the motion or kind of the vehicle */
 export type Snap = { t: number; x: number; y: number; z: number; yaw: number; v: number; mode: number; sub: number; body: number; pitch: number; roll: number; steer: number; flags: number; paint: [number, number, number]; /** metres along a race */ way: number };
 /** what is told once a second and whenever it changes: name, host, points, busy, seconds of the finish, found, the game under way */
-export type Info = { n: number; h: number; s: number; b: number; f: number; c: number; g: Round | null };
+export type Info = { n: number; h: number; s: number; b: number; f: number; c: number; /** the game he is really in */ r: number; g: Round | null };
 export type Round = { id: number; kind: 'race' | 'hide'; /** host's clock, ms */ t0: number; pick: number; who: number[]; seek: number };
 export type Word = { say: number } | { found: number } | { hour: number };
 export type Peer = { id: number; snaps: Snap[]; info: Info | null; /** their clock minus ours, ms, at the least delay so far */ off: number; seen: number };
@@ -39,7 +39,7 @@ function read(b: Uint8Array): Snap | null {
 
 export type Status = 'off' | 'joining' | 'on' | 'lost' | 'full' | 'failed';
 export class Room {
-  readonly id = crypto.getRandomValues(new Uint32Array(1))[0] || 1; code = ''; status: Status = 'off'; readonly peers = new Map<number, Peer>(); host = 0; info: Info = { n: 0, h: 0, s: 0, b: 0, f: 0, c: 0, g: null };
+  readonly id = crypto.getRandomValues(new Uint32Array(1))[0] || 1; code = ''; status: Status = 'off'; readonly peers = new Map<number, Peer>(); host = 0; info: Info = { n: 0, h: 0, s: 0, b: 0, f: 0, c: 0, r: 0, g: null };
   onStatus = () => {}; onJoin = (_: Peer) => {}; onLeave = (_: Peer) => {}; onWord = (_: Peer, __: Word) => {}; onInfo = (_: Peer) => {};
   private line: Mqtt | null = null; private key: CryptoKey | null = null; private topic = ''; private run = 0; private tries = 0; private since = 0; private told = 0; private timer = 0; private made = false; private counting = false; private ticked = 0; private quiet = new Map<number, number>();
   now() { return performance.now(); }
@@ -85,7 +85,7 @@ export class Room {
     if (p[0] === STATE) { const s = read(body); if (!s) return; this.time(q, s.t); const last = q.snaps[q.snaps.length - 1]; if (last && s.t <= last.t) return; q.snaps.push(s); if (q.snaps.length > 40) q.snaps.shift(); return; }
     let o: any; try { o = JSON.parse(new TextDecoder().decode(body)); } catch { return; } if (!o || typeof o !== 'object') return;
     if (p[0] === INFO) {
-      q.info = { n: Math.floor(num(o.n, 0, NAMES - 1)), h: Math.floor(num(o.h, 0, 2 ** 32 - 1)), s: Math.floor(num(o.s, 0, 9999)), b: num(o.b, 0, 1), f: num(o.f, 0, 1e4), c: num(o.c, 0, 1), g: roundOf(o.g) }; this.time(q, num(o.t, 0, 1e12));
+      q.info = { n: Math.floor(num(o.n, 0, NAMES - 1)), h: Math.floor(num(o.h, 0, 2 ** 32 - 1)), s: Math.floor(num(o.s, 0, 9999)), b: num(o.b, 0, 1), f: num(o.f, 0, 1e4), c: num(o.c, 0, 1), r: Math.floor(num(o.r, 0, 1e9)), g: roundOf(o.g) }; this.time(q, num(o.t, 0, 1e12));
       if (fresh) { this.peers.set(id, q); this.tell(); this.onJoin(q); } this.rule(q); this.onInfo(q); }
     else if (p[0] === WORD && q.info) { if (Number.isInteger(o.say)) this.onWord(q, { say: num(o.say, 0, 9) }); else if (Number.isInteger(o.found)) this.onWord(q, { found: o.found }); else if (typeof o.hour === 'number') this.onWord(q, { hour: num(o.hour, 0, 24) }); }
   }

@@ -16,7 +16,7 @@ export const TRACKS: { name: string; course: Course; about: string }[] = [
 /** middle in survey metres, radius in metres */
 export const PLACES: { name: string; at: [number, number]; r: number }[] = [{ name: '公园和喷泉', at: [205, 303], r: 46 }, { name: '集会广场', at: [284, 345], r: 52 }, { name: '综合楼前', at: [196, 268], r: 50 }];
 export const COLORS = ['#c81d25', '#1c5fd0', '#e6b800', '#168a53', '#7c3aed', '#f97316', '#e9edf2', '#0ea5b7'];
-const LEAD = 7000, HIDE = 25000, SEEK = 180000, REST = 12000, LONGEST = 420000, REACH = 2.6;
+const LEAD = 7000, HIDE = 25000, SEEK = 180000, REST = 12000, LONGEST = 420000, LATE = 12000, REACH = 2.6;
 const mmss = (ms: number) => { const s = Math.max(0, Math.ceil(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 
 export class Party {
@@ -34,7 +34,8 @@ export class Party {
   /** names are hidden */ get secret() { return this.hiding && !this.over; }
   known(id: number) { if (!this.hiding) return true; const p = this.room.peers.get(id), me = this.seeks, he = this.round!.seek === id || (p?.info?.c ?? 0) > 0; return he && (me || this.t > HIDE); }
   private name(id: number) { return id === this.room.id ? '你' : nameOf(this.room.peers.get(id)?.info?.n ?? 0); }
-  private here(id: number) { return id === this.room.id || this.room.peers.has(id); }
+  /** still in the room, and in this game: whoever missed the start (a hitch, a job just begun) no longer counts once it is well under way */
+  private here(id: number) { if (id === this.room.id) return true; const p = this.room.peers.get(id); return !!p && (this.t < LATE + 3000 || p.info?.r === this.round!.id); }
 
   /* ---- host ---- */
   /** who can join in: here, and not in the middle of a job */
@@ -47,13 +48,13 @@ export class Party {
 
   /* ---- everybody ---- */
   /** news from the host */
-  news(p: Peer) { if (p.id !== this.room.host || !p.info) return; const g = p.info.g; if (!g) { if (this.round && !this.over) { const t = this.room.now(); this.none ||= t; if (t - this.none > 2500) { this.clear(); this.s.toast('房主结束了这一局', 3); } } return; } this.none = 0; if (g.id === this.last) return; if (this.room.clock - g.t0 > 3000) { this.last = g.id; return; } this.take(g); }
+  news(p: Peer) { if (p.id !== this.room.host || !p.info) return; const g = p.info.g; if (!g) { if (this.round && !this.over) { const t = this.room.now(); this.none ||= t; if (t - this.none > 2500) { this.clear(); this.s.toast('房主结束了这一局', 3); } } return; } this.none = 0; if (g.id === this.last) return; if (this.room.clock - g.t0 > LATE) { this.last = g.id; return; } this.take(g); }
   /** the host is gone: whoever is host now tells of the game that goes on, on his own clock */
   heir(before: number) { if (this.round) { const t0 = this.round.t0 - before + this.room.clock; this.round = { ...this.round, t0 }; } if (this.room.mine) { this.room.info.g = this.over ? null : this.round; this.room.tell(); } }
   /** since when the host has known of no game */ private none = 0;
   private take(g: Round) {
     this.wipe(); this.round = { ...g }; this.last = g.id; this.inIt = g.who.includes(this.room.id) && this.s.on() && !this.s.busy(); if (!this.inIt) { this.s.toast(g.kind === 'race' ? '朋友们开始飙车了，你可以在旁边看' : '朋友们开始捉迷藏了，下一局再加入', 4); return; }
-    const I = this.room.info; I.f = 0; I.c = 0; this.gate = 0; this.way = 0; this.over = 0; this.beep = 99; this.paid = false; this.closing = 0; this.misses = 0; this.out = 0; this.cough = 0; this.foundBy = ''; this.s.free();
+    const I = this.room.info; I.r = g.id; I.f = 0; I.c = 0; this.gate = 0; this.way = 0; this.over = 0; this.beep = 99; this.paid = false; this.closing = 0; this.misses = 0; this.out = 0; this.cough = 0; this.foundBy = ''; this.s.free();
     if (g.kind === 'race') {
       const c = COURSES[TRACKS[g.pick % TRACKS.length].course] as { pts: readonly (readonly [number, number])[]; from: number; to: number; end?: number; south?: boolean }, l = this.lane = this.s.w.traffic.course(c.pts.map((q): [number, number] => [q[0], q[1]])); this.from = c.from; this.end = c.to || this.near(l, wx(c.south ? 8.55 : 19.45), wz(c.end!), l.total * 0.55);
       const m = Math.max(3, Math.round((this.end - this.from) / 85)); this.gates = Array.from({ length: m }, (_, i) => this.from + (this.end - this.from) * (i + 1) / m);
@@ -68,7 +69,7 @@ export class Party {
   private near(l: Lane, x: number, z: number, after: number) { let bd = 1e9, at = 0; for (let i = 0; i < l.pts.length; i++) { if (l.len[i] < after) continue; const d = (l.pts[i].x - x) ** 2 + (l.pts[i].z - z) ** 2; if (d < bd) { bd = d; at = l.len[i]; } } return at; }
   /** the game is over or left: everything as before */
   clear() { this.wipe(); if (this.room.info.g) { this.room.info.g = null; this.room.tell(); } }
-  private wipe() { const was = this.on; this.arches.off(); this.lane = null; this.marks = []; this.stun = 0; this.over = 0; this.room.info.f = this.room.info.c = 0; this.way = 0; this.stance = 0; this.s.pose(null); this.s.panel('', ''); this.s.shut(false); if (was) { this.s.dress(null); if (this.round!.kind === 'race') this.s.unboard(); } this.round = null; this.inIt = false; this.none = 0; if (was) this.s.resume(); }
+  private wipe() { const was = this.on; this.arches.off(); this.lane = null; this.marks = []; this.stun = 0; this.over = 0; this.room.info.f = this.room.info.c = this.room.info.r = 0; this.way = 0; this.stance = 0; this.s.pose(null); this.s.panel('', ''); this.s.shut(false); if (was) { this.s.dress(null); if (this.round!.kind === 'race') this.s.unboard(); } this.round = null; this.inIt = false; this.none = 0; if (was) this.s.resume(); }
 
   /** seconds of somebody's finish, 0 before */ private done(id: number) { return id === this.room.id ? this.room.info.f : this.room.peers.get(id)?.info?.f ?? 0; }
   private far(id: number) { return id === this.room.id ? this.way : this.friends.all.get(id)?.now?.way ?? 0; }
