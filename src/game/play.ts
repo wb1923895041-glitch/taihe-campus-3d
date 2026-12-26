@@ -1533,6 +1533,7 @@ export class Play {
           agl,
           gearLbl: st.gearPos > 0.96 ? 'GEAR DN' : st.gearPos < 0.04 ? 'GEAR UP' : 'GEAR',
           gearFill: st.gearPos > 0.04 ? '#facc15' : '#86efac',
+          alphaDeg: st.alphaDeg, vsiMs: st.vsiMs,
           papi: st.approach.active && !st.grounded ? { red: st.approach.papiRed, runway: st.approach.runway, distM: st.approach.distM } : null,
           pullUp: !st.grounded && agl < 28 && st.vsiMs < -12,
         });
