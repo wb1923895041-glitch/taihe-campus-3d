@@ -224,7 +224,7 @@ const bikeShader = /* glsl */ `${LIVE_LIGHT} ${SHINE} ${PLATE} varying vec3 vL, 
     vec3 lit = alb * (light + sunC * nl * sh) + min(env, vec3(1.6)) * fr * shine + sunC * sh * pow(max(dot(r, dir), 0.0), gloss) * shine * (gloss > 200.0 ? 1.8 : 0.10) + glow; gl_FragColor = vec4(finish(lit, vW) * gone, gone); }`;
 
 export type Kind = 0 | 1 | 2 | 3 | 4 | 5 | 6; // sedan, suv, van, ridden e-bike, parked e-bike, sport, bus
-type Lane = { pts: THREE.Vector3[]; len: number[]; total: number; list: Vehicle[] };
+export type Lane = { pts: THREE.Vector3[]; len: number[]; total: number; list: Vehicle[] };
 export type Vehicle = { kind: Kind; half: number; at: number; off: number; dodge?: number; v: number; want: number; brake: number; roll: number; paint: THREE.Vector4; seed: number; flags: number; pos: THREE.Vector3; yaw: number; lane: Lane | null; /** how it lies on the ground: pitch, roll, angle of the front wheels */ lie?: THREE.Vector4; /** dents, 0 to 1: nose, tail, left (+x) and right side */ hurt?: THREE.Vector4; /** and its body on the springs: pitch, roll, rise */ sway?: THREE.Vector4; /** knocked out of its place: others drive round it */ astray?: boolean; /** the lane it was knocked out of */ from?: Lane };
 type Fleet = { meshes: THREE.Mesh[]; attrs: THREE.InstancedBufferAttribute[][]; count: number[] };
 
@@ -359,5 +359,20 @@ export class Traffic {
     }
     for (const f of this.fleets) f.meshes.forEach((m, k) => { (m.geometry as THREE.InstancedBufferGeometry).instanceCount = f.count[k]; m.visible = f.count[k] > 0; for (const a of f.attrs[k]) { a.clearUpdateRanges(); a.addUpdateRange(0, f.count[k] * 4); a.needsUpdate = true; } });
     for (const [m, n] of [[this.blob, shade], [this.beams, beam]] as const) { m.count = n; m.visible = n > 0; m.instanceMatrix.needsUpdate = true; m.geometry.attributes.tone.needsUpdate = true; }
+  }
+
+  /* for those who have a part in the game, see game/life.ts */
+  /** a way of its own for somebody who is not part of the traffic, survey metres */
+  course(pts: [number, number][]): Lane { return this.lane(pts, 0); }
+  /** the place that far along; its heading */
+  along(l: Lane, at: number, out: THREE.Vector3) { return this.on(l, at, out); }
+  /** one more vehicle in a lane (0, 1 south, 2, 3 north; 4, 5 e-bikes) of 国泰路, in the gap nearest to that place */
+  enter(kind: Kind, lane: number, at: number, want: number, color: string, was: Vehicle | null = null): Vehicle {
+    const l = this.lanes[lane], v = was ?? this.park(kind, 0, 0, 0, color); if (v.lane) v.lane.list.splice(v.lane.list.indexOf(v), 1); let best = at; for (let d = 0; d < 200; d += 4) { if (l.list.every(c => Math.abs(c.at - at - d) > 14)) { best = at + d; break; } }
+    v.at = best; v.off = v.dodge = 0; v.want = want; v.v = want * 0.8; v.lane = l; v.from = undefined; v.astray = false; v.flags |= 1; v.brake = 0; v.hurt = v.lie = v.sway = undefined; v.yaw = this.on(l, v.at, v.pos); l.list.push(v); return v;
+  }
+  /** a car of the traffic that waits beside him, for whom he stands in the way or at whose door he is */
+  waiting(x: number, z: number): Vehicle | null {
+    /* it stops some metres short of him */ let best: Vehicle | null = null, bd = 1.7; for (const l of this.lanes) for (const v of l.list) { if (!isCar(v.kind) || v.v > 1.2) continue; const dx = x - v.pos.x, dz = z - v.pos.z, s = Math.sin(v.yaw), c = Math.cos(v.yaw), ahead = dx * s + dz * c, d = Math.hypot(Math.max(0, ahead > 0 ? ahead - v.half - 3.6 : -ahead - v.half), Math.max(0, Math.abs(dx * c - dz * s) - carSpec(v.kind).W / 2)); if (d < bd) { bd = d; best = v; } } return best;
   }
 }

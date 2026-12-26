@@ -1,10 +1,13 @@
 import type { Kind as Room } from '../world/plan';
+import type { Course } from './rivals';
+import { STORY, type Tale } from './story';
+import type { Line } from './talk';
 
 /* The jobs of the game. Places are survey metres of the real campus (see world/layout.ts); what happens there is made up.
    Facts in `fact` steps come from research/README.md and the descriptions in layout.ts, nothing else. */
 export type Spot = [sx: number, sy: number];
 export type Step =
-  | { do: 'go'; to: Spot; r?: number; say: string; ride?: boolean }                 // ride: arrive in or on a vehicle
+  | { do: 'go'; to: Spot; r?: number; say: string; ride?: boolean; lines?: Line[] }                 // ride: arrive in or on a vehicle
   | { do: 'ride'; what: 'bike' | 'car' | 'sport' | 'bus' | 'any'; say: string }
   | { do: 'room'; id: string; kind: Room; f: number; say: string }
   | { do: 'collect'; at: Spot[]; say: string }
@@ -12,10 +15,17 @@ export type Step =
   | { do: 'wreck'; count: number; say: string }
   | { do: 'escape'; say: string }                                                       // until no star is left; how many there are is the level of the drill
   | { do: 'alarm'; stars: number; say: string }                                       // from here on the guards are after him
-  | { do: 'fact'; title: string; text: string };
+  | { do: 'fact'; title: string; text: string }
+  // those of the story, see life.ts; `lines` are said on the way there or, with 'talk', in a scene of their own
+  | { do: 'talk'; to: Spot | 'van'; who: string; say: string; lines: Line[] }
+  | { do: 'pick'; to: Spot; foot: Spot; who: string[]; say: string; lines: Line[] }        // stop beside them, they get in
+  | { do: 'drop'; to: Spot; r?: number; say: string; lines: Line[]; /** fireworks */ show?: boolean }
+  | { do: 'lead'; to: Spot; from: Spot; who: string[]; say: string; lines: Line[] }        // they come along on foot
+  | { do: 'tail'; far: number; say: string; lines: Line[] }
+  | { do: 'race'; course: Course; n: number; pace: number[]; /** at least this place */ need: number; say: string };
 /** something extra to see to. calm: no star; gentle: at most so many knocks with a vehicle; ghost: never found out; quick: done in so many seconds */
 export type Bonus = { kind: 'calm'; text: string } | { kind: 'ghost'; text: string } | { kind: 'gentle'; most: number; text: string } | { kind: 'quick'; sec: number; text: string };
-export type Mission = { id: string; name: string; brief: string; start: Spot; needs?: string; limit?: number; /** gold, silver, bronze in seconds */ medals?: [number, number, number]; steps: Step[]; credit: number; open?: boolean; /** teachers and guards are on their rounds */ sneak?: boolean; bonus?: Bonus; /** other steps for the same job: one of them is drawn each time */ vary?: { brief: string; steps: Step[] }[]; /** put together for this one time */ made?: boolean };
+export type Mission = { id: string; name: string; brief: string; start: Spot; needs?: string; limit?: number; /** gold, silver, bronze in seconds */ medals?: [number, number, number]; steps: Step[]; credit: number; open?: boolean; /** teachers and guards are on their rounds */ sneak?: boolean; bonus?: Bonus; /** other steps for the same job: one of them is drawn each time */ vary?: { brief: string; steps: Step[] }[]; /** put together for this one time */ made?: boolean; /** part of the story: who gives it out and what is said */ tale?: Tale };
 
 export const MISSIONS: Mission[] = [
   { id: 'first', name: '新生报到', brief: '第一天来太和中学。先认认路，再去综合楼报到。', start: [62, 335.5], credit: 20, steps: [
@@ -70,6 +80,7 @@ export const MISSIONS: Mission[] = [
   { id: 'loop', name: '操场漂移赛', brief: '开跑车绕北操场跑两圈，弯道点空格甩尾更快。幽灵车是你自己的最好成绩。', start: [322, 137], medals: [36, 45, 60], credit: 60, open: true, steps: [
     { do: 'ride', what: 'sport', say: '坐进旁边的黄色跑车（按 F），坐上就开始计时' },
     ...[1, 2].flatMap(k => ([[312, 100], [317, 50], [345, 42], [376, 52], [379, 95], [362, 128], [330, 132]] as Spot[]).map((to, i): Step => ({ do: 'go', to, r: 5.5, ride: true, say: `第 ${k} 圈，光门 ${i + 1} / 7` })))] },
+  ...STORY,
 ];
 /** where vehicles stand ready: kind (4 e-bike, 1 suv, 0 sedan, 5 sport, 6 bus), place, heading in degrees (0 = south, 90 = east), colour */
 export const READY: [4 | 1 | 0 | 5 | 6, number, number, number, string][] = [

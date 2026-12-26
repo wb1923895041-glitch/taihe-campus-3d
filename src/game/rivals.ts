@@ -1,0 +1,80 @@
+import * as THREE from 'three';
+import { wx, wz } from '../world/layout';
+import type { Lane, Traffic, Vehicle } from '../world/traffic';
+import { isCar } from '../world/vehicles';
+import type { Physics } from './physics';
+
+/* Races against others on 国泰路. The rivals drive between the two lanes, where there is just room for a car, slip into a gap in the traffic to get past
+   somebody, and brake for the turns through the median. They never touch the player on purpose; whoever rams one throws it off its course. */
+const half = (y: number, south: boolean): [number, number][] => Array.from({ length: 7 }, (_, i) => { const a = Math.PI * i / 6, e = south ? 1 : -1; return [14 - Math.cos(a) * 5.45 * e, y + Math.sin(a) * 6 * e]; });
+const down = (a: number, b: number): [number, number][] => { const o: [number, number][] = [], n = Math.max(1, Math.round(Math.abs(b - a) / 40)); for (let i = 0; i <= n; i++) o.push([b > a ? 8.55 : 19.45, a + (b - a) * i / n]); return o; };
+/** each starts at the gate and runs on for a while past the finish */
+export const COURSES = {
+  dash: { pts: down(300, 790), from: 45, to: 370 },
+  short: { pts: [...down(300, 590), ...half(600, true), ...down(590, 250)], from: 45, to: 0, end: 345 },
+  long: { pts: [...down(300, 690), ...half(700, true), ...down(690, 90), ...half(80, false), ...down(90, 420)], from: 45, to: 0, end: 330 },
+} as const;
+export type Course = keyof typeof COURSES;
+type Rival = { v: Vehicle; name: string; s: number; pace: number; off: number; want: number; stuck: number; done: number };
+const CARS: [Vehicle['kind'], string][] = [[5, '#7c3aed'], [5, '#16a34a'], [0, '#0ea5e9'], [5, '#f97316']];
+
+export class Rivals {
+  private spare: Vehicle[] = []; private list: Rival[] = []; private lane: Lane | null = null; private most: number[] = []; /** where the race ends, metres along the course */ private end = 0; private from = 0;
+  /** the light gates the player has to pass, metres along the course */ private gates: number[] = []; gate = 0; private mine = 0; private p = new THREE.Vector3(); private order = 0;
+  on = false; /** counting down */ hold = 0; time = 0; place = 1;
+  constructor(private traffic: Traffic, private phys: Physics | null) {}
+  get of() { return this.list.length + 1; }
+  get cars() { return this.list.map(r => r.v); }
+
+  /** `at`: a dash starts there (survey metres north to south) and goes that way */
+  start(course: Course, n: number, pace: number[], at?: { y: number; south: boolean }) {
+    this.clear(); const c = COURSES[course], e = at?.south ? 1 : -1, l = this.lane = this.traffic.course(at ? down(at.y - 40 * e, at.y + 400 * e) : c.pts.map((q): [number, number] => [q[0], q[1]])); this.from = c.from; this.end = c.to || this.near(wx(19.45 - (course === 'long' ? 10.9 : 0)), wz((c as { end: number }).end), l.total * 0.55);
+    // as fast as the bends allow, and braking in good time before them
+    this.most = l.pts.map((q, i) => { const a = l.pts[Math.max(0, i - 1)], b = l.pts[Math.min(l.pts.length - 1, i + 1)], h = Math.atan2(b.x - q.x, b.z - q.z) - Math.atan2(q.x - a.x, q.z - a.z), k = Math.abs(Math.atan2(Math.sin(h), Math.cos(h))) / 5; return Math.sqrt(5.5 / Math.max(k, 0.003)); }); for (let i = this.most.length - 2; i >= 0; i--) this.most[i] = Math.min(this.most[i], Math.sqrt(this.most[i + 1] ** 2 + 2 * 5 * (l.len[i + 1] - l.len[i])));
+    const m = Math.max(3, Math.round((this.end - this.from) / 85)); this.gates = Array.from({ length: m }, (_, i) => this.from + (this.end - this.from) * (i + 1) / m); this.gate = 0; this.mine = this.from; this.time = 0; this.order = 0; this.place = n + 1; this.hold = Infinity; this.on = true;
+    for (let i = 0; i < n; i++) { const [kind, color] = CARS[i], v = this.spare[i] ??= this.traffic.park(kind, 4000 + i * 9, 4000, 0, color); v.flags |= 1; v.hurt = v.lie = v.sway = undefined; v.astray = false; v.from = undefined; v.v = 0; v.lane = l; l.list.push(v); this.list.push({ v, name: ['阿树', '大飞', '小北', '可乐'][i], s: this.from + 9 + i * 9, pace: pace[i % pace.length], off: 0, want: 0, stuck: 0, done: 0 }); this.lay(this.list[i]); this.phys?.moved(v); }
+  }
+  /** three, two, one */
+  go() { this.hold = 3.6; }
+  get waiting() { return this.hold === Infinity; }
+  private near(x: number, z: number, after: number) { const l = this.lane!; let bd = 1e9, at = 0; for (let i = 0; i < l.pts.length; i++) { if (l.len[i] < after) continue; const d = (l.pts[i].x - x) ** 2 + (l.pts[i].z - z) ** 2; if (d < bd) { bd = d; at = l.len[i]; } } return at; }
+  /** the next light gate */
+  goal(): THREE.Vector3 { this.traffic.along(this.lane!, this.gates[Math.min(this.gate, this.gates.length - 1)], this.p); return this.p; }
+  get last() { return this.gate >= this.gates.length - 1; } get total() { return this.gates.length; }
+  private lay(r: Rival) { const v = r.v; v.at = r.s; v.yaw = this.traffic.along(this.lane!, r.s, v.pos); v.pos.x -= Math.cos(v.yaw) * r.off; v.pos.z += Math.sin(v.yaw) * r.off; v.pos.y = 0.012; }
+
+  /** `me`: the player's vehicle or feet. True once the player is through the last gate; `place` says how he did */
+  update(dt: number, me: THREE.Vector3, wide: number, own: Vehicle | null): boolean {
+    const l = this.lane; if (!l) return false; if (this.hold > 0) this.hold = Math.max(0, this.hold - dt); const wait = this.hold > 0.6;
+    let through = false; if (this.on && !wait) {
+      this.time += dt; const g = this.goal(); if (Math.hypot(g.x - me.x, g.z - me.z) < 10) { this.mine = this.gates[this.gate]; if (++this.gate >= this.gates.length) { this.on = false; through = true; } }
+      if (!through) { const a = this.gate ? this.gates[this.gate - 1] : this.from, g2 = this.goal(); this.mine = Math.max(a, this.gates[this.gate] - Math.hypot(g2.x - me.x, g2.z - me.z)); } else this.mine = this.end;
+      this.place = 1 + this.list.filter(r => r.done || r.s > this.mine).length;
+    }
+    for (const r of this.list) {
+      const v = r.v; if (!v.lane) { // off its course: after a moment it is righted and goes on, but not before the player's eyes at arm's length
+        if ((r.stuck += dt) > 4 && v.pos.distanceTo(me) > 12 && v !== own) { this.phys?.moved(v); v.from = l; v.at = r.s; if (this.traffic.rejoin(v)) { r.stuck = 0; v.v = 0; } } continue; }
+      const i = Math.min(this.most.length - 1, Math.floor(r.s / l.total * (l.pts.length - 1))), f = THREE.MathUtils.clamp(1 + (this.mine - r.s) / 260, 0.8, 1.16), calm = r.done || !this.on ? 12 : 99; let want = wait ? 0 : Math.min(r.pace * f, this.most[i], calm);
+      const s = Math.sin(v.yaw), c = Math.cos(v.yaw); let block = 99, slow = 99; const room = { l: true, r: true };
+      const look = (x: number, z: number, long: number, broad: number, speed: number, u: Vehicle | null) => { const dx = x - v.pos.x, dz = z - v.pos.z; if (Math.abs(dx) > 60 || Math.abs(dz) > 60) return; const ahead = dx * s + dz * c, side = dx * c - dz * s /* + is the left */, gap = Math.abs(ahead) - v.half - long;
+        const cross = !!u && Math.abs(turn(u.yaw, v.yaw)) > 0.6; if (ahead > 0 && Math.abs(side) < 0.95 + broad && gap < block && (!cross || gap < 3)) { block = gap; slow = speed; } if (gap < (ahead > 0 ? 16 : 4)) { if (Math.abs(side - r.off - 2.05) < 1 + broad) room.l = false; if (Math.abs(side - r.off + 2.05) < 1 + broad) room.r = false; }
+        if (u && ahead > -3 && ahead < 16 && Math.abs(side) < 3.2 && Math.abs(side) > 0.9 && Math.abs(turn(u.yaw, v.yaw)) < 0.6) u.dodge = THREE.MathUtils.clamp((u.dodge ?? 0) - Math.sign(side) * dt * 2.2, -0.75, 0.75); // they make way
+        if (cross) { const ux = Math.sin(u!.yaw), uz = Math.cos(u!.yaw), before = -(dx * ux + dz * uz), off = Math.abs(dx * uz - dz * ux); if (before > 3 && before < 30 && off < 5.5) { u!.v = Math.max(0, u!.v - 8 * dt); u!.brake = 1; } } }; // and stop for whoever turns before them
+      for (const u of this.traffic.all) if (u !== v && u !== own && (u.lane || u.astray)) look(u.pos.x, u.pos.z, u.half, isCar(u.kind) ? 0.9 : 0.35, Math.cos(turn(u.yaw, v.yaw)) * u.v, u.lane === l || !u.lane ? null : u);
+      look(me.x, me.z, own ? own.half : 0.4, wide, own ? Math.cos(turn(own.yaw, v.yaw)) * own.v : 0, null);
+      const bend = this.most[i] < 14; if (bend) r.want = 0; else if (block < 22 && slow < want - 1 && r.want === r.off) r.want = Math.abs(r.off) > 0.1 ? 0 : room.l ? -2.05 : room.r ? 2.05 : 0; else if (block > 30 && r.off && r.want === r.off && Math.random() < dt * 0.5) r.want = 0;
+      if (block < 60) want = Math.min(want, Math.max(0, slow + (block - 2.2) * 0.9)); const a = THREE.MathUtils.clamp((want - v.v) * 2.4, -9.5, 6.4 * (1 - v.v / 60)); v.v = Math.max(0, v.v + a * dt); v.brake += ((a < -1.5 ? 1 : 0) - v.brake) * Math.min(1, dt * 8);
+      if (wait) { v.v = 0; continue; } const o = r.want - r.off, most = Math.min(2.6, v.v * 0.2) * dt; r.off = Math.abs(o) <= most ? r.want : r.off + Math.sign(o) * most;
+      if (r.s < l.total - 4) { r.s += v.v * dt; v.roll += v.v * dt; } else v.v = 0; this.lay(r); if (!r.done && r.s >= this.end) r.done = ++this.order;
+    }
+    return through;
+  }
+  /** how many of them are through already */ get home() { return this.order; }
+  board() { return [...this.list.map(r => ({ name: r.name, s: r.done ? 1e6 - r.done : r.s })), { name: '你', s: this.mine }].sort((a, b) => b.s - a.s); }
+  /** the race is over; they go when nobody looks, see `sweep` */
+  stop() { this.on = false; this.hold = 0; }
+  /** after the race: gone once they are far enough off */
+  sweep(me: THREE.Vector3) { if (this.on || !this.list.length) return; if (this.list.every(r => r.v.pos.distanceTo(me) > 95)) this.clear(); }
+  clear() { for (const r of this.list) { const v = r.v, l = v.lane; if (l) l.list.splice(l.list.indexOf(v), 1); v.lane = null; v.from = undefined; v.astray = false; v.flags |= 1; v.v = 0; this.phys?.moved(v); v.pos.set(4000 + this.spare.indexOf(v) * 9, 0, 4000); } this.list = []; this.on = false; this.hold = 0; }
+}
+const turn = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
