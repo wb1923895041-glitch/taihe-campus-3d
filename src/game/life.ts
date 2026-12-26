@@ -111,7 +111,7 @@ export class Life {
       if (R.on && R.lap !== this.lap) { this.lap = R.lap; if (R.lap > 1 && R.lap === R.laps) { this.cry = 1.4; this.put('mid', '<small>最后一圈！</small>'); h.noise.bell(); } }
       this.draft = false; if (r && R.on) { const k = R.wake(p, r.body.yaw, r.v); this.draft = k > 0.1; if (k > 0.1) r.nitro = Math.min(1, r.nitro + dt * 0.16 * k); }
       if (R.on) { const g = R.goal(); h.goal(g.x, g.z, 0, 5); if (R.home >= s.need) { const lost = R.place; this.put('race', ''); h.noise.fail(); h.failed('比赛输了', `前${NUM[s.need]}名已经冲线，你跑第 ${lost}。按 R 马上重来`); } return false; }
-      this.put('mid', ''); return true; }
+      this.put('mid', ''); this.put('race', ''); return true; }
     return false;
   }
   private tail(dt: number, far: number): boolean {
