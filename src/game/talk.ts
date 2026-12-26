@@ -5,7 +5,7 @@ import type { Noises } from './fx';
 
 /* What people say: lines at the foot of the screen, calls on the telephone, and scenes with a camera of their own. The camera of a scene never
    moves: it stands still for every line and cuts to the next, so that nobody gets dizzy. */
-export type Line = [who: string, text: string];
+export type Line = [who: string, text: string, /** over the telephone */ tel?: 1];
 const time = (s: string) => 1.3 + s.length * 0.135;
 const el = (id: string, html = '') => { const e = document.createElement('div'); e.id = id; e.innerHTML = html; return e; };
 type Shot = { at: THREE.Vector3; to: THREE.Vector3; fov: number };
@@ -28,7 +28,7 @@ export class Talk {
   private end() { this.film = false; this.shot = null; this.actors = {}; this.ui.classList.remove('film'); }
   private next() {
     this.now = this.queue.shift() ?? null; this.sub.hidden = !this.now; if (!this.now) { const f = this.then; this.then = null; if (this.film) this.end(); f?.(); return; }
-    const [who, text] = this.now, w = WHO[who]; this.t = time(text); const b = this.sub.querySelector('b')!; b.textContent = (this.phone && who !== 'me' ? '📞 ' : '') + w.name; b.style.color = w.ink; this.sub.querySelector('span')!.textContent = text; this.noise.murmur(w.voice, Math.min(9, Math.ceil(text.length / 3)), this.phone && who !== 'me');
+    const [who, text, tel] = this.now, w = WHO[who], far = who === 'voice' || !!tel || this.phone && who !== 'me'; this.t = time(text); const b = this.sub.querySelector('b')!; b.textContent = (far ? '📞 ' : '') + w.name; b.style.color = w.ink; this.sub.querySelector('span')!.textContent = text; this.noise.murmur(w.voice, Math.min(9, Math.ceil(text.length / 3)), far);
     if (this.film) this.cut();
   }
   /** the next line at once */

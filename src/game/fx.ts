@@ -145,6 +145,8 @@ export class Noises {
     this.note(880, 0.16, 0.24, 0.13, 'triangle'); this.note(1175, 0.24, 0.32, 0.14, 'triangle');
   }
   /** somebody is close behind: a soft double thump, higher the closer he is */
+  /** the pulse under a pursuit: n counts the beats, k is how close it is */
+  pulse(n: number, k: number) { const b = n % 16; this.note([55, 55, 82.4, 55, 55, 65.4, 55, 49][b % 8] * (b > 11 ? 1.189 : 1), 0, 0.2, 0.1 + 0.09 * k, 'sawtooth'); if (b % 4 === 0) this.note(46, 0, 0.16, 0.24, 'sine'); if (k > 0.7 && b % 2) this.note(b % 4 === 1 ? 659 : 784, 0, 0.07, 0.03, 'square'); }
   heart(k: number) { this.note(58 + 14 * k, 0, 0.12, 0.2 + 0.2 * k, 'sine'); this.note(50 + 12 * k, 0.17, 0.14, 0.14 + 0.16 * k, 'sine'); }
   /** crumpled paper thrown a few metres */
   paper() { for (let i = 0; i < 5; i++) this.note(1700 + Math.random() * 2600, i * 0.03, 0.035, 0.03, 'square'); }

@@ -1,63 +1,48 @@
 import type { Line } from './talk';
 import type { Mission, Spot } from './missions';
 
-/* A story to play through: the campus radio is to go on the air again. Everybody in it is made up, none is a pupil or a teacher of the school. What is
-   said about real buildings comes from layout.ts and research/README.md. */
-/** who gives a job out and what is said about it; `call`: he rings up as soon as the job is open; `hour`: it is played at that time of the day */
-export type Tale = { who: string; call?: Line[]; open: Line[]; end?: Line[]; hour?: number };
+/* The story to play through, chapter by chapter: 《陌生频率》. Somebody nobody knows rings up and sets people running, and what he wants comes out bit by
+   bit. Everybody and everything in it is made up; none is a pupil or a teacher of the school and nothing of the kind has happened there. What is said about
+   real buildings comes from layout.ts and research/README.md. Every chapter has a clock or somebody to catch, one turn nobody expects and something to decide,
+   and is taken up again at the step where it went wrong. */
+/** who gives a job out and what is said about it. call: he rings up as soon as the job is open; now: whoever answers is in the middle of it, with nobody to
+    go and see first; open: the scene at the place where it starts; end: said when it is over; hour: it is played at that time of the day */
+export type Tale = { who: string; call?: Line[]; now?: boolean; open?: Line[]; end?: Line[]; hour?: number };
 
 export const STORY: Mission[] = [
-  { id: 'radio', name: '重开校园电台', brief: '小满想让停播的校园电台重新开张，先把散在公园里的旧喇叭找回来。', start: [212, 330], credit: 40, open: true, tale: { who: 'man',
-    call: [['man', '喂，是新来的同学吗？我是小满，在公园喷泉南边。'], ['man', '我想把校园电台重新办起来，正缺一个跑得快的人！过来聊聊？'], ['me', '好，我这就来。']],
-    open: [['man', '你来啦！校园电台停播好久了，我想让它重新响起来。'], ['me', '听着挺有意思，我能帮什么？'], ['man', '旧喇叭搬家的时候丢在公园里了，一共五只。'], ['man', '你帮我找回来，拿到综合楼门前，我先过去等你！']],
-    end: [['man', '太好了，电台算是有嗓子了！'], ['man', '不过调音台还没到，等我消息。']] }, steps: [
-    { do: 'collect', at: [[206, 318], [178, 291], [193, 304], [172, 328], [204, 281]], say: '找回公园里的旧喇叭' },
-    { do: 'talk', to: [197, 266], who: 'man', say: '把喇叭送到综合楼门前', lines: [['man', '一只不少！你跑得可真快。'], ['me', '小事一桩。下一步呢？'], ['man', '订的调音台今天送到，到时候我给你打电话。']] }] },
+  { id: 'c1', name: '第一章　陌生来电', brief: '一个不认识的号码打来：有人正把学校的旧铁箱运出城。', start: [62, 333], credit: 60, open: true, tale: { who: 'voice', now: true, hour: 16.8,
+    end: [['man', '等等，这上面写着：“最后一期，不要播。”'], ['voice', '今晚八点，综合楼的灯会亮。想知道为什么，就别迟到。']] }, steps: [
+    { do: 'ride', what: 'car', say: '跳上旁边的跑车（按 F）', lines: [['voice', '别挂。校门外那辆黄色面包车，一分钟后就出城。'], ['voice', '车上有只旧铁箱，是你们学校的。现在只有你追得上。'], ['me', '你是谁？'], ['voice', '先上车。']] },
+    { do: 'go', to: [10, 345], r: 9, ride: true, say: '冲出西大门，左转上国泰路' },
+    { do: 'close', ahead: 48, far: 460, pace: 17, hold: 9, say: '贴到面包车后面，逼他靠边', lines: [['voice', '就是它。贴上去，让他从后视镜里看见你。']],
+      beats: [{ at: 0.3, surge: 3.2, lines: [['me', '他看见我了，在加速！']] }, { at: 0.7, surge: 2.6, lines: [['voice', '别松油门，他撑不了多久。']] }], end: [['me', '他打转向灯了，要停！']] },
+    { do: 'talk', to: 'van', who: 'driver', say: '下车（按 F），问问面包车师傅', lines: [['driver', '别追了别追了！我就是个送货的！'], ['me', '这箱子是我们学校的，谁让你拉走的？'], ['driver', '不知道啊，电话里说的，五分钟内出城，给双倍运费。'], ['driver', '喏，就是这个号码，你看。'], ['me', '……这就是刚才打给我的那个号码。'], ['driver', '啊？那他让我跑，又让你追？']] },
+    { do: 'choose', key: 'box', ask: '箱子没有上锁，里面有东西在响', sec: 9, say: '决定怎么处理箱子', options: [
+      { text: '打开看看', value: 'open', lines: [['me', '一盘老磁带，还有一台收音机，自己开着。'], ['voice', '你打开了。那就跑快一点，保安已经知道了。']] },
+      { text: '不碰它，先带回去', value: 'shut', lines: [['me', '算了，来路不明的东西，先带回去。'], ['voice', '沉得住气，很好。不过校门口还有人等着你。']] }] },
+    { do: 'go', to: [62, 338], r: 7, ride: true, say: '带着箱子开回西大门', lines: [['me', '小满，我手上有只怪箱子，你在哪儿？'], ['man', '我在综合楼门口。箱子？什么箱子？', 1]] },
+    { do: 'alarm', stars: 2, say: '有人打匿名电话举报：“刚进门的那个学生偷了一只铁箱”', when: ['box', 'open'] }, { do: 'alarm', stars: 1, say: '有人打匿名电话举报：“刚进门的那个学生偷了一只铁箱”', when: ['box', 'shut'] },
+    { do: 'escape', say: '甩开保安，别让箱子被收走' },
+    { do: 'talk', to: [197, 266], who: 'man', say: '把箱子带给综合楼门口的小满', lines: [['man', '你跑得满头汗，出什么事了？'], ['me', '不是你托人打电话，叫我去追箱子的吗？'], ['man', '我？我没给谁打过电话啊。号码我看看。'], ['man', '这是以前校园电台的热线！停用二十多年了。'], ['me', '停用的号码，怎么会打给我？']] }] },
 
-  { id: 'van', name: '跟住那辆面包车', brief: '送货的面包车把调音台又拉走了。开车跟上去，别跟丢，也别贴太近。', start: [72, 333], needs: 'radio', credit: 70, open: true, tale: { who: 'man',
-    call: [['man', '出事了！送货的面包车没卸调音台就开走了，电话也打不通！'], ['man', '我在西大门里面，你快来，开车去追！']],
-    open: [['man', '就是那辆黄色的面包车，刚拐上国泰路往南走。'], ['me', '电话打不通，那只能跟着它了。'], ['man', '别按喇叭硬拦，路上危险。跟着它，等它停下来再跟师傅说。']],
-    end: [['man', '调音台到手！你是我们台的大功臣！']] }, steps: [
-    { do: 'ride', what: 'car', say: '找一辆车坐进去（按 F）' }, { do: 'go', to: [10, 345], r: 8, ride: true, say: '从西大门开上国泰路' },
-    { do: 'tail', far: 330, say: '跟住黄色面包车', lines: [['me', '看到了，就是它。不能太近，也不能跟丢。']] },
-    { do: 'talk', to: 'van', who: 'driver', say: '下车，和面包车师傅说一声', lines: [['me', '师傅！您车上还有我们学校的调音台！'], ['driver', '哎呀，真是！我说怎么多了一箱，手机还静音了。'], ['driver', '对不住对不住，这就给你搬上车。']] },
-    { do: 'go', to: [62, 338], r: 7, ride: true, say: '开车把调音台送回西大门内', lines: [['me', '小满，东西拿到了，我这就回来。']] }] },
-
-  { id: 'fix', name: '老唐的修车铺', brief: '校门对面的修车铺忙不过来，替老唐接送两位客人的车。慢一点，别磕着。', start: [-3.5, 352], needs: 'radio', limit: 260, credit: 65, open: true, bonus: { kind: 'gentle', most: 0, text: '一次都不磕碰' }, tale: { who: 'tang',
-    open: [['tang', '小伙伴，会开车不？我这儿一个人忙不过来。'], ['me', '会开，要去哪儿？'], ['tang', '北边路口有位客人等着用车，门里那辆修好了，你给送过去。'], ['tang', '再把客人捎到东大门。记住，稳当比快要紧！']],
-    end: [['tang', '车没磕着，人也送到了，行，是个靠谱的。'], ['tang', '以后车坏了找我，不收你钱。']] }, steps: [
-    { do: 'ride', what: 'car', say: '坐进修好的车（按 F）' },
-    { do: 'pick', to: [19, 150], foot: [29.5, 150], who: ['lin'], say: '沿国泰路往北，接上林姐', lines: [['lin', '是老唐让你来的吧？开得还挺稳。'], ['lin', '我去东大门，在观音堂街那边，从学校北路穿过去就行。'], ['me', '好嘞，坐稳了。']] },
-    { do: 'drop', to: [372, 261.5], r: 7, say: '穿过校园北路，把林姐送到东大门', lines: [['lin', '到啦！谢谢你，回头我跟老唐夸夸你。']] }] },
-
-  { id: 'rival1', name: '国泰路新人赛', brief: '阿树的车队在国泰路上约赛：往南掉头再跑回来，三辆车里拿到前两名就算过关。', start: [58, 330], needs: 'van', credit: 80, open: true, tale: { who: 'shu',
-    call: [['shu', '听说你把面包车给跟住了？车开得不错嘛。'], ['shu', '我是阿树，车队的。来西大门里面找我，敢不敢跑一场？']],
-    open: [['shu', '哟，真来了。规矩简单：往南跑，前面掉头，先回到校门口的赢。'], ['me', '奖品是什么？'], ['shu', '进前两名，我把功放借给你们电台。'], ['shu', '路上有别的车，躲着点，谁撞谁丢人。']],
-    end: [['shu', '可以啊！功放你拿走，不过下次我可要动真格的。']] }, steps: [
-    { do: 'ride', what: 'car', say: '找一辆快车（按 F），旁边就有跑车' }, { do: 'race', course: 'short', n: 2, pace: [20.5, 19], need: 2, say: '开到国泰路上的起点' }] },
-
-  { id: 'tour', name: '带新同学逛校园', brief: '两位新同学想看看学校里的老东西。带他们走一圈，走太快他们会跟不上。', start: [240, 336], needs: 'radio', credit: 55, tale: { who: 'nuo',
-    open: [['nuo', '同学你好！我是诺诺，他叫小七，我们今天第一天来。'], ['qi', '听说这个学校里有座很老的戏楼，还有古桥？'], ['me', '有啊，跟我走，我带你们看。'], ['nuo', '太好了！你慢一点，我们怕跟丢。']],
-    end: [['nuo', '一上午就认识了大半个学校，谢谢你！'], ['qi', '电台要是招人，记得叫上我们呀。']] }, steps: [
-    { do: 'lead', to: [206, 317.5], who: ['nuo', 'qi'], from: [240, 336], say: '带他们去公园的喷泉', lines: [['qi', '好大的喷泉！夏天坐这儿肯定凉快。']] },
-    { do: 'lead', to: [135.75, 319.7], who: ['nuo', 'qi'], from: [206, 317.5], say: '带他们走上状元湖的石拱桥', lines: [['me', '这湖是老城护城河留下的一段，桥有三个孔。'], ['nuo', '那边水里还有座绿瓦的亭子！']] },
-    { do: 'lead', to: [299, 263.5], who: ['nuo', 'qi'], from: [135.75, 319.7], say: '带他们去校园北路的花戏楼', lines: [['me', '花戏楼，1836 年山西商人建的会馆，是县里的文物。'], ['qi', '快两百年了！比学校还老一百岁呢。']] }] },
-
-  { id: 'rival2', name: '两头掉头决胜赛', brief: '阿树动真格了：南北各掉一次头，全程一千四百多米，必须拿第一。', start: [60, 326], needs: 'rival1', credit: 120, open: true, tale: { who: 'shu',
-    call: [['shu', '歇够了没？这回南边北边各掉一次头，跑全程。'], ['shu', '你要是第一，天线我亲自帮你们装。老地方见！']],
-    open: [['shu', '这次来了四个人，都不是省油的灯。'], ['me', '那就看谁掉头掉得漂亮。'], ['shu', '直道用氮气，进弯先刹车。别说我没教过你！']],
-    end: [['shu', '服了，第一是你的。走，装天线去！']] }, steps: [
-    { do: 'ride', what: 'car', say: '找一辆快车（按 F），跑车最合适' }, { do: 'race', course: 'long', n: 3, pace: [23, 21.5, 20], need: 1, say: '开到国泰路上的起点' }] },
-
-  { id: 'onair', name: '今晚开播', brief: '天黑就要开播，人还没齐。五分钟内开车把三个人接到集会广场。', start: [214, 340], needs: 'rival2', limit: 300, credit: 150, open: true, tale: { who: 'man', hour: 19.4,
-    call: [['man', '喇叭、调音台、功放、天线，全齐了！今晚就开播！'], ['man', '可是大家都堵在路上，你能开车把他们接来吗？我在集会广场西头等你。']],
-    open: [['man', '还有五分钟就要开播，阿树、林姐和诺诺都还没到！'], ['me', '告诉我他们在哪儿，我去接。'], ['man', '阿树在西大门外，林姐在南边路口，诺诺在北边路口。'], ['man', '全靠你了，快去快回！']],
-    end: [['man', '各位同学晚上好，这里是重新开播的校园电台！'], ['shu', '哈哈，真响起来了！'], ['man', '第一首歌，送给那个满城跑的人。谢谢你！']] }, steps: [
-    { do: 'ride', what: 'car', say: '找一辆车坐进去（按 F）' },
-    { do: 'pick', to: [9, 372], foot: [-1, 374], who: ['shu'], say: '到西大门外接阿树', lines: [['shu', '可算来了！油门踩起来，时间不等人！']] },
-    { do: 'pick', to: [9, 500], foot: [-1, 502], who: ['lin'], say: '往南，接上林姐', lines: [['lin', '我带了一大袋橘子，给大家润润嗓子。']] },
-    { do: 'pick', to: [19, 215], foot: [29.5, 215], who: ['nuo'], say: '掉头往北，接上诺诺', lines: [['nuo', '我把主持稿背下来了，好紧张！'], ['shu', '紧张什么，有我们呢。']] },
-    { do: 'drop', to: [226, 341], r: 8, say: '赶回集会广场', show: true, lines: [['nuo', '到了到了！还来得及！']] }] },
+  { id: 'c2', name: '第二章　熄灯以后', brief: '晚上八点，停播多年的电台亮起了灯。避开巡夜的保安，上楼看看是谁。', start: [206, 316], needs: 'c1', credit: 80, sneak: true, tale: { who: 'man', hour: 20.2,
+    call: [['man', '灯真的亮了！综合楼二楼，电台那一间！', 1], ['man', '我在公园喷泉旁边盯着，你快来，别走大路。', 1]],
+    open: [['man', '你看，二楼。那间屋子锁了二十多年，钥匙早就没了。'], ['me', '有人在里面。'], ['man', '今晚巡夜的保安多了一倍，像是有人特意提醒过他们。'], ['man', '我在这儿看着大门。你进去，被发现就赶紧躲。']],
+    end: [['voice', '你、小满、小七，人快到齐了。'], ['voice', '明天有位客人要用车。把箱子带上，她会认得它。']] }, steps: [
+    { do: 'go', to: [193, 303], r: 2.6, say: '避开保安的视线，穿过公园' },
+    { do: 'go', to: [197, 267], r: 2.6, say: '摸到综合楼门前' },
+    { do: 'room', id: 'zonghe', kind: 'office', f: 1, say: '上二楼，进亮着灯的那间屋子' },
+    { do: 'rest' },
+    { do: 'hear', say: '屋里没有人，听听发射机里在说什么', lines: [['me', '没有人……可发射机还是热的。'], ['voice', '慢了一步。往窗外看。'], ['me', '楼下有个黑影！']] },
+    { do: 'choose', key: 'note', ask: '黑影要跑了', sec: 6, say: '追，还是先看看桌上', options: [
+      { text: '马上追下去', value: 'run', lines: [['me', '站住！']] },
+      { text: '先拿走桌上的本子', value: 'note', lines: [['me', '值班本？最后一页只写了四个字：稳当要紧。']] }] },
+    { do: 'flee', when: ['note', 'run'], who: 'shade', from: [186, 262], ways: [[178, 291], [193, 303], [172, 328], [135.7, 319.7], [92, 330]], head: 13, goal: '离西大门', shout: ['糟了！', '别过来！', '不是你想的那样！', '你怎么跑这么快！'], say: '下楼，追上那个黑影' },
+    { do: 'flee', when: ['note', 'note'], who: 'shade', from: [178, 271], ways: [[178, 291], [193, 303], [172, 328], [135.7, 319.7], [92, 330]], head: 20, goal: '离西大门', shout: ['糟了！', '别过来！', '不是你想的那样！', '你怎么跑这么快！'], say: '下楼，追上那个黑影' },
+    { do: 'talk', to: 'runner', who: 'qi', say: '他跑不动了，问个明白', lines: [['qi', '呼……不跑了，不跑了！我叫小七，不是坏人！'], ['me', '半夜在电台里开灯的是你？'], ['qi', '是你发短信叫我来的啊！“八点开灯，有人来就跑。”'], ['me', '我？我根本不认识你。'], ['qi', '你自己看，是不是你的号码。'], ['me', '……真是我的号码。']] },
+    { do: 'choose', key: 'qi', ask: '小七说的能信吗？', sec: 10, say: '决定要不要带上小七', options: [
+      { text: '信他，一起查', value: 'yes', lines: [['me', '有人在耍我们俩。一起把他找出来。'], ['qi', '算我一个！我知道他还联系过谁。']] },
+      { text: '不信，让他回去', value: 'no', lines: [['me', '你先回去，这事别跟别人说。'], ['qi', '好吧……不过你要小心，他什么都知道。']] }] }] },
 ];
 
 /** where somebody may want to go: the place, where a car stops there and where people wait */

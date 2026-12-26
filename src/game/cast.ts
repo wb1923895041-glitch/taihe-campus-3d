@@ -12,6 +12,8 @@ export const WHO: Record<string, Look> = {
   lin: { name: '林姐', body: 6, tint: 0.75, size: 0.98, ink: '#f7a8d0', voice: 245 },
   qi: { name: '小七', body: 0, tint: 0.85, size: 0.93, ink: '#9fc9ff', voice: 190 },
   nuo: { name: '诺诺', body: 4, tint: 0.4, size: 0.93, ink: '#d3b6ff', voice: 320 },
+  voice: { name: '陌生号码', body: 5, tint: 0.1, size: 1, ink: '#ff8d7a', voice: 92 },
+  shade: { name: '黑影', body: 0, tint: 0.85, size: 0.93, ink: '#b9c2d0', voice: 190 },
   driver: { name: '司机师傅', body: 5, tint: 0.9, size: 0.99, ink: '#ffb08a', voice: 125 },
   lady: { name: '司机', body: 6, tint: 0.2, size: 0.98, ink: '#f7a8d0', voice: 235 },
   fare: { name: '乘客', body: 5, tint: 0.5, size: 0.98, ink: '#bfe3ff', voice: 180 },
