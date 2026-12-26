@@ -106,7 +106,7 @@ export class Play {
   /** the camera keeps calm (see `steer`); the small map keeps north up; how fast the view swings round behind a vehicle, and how long it still waits before it draws back */
   private steady = steadyView(); private north = kept('taihe.north') === '1'; private swing = 0; private hold = 0.7; private seat: Ride | null = null; private nose = 0; private wait4 = 0; private was = new THREE.Vector3();
   private keys = new Set<string>(); private touch = new Map<number, { x: number; y: number; dx: number; dy: number; walk: boolean }>(); private drag = false; private locked = false;
-  private fingers = false; private rush = false; private brake = false; private beside = 0; private lift = 0; private gone = false;
+  private fingers = false; private rush = false; private brake = false; private beside = 0; private lift = 0; private pull = 0; private gone = false;
   private ui: HTMLElement; private $ = <T extends HTMLElement>(s: string) => this.ui.querySelector(s) as T; private text = new Map<string, string>();
   readonly noise = new Noises(); private beacon: Beacon; private starts: Beacon[]; private things: Things; private map: CityMap; readonly nav: Nav; readonly patrol: Patrol;
   private phone!: CampusPhone; private album = new Album(); private stand: Showroom | null = null; private relock = false; private frogs: [number, number] = [0, 0]; private family: [number, number] = [0, 0];
@@ -1402,6 +1402,8 @@ export class Play {
     const jumped = this.head.distanceToSquared(goal) > (jf ? 900 : 49); if (jumped) this.head.copy(goal); this.head.x = goal.x; this.head.z = goal.z; this.head.y += (goal.y - this.head.y) * (1 - Math.exp(-dt * (first || jf ? 20 : calm ? 8 : 12)));
     const q = new THREE.Euler(this.tilt, this.look, 0, 'YXZ'), back = new THREE.Vector3(0, 0, 1).applyEuler(q), right = new THREE.Vector3(1, 0, 0).applyEuler(q);
     let reach = jf ? 18.5 : fl ? 12.5 : sky ? 6.2 : r ? (r.car ? (r.body.kind === 6 ? 9.2 : 6.4) : 3.9) : inside ? 2.3 : 3.2; if (this.away === 2) reach *= 1.55; if (r instanceof Drive && r.airborne && Math.hypot(r.turned.x, r.turned.z) > 0.4) reach += 3.6; /* room to see a flip */ if (first) reach = 0;
+    // a car's camera falls back a little under acceleration and closes in under braking, so the push and the stop can be felt
+    const pullTo = r instanceof Drive && !first && !calm ? THREE.MathUtils.clamp(r.gLong, -1, 1) * (r.gLong > 0 ? 0.7 : 0.5) : 0; this.pull += (pullTo - this.pull) * (1 - Math.exp(-dt * 3)); if (!first) reach = Math.max(0.5, reach + this.pull);
     const from = this.head.clone(); if (!r && !fl && !jf && !sky && !first) { const o = inside ? 0.22 : 0.34, p = new THREE.Vector3(); let w = 0; while (w < o && this.clear(p.copy(from).addScaledVector(right, w + 0.2))) w += 0.04; w = Math.min(w, o); this.beside = w < this.beside && !calm ? w : calm && w < this.beside ? Math.max(w, Math.min(w + 0.12, this.beside + (w - this.beside) * (1 - Math.exp(-dt * 7)))) : this.beside + (w - this.beside) * (1 - Math.exp(-dt * 5)); from.addScaledVector(right, this.beside); }
     let far = 0; const p = new THREE.Vector3();
     if (jf || fl || sky) far = reach;
