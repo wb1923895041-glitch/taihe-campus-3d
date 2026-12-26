@@ -149,7 +149,7 @@ export class Physics {
 
   private around(x: number, z: number) {
     for (const v of this.traffic.all) {
-      const d = Math.hypot(v.pos.x - x, v.pos.z - z); if (v === this.own) continue; if (v.from && d > 85 && this.traffic.rejoin(v)) continue;
+      const d = Math.hypot(v.pos.x - x, v.pos.z - z); if (v === this.own) continue; if (v.from && d > 85 && this.traffic.rejoin(v, x, z)) continue;
       if (v.lane) { const f = this.flow.get(v); if (d < 34 && !f) { const E = this.E, car = isCar(v.kind), c = carSpec(v.kind), body = this.world.createRigidBody(E.RigidBodyDesc.kinematicPositionBased().setTranslation(v.pos.x, v.pos.y, v.pos.z)); this.world.createCollider((car ? E.ColliderDesc.roundCuboid(c.W / 2 - 0.1, 0.55, c.L / 2 - 0.1, 0.1) : E.ColliderDesc.cuboid(0.28, 0.6, 0.85)).setTranslation(0, 0.75, 0).setFriction(0.3).setCollisionGroups(car ? GROUP.car : GROUP.bike), body); this.flow.set(v, { v, body }); } else if (d > 40 && f) { this.world.removeRigidBody(f.body); this.flow.delete(v); } continue; }
       const l = this.loose.get(v); if (!l && d < 26 && !(v.flags & 1) && this.laid(v.pos.x, v.pos.z)) this.stand(v); else if (l && d > 34) this.put(v);
     }

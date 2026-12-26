@@ -225,7 +225,7 @@ const bikeShader = /* glsl */ `${LIVE_LIGHT} ${SHINE} ${PLATE} varying vec3 vL, 
 
 export type Kind = 0 | 1 | 2 | 3 | 4 | 5 | 6; // sedan, suv, van, ridden e-bike, parked e-bike, sport, bus
 type Lane = { pts: THREE.Vector3[]; len: number[]; total: number; list: Vehicle[] };
-export type Vehicle = { kind: Kind; half: number; at: number; off: number; dodge?: number; v: number; want: number; brake: number; roll: number; paint: THREE.Vector4; seed: number; flags: number; pos: THREE.Vector3; yaw: number; lane: Lane | null; /** how it lies on the ground: pitch, roll, angle of the front wheels */ lie?: THREE.Vector4; /** dents, 0 to 1: nose, tail, left (+x) and right side */ hurt?: THREE.Vector4; /** and its body on the springs: pitch, roll, rise */ sway?: THREE.Vector4; /** knocked out of its place: others drive round it */ astray?: boolean; /** the lane it was knocked out of */ from?: Lane };
+export type Vehicle = { kind: Kind; half: number; at: number; off: number; dodge?: number; v: number; want: number; brake: number; roll: number; paint: THREE.Vector4; seed: number; flags: number; pos: THREE.Vector3; yaw: number; lane: Lane | null; /** how it lies on the ground: pitch, roll, angle of the front wheels */ lie?: THREE.Vector4; /** dents, 0 to 1: nose, tail, left (+x) and right side */ hurt?: THREE.Vector4; /** and its body on the springs: pitch, roll, rise */ sway?: THREE.Vector4; /** knocked out of its place: others drive round it */ astray?: boolean; /** s for which it has kept others standing */ holds?: number; /** the lane it was knocked out of */ from?: Lane };
 type Fleet = { meshes: THREE.Mesh[]; attrs: THREE.InstancedBufferAttribute[][]; count: number[] };
 
 /** what people here drive: mostly white, black, grey and silver; share, colour, how metallic */
@@ -318,14 +318,16 @@ export class Traffic {
 
   /** hit hard enough to leave its lane; from now on physics.ts moves it */
   knock(v: Vehicle) { const l = v.lane; if (!l) return; l.list.splice(l.list.indexOf(v), 1); v.from = l; v.lane = null; v.flags &= ~1; v.astray = true; v.brake = 1; v.dodge = 0; }
-  /** nobody sees it any more: repaired and back in the traffic, unless there is no gap for it */
-  rejoin(v: Vehicle) {
-    const l = v.from; if (!l || l.list.some(c => Math.abs(c.at - v.at) < 14)) return false; v.lane = l; v.from = undefined; v.flags |= 1; v.astray = false; v.hurt = v.lie = v.sway = undefined; v.brake = 0; v.v = v.want * 0.6; v.yaw = this.on(l, v.at, v.pos); l.list.push(v); return true;
+  /** nobody sees it any more: repaired and back in the traffic. Those it held up stand close behind it, so without a gap there it takes the next one that is out of sight of the visitor at x, z too */
+  rejoin(v: Vehicle, x: number, z: number) {
+    const l = v.from; if (!l) return false; const free = (at: number) => !l.list.some(c => { const d = Math.abs(c.at - at); return Math.min(d, l.total - d) < 14; });
+    if (!free(v.at)) { let to = -1; for (let k = 1; k * 12 < l.total && to < 0; k++) { const at = (v.at + k * 12) % l.total; if (!free(at)) continue; this.on(l, at, this.spot); if (Math.hypot(this.spot.x - x, this.spot.z - z) > 85) to = at; } if (to < 0) return false; v.at = to; }
+    v.lane = l; v.from = undefined; v.flags |= 1; v.astray = false; v.hurt = v.lie = v.sway = undefined; v.brake = 0; v.v = v.want * 0.6; v.yaw = this.on(l, v.at, v.pos); l.list.push(v); return true;
   }
 
   private on(l: Lane, at: number, out: THREE.Vector3) { const s = Math.min(Math.max(at, 0), l.total); let lo = 0, hi = l.len.length - 1; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (l.len[m] <= s) lo = m; else hi = m; } const a = l.pts[lo], b = l.pts[hi]; out.lerpVectors(a, b, (s - l.len[lo]) / (l.len[hi] - l.len[lo])); return Math.atan2(b.x - a.x, b.z - a.z); }
 
-  private seen = new THREE.Frustum(); private pm = new THREE.Matrix4(); private ball = new THREE.Sphere(); private m = new THREE.Matrix4(); private sc = new THREE.Vector3();
+  private spot = new THREE.Vector3(); private seen = new THREE.Frustum(); private pm = new THREE.Matrix4(); private ball = new THREE.Sphere(); private m = new THREE.Matrix4(); private sc = new THREE.Vector3();
   /** walker: where a visitor stands; nobody drives into him. ride: what he sits in, half its length and width */
   update(dt: number, cam: THREE.PerspectiveCamera, night: number, walker: THREE.Vector3 | null = null, ride: { body: { yaw: number }; half: number; wide: number } | null = null) {
     dt = Math.min(dt, 0.1);
@@ -340,7 +342,7 @@ export class Traffic {
             if (ahead < gap) { gap = Math.max(ahead, 0.3); dv = c.v; }
             if (ahead < 22 && ride) wantDodge = sideSigned > 0 ? -1.4 : 1.4; // smoothly steer laterally around stopped player car
           } }
-        for (const v of strays) { const dx = v.pos.x - c.pos.x, dz = v.pos.z - c.pos.z, fx = Math.sin(c.yaw), fz = Math.cos(c.yaw), along = dx * fx + dz * fz, ahead = along - c.half - v.half - 0.6, sideSigned = dx * fz - dz * fx; if (along > 0 && ahead < 40 && Math.abs(sideSigned) < (!car ? 0.4 : 1.0) + (!isCar(v.kind) ? 0.6 : 1.1)) { if (ahead < gap) { gap = Math.max(ahead, 0.3); dv = c.v; } if (ahead < 26) wantDodge = sideSigned > 0 ? -1.45 : 1.45; } } // knocked into the road
+        for (const v of strays) { const dx = v.pos.x - c.pos.x, dz = v.pos.z - c.pos.z, fx = Math.sin(c.yaw), fz = Math.cos(c.yaw), along = dx * fx + dz * fz, ahead = along - c.half - v.half - 0.6, sideSigned = dx * fz - dz * fx; if (along > 0 && ahead < 40 && Math.abs(sideSigned) < (!car ? 0.4 : 1.0) + (!isCar(v.kind) ? 0.6 : 1.1)) { if (ahead < gap) { gap = Math.max(ahead, 0.3); dv = c.v; } if (ahead < 26) wantDodge = sideSigned > 0 ? -1.45 : 1.45; if (ahead < 6 && c.v < 0.2) v.holds = (v.holds ?? 0) + dt; } } // knocked into the road
         c.dodge = (c.dodge ?? 0) + (wantDodge - (c.dodge ?? 0)) * (1 - Math.exp(-dt * (wantDodge ? 2.4 : 1.1)));
         const want = (!car ? 1.6 : 2.6) + Math.max(0, c.v * 1.35 + c.v * dv / 3.9), a = THREE.MathUtils.clamp(1.3 * (1 - (c.v / c.want) ** 4 - (want / Math.max(gap, 0.2)) ** 2), -6, 1.3);
         c.v = Math.max(0, c.v + a * dt); c.brake += ((a < -0.7 ? 1 : 0) - c.brake) * Math.min(1, dt * 8); c.at += c.v * dt; c.roll += c.v * dt; if (c.at > l.total) c.at -= l.total;
