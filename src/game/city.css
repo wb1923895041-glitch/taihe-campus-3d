@@ -1,5 +1,5 @@
 /* Scenes, calls, remarks and races, see life.ts */
-#c-sub { position: absolute; z-index: 1; left: 50%; bottom: 158px; transform: translateX(-50%); width: max-content; max-width: min(860px, calc(100vw - 580px)); padding: 9px 22px 11px; box-sizing: border-box; border-radius: 10px; background: rgba(8, 11, 18, .72); font-size: 21px; line-height: 1.55; text-align: center; text-shadow: 0 1px 3px #000; }
+#c-sub { position: absolute; z-index: 1; left: 50%; bottom: max(158px, var(--low, 0px)); transform: translateX(-50%); width: max-content; max-width: min(860px, calc(100vw - 580px)); padding: 9px 22px 11px; box-sizing: border-box; border-radius: 10px; background: rgba(8, 11, 18, .72); font-size: 21px; line-height: 1.55; text-align: center; text-shadow: 0 1px 3px #000; }
 #c-sub b { margin-right: 12px; font-weight: 700; } #c-sub b::after { content: '：'; margin-right: -12px; }
 #c-bars i { position: absolute; left: 0; right: 0; height: 0; background: #000; transition: height .35s; } #c-bars i:first-child { top: 0; } #c-bars i:nth-child(2) { bottom: 0; }
 #c-bars p { display: none; position: absolute; right: 28px; bottom: 3.4vh; font-size: 14px; color: rgba(255, 255, 255, .72); } #c-bars kbd, #c-call kbd { font: inherit; font-weight: 600; padding: 1px 8px; margin-right: 4px; border-radius: 5px; background: #fff; color: #17347f; }
