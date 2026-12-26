@@ -34,7 +34,7 @@ function write(s: Snap): Uint8Array {
 function read(b: Uint8Array): Snap | null {
   if (b.length < 41) return null; const d = new DataView(b.buffer, b.byteOffset, b.length); let i = 0; const f = () => { const v = d.getFloat32(i); i += 4; return v; }, h = () => { const v = d.getInt16(i); i += 2; return v; }, u = () => d.getUint8(i++), t = d.getFloat64(i); i = 8;
   const x = f(), y = f(), z = f(), way = f(), yaw = h() / 10000, v = h() / 100, pitch = h() / 10000, roll = h() / 10000, steer = h() / 10000, mode = u(), sub = u(), body = u(), flags = u(), paint: [number, number, number] = [u() / 255, u() / 255, u() / 255];
-  if (![t, x, y, z, way].every(Number.isFinite) || Math.abs(x) > 2300 || Math.abs(z) > 2300 || y < -60 || y > 620 || mode > 3 || body > 7) return null; return { t, x, y, z, way, yaw, v, pitch, roll, steer, mode, sub, body, flags, paint };
+  if (![t, x, y, z, way].every(Number.isFinite) || Math.abs(x) > 2300 || Math.abs(z) > 2300 || y < -60 || y > 4600 || mode > 3 || body > 7) return null; return { t, x, y, z, way, yaw, v, pitch, roll, steer, mode, sub, body, flags, paint };
 }
 
 export type Status = 'off' | 'joining' | 'on' | 'lost' | 'full' | 'failed';

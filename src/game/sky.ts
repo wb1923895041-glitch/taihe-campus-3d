@@ -34,7 +34,7 @@ export class Sky {
   /** the target on the ground */ target: THREE.Vector3 | null = null; private rim: Beacon; private eye: Beacon; private low = 0; private lowT = 0; private from: { p: THREE.Vector3; v: THREE.Vector3; yaw: number } | null = null;
   readonly flight: Flight; readonly show: Festival; private guard: PatrolChopper;
   readonly jet: FighterJet; /** at the controls of the jet */ jetting = false; /** at the controls */ flying = false; /** out in the air */ mode: SkyMode = null; yaw = 0; speed = 0;
-  private vel = new THREE.Vector3(); private T = 0; private lit = 0; private y = 0; private arm = 0; private _p = new THREE.Vector3();
+  private vel = new THREE.Vector3(); private wheel = 0; private eyeYaw = 0; private eyePitch = 0; private eyeQ = new THREE.Quaternion(); private T = 0; private lit = 0; private y = 0; private arm = 0; private _p = new THREE.Vector3();
   constructor(private h: SkyHost) { const w = h.w; this.flight = new Flight(w.live, w.roofs, h.marks, h.noise); this.jet = new FighterJet(w.live, w.roofs, h.marks, h.noise, h.beyond); this.show = new Festival(w.live, h.noise); this.guard = new PatrolChopper(w.live, null); this.rim = new Beacon(w.live); this.eye = new Beacon(w.live); }
   /** a target there, or none */
   aimAt(p: THREE.Vector3 | null) { this.target = p; if (!p) { this.rim.off(); this.eye.off(); return; } this.rim.at(p.x, p.y, p.z, 7, 1.2, '#ff5a4d'); this.eye.at(p.x, p.y, p.z, 2.2, 26, '#ffcf3f'); }
@@ -76,17 +76,21 @@ export class Sky {
   press() { if (!this.mode) return; const to = this.mode === 'freefall' && this.high > 24 ? 'wingsuit' : this.mode === 'chute' && this.high > 24 ? 'wingsuit' : 'chute'; if (to !== this.mode) this.deploy(to); }
   private deploy(to: 'wingsuit' | 'chute') { this.mode = to; this.h.noise.chute(); this.h.toast(to === 'chute' ? '降落伞打开了，<b>W</b> 快一点，<b>S</b> 慢一点' : '滑翔翼：<b>W</b> 俯冲攒速度，<b>S</b> 拉起来把速度换成高度。贴着楼顶飞能得分', 3.6); }
   /** into the jet, which waits at the end of the runway */
-  boardJet() { const s = this.jet.state; this.jetting = true; this.mode = null; this.yaw = s.yaw; this.y = s.pos.y; this.arm = 12; this.h.pos.copy(s.pos); this.h.noise.ping(); this.h.toast('按住 <b>W</b> 或 <b>Shift</b> 加速，过 130 km/h 按<b>空格</b>拉起　<b>Ctrl</b> 俯冲　<b>A D</b> 压坡度转弯　<b>Q E</b> 方向舵　<b>C</b> 彩烟　<b>左键</b> 礼花　<b>右键</b> 彩焰　<b>F</b> 跳伞', 11); }
+  boardJet() { const s = this.jet.state; this.jetting = true; this.mode = null; this.yaw = s.yaw; this.y = s.pos.y; this.arm = 12; this.jet.syncMouseAim(); this.eyeYaw = s.instructor.yaw; this.eyePitch = s.instructor.pitch; this.h.pos.copy(s.pos); this.h.noise.ping(); this.h.toast('鼠标指哪飞哪　<b>W S</b> 或滚轮 油门　<b>Shift</b> 加力　过 240 km/h 抬起鼠标起飞　<b>G</b> 起落架　<b>H</b> 换键盘操纵　<b>F</b> 跳伞', 11); }
   private leaveJet() {
     const st = this.jet.state; if (st.agl > 1 && st.agl < 14) { this.h.toast('再飞高一点才能跳伞，或者落到跑道上停稳', 2.6); return; }
     if (st.agl <= 1) { if (Math.abs(st.speed) > 4) { this.h.toast('按 <b>S</b> 刹车，停稳再下', 2.2); return; } const at = this.beside(st.pos.x + Math.sin(st.yaw) * 5 + Math.cos(st.yaw) * 9.5, st.pos.z + Math.cos(st.yaw) * 5 - Math.sin(st.yaw) * 9.5, 9); if (!at) { this.h.toast('这里站不住人，换个地方停', 2.6); return; } this.jetting = false; this.h.noise.jetEngine(0); this.h.noise.wind(0); this.h.land(at[0], at[1], st.yaw); return; }
     this.jetting = false; this.h.noise.jetEngine(0); this.mode = 'freefall'; this.h.pos.set(st.pos.x, st.pos.y + 3, st.pos.z); this.vel.copy(st.vel).multiplyScalar(0.3); this.vel.y = 6; this.yaw = st.yaw; this.y = this.h.pos.y; this.low = 0; this.from = null; this.jet.resetRunway(); this.h.noise.chute(); this.h.toast('弹射跳伞！<b>空格</b> 滑翔翼，再按一次降落伞', 4);
   }
-  /** the buttons in the jet: 1 fireworks ahead of it, 2 bright flares behind it, 3 coloured smoke */
-  jetButton(n: 1 | 2 | 3) { if (n === 1) this.jet.fireSalvo(); else if (n === 2) this.jet.fireFlares(); else { const s = this.jet.toggleSmoke(); this.h.toast(s.on ? `彩烟 <i style="display:inline-block;width:12px;height:12px;border-radius:50%;background:${s.color}"></i>　再按换颜色` : '彩烟关了', 1.6); } }
+  /** the mouse moves the ring that the jet flies to. False: it turns the view as elsewhere */
+  aim(dx: number, dy: number, free: boolean) { if (!this.jetting || free || this.jet.state.controlMode !== 'mouse') return false; this.jet.moveMouseAim(-dx * 1.15, -dy * 1.15); return true; }
+  /** the wheel of the mouse: throttle */ notch(n: number) { this.wheel += n; }
+  /** H: flown by the mouse, or by the keys as a stick */
+  hands() { const m = this.jet.toggleControlMode(); this.h.toast(m === 'mouse' ? '鼠标指哪飞哪，按住 <b>Alt</b> 四处看' : '键盘操纵：<b>空格 Ctrl</b> 抬头低头　<b>A D</b> 横滚　<b>Q E</b> 方向舵', 3); }
+  gear() { if (this.jet.state.grounded) return; this.h.toast(this.jet.toggleGear() ? '起落架放下' : '起落架收起', 1.6); }
   private fly(dt: number, q: Stick, gale: number) {
-    const h = this.h, r = this.jet.update(dt, this.jetting, { throttle: q.go, pitch: q.pull, roll: q.side, yaw: q.yaw, afterburner: q.fast }, gale); if (!this.jetting) return; const st = this.jet.state;
-    h.pos.copy(st.pos); this.yaw = st.yaw; this.speed = Math.abs(st.speed); h.hero().pos.set(st.pos.x, -50, st.pos.z); h.noise.jetEngine(0.25 + st.throttle * 0.75, st.afterburner ? 1 : 0); h.noise.wind(THREE.MathUtils.clamp((st.speed - 38) / 110, 0, 0.8));
+    const h = this.h, r = this.jet.update(dt, this.jetting, { throttle: q.go, pitch: q.pull, roll: q.side, yaw: -q.yaw, afterburner: q.fast, wheelDelta: this.wheel }, gale); this.wheel = 0; if (!this.jetting) return; const st = this.jet.state;
+    h.pos.copy(st.pos); this.yaw = st.yaw; this.speed = Math.abs(st.speed); h.hero().pos.set(st.pos.x, -50, st.pos.z); h.noise.jetEngine(0.2 + st.coreRpm * 0.8, st.reheat); h.noise.wind(THREE.MathUtils.clamp((st.speed - 45) / 180, 0, 0.8));
     if (r.brokeMach) h.feat('突破音速', `${Math.round(st.speed * 3.6)} km/h`, 10); if (r.hitRing) h.feat('穿过高空光环', r.hitRing, 12); if (r.allCleared) { this.jet.ringsHit.clear(); h.feat('八个高空光环全部穿过', '王牌飞行员', 80); } if (r.wallHit > 1) h.toast('擦到楼顶了，拉高一点', 1.6);
   }
   private floor(x: number, z: number) { return Math.max(this.flight.floorAt(x, z), this.h.beyond(x, z)); }
@@ -120,15 +124,34 @@ export class Sky {
   }
 
   /** the camera behind the machine or behind him. It keeps the horizon level, does not zoom and does not shake; `look` is where the mouse has turned it */
-  camera(dt: number, look: number, tilt: number, idle: number, away: number): number {
-    const h = this.h, cam = h.w.camera, p = h.pos, jet = this.jetting, first = !away && (this.flying || jet); if (idle > 1.2) look += h.round(turn(look, this.yaw + Math.PI), dt);
-    const tall = jet ? first ? 1.2 : 3.4 : this.flying ? first ? 1.75 : 2.6 : 1.5; if (jet) tilt = THREE.MathUtils.clamp(tilt + this.jet.state.pitch * (first ? 1 : 0.7), -1.45, 1.45); if (Math.abs(p.y - this.y) > 12) this.y = p.y; this.y += (p.y - this.y) * (1 - Math.exp(-dt * (first ? 20 : jet ? 14 : 9)));
-    const e = new THREE.Euler(tilt, look, 0, 'YXZ'), back = this._p.set(0, 0, 1).applyEuler(e), from = new THREE.Vector3(p.x, this.y + tall, p.z), reach = first ? 0 : (jet ? 21 : this.flying ? 13 : 6.6) * (away === 2 ? 1.45 : 1); let far = 0; if (first) { const nose = jet ? 5.2 : 1.5; from.x += Math.sin(this.yaw) * nose; from.z += Math.cos(this.yaw) * nose; }
+  camera(dt: number, look: number, tilt: number, idle: number, away: number, free = false): number {
+    if (this.jetting) return this.chase(dt, look, tilt, away, free);
+    const h = this.h, cam = h.w.camera, p = h.pos, first = !away && this.flying; if (idle > 1.2) look += h.round(turn(look, this.yaw + Math.PI), dt);
+    const tall = this.flying ? first ? 1.75 : 2.6 : 1.5; if (Math.abs(p.y - this.y) > 12) this.y = p.y; this.y += (p.y - this.y) * (1 - Math.exp(-dt * (first ? 20 : 9)));
+    const e = new THREE.Euler(tilt, look, 0, 'YXZ'), back = this._p.set(0, 0, 1).applyEuler(e), from = new THREE.Vector3(p.x, this.y + tall, p.z), reach = first ? 0 : (this.flying ? 13 : 6.6) * (away === 2 ? 1.45 : 1); let far = 0; if (first) { const nose = 1.5; from.x += Math.sin(this.yaw) * nose; from.z += Math.cos(this.yaw) * nose; }
     while (far < reach) { const d = far + 0.6, X = from.x + back.x * d, Y = from.y + back.y * d, Z = from.z + back.z * d; if (Y < Math.max(0.35, this.floor(X, Z) + 0.35)) break; far += 0.4; } this.arm += (Math.min(far, reach) - this.arm) * (1 - Math.exp(-dt * (far < this.arm ? 7 : 1.8))); if (first) this.arm = 0;
     cam.position.copy(from).addScaledVector(back, this.arm); cam.position.y = Math.max(cam.position.y, this.floor(cam.position.x, cam.position.z) + 0.35); cam.quaternion.setFromEuler(e); const fov = 58; if (Math.abs(cam.fov - fov) > 0.05) { cam.fov += (fov - cam.fov) * (1 - Math.exp(-dt * 5)); cam.updateProjectionMatrix(); } cam.updateMatrixWorld(); h.w.people.hero = this.mode ? h.hero() : null; return look;
   }
 
-  /** on the glass of the jet */ hud() { return this.jetting ? jetHud(this.jet.state, `${this.jet.ringsHit.size} / ${JET_RINGS.length}`) : ''; }
+  /** behind the jet. The horizon stays level, except in the cockpit and, for whoever has the calm view off, when it is flown by the keys */
+  private chase(dt: number, look: number, tilt: number, away: number, free: boolean): number {
+    const h = this.h, cam = h.w.camera, st = this.jet.state, e = this._e; let q = this.eyeQ, tall = 3.2, reach = away === 2 ? 28 : 20;
+    if (!away) { cam.position.set(0, 1.12, -3.55).applyQuaternion(st.quaternion).add(st.pos); cam.quaternion.copy(st.quaternion); look = st.yaw + Math.PI; }
+    else {
+      const mouse = st.controlMode === 'mouse', k = 1 - Math.exp(-dt * 8.5);
+      if (free) q.setFromEuler(e.set(tilt, look, 0, 'YXZ'));
+      else if (!mouse && !h.steady()) { q.slerp(st.quaternion, k); look = st.yaw + Math.PI; }
+      else {
+        // upside down the nose tells another heading: over the top of a loop the view waits
+        const to = mouse ? st.instructor.yaw : st.yaw + Math.PI, up = mouse ? st.instructor.pitch : st.pitch; if (mouse || Math.abs(st.roll) < 1.7) this.eyeYaw += turn(this.eyeYaw, to) * k; this.eyePitch += (THREE.MathUtils.clamp(up, -1.35, 1.35) - this.eyePitch) * k;
+        q.setFromEuler(e.set(this.eyePitch - 0.07, this.eyeYaw, 0, 'YXZ')); look = this.eyeYaw;
+      }
+      cam.position.set(0, tall, reach).applyQuaternion(q).add(st.pos); cam.position.y = Math.max(cam.position.y, this.floor(cam.position.x, cam.position.z) + 0.6); cam.quaternion.copy(q);
+    }
+    if (Math.abs(cam.fov - 62) > 0.05) { cam.fov += (62 - cam.fov) * (1 - Math.exp(-dt * 5)); cam.updateProjectionMatrix(); } cam.updateMatrixWorld(); h.w.people.hero = null; return look;
+  } private _e = new THREE.Euler();
+
+  /** on the glass of the jet */ hud() { return this.jetting ? jetHud(this.jet.state, `${this.jet.ringsHit.size} / ${JET_RINGS.length}`, this.h.w.camera) : ''; }
   /** the card at the lower right */
   card(): string {
     if (this.jetting) return ''; // it has a glass of its own

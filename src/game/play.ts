@@ -753,7 +753,7 @@ export class Play {
   }
   /** the button of the gadget: down (1), held (0), up (-1); the right one (2) */
   private trigger(how: 1 | 0 | -1 | 2) {
-    if (this.sky.jetting) { if (how === 1 || how === 2) this.sky.jetButton(how); return; }
+    if (this.sky.jetting) return;
     const g = this.gadgets; if (this.ride instanceof Drive && this.ride.car && !this.sky.on && g?.active === 'none' && this.thrills?.tool(how, this.ride)) return;
     if (!g || g.active === 'none' || this.sky.on) return; const { origin, dir } = this.aimOriginDir(), winter = this.w.getSeason() === 'winter';
     if (how === 2 ? !!this.fair?.now : how >= 0 && g.ready >= 1 && g.active !== 'cannon' && (how || g.repeats) && this.fair && !this.fair.shot(g.active)) return;
@@ -837,7 +837,7 @@ export class Play {
     for (const q of this.touch.values()) if (q.walk) { const l = Math.hypot(q.dx, q.dy); if (l > 7) { const k = Math.min(1, l / RING) / l; if (this.ride) { const w = q.dx * k; s += Math.sign(w) * Math.max(0, Math.abs(w) - 0.12) / 0.88; f += q.dy > l * 0.5 ? -q.dy * k : l * k; } else { f -= q.dy * k; s += q.dx * k; gain = Math.min(1, l / RING); } fast ||= l > RING * 1.7; } }
     if (this.phys) { this.phys.slippery = this.w.live.uniforms.winter.value > 0; this.phys.wetRoad = this.weather.slick; }
     const x0 = this.pos.x, z0 = this.pos.z;
-    const lit = this.sky.update(simDt, this.trial.held ? { go: 0, side: 0, yaw: 0, lift: 0, fast: false, pull: 0 } : { go: THREE.MathUtils.clamp(f, -1, 1), side: THREE.MathUtils.clamp(s, -1, 1), yaw: (has('KeyQ') ? 1 : 0) - (has('KeyE') ? 1 : 0), lift: (has('Space') ? 1 : 0) - (has('KeyC', 'ControlLeft', 'ControlRight') ? 1 : 0), fast: fast || has('KeyN') && this.sky.jetting, pull: (has('Space') ? 1 : 0) - (has('ControlLeft', 'ControlRight') ? 1 : 0) }, this.stars, this.indoors());
+    const lit = this.sky.update(simDt, this.trial.held ? { go: 0, side: 0, yaw: 0, lift: 0, fast: false, pull: 0 } : { go: THREE.MathUtils.clamp(f, -1, 1), side: THREE.MathUtils.clamp(s, -1, 1), yaw: (has('KeyQ') ? 1 : 0) - (has('KeyE') ? 1 : 0), lift: (has('Space') ? 1 : 0) - (has('KeyC', 'ControlLeft', 'ControlRight') ? 1 : 0), fast: fast || has('KeyN') && this.sky.jetting, pull: (has('Space', 'ArrowUp') ? 1 : 0) - (has('ControlLeft', 'ControlRight', 'ArrowDown') ? 1 : 0) }, this.stars, this.indoors());
     if (lit && this.hunt.searching) { this.hunt.lure(this.pos.x, this.pos.z); if (this.simTime - this.litAt > 9) { this.litAt = this.simTime; this.toast('探照灯照到你了，进楼里躲一躲', 2.6); } }
     if (this.sky.on) {
       this.floorY = this.pos.y; this.yaw = this.sky.yaw; this.speed = this.sky.speed; this.phys?.step(simDt, this.pos.x, this.pos.z, this.hero.pos); const kp = this.w.people.keep; kp.x = this.pos.x; kp.z = this.pos.z; kp.r = this.pos.y < 4 ? 5 : 0;
@@ -1010,7 +1010,7 @@ export class Play {
   /** something to aim with in his hand: the camera looks past him instead of over his shoulder, or he would stand before what he aims at */
   private get armed() { const g = this.gadgets?.active; return !this.ride && (this.wind > 0.1 || this.sky.show.active || g === 'cannon' || g === 'bouncy' || g === 'paint' || g === 'firework'); }
   private steer(dt: number) {
-    const cam = this.w.camera, r = this.ride, first = !this.away, inside = !r && !!this.w.levels.where(this.pos.x, this.floorY + 0.1, this.pos.z), calm = this.steady; this.idleLook += dt; if (this.sky.on) { this.look = this.sky.camera(dt, this.look, this.tilt, this.idleLook, this.away); return; }
+    const cam = this.w.camera, r = this.ride, first = !this.away, inside = !r && !!this.w.levels.where(this.pos.x, this.floorY + 0.1, this.pos.z), calm = this.steady; this.idleLook += dt; if (this.sky.on) { this.look = this.sky.camera(dt, this.look, this.tilt, this.idleLook, this.away, this.keys.has('AltLeft') || this.keys.has('AltRight')); return; }
     if (r && this.idleLook <= dt) this.hold = Math.abs(turnTo(this.look, r.body.yaw + Math.PI)) > 0.6 ? 1.8 : 0.7; // a real look aside is left alone for longer than a nudge of the mouse
     const behind = !!r && this.idleLook > this.hold && Math.abs(r.v) > 0.8; if (!behind) this.swing = 0;
     if (r && first && !behind && this.seat === r) this.look += turnTo(this.nose, r.body.yaw); // whoever looks out of the side window goes round with the car
@@ -1232,7 +1232,7 @@ export class Play {
     const lay = (v: Vehicle, x: number, z: number, yaw: number) => { v.pos.set(x, Math.max(0.012, w.people.ground(x, z, 0.4)), z); v.yaw = yaw; v.v = 0; v.lie?.set(0, 0, 0, 0); v.sway = v.hurt = undefined; v.astray = false; place(x, v.pos.y, z); this.phys?.moved(v); this.mount(v); this.applyUpgrades(); this.yaw = yaw; this.look = yaw + Math.PI; this.tilt = -0.14; this.toastT = 0.01; };
     return {
       w, noise: this.noise, ui: this.ui, pos: this.pos, on: () => this.on, hero: () => this.hero, ride: () => this.ride, yaw: () => this.yaw, look: () => this.look, speed: () => this.speed, air: () => this.sky.jetting ? 3 : this.sky.flying ? 1 : this.sky.mode ? 2 : 0,
-      tilt: () => this.sky.jetting ? [-this.sky.jet.state.pitch, -this.sky.jet.state.roll] : this.sky.flying ? [this.sky.flight.state.pitch, this.sky.flight.state.roll] : [this.hero.tip?.x ?? 0, this.hero.tip?.y ?? 0], away: () => this.paused || this.phone.open || this.photoMode || !!this.asked, busy: () => !!this.job || this.life.film || this.trip.on || !!this.fair?.now,
+      tilt: () => this.sky.jetting ? [-this.sky.jet.state.pitch, this.sky.jet.state.roll] : this.sky.flying ? [this.sky.flight.state.pitch, this.sky.flight.state.roll] : [this.hero.tip?.x ?? 0, this.hero.tip?.y ?? 0], away: () => this.paused || this.phone.open || this.photoMode || !!this.asked, busy: () => !!this.job || this.life.film || this.trip.on || !!this.fair?.now,
       toast: (t, sec) => this.toast(t, sec), title: (a, b) => this.title(a, b), panel: (a, b) => { mid(a); side(b); }, ask, shut: on => veil.classList.toggle('on', on), calm: () => this.calm(),
       free: () => { this.setPhone(false); this.setPhotoMode(false); this.showMap(false); this.setWheel(false); this.menu(false); this.setSlowMo(false, true); this.net.show(false); this.sky.reset(); this.hunt.drop(); this.again = this.next = null; this.pin = null; this.life.events.clear(); this.life.talk.hush(); this.calm(); this.marks(); this.route(); }, resume: () => { if (this.on && !this.job) { this.marks(); this.lead(); } },
       stand: (x, z, yaw) => { off(); const [a, b] = w.levels.nearestFree(x, w.levels.ground(x, z, 3), z, 0.35); place(a, w.levels.ground(a, b, 3), b); this.yaw = yaw; this.look = yaw + Math.PI; },
@@ -1282,7 +1282,7 @@ export class Play {
       if (e.code === 'KeyH' && this.ride) { this.noise.horn(this.ride.car, this.ride.body.kind === 6); this.w.traffic.honk(this.ride.body.pos.x, this.ride.body.pos.z, this.ride.body.yaw); this.life.honk(); }
       if (e.code === 'KeyL' && this.ride) { this.ride.body.flags ^= 4; this.noise.ping(); this.toast(this.ride.body.flags & 4 ? '💡 车灯：远光已开启' : '💡 车灯：自动模式', 1.8); }
       if (e.code === 'KeyG' && this.ride) { this.ride.repair(); this.noise.repair(); this.wreck?.marks.puff(2, this.pos.x, this.pos.y + 1, this.pos.z, 16, 3.5, 0.02, 0.5); this.toast('🔧 车辆已修复，氮气补充！', 2); }
-      if (e.code === 'KeyC' && this.sky.jetting) this.sky.jetButton(3);
+      if (this.sky.jetting) { if (e.code === 'KeyH') this.sky.hands(); if (e.code === 'KeyG') this.sky.gear(); }
       if (e.code === 'KeyC' && this.ride?.car) { this.noise.cycleRadio(); this.noise.ping(); this.toast(`📻 车载电台：<b>${this.noise.radioName}</b>`, 2.4); }
       if (e.code === 'KeyC' && !this.ride && !this.sky.on && this.thrills) { const { origin, dir } = this.aimOriginDir(), q = this.thrills.zip(origin, dir); if (q.note) this.toast(q.note, 2); }
       if (e.code === 'KeyY') { if (this.ride instanceof Drive) { if (this.ride.car && !this.trial.on && !this.net.busy && this.ride.bounce()) { this.noise.bump(5); this.awardStunt('🦘 弹跳！', '悬挂把车顶了起来', 1, false); } } else if (!this.sky.on && !this.air && this.speed > 3.6 && this.slideT <= 0 && !this.indoors()) { this.slideT = 0.75; const k = 7.2 / this.speed; this.vx *= k; this.vz *= k; this.noise.bump(2); } }
@@ -1299,6 +1299,7 @@ export class Play {
         if (!(e.target as HTMLElement).closest?.('.pm-side')) this.photo.zoom(Math.sign(e.deltaY));
         return;
       }
+      if (live() && this.sky.jetting) { this.sky.notch(e.deltaY < 0 ? 1 : -1); return; }
       if (!live() || !this.gadgets) return;
       const next = this.gadgets.cycle(e.deltaY > 0 ? 1 : -1);
       this.syncGadgetUI();
@@ -1317,6 +1318,7 @@ export class Play {
     document.addEventListener('pointerlockchange', () => { const on = document.pointerLockElement === d; if (!on && this.locked && live()) this.menu(true); this.locked = on; });
     const turn = (dx: number, dy: number, k: number) => {
       if (this.photoMode) { this.photo.look(dx * k, dy * k); return; }
+      if (this.sky.aim(dx * k, dy * k, this.keys.has('AltLeft') || this.keys.has('AltRight'))) { this.idleLook = 0; return; }
       this.look -= dx * k; this.tilt = THREE.MathUtils.clamp(this.tilt - dy * k, -1.15, 0.75); this.idleLook = 0;
     };
     addEventListener('mousemove', e => { if (!live() && !this.photoMode) return; const l = document.pointerLockElement === d; if (l || this.drag) { const c = (v: number) => THREE.MathUtils.clamp(v, -160, 160); turn(c(e.movementX), c(e.movementY), (l ? 0.0012 : 0.0028) * this.feel); } });
