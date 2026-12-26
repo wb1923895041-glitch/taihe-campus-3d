@@ -61,6 +61,10 @@ const camera = new THREE.PerspectiveCamera(42, app.clientWidth / app.clientHeigh
 camera.position.set(-112, 150, 158);
 const R = new Renderer(app, scene, camera);
 setMaxAnisotropy(R.renderer.capabilities.getMaxAnisotropy());
+/** Shadows while flying (jet, helicopter, glider): the shadowed square grows by `perMetre` metres for every metre above the ground, up to `max`
+    (half its width, in metres; the shadow map has no more texels, so it gets coarser as it grows); its middle lies `ahead` of its half width in
+    front, where the camera looks; it is drawn again once the target has moved `slack` of its half width. On the ground nothing changes. */
+const AIR_SHADOWS = { perMetre: 0.8, max: 320, ahead: 0.5, slack: 0.2 };
 const env = new Environment(R.renderer, scene, R.quality === 'high' ? 4096 : 2048);
 // bloom only for lamps, windows and the low sun: in daylight the bright sky would veil the whole frame
 env.onChange.push(() => {
@@ -523,7 +527,12 @@ function frame(now = 0) {
     // (while the view is under way the map stays as long as it covers what is seen: drawing the whole campus into it again for every step was the heaviest part of a flight; at rest it is exact)
     const under = !!flight || controls.target.distanceToSquared(aimed) > 1e-6 || span !== spanned; aimed.copy(controls.target); spanned = span;
     if (!under) env.followTarget(controls.target, cover = span); else { if (span > cover || span < cover * 0.6) cover = Math.ceil(span * 1.2 / 12) * 12; env.followTarget(controls.target, cover, Math.min(cover, 320) * 0.12); }
-  } else env.followTarget(play?.on ? play.ahead(enter?.here?.cell ? 4 : 8) : walker.lookPoint(enter?.here?.cell ? 6 : 8), 90, enter?.here?.cell ? 6 : 18);
+  } else {
+    // in the air the shadows reach further, so the ground below is not bare: see AIR_SHADOWS
+    const up = play?.on ? play.airHeight() : 0, span = up > 0 ? Math.min(AIR_SHADOWS.max, 90 + up * AIR_SHADOWS.perMetre) : 90;
+    if (up > 0) env.followTarget(play!.ahead(span * AIR_SHADOWS.ahead), span, span * AIR_SHADOWS.slack);
+    else env.followTarget(play?.on ? play.ahead(enter?.here?.cell ? 4 : 8) : walker.lookPoint(enter?.here?.cell ? 6 : 8), 90, enter?.here?.cell ? 6 : 18);
+  }
 
   if (enter && !flight) { enter.update(camera); if (enter.changed || enter.refit) { if (PHONE) slim(enter.group); if (enter.changed) env.redrawShadows(); /* other furniture: kit.cull() sees to it */ enter.changed = enter.refit = false; R.settle.still = 0; } }
   const frozen = !!play?.photoMode; R.live.hold = R.flakes.hold = frozen;
