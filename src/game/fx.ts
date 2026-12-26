@@ -56,11 +56,12 @@ export class Noises {
   }
   private wake() { void this.c?.resume().catch(() => {}); }
   /** kind: null on foot; push 0–1 */
+  slow = 1;
   drive(kind: 'car' | 'bike' | null, speed: number, push: number, sport = false, bus = false) {
     const c = this.c; if (!c) return; const t = c.currentTime, set = (p: AudioParam, v: number) => p.setTargetAtTime(this.on ? v : 0, t, 0.08), s = Math.abs(speed);
     const pitch = sport ? 1.32 : bus ? 0.68 : 1;
-    const f = kind === 'car' ? (46 + (s % 7.5) * 9 + s * 2.2 + push * 10) * pitch : 150 + s * 62;
-    this.hum.frequency.setTargetAtTime(f, t, 0.07); this.hum2.frequency.setTargetAtTime(f * (kind === 'car' ? (sport ? 1.5 : 0.5) : 2.01), t, 0.07);
+    let f = kind === 'car' ? (46 + (s % 7.5) * 9 + s * 2.2 + push * 10) * pitch : 150 + s * 62;
+    f *= 0.5 + 0.5 * this.slow; /* slow motion lowers the pitch */ this.hum.frequency.setTargetAtTime(f, t, 0.07); this.hum2.frequency.setTargetAtTime(f * (kind === 'car' ? (sport ? 1.5 : 0.5) : 2.01), t, 0.07);
     this.humF.frequency.setTargetAtTime(kind === 'car' ? (210 + push * 420 + s * 14) * (sport ? 1.3 : 1) : 900, t, 0.1);
     set(this.humG.gain, kind === 'car' ? 0.16 + push * 0.12 : kind === 'bike' ? Math.min(0.035, s * 0.006) + push * 0.012 : 0); set(this.road.gain, kind ? Math.min(0.9, s * 0.05) : 0);
   }
@@ -142,6 +143,10 @@ export class Noises {
     this.note(440, 0, 0.08, 0.12, 'square'); this.note(587, 0.07, 0.08, 0.12, 'square');
     this.note(880, 0.16, 0.24, 0.13, 'triangle'); this.note(1175, 0.24, 0.32, 0.14, 'triangle');
   }
+  /** somebody is close behind: a soft double thump, higher the closer he is */
+  heart(k: number) { this.note(58 + 14 * k, 0, 0.12, 0.2 + 0.2 * k, 'sine'); this.note(50 + 12 * k, 0.17, 0.14, 0.14 + 0.16 * k, 'sine'); }
+  /** crumpled paper thrown a few metres */
+  paper() { for (let i = 0; i < 5; i++) this.note(1700 + Math.random() * 2600, i * 0.03, 0.035, 0.03, 'square'); }
   /** patrol alert whistle (gentle two-tone) */
   whistle() { this.note(2150, 0, 0.14, 0.08, 'sine'); this.note(2480, 0.16, 0.18, 0.08, 'sine'); }
   /** escalating combo chime (mult 1..5) */
@@ -214,6 +219,16 @@ export class Noises {
     if (what === 'wood') { this.bump(3 + k * 5); for (let i = 0; i < 4; i++) burst('bandpass', 700 + Math.random() * 900, 2.5, 0.7, i * 0.035 + Math.random() * 0.02, 0.07); }
     if (what === 'stone') { this.bump(4 + k * 8); burst('lowpass', 420, 0.7, 1.1, 0, 0.55); for (let i = 0; i < 9; i++) burst('bandpass', 380 + Math.random() * 900, 1.6, 0.4, 0.08 + Math.random() * 0.8 * k, 0.09); }
   }
+  /** a camera */
+  shutter() { const c = this.c; if (!c || !this.on) return; for (const [at, f] of [[0, 3200], [0.07, 2100]]) { const t = c.currentTime + at, s = c.createBufferSource(), b = c.createBiquadFilter(), a = c.createGain(); s.buffer = this.static(c); b.type = 'bandpass'; b.frequency.value = f; b.Q.value = 1.2; a.gain.setValueAtTime(0.5, t); a.gain.exponentialRampToValueAtTime(0.001, t + 0.045); s.connect(b).connect(a).connect(this.out); s.start(t, Math.random() * 0.5); s.stop(t + 0.06); } }
+  /** a balloon */
+  pop() { this.splat(); this.note(720, 0, 0.05, 0.2, 'square'); this.note(1180 + Math.random() * 300, 0.03, 0.12, 0.10); }
+  /** a clap, then a long roll; k: how near */
+  thunder(k = 1) {
+    const c = this.c; if (!c || !this.on) return; const t = c.currentTime, s = c.createBufferSource(), f = c.createBiquadFilter(), a = c.createGain(); s.buffer = this.static(c); s.loop = true; f.type = 'lowpass'; f.Q.value = 0.6; f.frequency.setValueAtTime(260 + 900 * k, t); f.frequency.exponentialRampToValueAtTime(75, t + 1.6);
+    a.gain.setValueAtTime(0.0001, t); a.gain.exponentialRampToValueAtTime(1.3 * k, t + 0.05 + 0.25 * (1 - k)); let at = t + 0.3; for (let i = 0; i < 7; i++) { at += 0.22 + Math.random() * 0.3; a.gain.linearRampToValueAtTime(k * (0.25 + Math.random() * 0.6) * (1 - i / 8), at); } a.gain.exponentialRampToValueAtTime(0.0005, at + 1.4);
+    s.connect(f).connect(a).connect(this.out); s.start(t, Math.random() * 0.8); s.stop(at + 1.5);
+  }
   /** tyres sliding, 0 to 1 */
   skid(k: number) {
     const c = this.c; if (!c) return; if (!this.rub) { if (k <= 0) return; const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(); s.buffer = this.static(c); s.loop = true; f.type = 'bandpass'; f.frequency.value = 950; f.Q.value = 7; g.gain.value = 0; s.connect(f).connect(g).connect(this.out); s.start(); this.rub = { g, f }; }
@@ -279,15 +294,5 @@ export class Noises {
   }
   /** race start countdown beep (go=true for high start tone) */
   raceBeep(go = false) { this.note(go ? 1046.5 : 523.3, 0, go ? 0.38 : 0.16, 0.16, go ? 'triangle' : 'sine'); }
-  /** rolling thunderstorm clap */
-  thunder(intensity = 1) {
-    const c = this.c; if (!c || !this.on) return; const t = c.currentTime;
-    const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
-    s.buffer = this.static(c); s.loop = true; f.type = 'lowpass'; f.frequency.setValueAtTime(220, t); f.frequency.exponentialRampToValueAtTime(55, t + 1.8);
-    g.gain.setValueAtTime(0.001, t); g.gain.linearRampToValueAtTime(0.62 * intensity, t + 0.08);
-    g.gain.exponentialRampToValueAtTime(0.18 * intensity, t + 0.7); g.gain.exponentialRampToValueAtTime(0.001, t + 2.1);
-    s.connect(f).connect(g).connect(this.out); s.start(t); s.stop(t + 2.2);
-    this.bump(8 * intensity);
-  }
   stop() { this.active = false; this.drive(null, 0, 0); this.nitro(false); this.skid(0); this.rotor(0); this.wind(0); void this.c?.suspend().catch(() => {}); }
 }

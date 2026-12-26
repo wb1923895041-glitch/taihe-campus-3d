@@ -2,20 +2,14 @@ import { BRUSH } from './brush';
 import ASPHALT_JPG from '../assets/asphalt.jpg?inline';
 import ROOMS_JPG from '../assets/window_rooms.jpg?inline';
 import * as THREE from 'three';
+import { paintInto } from './pixels';
+import { seed, rand, rr } from './random';
 
 /* ------------------------------------------------------------------ */
 /* Procedural texture kit: everything is painted on canvases at load. */
 /* ------------------------------------------------------------------ */
 
-let rngState = 1234567;
-export function seed(s: number) { rngState = s >>> 0 || 1; }
-export function rand() {
-  rngState ^= rngState << 13; rngState >>>= 0;
-  rngState ^= rngState >> 17;
-  rngState ^= rngState << 5; rngState >>>= 0;
-  return rngState / 4294967296;
-}
-export const rr = (a: number, b: number) => a + (b - a) * rand();
+export { seed, rand, rr };
 export const pick = <T,>(arr: T[]) => arr[Math.floor(rand() * arr.length)];
 
 export function canvas(w: number, h = w) {
@@ -41,27 +35,34 @@ export function toTex(c: HTMLCanvasElement, opts: { srgb?: boolean; repeat?: [nu
 }
 
 /** One axis of tileable value noise: for every pixel the two grid lines beside it and the eased way between them. */
-function axis(n: number, f: number, period: number, row: number) {
+function axis(n: number, f: number, period: number) {
   const a = new Int32Array(n), b = new Int32Array(n), t = new Float64Array(n);
-  for (let i = 0; i < n; i++) { const x = i / n * f, xi = Math.floor(x), fx = x - xi; a[i] = (xi % period) * row; b[i] = ((xi + 1) % period) * row; t[i] = fx * fx * (3 - 2 * fx); }
+  for (let i = 0; i < n; i++) { const x = i / n * f, xi = Math.floor(x), fx = x - xi; a[i] = xi % period; b[i] = (xi + 1) % period; t[i] = fx * fx * (3 - 2 * fx); }
   return { a, b, t };
 }
 
 /** Fill an ImageData with fractal noise tinted between two colours. */
 export function noiseFill(g: CanvasRenderingContext2D, w: number, h: number, c1: number[], c2: number[], scale = 8, octaves = 4, s = 7, contrast = 1) {
-  const img = g.createImageData(w, h), px = img.data;
-  const ns = Array.from({ length: octaves }, (_, o) => { const p = scale << o, v = new Float64Array(p * p); seed(s + o * 31); for (let i = 0; i < v.length; i++) v[i] = rand(); return { v, x: axis(w, p, p, 1), y: axis(h, p, p, p) }; });
-  const sum = new Float64Array(w); let tot = 0; for (let o = 0, amp = 0.5; o < octaves; o++, amp *= 0.5) tot += amp;
+  const img = g.createImageData(w, h), px = img.data, sum = new Float64Array(w); let tot = 0; for (let o = 0, amp = 0.5; o < octaves; o++, amp *= 0.5) tot += amp;
+  const ns = Array.from({ length: octaves }, (_, o) => {
+    const p = scale << o, v = new Float64Array(p * p); seed(s + o * 31); for (let i = 0; i < v.length; i++) v[i] = rand();
+    return { p, v, x: axis(w, p, p), y: axis(h, p, p), at: -1, base: new Float64Array(w), step: new Float64Array(w) };
+  });
+  const [r0, g0, b0] = c1, r1 = c2[0] - r0, g1 = c2[1] - g0, b1 = c2[2] - b0;
   for (let y = 0; y < h; y++) {
     sum.fill(0); let amp = 0.5;
-    for (const { v, x: X, y: Y } of ns) {
-      const r0 = Y.a[y], r1 = Y.b[y], fy = Y.t[y], A = X.a, B = X.b, F = X.t;
-      for (let x = 0; x < w; x++) { const fx = F[x], a = v[r0 + A[x]], b = v[r0 + B[x]], c = v[r1 + A[x]], d = v[r1 + B[x]]; sum[x] += (a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy) * amp; }
+    for (const n of ns) {
+      const base = n.base, step = n.step, ya = n.y.a[y], fy = n.y.t[y];
+      if (n.at !== ya) { // the way along the two grid lines is the same for every row of pixels between them
+        n.at = ya; const v = n.v, A = n.x.a, B = n.x.b, F = n.x.t, up = ya * n.p, lo = n.y.b[y] * n.p;
+        for (let x = 0; x < w; x++) { const fx = F[x], a = v[up + A[x]], b = v[up + B[x]], c = v[lo + A[x]], d = v[lo + B[x]]; base[x] = a + (b - a) * fx; step[x] = c - a + (a - b - c + d) * fx; }
+      }
+      for (let x = 0; x < w; x++) sum[x] += (base[x] + step[x] * fy) * amp;
       amp *= 0.5;
     }
     for (let x = 0, i = y * w * 4; x < w; x++, i += 4) {
-      const v = Math.min(1, Math.max(0, (sum[x] / tot - 0.5) * contrast + 0.5));
-      px[i] = c1[0] + (c2[0] - c1[0]) * v; px[i + 1] = c1[1] + (c2[1] - c1[1]) * v; px[i + 2] = c1[2] + (c2[2] - c1[2]) * v; px[i + 3] = 255;
+      let v = (sum[x] / tot - 0.5) * contrast + 0.5; v = v < 0 ? 0 : v > 1 ? 1 : v;
+      px[i] = r0 + r1 * v; px[i + 1] = g0 + g1 * v; px[i + 2] = b0 + b1 * v; px[i + 3] = 255;
     }
   }
   g.putImageData(img, 0, 0);
@@ -81,23 +82,12 @@ export function speckle(g: CanvasRenderingContext2D, w: number, h: number, n: nu
 
 /** Convert a grayscale height canvas to a tangent-space normal map canvas. */
 export function heightToNormal(src: HTMLCanvasElement, strength = 2) {
-  const w = src.width, h = src.height;
-  const sg = src.getContext('2d')!;
-  const sd = sg.getImageData(0, 0, w, h).data;
-  const { c, g } = canvas(w, h);
-  const out = g.createImageData(w, h);
-  const H = new Float64Array(w * h), px = out.data; for (let i = 0; i < H.length; i++) H[i] = sd[i * 4] / 255;
-  for (let y = 0; y < h; y++) {
-    const row = y * w, up = (y ? y - 1 : h - 1) * w, down = (y + 1 < h ? y + 1 : 0) * w;
-    for (let x = 0; x < w; x++) {
-      const dx = (H[row + (x + 1 < w ? x + 1 : 0)] - H[row + (x ? x - 1 : w - 1)]) * strength, dy = (H[down + x] - H[up + x]) * strength;
-      const l = Math.sqrt(dx * dx + dy * dy + 1), i = (row + x) * 4;
-      px[i] = (-dx / l * 0.5 + 0.5) * 255; px[i + 1] = (dy / l * 0.5 + 0.5) * 255; px[i + 2] = (1 / l * 0.5 + 0.5) * 255; px[i + 3] = 255;
-    }
-  }
-  g.putImageData(out, 0, 0);
-  return c;
+  const w = src.width, h = src.height, { c } = canvas(w, h);
+  paintInto([c], 'normal', src.getContext('2d')!.getImageData(0, 0, w, h).data, w, h, strength); return c;
 }
+
+/** A colour as a `brightness()` filter would leave it. The filter itself gives every leaf a picture of its own: a second and a half for the trees. */
+const lit = (hex: string, k: number) => { const b = +k.toFixed(2), n = parseInt(hex.slice(1), 16); return `rgb(${[n >> 16, n >> 8 & 255, n & 255].map(v => Math.min(255, Math.round(v * b))).join()})`; };
 
 const cache = new Map<string, any>();
 function memo<T>(key: string, fn: () => T): T {
@@ -348,16 +338,13 @@ export const T = {
       const x = S / 2 + Math.cos(a) * r, y = S / 2 + Math.sin(a) * r;
       const shade = 0.55 + 0.45 * (1 - r / (S * 0.5)) * rr(0.6, 1.1);
       g.save(); g.translate(x, y); g.rotate(rand() * Math.PI * 2);
-      const col = pick(palette);
-      g.fillStyle = col; g.globalAlpha = 1;
-      g.filter = `brightness(${shade.toFixed(2)})`;
+      g.fillStyle = lit(pick(palette), shade); g.globalAlpha = 1;
       if (shape === 'needle') { g.fillRect(-0.7, -7, 1.4, 14); }
       else if (shape === 'fan') { g.beginPath(); g.moveTo(0, 0); g.arc(0, 0, 9, -0.9, 0.9); g.closePath(); g.fill(); }
       else if (shape === 'small') { g.beginPath(); g.ellipse(0, 0, 3.2, 1.8, 0, 0, Math.PI * 2); g.fill(); }
       else { g.beginPath(); g.ellipse(0, 0, 8, 3.6, 0, 0, Math.PI * 2); g.fill(); g.strokeStyle = 'rgba(0,0,0,0.25)'; g.lineWidth = 0.6; g.beginPath(); g.moveTo(-7, 0); g.lineTo(7, 0); g.stroke(); }
       g.restore();
     }
-    g.filter = 'none';
     return { map: toTex(c, { wrap: false }) };
   }),
 
@@ -412,13 +399,11 @@ export const T = {
         if (rand() > dens) continue;
         const side = rand() < 0.5 ? -1 : 1;
         g.save(); g.translate(x, y); g.rotate(side * rr(0.15, 0.5));
-        g.fillStyle = pick(cols);
-        g.filter = `brightness(${rr(0.75, 1.15).toFixed(2)})`;
+        g.fillStyle = lit(pick(cols), rr(0.75, 1.15));
         g.beginPath(); g.ellipse(side * 3.2, 0, 4.2, 1.3, 0, 0, Math.PI * 2); g.fill();
         g.restore();
       }
     }
-    g.filter = 'none';
     return { map: toTex(c, { wrap: false }) };
   }),
 

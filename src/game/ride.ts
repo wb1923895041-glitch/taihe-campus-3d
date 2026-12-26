@@ -8,13 +8,15 @@ import { carSpec, isCar } from '../world/vehicles';
 
 /* Driving: a simple model of a car or an e-bike on the walking grid. It cannot leave the ground, run through a wall or hit anybody:
    in front of people it brakes by itself. */
-export type Tuning = { turbo: number; tires: number };
+/** m/s, without nitro */
+export const topSpeed = (kind: number) => kind === 5 ? 35 : kind === 6 ? 19 : isCar(kind) ? [23, 22, 20.5][kind] ?? 23 : 9.8;
+export type Tuning = { turbo: number; tires: number; /** drift kit */ drift?: number; /** keeps its balance in the air */ air?: number };
 export type AssistMode = 'sim' | 'comfort';
 export type Pedals = { go: number; steer: number; stop: boolean; /** does not go faster than this by itself */ most?: number; /** nitro boost active */ boost?: boolean };
 const discs = (v: Vehicle, x = v.pos.x, z = v.pos.z, yaw = v.yaw): [number, number, number][] => { const car = isCar(v.kind), r = car ? (v.kind === 6 ? 1.15 : 0.98) : 0.3, o = v.kind === 6 ? [-2.6, 0, 2.6] : car ? [-1.4, 0, 1.4] : [-0.45, 0.45]; return o.map(k => [x + Math.sin(yaw) * k, z + Math.cos(yaw) * k, r]); };
 export class Ride {
   v = 0; private wheel = 0; protected aside = 1; readonly car: boolean; readonly half: number; readonly wide: number; protected rim: [number, number][] = []; private held = 0; private tried = 0; private fails = 0; private from = [0, 0]; protected out: [number, number, number, number][] = []; yielding = false; bump = 0;
-  /** physical upgrades purchased via campus phone */ tuning: Tuning = { turbo: 0, tires: 0 };
+  /** physical upgrades purchased via campus phone */ tuning: Tuning = { turbo: 0, tires: 0, drift: 0, air: 0 };
   /** driving dynamics assist mode: 'sim' (sharper weight-transfer/oversteer) or 'comfort' (stronger ABS/TCS) */ assistMode: AssistMode = 'sim';
   /** nitro tank 0..1 and whether actively boosting */ nitro = 1; boosting = false;
   /** airborne and drift telemetry for stunts */ airborne = false; airTime = 0; airPeak = 0; driftDist = 0;
@@ -33,7 +35,7 @@ export class Ride {
     if (this.body.kind === 6) return 'RWD';
     return 'FWD';
   }
-  get top() { return this.body.kind === 5 ? 35 : this.body.kind === 6 ? 19 : this.car ? 23 : 9.8; }
+  get top() { return topSpeed(this.body.kind); }
   get gear(): string { const s = this.v; if (s < -0.3) return 'R'; if (Math.abs(s) < 0.25) return 'N'; if (!this.car) return 'D'; return String(this.realGear); }
   get rpm(): number { return this.realRpm; }
   repair() { this.body.hurt = undefined; this.nitro = Math.min(1, this.nitro + 0.5); }
@@ -54,7 +56,7 @@ export class Ride {
     this.boosting = !!p.boost && this.nitro > 0.04 && p.go > 0 && !p.stop && !this.yielding;
     if (this.boosting) this.nitro = Math.max(0, this.nitro - dt * (0.34 / (1 + tb * 0.35)));
     else this.nitro = Math.min(1, this.nitro + dt * (Math.abs(this.v) > 2 ? 0.10 : 0.05) * (1 + tb * 0.3));
-    const b = this.body, top = Math.min(this.top * (this.boosting ? 1.32 + tb * 0.06 : 1), p.most ?? 99), pull = (this.body.kind === 5 ? 8.2 : this.body.kind === 6 ? 4.2 : this.car ? 5.2 : 3.6) * (this.boosting ? 1.55 + tb * 0.15 : 1); let v = this.v; this.bump = 0;
+    const b = this.body, top = Math.min(this.top * (1 + tb * 0.05) * (this.boosting ? 1.32 + tb * 0.06 : 1), p.most ?? 99), pull = (this.body.kind === 5 ? 8.2 : this.body.kind === 6 ? 4.2 : this.car ? 5.2 : 3.6) * (1 + tb * 0.12) * (this.boosting ? 1.55 + tb * 0.15 : 1); let v = this.v; this.bump = 0;
     if (p.stop) v -= Math.sign(v) * Math.min(Math.abs(v), 11 * dt);
     else if (p.go > 0) v += (v < 0 ? 9 : Math.max(-4, pull * (1 - (v / top) ** 2))) * p.go * dt;
     else if (p.go < 0) v += (v > 0.2 ? -9.5 : v > -(this.car ? 5 : 1.6) ? -3 : 0) * -p.go * dt;

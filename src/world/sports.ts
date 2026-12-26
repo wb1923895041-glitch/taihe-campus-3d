@@ -105,7 +105,7 @@ export function buildSports(root: THREE.Group) {
     b.add(S.uv(new THREE.ShapeGeometry(oval, 64).rotateX(-Math.PI / 2)), std({ map: S.map, normalMap: grain(T.turf().normal, hx / 5, ri / 5), roughness: 0.95 }), mat4(0, 0.118, 0), flat); }
   const net = (() => { const { c, g } = canvas(64, 64); g.clearRect(0, 0, 64, 64); g.strokeStyle = '#fff'; g.lineWidth = 5; g.strokeRect(0, 0, 64, 64); return std({ map: toTex(c), transparent: true, alphaTest: 0.25, side: THREE.DoubleSide, roughness: 0.8, snow: 0 }); })();
   const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z), rod = (A: THREE.Vector3, B: THREE.Vector3, r: number, m: THREE.Material) => b.add(new THREE.CylinderGeometry(r, r, A.distanceTo(B), 10), m, new THREE.Matrix4().compose(A.clone().add(B).multiplyScalar(0.5), new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), B.clone().sub(A).normalize()), V(1, 1, 1)));
-  const flagStaff = std({ color: 0xe8c22a, roughness: 0.5 }), flagCloth = std({ color: 0xd8281e, roughness: 0.8, side: THREE.DoubleSide, snow: 0 });
+  const flagStaff = std({ color: 0xe8c22a, roughness: 0.5 }), flagCloth = std({ color: 0xd8281e, roughness: 0.8, side: THREE.DoubleSide, snow: 0 }); flagStaff.name = 'bendy_staff'; flagCloth.name = 'bendy_cloth'; // main.ts: nothing one stops at
   for (const s of [-1, 1]) {
     const x = s * PL / 2;
     for (const e of [-1, 1]) { rod(V(x, 0.11, e * PW / 2), V(x, 1.6, e * PW / 2), 0.018, flagStaff); b.add(new THREE.PlaneGeometry(0.42, 0.3), flagCloth, mat4(x + 0.21, 1.44, e * PW / 2), flat); }

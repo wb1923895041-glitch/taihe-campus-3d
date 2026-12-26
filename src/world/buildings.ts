@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { Batch, mat4 } from '../core/batch';
+import { Batch, crate, mat4 } from '../core/batch';
 import { std, withNightEmissive } from '../core/materials';
 import { plaster, patch, weatherWall } from './teachmats';
 import { roomMat, RoomKind } from './rooms';
@@ -86,11 +86,11 @@ const h0 = (h: number) => Math.min(h - 0.1, 2.5);
 function entrance(b: ReturnType<typeof framed>, P: (k: number, y: number, out: number) => THREE.Matrix4, k: number, w: number, top: number, g: number, R: number, steps: boolean, W: (k: number, y: number, out: number) => THREE.Matrix4) {
   for (const e of [-1, 1]) doorLeaf(W(k + e * (w / 2 - 0.06), g + 0.01, R + 0.02).multiply(mat4(0, 0, 0, -Math.PI / 2 + e * 0.16)), w / 2 - 0.09, h0(top - g), bmats().darkRail); // both leaves stand open
   { const N = nm(); near.box(N.lit, W(k, top + (steps ? 0.24 : -0.16), R + 0.03), 0.5, 0.16, 0.05); const e = W(k, top + 0.2, R + 0.6).elements; doorLights.push({ x: e[12], y: e[13], z: e[14], kind: 0 }); near.box(N.steel, W(k, g + 0.008, R / 2), w - 0.1, 0.016, 0.2); for (let i = 0; i < 9; i++) near.box(N.rubber, W(k, g + 0.012, R + 0.16 + i * 0.075), w - 0.4, 0.014, 0.05); if (steps) wallCamera(W(k + w / 2 + 0.55, top + 0.1, R)); }
-  const M = bmats(), h = top - g, bar = (x: number, y: number, bw: number, bh: number, out = R / 2, d = 0.12) => b.add(new THREE.BoxGeometry(bw, bh, d), M.darkRail, P(k + x, y, out), { cast: false });
+  const M = bmats(), h = top - g, bar = (x: number, y: number, bw: number, bh: number, out = R / 2, d = 0.12) => b.add(crate(bw, bh, d), M.darkRail, P(k + x, y, out), { cast: false });
   bar(0, top - 0.04, w, 0.08); for (const e of [-1, 1]) bar(e * (w / 2 - 0.04), g + h / 2, 0.08, h);
   if (steps) {
-    b.add(new THREE.BoxGeometry(w + 1.4, 0.14, 1.5), M.tileWhite, P(k, top + 0.42, R + 0.7), { uv: 'box', uvScale: 1 }); b.add(new THREE.BoxGeometry(w + 1.44, 0.05, 1.54), M.darkRail, P(k, top + 0.5, R + 0.7), { cast: false });
-    const n = Math.max(1, Math.round(g / 0.15)); for (let i = 0; i < n; i++) b.add(new THREE.BoxGeometry(w + 0.9 + (n - 1 - i) * 0.5, g / n, 1.1 + (n - 1 - i) * 0.34), M.granite, P(k, (i + 0.5) * g / n, R + (1.1 + (n - 1 - i) * 0.34) / 2), { uv: 'box', uvScale: 2.4 });
+    b.add(crate(w + 1.4, 0.14, 1.5), M.tileWhite, P(k, top + 0.42, R + 0.7), { uv: 'box', uvScale: 1 }); b.add(crate(w + 1.44, 0.05, 1.54), M.darkRail, P(k, top + 0.5, R + 0.7), { cast: false });
+    const n = Math.max(1, Math.round(g / 0.15)); for (let i = 0; i < n; i++) b.add(crate(w + 0.9 + (n - 1 - i) * 0.5, g / n, 1.1 + (n - 1 - i) * 0.34), M.granite, P(k, (i + 0.5) * g / n, R + (1.1 + (n - 1 - i) * 0.34) / 2), { uv: 'box', uvScale: 2.4 });
     for (let i = 0; i < n; i++) for (const q of [0.05, 0.08]) near.box(nm().joint, W(k, (i + 1) * g / n + 0.001, R + 1.1 + (n - 1 - i) * 0.34 - q), w + 0.8 + (n - 1 - i) * 0.5, 0.004, 0.012); // grooves against slipping
     if (n > 2) for (const e of [-1, 1]) stairRail(W(k + e * (w / 2 + 0.36), g, R + 0.95), (n - 1) * 0.34, g * (n - 1) / n);
   }
@@ -116,10 +116,10 @@ function weatheredBay(b: ReturnType<typeof framed>, P: (k: number, y: number, ou
   if (!f || q(13) > share) return;
   const big = q(14) > 0.8, w = big ? 0.92 : 0.78 + 0.06 * q(15), h = big ? 0.72 : 0.54 + 0.04 * q(16), e = q(17) < 0.72 ? 1 : -1, beside = lane && q(18) < 0.65;
   const ax = kc + e * (beside ? (ww + (bw - ww) / 2 - 0.1) / 2 + 0.25 : ww * (0.22 + 0.2 * q(19))), ay = yb - 0.16 - h / 2 - 0.22 * q(20) + (beside ? 0.55 * q(21) : 0), m = M.acOld[Math.min(2, Math.floor(q(22) * q(22) * 3.4))], fan = q(23) < 0.8 ? -1 : 1;
-  b.add(new THREE.BoxGeometry(w, h, 0.29), m, P(ax, ay, R + 0.25));
+  b.add(crate(w, h, 0.29), m, P(ax, ay, R + 0.25));
   b.add(new THREE.CylinderGeometry(h * 0.4, h * 0.4, 0.02, 20), M.acFan, P(ax + fan * 0.12, ay, R + 0.4).multiply(new THREE.Matrix4().makeRotationX(Math.PI / 2)), { cast: false });
-  for (let r = 1; r < 4; r++) b.add(new THREE.TorusGeometry(h * 0.1 * r + 0.02, 0.006, 4, 18), m, P(ax + fan * 0.12, ay, R + 0.412), { cast: false }); b.add(new THREE.BoxGeometry(0.012, h * 0.8, 0.008), m, P(ax + fan * 0.12, ay, R + 0.414), { cast: false }); b.add(new THREE.BoxGeometry(h * 0.8, 0.012, 0.008), m, P(ax + fan * 0.12, ay, R + 0.414), { cast: false });
-  for (const d of [-1, 1]) { b.add(new THREE.BoxGeometry(0.035, 0.035, 0.42), M.darkRail, P(ax + d * w * 0.38, ay - h / 2 - 0.02, R + 0.21), { cast: false }); b.add(new THREE.BoxGeometry(0.03, 0.34, 0.03), M.darkRail, P(ax + d * w * 0.38, ay - h / 2 - 0.16, R + 0.02), { cast: false }); }
+  for (let r = 1; r < 4; r++) b.add(new THREE.TorusGeometry(h * 0.1 * r + 0.02, 0.006, 4, 18), m, P(ax + fan * 0.12, ay, R + 0.412), { cast: false }); b.add(crate(0.012, h * 0.8, 0.008), m, P(ax + fan * 0.12, ay, R + 0.414), { cast: false }); b.add(crate(h * 0.8, 0.012, 0.008), m, P(ax + fan * 0.12, ay, R + 0.414), { cast: false });
+  for (const d of [-1, 1]) { b.add(crate(0.035, 0.035, 0.42), M.darkRail, P(ax + d * w * 0.38, ay - h / 2 - 0.02, R + 0.21), { cast: false }); b.add(crate(0.03, 0.34, 0.03), M.darkRail, P(ax + d * w * 0.38, ay - h / 2 - 0.16, R + 0.02), { cast: false }); }
   const px = ax - fan * w * 0.46, up = yb + 0.3 - ay; b.add(new THREE.CylinderGeometry(0.026, 0.026, up, 6), M.pipe, P(px, ay + up / 2, R + 0.05), { cast: false });
   if (q(24) < 0.7) drip(ax, ay - h / 2, w * 0.8, 0.8 + 1.4 * q(25), 26);
 }
@@ -132,7 +132,7 @@ function realFacade(b: ReturnType<typeof framed>, s: BuildingSpec, H: number, sk
   const R = 0.3;
   const WU = 6; // wall texture tile (m)
   const id = s.id ?? `b${Math.round(s.x)}_${Math.round(s.z)}`; core(id, s.w - 2 * R - 0.5, H - 0.3, s.d - 2 * R - 0.5, mat4(F.x, 0, F.z, F.ry).multiply(mat4(s.x, H / 2, s.z)));
-  for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.add(new THREE.BoxGeometry(R, H, R), wm, mat4(s.x + sx * (s.w / 2 - R / 2), H / 2, s.z + sz * (s.d / 2 - R / 2)), { uv: 'box', uvScale: WU });
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.add(crate(R, H, R), wm, mat4(s.x + sx * (s.w / 2 - R / 2), H / 2, s.z + sz * (s.d / 2 - R / 2)), { uv: 'box', uvScale: WU });
   const sills = Array.from({ length: s.floors }, (_, f) => s.attic && f === s.floors - 1 ? [fh * 0.3, fh * 0.44] : [fh * st.sill, fh * st.winH]), FM = mat4(F.x, 0, F.z, F.ry);
   for (const side of ['n', 's', 'e', 'w'] as Side[]) {
     const ry = FACE[side];
@@ -145,10 +145,10 @@ function realFacade(b: ReturnType<typeof framed>, s: BuildingSpec, H: number, sk
     const n = Math.max(1, Math.round(len / st.bay)), bw = len / n, ww = bw * st.winW, pw = bw - ww;
     const ways = (s.ways ?? []).filter(q => q.side === side).map(q => ({ ...q, k: q.k ?? -len / 2 + (q.i + 0.5) * bw, w: q.w ?? ww })), wayAt = (f: number) => ways.filter(q => f >= (q.f0 ?? 0) && f <= (q.f1 ?? 99) && f < s.floors);
     /** a strip along the face, left out where a way goes through on that storey */
-    const strip = (f: number, y0: number, y1: number, d: number, out: number, m: THREE.Material, L = len, cast = true) => { let a = -L / 2; for (const q of [...wayAt(f), { k: L / 2 + 1, w: 2 }].sort((p, q) => p.k - q.k)) { const e = q.k - q.w / 2; if (e - a > 0.01) b.add(new THREE.BoxGeometry(e - a, y1 - y0, d), m, P((a + e) / 2, (y0 + y1) / 2, out), { uv: 'box', uvScale: WU, ...(cast ? {} : { cast }) }); a = q.k + q.w / 2; } };
+    const strip = (f: number, y0: number, y1: number, d: number, out: number, m: THREE.Material, L = len, cast = true) => { let a = -L / 2; for (const q of [...wayAt(f), { k: L / 2 + 1, w: 2 }].sort((p, q) => p.k - q.k)) { const e = q.k - q.w / 2; if (e - a > 0.01) b.add(crate(e - a, y1 - y0, d), m, P((a + e) / 2, (y0 + y1) / 2, out), { uv: 'box', uvScale: WU, ...(cast ? {} : { cast }) }); a = q.k + q.w / 2; } };
     const glazed = side !== skip && !s.blind?.includes(side), doors = (s.doors ?? []).filter(q => q.side === side).map(q => q.i);
     if (!glazed) {
-      const ks = (s.ports ?? []).filter(q => q.side === side).map(q => (side === 'e' ? s.z - q.at : q.at - s.z)).sort((p, q) => p - q), wall = (a: number, c: number, y0: number, y1: number) => b.add(new THREE.BoxGeometry(c - a, y1 - y0, R), wm, P((a + c) / 2, (y0 + y1) / 2, R / 2), { uv: 'box', uvScale: WU });
+      const ks = (s.ports ?? []).filter(q => q.side === side).map(q => (side === 'e' ? s.z - q.at : q.at - s.z)).sort((p, q) => p - q), wall = (a: number, c: number, y0: number, y1: number) => b.add(crate(c - a, y1 - y0, R), wm, P((a + c) / 2, (y0 + y1) / 2, R / 2), { uv: 'box', uvScale: WU });
       let from = -len / 2; for (const k of ks) { wall(from, k - PORT.w / 2, 0, H); for (let f = 0; f < s.floors; f++) wall(k - PORT.w / 2, k + PORT.w / 2, f ? f * fh + PORT.h : 0, f === s.floors - 1 ? H : (f + 1) * fh); from = k + PORT.w / 2; }
       wall(from, len / 2, 0, H); for (const k of ks) for (let f = 1; f < s.floors; f++) holes[side].push({ k, y: f * fh + 0.03, w: PORT.w, h: PORT.h - 0.03, door: true, way: true }); continue; // the ways into the links (annex.ts)
     }
@@ -156,13 +156,13 @@ function realFacade(b: ReturnType<typeof framed>, s: BuildingSpec, H: number, sk
     for (let f = 0; f <= s.floors; f++) {
       const y0 = f === 0 ? 0 : (f - 1) * fh + sills[f - 1][0] + sills[f - 1][1], y1 = f === s.floors ? H : f * fh + sills[f][0];
       if (y1 - y0 < 0.02) continue;
-      if (wayAt(f).length) { const lv = f ? f * fh + 0.02 : plinth, m = f ? bm : wm; b.add(new THREE.BoxGeometry(len, lv - y0, R), m, P(0, (y0 + lv) / 2, R / 2), { uv: 'box', uvScale: WU }); strip(f, lv, y1, R, R / 2, m); continue; }
+      if (wayAt(f).length) { const lv = f ? f * fh + 0.02 : plinth, m = f ? bm : wm; b.add(crate(len, lv - y0, R), m, P(0, (y0 + lv) / 2, R / 2), { uv: 'box', uvScale: WU }); strip(f, lv, y1, R, R / 2, m); continue; }
       const cut = f === 0 ? doors.map(i => -len / 2 + (i + 0.5) * bw).sort((p, q) => p - q) : []; let from = -len / 2;
       for (const c of cut) { // the wall stops at the door; below the threshold it goes on
-        b.add(new THREE.BoxGeometry(c - ww / 2 - from, y1 - y0, R), wm, P((from + c - ww / 2) / 2, (y0 + y1) / 2, R / 2), { uv: 'box', uvScale: WU });
-        b.add(new THREE.BoxGeometry(ww, plinth, R), wm, P(c, plinth / 2, R / 2), { uv: 'box', uvScale: WU }); from = c + ww / 2;
+        b.add(crate(c - ww / 2 - from, y1 - y0, R), wm, P((from + c - ww / 2) / 2, (y0 + y1) / 2, R / 2), { uv: 'box', uvScale: WU });
+        b.add(crate(ww, plinth, R), wm, P(c, plinth / 2, R / 2), { uv: 'box', uvScale: WU }); from = c + ww / 2;
       }
-      b.add(new THREE.BoxGeometry(len / 2 - from, y1 - y0, R), f === 0 ? wm : bm, P((from + len / 2) / 2, (y0 + y1) / 2, R / 2), { uv: 'box', uvScale: WU });
+      b.add(crate(len / 2 - from, y1 - y0, R), f === 0 ? wm : bm, P((from + len / 2) / 2, (y0 + y1) / 2, R / 2), { uv: 'box', uvScale: WU });
     }
     // floor-slab drip lines: a slim projecting ledge at every storey
     for (let f = 1; f < s.floors; f++) strip(f, f * fh - 0.06, f * fh + 0.1, 0.1, R + 0.05, bm, len + 0.1, false);
@@ -170,7 +170,7 @@ function realFacade(b: ReturnType<typeof framed>, s: BuildingSpec, H: number, sk
     if (len > 16) for (const e of [-1, 1]) {
       const kx = e * (len / 2 - 0.55);
       b.add(new THREE.CylinderGeometry(0.065, 0.065, H + 0.3, 8), M.pipe, P(kx, (H + 0.3) / 2, R + 0.12));
-      for (let y = 1.5; y < H; y += 2.4) b.add(new THREE.BoxGeometry(0.2, 0.05, 0.14), M.pipe, P(kx, y, R + 0.06), { cast: false });
+      for (let y = 1.5; y < H; y += 2.4) b.add(crate(0.2, 0.05, 0.14), M.pipe, P(kx, y, R + 0.06), { cast: false });
       b.add(new THREE.CylinderGeometry(0.16, 0.1, 0.3, 8), M.pipe, P(kx, H + 0.15, R + 0.12), { cast: false });
     }
     const fmt = frameMat(s.style), mul = Math.max(1, st.mullions ?? 2);
@@ -180,14 +180,14 @@ function realFacade(b: ReturnType<typeof framed>, s: BuildingSpec, H: number, sk
         const k = -len / 2 + i * bw;
         const w = i === 0 || i === n ? pw / 2 : pw;
         const kc = i === 0 ? k + w / 2 : i === n ? k - w / 2 : k;
-        b.add(new THREE.BoxGeometry(w, wh, R), wm, P(kc, yc, R / 2), { uv: 'box', uvScale: WU });
+        b.add(crate(w, wh, R), wm, P(kc, yc, R / 2), { uv: 'box', uvScale: WU });
       }
       for (let i = 0; i < n; i++) {
-        if (s.blank?.side === side && i >= s.blank.from && !(i === n - 1 && f < (s.blank.last ?? 0))) { b.add(new THREE.BoxGeometry(ww, wh, R), wm, P(-len / 2 + (i + 0.5) * bw, yc, R / 2), { uv: 'box', uvScale: WU }); continue; }
+        if (s.blank?.side === side && i >= s.blank.from && !(i === n - 1 && f < (s.blank.last ?? 0))) { b.add(crate(ww, wh, R), wm, P(-len / 2 + (i + 0.5) * bw, yc, R / 2), { uv: 'box', uvScale: WU }); continue; }
         const kc = -len / 2 + (i + 0.5) * bw, isDoor = f === 0 && doors.includes(i), way = wayAt(f).find(q => q.i === i);
         if (way) { // no window: an open doorway, walled up beside it
           const y0 = f ? f * fh + 0.03 : plinth, top = yb + wh; holes[side].push({ k: way.k, y: y0, w: way.w, h: top - y0, door: true, way: true });
-          for (const [a, c] of [[kc - ww / 2, way.k - way.w / 2], [way.k + way.w / 2, kc + ww / 2]]) if (c - a > 0.01) b.add(new THREE.BoxGeometry(c - a, wh, R), wm, P((a + c) / 2, yc, R / 2), { uv: 'box', uvScale: WU });
+          for (const [a, c] of [[kc - ww / 2, way.k - way.w / 2], [way.k + way.w / 2, kc + ww / 2]]) if (c - a > 0.01) b.add(crate(c - a, wh, R), wm, P((a + c) / 2, yc, R / 2), { uv: 'box', uvScale: WU });
           rand(); rand(); if (st.ac && f > 0 && rand() < 0.22) rand(); continue; // keeps the later random details where they were
         }
         holes[side].push(isDoor ? { k: kc, y: plinth, w: ww, h: yb + wh - plinth, door: true } : { k: kc, y: yb, w: ww, h: wh });
@@ -198,22 +198,22 @@ function realFacade(b: ReturnType<typeof framed>, s: BuildingSpec, H: number, sk
         b.add(pg, gm, P(kc, yc, 0.06), { cast: false });
         // aluminium frame, mullions and transom as real geometry
         const ft = 0.07, fd = 0.1, fo = 0.09;
-        b.add(new THREE.BoxGeometry(ww, ft, fd), fmt, P(kc, yb + wh - ft / 2, fo), { cast: false });
-        b.add(new THREE.BoxGeometry(ww, ft, fd), fmt, P(kc, yb + ft / 2, fo), { cast: false });
-        for (const e of [-1, 1]) b.add(new THREE.BoxGeometry(ft, wh, fd), fmt, P(kc + e * (ww / 2 - ft / 2), yc, fo), { cast: false });
-        for (let m = 1; m < mul; m++) b.add(new THREE.BoxGeometry(0.05, wh - 2 * ft, 0.07), fmt, P(kc - ww / 2 + (m * ww) / mul, yc, fo), { cast: false });
-        b.add(new THREE.BoxGeometry(ww - 2 * ft, 0.05, 0.07), fmt, P(kc, yb + wh * 0.72, fo), { cast: false });
+        b.add(crate(ww, ft, fd), fmt, P(kc, yb + wh - ft / 2, fo), { cast: false });
+        b.add(crate(ww, ft, fd), fmt, P(kc, yb + ft / 2, fo), { cast: false });
+        for (const e of [-1, 1]) b.add(crate(ft, wh, fd), fmt, P(kc + e * (ww / 2 - ft / 2), yc, fo), { cast: false });
+        for (let m = 1; m < mul; m++) b.add(crate(0.05, wh - 2 * ft, 0.07), fmt, P(kc - ww / 2 + (m * ww) / mul, yc, fo), { cast: false });
+        b.add(crate(ww - 2 * ft, 0.05, 0.07), fmt, P(kc, yb + wh * 0.72, fo), { cast: false });
         sashes(W, kc, yb, ww - 2 * ft, wh, yb + wh * 0.72, mul, fo, fmt);
         near.box(nm().rubber, W(kc, yb - 0.076, R + 0.105), ww + 0.12, 0.008, 0.012); // drip edge under the sill
         // reveal lintel shadow line
-        b.add(new THREE.BoxGeometry(ww, 0.04, R - 0.05), bm, P(kc, yb + wh + 0.02, R / 2 + 0.02), { cast: false });
-        b.add(new THREE.BoxGeometry(ww + 0.16, 0.07, R + 0.12), s.style === 'mess' || s.style === 'zhGrey' ? wm : M.tileWhite, P(kc, yb - 0.035, R / 2 + 0.06), { cast: false });
+        b.add(crate(ww, 0.04, R - 0.05), bm, P(kc, yb + wh + 0.02, R / 2 + 0.02), { cast: false });
+        b.add(crate(ww + 0.16, 0.07, R + 0.12), s.style === 'mess' || s.style === 'zhGrey' ? wm : M.tileWhite, P(kc, yb - 0.035, R / 2 + 0.06), { cast: false });
         if (st.ac && f > 0 && rand() < 0.22) rand(); // keeps the later random details where they were
         weatheredBay(b, P, s, side, f, i, kc, ww, bw, yb, R);
       }
     }
   }
-  { const M = bmats(), a = 0.62; b.add(new THREE.BoxGeometry(s.w + 0.3 + 2 * a, 0.1, s.d + 0.3 + 2 * a), M.concrete, mat4(s.x, 0.05, s.z), { uv: 'box', uvScale: 2, cast: false }); // cement apron, a slotted channel at its rim
+  { const M = bmats(), a = 0.62; b.add(crate(s.w + 0.3 + 2 * a, 0.1, s.d + 0.3 + 2 * a), M.concrete, mat4(s.x, 0.05, s.z), { uv: 'box', uvScale: 2, cast: false }); // cement apron, a slotted channel at its rim
     for (const side of ['n', 's', 'e', 'w'] as Side[]) { const ry = FACE[side], along = side === 'n' || side === 's', L = (along ? s.w : s.d) + 0.3 + 2 * a, o = (along ? s.d : s.w) / 2 + 0.15, Q = (k: number, y: number, out: number) => FM.clone().multiply(mat4(s.x + Math.cos(ry) * k + Math.sin(ry) * (o + out), y, s.z - Math.sin(ry) * k + Math.cos(ry) * (o + out), ry));
       const dr = (s.doors ?? []).filter(q => q.side === side).map(q => { const len = (along ? s.w : s.d) - 2 * R, n = Math.max(1, Math.round(len / st.bay)); return -len / 2 + (q.i + 0.5) * len / n; });
       for (let k = -L / 2 + 0.25; k < L / 2; k += 0.5) near.box(nm().slot, Q(k, 0.101, a - 0.13), 0.49, 0.008, 0.2);
@@ -326,35 +326,35 @@ export function building(b0: Batch, s: BuildingSpec, F: Frame = { x: 0, z: 0, ry
   const tw = fm.userData.tileW, th = fm.userData.tileH;
   const plinth = s.plinth ?? 0.6;
   const par = s.parapet ?? (PAINTED[s.style] ? plaster(PAINTED[s.style]) : s.pilasters ? M.neoStone : s.capped ? wallMat(s.style) : M.tileWhite);
-  if (STYLES[s.style].curtain) b.add(new THREE.BoxGeometry(s.w, H, s.d), fm, mat4(s.x, H / 2, s.z), { uv: 'box', uvScale: [tw, th] });
+  if (STYLES[s.style].curtain) b.add(crate(s.w, H, s.d), fm, mat4(s.x, H / 2, s.z), { uv: 'box', uvScale: [tw, th] });
   else realFacade(b, s, H, undefined, F, plinth);
-  b.add(new THREE.BoxGeometry(s.w + 0.3, plinth, s.d + 0.3), M.granite, mat4(s.x, plinth / 2, s.z), { uv: 'box', uvScale: 2.4 });
+  b.add(crate(s.w + 0.3, plinth, s.d + 0.3), M.granite, mat4(s.x, plinth / 2, s.z), { uv: 'box', uvScale: 2.4 });
   const cor = 0.5;
-  b.add(new THREE.BoxGeometry(s.w + 0.7, cor, s.d + 0.7), par, mat4(s.x, H + cor / 2, s.z), { uv: 'box', uvScale: 1 });
+  b.add(crate(s.w + 0.7, cor, s.d + 0.7), par, mat4(s.x, H + cor / 2, s.z), { uv: 'box', uvScale: 1 });
   const ph = 1.1, pt = 0.24;
   const ptop = H + cor;
   const pitched = s.roof === 'hip' || s.roof === 'blue' || s.roof === 'rust' || s.roof === 'green' || s.roof === 'own';
   if (!pitched) {
-    b.add(new THREE.BoxGeometry(s.w + 0.5, ph, pt), par, mat4(s.x, ptop + ph / 2, s.z + s.d / 2 + 0.1), { uv: 'box', uvScale: 1 });
-    b.add(new THREE.BoxGeometry(s.w + 0.5, ph, pt), par, mat4(s.x, ptop + ph / 2, s.z - s.d / 2 - 0.1), { uv: 'box', uvScale: 1 });
-    b.add(new THREE.BoxGeometry(pt, ph, s.d + 0.5), par, mat4(s.x + s.w / 2 + 0.1, ptop + ph / 2, s.z), { uv: 'box', uvScale: 1 });
-    b.add(new THREE.BoxGeometry(pt, ph, s.d + 0.5), par, mat4(s.x - s.w / 2 - 0.1, ptop + ph / 2, s.z), { uv: 'box', uvScale: 1 });
-    b.add(new THREE.BoxGeometry(s.w, 0.1, s.d), M.roofMembrane, mat4(s.x, ptop + 0.05, s.z), { uv: 'box', uvScale: 4 });
+    b.add(crate(s.w + 0.5, ph, pt), par, mat4(s.x, ptop + ph / 2, s.z + s.d / 2 + 0.1), { uv: 'box', uvScale: 1 });
+    b.add(crate(s.w + 0.5, ph, pt), par, mat4(s.x, ptop + ph / 2, s.z - s.d / 2 - 0.1), { uv: 'box', uvScale: 1 });
+    b.add(crate(pt, ph, s.d + 0.5), par, mat4(s.x + s.w / 2 + 0.1, ptop + ph / 2, s.z), { uv: 'box', uvScale: 1 });
+    b.add(crate(pt, ph, s.d + 0.5), par, mat4(s.x - s.w / 2 - 0.1, ptop + ph / 2, s.z), { uv: 'box', uvScale: 1 });
+    b.add(crate(s.w, 0.1, s.d), M.roofMembrane, mat4(s.x, ptop + 0.05, s.z), { uv: 'box', uvScale: 4 });
     // coping stones on the parapet and a lightning-conductor rail on short posts
     const cy = ptop + ph + 0.04;
     for (const [dx, dz, w, d] of [[0, s.d / 2 + 0.1, s.w + 0.6, pt + 0.12], [0, -s.d / 2 - 0.1, s.w + 0.6, pt + 0.12], [s.w / 2 + 0.1, 0, pt + 0.12, s.d + 0.6], [-s.w / 2 - 0.1, 0, pt + 0.12, s.d + 0.6]] as number[][]) {
       if (s.capped) continue;
-      b.add(new THREE.BoxGeometry(w, 0.08, d), M.granite, mat4(s.x + dx, cy, s.z + dz), { uv: 'box', uvScale: 2.4, cast: false });
+      b.add(crate(w, 0.08, d), M.granite, mat4(s.x + dx, cy, s.z + dz), { uv: 'box', uvScale: 2.4, cast: false });
       const along = d < w, L = along ? w : d;
-      b.add(new THREE.BoxGeometry(along ? L : 0.03, 0.03, along ? 0.03 : L), M.steel, mat4(s.x + dx, cy + 0.2, s.z + dz), { cast: false });
-      for (let k = -L / 2 + 0.3; k <= L / 2; k += 1.2) b.add(new THREE.BoxGeometry(0.025, 0.2, 0.025), M.steel, mat4(s.x + dx + (along ? k : 0), cy + 0.1, s.z + dz + (along ? 0 : k)), { cast: false });
+      b.add(crate(along ? L : 0.03, 0.03, along ? 0.03 : L), M.steel, mat4(s.x + dx, cy + 0.2, s.z + dz), { cast: false });
+      for (let k = -L / 2 + 0.3; k <= L / 2; k += 1.2) b.add(crate(0.025, 0.2, 0.025), M.steel, mat4(s.x + dx + (along ? k : 0), cy + 0.1, s.z + dz + (along ? 0 : k)), { cast: false });
     }
     // roof drains, vent stacks and a cable tray across the membrane
     if (!s.capped) for (let i = 0; i < Math.max(2, Math.floor(s.w / 9)); i++) {
       const vx = s.x - s.w / 2 + 3 + i * ((s.w - 6) / Math.max(1, Math.floor(s.w / 9) - 1 || 1));
       b.add(new THREE.CylinderGeometry(0.09, 0.09, 0.7, 8), M.pipe, mat4(vx, ptop + 0.45, s.z + s.d * 0.32), { cast: false });
     }
-    if (!s.capped) b.add(new THREE.BoxGeometry(s.w * 0.7, 0.12, 0.35), M.darkRail, mat4(s.x + s.w * 0.05, ptop + 0.35, s.z - s.d * 0.3), { cast: false });
+    if (!s.capped) b.add(crate(s.w * 0.7, 0.12, 0.35), M.darkRail, mat4(s.x + s.w * 0.05, ptop + 0.35, s.z - s.d * 0.3), { cast: false });
   } else if (s.roof !== 'own') {
     const rm = s.roof === 'blue' ? M.blueRoof : s.roof === 'rust' ? M.rustRoof : s.roof === 'green' ? M.greenRoof : M.greyRoof;
     sheetRoof(b, rm, s.x, ptop, s.z, s.w + 1.4, s.d + 1.4, s.pitch ? 1.5 : Math.min(s.w, s.d) * 0.3, s.roof !== 'hip', s.pitch);
@@ -365,17 +365,17 @@ export function building(b0: Batch, s: BuildingSpec, F: Frame = { x: 0, z: 0, ry
     const nPent = s.w > 50 ? 2 : 1;
     for (let i = 0; i < nPent; i++) {
       const px = s.x + (nPent === 1 ? -s.w * 0.25 : (i ? 1 : -1) * s.w * 0.3), pz = s.z + rr(-s.d * 0.12, s.d * 0.12);
-      b.add(new THREE.BoxGeometry(6.4, 3.2, 5.0), par, mat4(px, ptop + 1.6, pz), { uv: 'box', uvScale: 1 });
-      b.add(new THREE.BoxGeometry(6.8, 0.25, 5.4), M.tileWhite, mat4(px, ptop + 3.3, pz));
+      b.add(crate(6.4, 3.2, 5.0), par, mat4(px, ptop + 1.6, pz), { uv: 'box', uvScale: 1 });
+      b.add(crate(6.8, 0.25, 5.4), M.tileWhite, mat4(px, ptop + 3.3, pz));
       stairHead(b, px, ptop, pz);
     }
     if (s.roof === 'solar') {
       for (let i = -2; i <= 2; i++) for (let j = -1; j <= 1; j++) {
-        b.add(new THREE.BoxGeometry(4.2, 0.08, 2.0), M.solar, mat4(s.x + i * 5.2, ptop + 0.9, s.z + j * 3.2, 0, 1, 1, 1, -0.35));
+        b.add(crate(4.2, 0.08, 2.0), M.solar, mat4(s.x + i * 5.2, ptop + 0.9, s.z + j * 3.2, 0, 1, 1, 1, -0.35));
       }
     } else {
       for (let i = 0; i < Math.floor(s.w / 12); i++) {
-        b.add(new THREE.BoxGeometry(1.0, 0.8, 0.5), M.acUnit, mat4(s.x - s.w / 2 + 6 + i * 11 + rr(-2, 2), ptop + 0.4, s.z + rr(-s.d * 0.3, s.d * 0.3)));
+        b.add(crate(1.0, 0.8, 0.5), M.acUnit, mat4(s.x - s.w / 2 + 6 + i * 11 + rr(-2, 2), ptop + 0.4, s.z + rr(-s.d * 0.3, s.d * 0.3)));
       }
       if (rand() < 0.6) b.add(new THREE.CylinderGeometry(1.1, 1.1, 2.2, 16), M.tank, mat4(s.x + s.w * 0.35, ptop + 1.1, s.z - s.d * 0.2));
     }
@@ -384,7 +384,7 @@ export function building(b0: Batch, s: BuildingSpec, F: Frame = { x: 0, z: 0, ry
   if (s.glassTop) {
     const y0 = H - fh + 0.4, gh = fh - 0.8;
     for (const [dx, dz, w, d] of [[0, s.d / 2 + 0.06, s.w - 0.4, 0.1], [0, -s.d / 2 - 0.06, s.w - 0.4, 0.1], [s.w / 2 + 0.06, 0, 0.1, s.d - 0.4], [-s.w / 2 - 0.06, 0, 0.1, s.d - 0.4]] as number[][]) {
-      b.add(new THREE.BoxGeometry(w, gh, d), M.blueGlass, mat4(s.x + dx, y0 + gh / 2, s.z + dz));
+      b.add(crate(w, gh, d), M.blueGlass, mat4(s.x + dx, y0 + gh / 2, s.z + dz));
     }
   }
 
@@ -398,26 +398,26 @@ export function building(b0: Batch, s: BuildingSpec, F: Frame = { x: 0, z: 0, ry
     const balMat = s.balustrade ? M.tileWhite : (s.style === 'tGrey' ? M.tileDark : par);
     for (let f = 1; f <= s.floors; f++) {
       const by = (f - 1) * fh + (f === 1 ? 0.6 : 0);
-      b.add(new THREE.BoxGeometry(along ? len : depth, 0.32, along ? depth : len), M.tileWhite, mat4(cx, by, cz), { uv: 'box', uvScale: 1 });
+      b.add(crate(along ? len : depth, 0.32, along ? depth : len), M.tileWhite, mat4(cx, by, cz), { uv: 'box', uvScale: 1 });
       if (f > 1) {
-        b.add(new THREE.BoxGeometry(along ? len : 0.2, 1.0, along ? 0.2 : len), balMat, mat4(ox, by + 0.66, oz), { uv: 'box', uvScale: 1 });
-        b.add(new THREE.BoxGeometry(along ? len : 0.12, 0.08, along ? 0.12 : len), M.rail, mat4(ox, by + 1.2, oz));
-        b.add(new THREE.BoxGeometry(along ? len : 0.3, 0.06, along ? 0.3 : len), M.granite, mat4(ox, by + 1.19, oz), { uv: 'box', uvScale: 2.4, cast: false });
-        for (let k = -len / 2 + 0.6; k < len / 2; k += 1.8) b.add(new THREE.BoxGeometry(0.04, 0.12, 0.04), M.rail, mat4(ox + (along ? k : 0), by + 1.29, oz + (along ? 0 : k)), { cast: false });
+        b.add(crate(along ? len : 0.2, 1.0, along ? 0.2 : len), balMat, mat4(ox, by + 0.66, oz), { uv: 'box', uvScale: 1 });
+        b.add(crate(along ? len : 0.12, 0.08, along ? 0.12 : len), M.rail, mat4(ox, by + 1.2, oz));
+        b.add(crate(along ? len : 0.3, 0.06, along ? 0.3 : len), M.granite, mat4(ox, by + 1.19, oz), { uv: 'box', uvScale: 2.4, cast: false });
+        for (let k = -len / 2 + 0.6; k < len / 2; k += 1.8) b.add(crate(0.04, 0.12, 0.04), M.rail, mat4(ox + (along ? k : 0), by + 1.29, oz + (along ? 0 : k)), { cast: false });
         if (s.plates) {
           const bay = STYLES[s.style].bay * 2;
           for (let k = -len / 2 + bay / 2; k < len / 2; k += bay) {
-            b.add(new THREE.BoxGeometry(along ? 1.6 : 0.05, 0.42, along ? 0.05 : 1.6), M.blueSign, mat4(ox + vx * 0.13 + (along ? k : 0), by + 0.66, oz + vz * 0.13 + (along ? 0 : k)), { cast: false });
+            b.add(crate(along ? 1.6 : 0.05, 0.42, along ? 0.05 : 1.6), M.blueSign, mat4(ox + vx * 0.13 + (along ? k : 0), by + 0.66, oz + vz * 0.13 + (along ? 0 : k)), { cast: false });
           }
         }
       }
     }
-    b.add(new THREE.BoxGeometry(along ? len + 0.6 : depth + 0.6, cor, along ? depth + 0.6 : len + 0.6), par, mat4(cx, H + cor / 2, cz), { uv: 'box', uvScale: 1 });
-    b.add(new THREE.BoxGeometry(along ? len + 0.5 : pt, ph, along ? pt : len + 0.5), par, mat4(ox + vx * 0.3, ptop + ph / 2, oz + vz * 0.3), { uv: 'box', uvScale: 1 });
+    b.add(crate(along ? len + 0.6 : depth + 0.6, cor, along ? depth + 0.6 : len + 0.6), par, mat4(cx, H + cor / 2, cz), { uv: 'box', uvScale: 1 });
+    b.add(crate(along ? len + 0.5 : pt, ph, along ? pt : len + 0.5), par, mat4(ox + vx * 0.3, ptop + ph / 2, oz + vz * 0.3), { uv: 'box', uvScale: 1 });
     const bay = STYLES[s.style].bay * 2;
     for (let k = -len / 2; k <= len / 2 + 0.01; k += bay) {
       const qx = s.x + vx * (s.w / 2 + depth - 0.25) + (along ? k : 0), qz = s.z + vz * (s.d / 2 + depth - 0.25) + (along ? 0 : k);
-      b.add(new THREE.BoxGeometry(0.55, H, 0.55), s.balustrade ? M.tileDark : balMat, mat4(qx, H / 2, qz), { uv: 'box', uvScale: 1 });
+      b.add(crate(0.55, H, 0.55), s.balustrade ? M.tileDark : balMat, mat4(qx, H / 2, qz), { uv: 'box', uvScale: 1 });
     }
     if (s.redBand) {
       const tex = textTexture(s.redBand.text, { w: 2048, h: 128, bg: '#b3140e', color: '#fff4dc', font: KAI });
@@ -432,9 +432,9 @@ export function building(b0: Batch, s: BuildingSpec, F: Frame = { x: 0, z: 0, ry
     for (const e of [-1, 1]) {
       const tx = along ? s.x + e * (s.w / 2 + 2.2) : s.x, tz = along ? s.z : s.z + e * (s.d / 2 + 2.2);
       const tw2 = along ? 4.4 : 7.2, td2 = along ? 7.2 : 4.4;
-      b.add(new THREE.BoxGeometry(tw2, H + 2.2, td2), par, mat4(tx, (H + 2.2) / 2, tz), { uv: 'box', uvScale: 1 });
+      b.add(crate(tw2, H + 2.2, td2), par, mat4(tx, (H + 2.2) / 2, tz), { uv: 'box', uvScale: 1 });
       const gx = along ? tx + e * (tw2 / 2 + 0.02) : tx, gz = along ? tz : tz + e * (td2 / 2 + 0.02);
-      b.add(new THREE.BoxGeometry(along ? 0.06 : 2.2, H - 2, along ? 2.2 : 0.06), M.darkGlass, mat4(gx, H / 2 + 1, gz));
+      b.add(crate(along ? 0.06 : 2.2, H - 2, along ? 2.2 : 0.06), M.darkGlass, mat4(gx, H / 2 + 1, gz));
     }
   }
 
@@ -446,7 +446,7 @@ export function building(b0: Batch, s: BuildingSpec, F: Frame = { x: 0, z: 0, ry
     const D = 0.95, bay = STYLES[s.style].bay, y0 = fh + 0.3, y1 = (s.floors - 1) * fh + 0.2, st = { uv: 'box', uvScale: 1.2 };
     for (const side of ['n', 's', 'e', 'w'] as Side[]) {
       const [vx, vz] = sideVec[side], along = vx === 0, len = along ? s.w : s.d, half = (along ? s.d : s.w) / 2;
-      const put = (m: THREE.Material, k: number, y: number, out: number, w: number, h: number, d: number, o: any = st) => b.add(new THREE.BoxGeometry(along ? w : d, h, along ? d : w), m, mat4(s.x + vx * (half + out) + (along ? k : 0), y, s.z + vz * (half + out) + (along ? 0 : k)), o);
+      const put = (m: THREE.Material, k: number, y: number, out: number, w: number, h: number, d: number, o: any = st) => b.add(crate(along ? w : d, h, along ? d : w), m, mat4(s.x + vx * (half + out) + (along ? k : 0), y, s.z + vz * (half + out) + (along ? 0 : k)), o);
       const n = Math.max(1, Math.round((len - 0.6) / bay)), bw = (len - 0.6) / n, blind = s.blind?.includes(side);
       if (!blind) for (let i = 0; i <= n; i++) {
         const edge = i === 0 || i === n, w = edge ? 0.53 + D : 1.1, k = i === 0 ? -len / 2 + w / 2 - D : i === n ? len / 2 - w / 2 + D : -len / 2 + 0.3 + i * bw;
@@ -473,10 +473,10 @@ export function building(b0: Batch, s: BuildingSpec, F: Frame = { x: 0, z: 0, ry
     const [vx, vz] = sideVec[s.entrance];
     const ex = s.x + vx * (s.w / 2 + 3), ez = s.z + vz * (s.d / 2 + 3);
     const along = vx === 0;
-    b.add(new THREE.BoxGeometry(along ? 12 : 6, 0.5, along ? 6 : 12), M.tileWhite, mat4(ex, 4.6, ez));
+    b.add(crate(along ? 12 : 6, 0.5, along ? 6 : 12), M.tileWhite, mat4(ex, 4.6, ez));
     for (const k of [-5, 5]) b.add(new THREE.CylinderGeometry(0.3, 0.3, 4.4, 16), M.steel, mat4(ex + (along ? k : vx * 2.4), 2.2, ez + (along ? vz * 2.4 : k)));
-    b.add(new THREE.BoxGeometry(along ? 6 : 0.1, 3.2, along ? 0.1 : 6), M.darkGlass, mat4(s.x + vx * (s.w / 2 + 0.05), 1.6 + plinth, s.z + vz * (s.d / 2 + 0.05)));
-    for (let i = 0; i < 3; i++) b.add(new THREE.BoxGeometry(along ? 14 - i : 2.4, 0.15 * (3 - i), along ? 2.4 : 14 - i), M.granite, mat4(ex + vx * (2.6 + i * 0.35), 0.075 * (3 - i), ez + vz * (2.6 + i * 0.35)), { uv: 'box', uvScale: 2.4 });
+    b.add(crate(along ? 6 : 0.1, 3.2, along ? 0.1 : 6), M.darkGlass, mat4(s.x + vx * (s.w / 2 + 0.05), 1.6 + plinth, s.z + vz * (s.d / 2 + 0.05)));
+    for (let i = 0; i < 3; i++) b.add(crate(along ? 14 - i : 2.4, 0.15 * (3 - i), along ? 2.4 : 14 - i), M.granite, mat4(ex + vx * (2.6 + i * 0.35), 0.075 * (3 - i), ez + vz * (2.6 + i * 0.35)), { uv: 'box', uvScale: 2.4 });
   }
 
   if (s.sign) {
@@ -516,7 +516,7 @@ export function building(b0: Batch, s: BuildingSpec, F: Frame = { x: 0, z: 0, ry
     b.add(new THREE.CylinderGeometry(4.9, 4.9, 0.3, 40), M.tileWhite, mat4(dx, ptop + 3.5, dz));
     const domeMat = std({ color: 0xe4e8ec, roughness: 0.22, metalness: 0.85, envMapIntensity: 1.3 });
     b.add(new THREE.SphereGeometry(4.7, 48, 20, 0, Math.PI * 2, 0, Math.PI / 2), domeMat, mat4(dx, ptop + 3.6, dz));
-    b.add(new THREE.BoxGeometry(1.1, 0.08, 4.8), M.darkGlass, mat4(dx, ptop + 6.9, dz + 2.0, 0, 1, 1, 1, -0.75));
+    b.add(crate(1.1, 0.08, 4.8), M.darkGlass, mat4(dx, ptop + 6.9, dz + 2.0, 0, 1, 1, 1, -0.75));
   }
   return { H, top: ptop + ph };
 }
@@ -542,7 +542,7 @@ export function hipRoof(b: { add: (g: THREE.BufferGeometry, m: THREE.Material, m
 /** Eave far out over the wall all round: flat soffit, thin edge, a slope that rises to the parapet behind it. */
 function eaves(b: ReturnType<typeof framed>, stone: THREE.Material, tile: THREE.Material, x: number, H: number, z: number, w: number, d: number) {
   const o = 1.35, up = 1.35, a = w / 2 + 0.24, c = d / 2 + 0.24, A = w / 2 + o, C = d / 2 + o;
-  b.add(new THREE.BoxGeometry(2 * A, 0.16, 2 * C), stone, mat4(x, H + 0.08, z), { uv: 'box', uvScale: 1.2 });
+  b.add(crate(2 * A, 0.16, 2 * C), stone, mat4(x, H + 0.08, z), { uv: 'box', uvScale: 1.2 });
   const g = new THREE.BufferGeometry(), v: number[] = [], quad = (p: number[], q: number[], r: number[], t: number[]) => v.push(...p, ...q, ...r, ...p, ...r, ...t), y0 = 0.17, y1 = 0.17 + up;
   quad([-A, y0, C], [A, y0, C], [a, y1, c], [-a, y1, c]); quad([A, y0, -C], [-A, y0, -C], [-a, y1, -c], [a, y1, -c]); quad([A, y0, C], [A, y0, -C], [a, y1, -c], [a, y1, c]); quad([-A, y0, -C], [-A, y0, C], [-a, y1, c], [-a, y1, -c]);
   g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3)); g.computeVertexNormals(); b.add(g, tile, mat4(x, H, z), { uv: 'box', uvScale: 1 });
@@ -584,7 +584,7 @@ function sheetRoof(b: ReturnType<typeof framed>, mat: THREE.Material, x: number,
 
 /** The stair head on a flat roof: a steel door with its step and hood on one side, a louvred vent on the others. */
 function stairHead(b: ReturnType<typeof framed>, x: number, y: number, z: number) {
-  const M = bmats(), o = { cast: false }, add = (m: THREE.Material, w: number, h: number, d: number, dx: number, dy: number, dz: number) => b.add(new THREE.BoxGeometry(w, h, d), m, mat4(x + dx, y + dy, z + dz), o);
+  const M = bmats(), o = { cast: false }, add = (m: THREE.Material, w: number, h: number, d: number, dx: number, dy: number, dz: number) => b.add(crate(w, h, d), m, mat4(x + dx, y + dy, z + dz), o);
   add(M.pipe, 1.12, 2.16, 0.06, 1.2, 1.18, 2.52); add(M.darkRail, 0.96, 2.04, 0.06, 1.2, 1.15, 2.54); add(M.steel, 0.04, 0.16, 0.06, 1.56, 1.15, 2.58); add(M.granite, 1.5, 0.14, 0.8, 1.2, 0.12, 2.9); add(M.tileWhite, 1.6, 0.1, 0.8, 1.2, 2.5, 2.88);
   for (const [dx, dz, along] of [[-1.5, 2.52, 1], [0, -2.52, 1], [3.22, 0, 0], [-3.22, 0, 0]]) {
     add(M.pipe, along ? 1.3 : 0.06, 0.9, along ? 0.06 : 1.3, dx, 2.2, dz); const s = Math.sign(along ? dz : dx) * 0.03;
@@ -598,10 +598,10 @@ export function tower(b: Batch, x: number, z: number, w: number, d: number, floo
   const M = bmats();
   const H = floors * STYLES[style].floor;
   const F = mat4(x, 0, z, ry);
-  b.add(new THREE.BoxGeometry(w, H, d), fm, F.clone().multiply(mat4(0, H / 2, 0)), { uv: 'box', uvScale: [fm.userData.tileW, fm.userData.tileH], uvRot: ry });
-  b.add(new THREE.BoxGeometry(w + 0.6, 1.2, d + 0.6), M.tileWhite, F.clone().multiply(mat4(0, H + 0.6, 0)), { uv: 'box', uvScale: 1, uvRot: ry });
+  b.add(crate(w, H, d), fm, F.clone().multiply(mat4(0, H / 2, 0)), { uv: 'box', uvScale: [fm.userData.tileW, fm.userData.tileH], uvRot: ry });
+  b.add(crate(w + 0.6, 1.2, d + 0.6), M.tileWhite, F.clone().multiply(mat4(0, H + 0.6, 0)), { uv: 'box', uvScale: 1, uvRot: ry });
   if (floors > 10) {
-    b.add(new THREE.BoxGeometry(w * 0.4, 4.2, d * 0.45), M.tileWhite, F.clone().multiply(mat4(0, H + 2.1, 0)), { uv: 'box', uvScale: 1, uvRot: ry });
+    b.add(crate(w * 0.4, 4.2, d * 0.45), M.tileWhite, F.clone().multiply(mat4(0, H + 2.1, 0)), { uv: 'box', uvScale: 1, uvRot: ry });
   }
   seed(Math.round(x * 31 + z * 17) >>> 0);
   towerDetail(b, x, z, w, d, floors, STYLES[style].floor, !!STYLES[style].ac, ry);
@@ -621,7 +621,7 @@ const balconyGlass = () => (_bg ??= patch(std({ color: 0x46586c, roughness: 0.2,
  * brown weather boards over some, iron cages at the windows between them, air conditioners and pipes wherever there was room. Which flat has what is guessed. */
 function laneFlats(b: Batch, w: number, d: number, floors: number, fh: number, F: THREE.Matrix4) {
   const M = bmats(), at = (x: number, y: number, z: number, rx = 0) => F.clone().multiply(mat4(x, y, z, 0, 1, 1, 1, rx)), n = Math.max(2, Math.round(w / 7.6)), unit = w / n, bw = 3.9, out = 1.25, z = d / 2, o = { cast: false };
-  const box = (m: THREE.Material, x: number, y: number, zz: number, ww: number, h: number, dd: number, rx = 0, cast = false) => b.add(new THREE.BoxGeometry(ww, h, dd), m, at(x, y, zz, rx), { uv: 'box', uvScale: 1, ...(cast ? {} : o) });
+  const box = (m: THREE.Material, x: number, y: number, zz: number, ww: number, h: number, dd: number, rx = 0, cast = false) => b.add(crate(ww, h, dd), m, at(x, y, zz, rx), { uv: 'box', uvScale: 1, ...(cast ? {} : o) });
   for (let i = 0; i < n; i++) {
     const kx = -w / 2 + (i + 0.36) * unit, kw = kx + bw / 2 + (unit - bw) / 2;
     b.add(new THREE.CylinderGeometry(0.055, 0.055, floors * fh, 8), M.pipe, at(kx - bw / 2 - 0.18, floors * fh / 2, z + 0.09), o);
@@ -652,15 +652,15 @@ export function towerDetail(b: Batch, x: number, z: number, w: number, d: number
       const closed = rand() < 0.55;
       for (let f = 1; f < floors; f++) {
         const y = f * fh;
-        b.add(new THREE.BoxGeometry(bay * 1.4, 0.14, 1.3), M.tileWhite, at(kx, y, d / 2 + 0.65), { uv: 'box', uvScale: 1, uvRot: ry, cast: f % 3 === 0 });
-        b.add(new THREE.BoxGeometry(bay * 1.4, 0.9, 0.08), M.tileWhite, at(kx, y + 0.52, d / 2 + 1.28), { uv: 'box', uvScale: 1, uvRot: ry, cast: false });
-        if (closed) b.add(new THREE.BoxGeometry(bay * 1.4 - 0.1, fh - 1.1, 0.04), balconyGlass(), at(kx, y + 0.97 + (fh - 1.1) / 2, d / 2 + 1.27), { cast: false });
-        else b.add(new THREE.BoxGeometry(bay * 1.4, 0.05, 0.06), M.steel, at(kx, y + 1.1, d / 2 + 1.28), { cast: false });
-        if (rand() < 0.35) b.add(new THREE.BoxGeometry(0.8, 0.55, 0.3), M.acUnit, at(kx + bay * 0.75 + 0.5, y + 0.4, d / 2 + 0.2), { cast: false });
+        b.add(crate(bay * 1.4, 0.14, 1.3), M.tileWhite, at(kx, y, d / 2 + 0.65), { uv: 'box', uvScale: 1, uvRot: ry, cast: f % 3 === 0 });
+        b.add(crate(bay * 1.4, 0.9, 0.08), M.tileWhite, at(kx, y + 0.52, d / 2 + 1.28), { uv: 'box', uvScale: 1, uvRot: ry, cast: false });
+        if (closed) b.add(crate(bay * 1.4 - 0.1, fh - 1.1, 0.04), balconyGlass(), at(kx, y + 0.97 + (fh - 1.1) / 2, d / 2 + 1.27), { cast: false });
+        else b.add(crate(bay * 1.4, 0.05, 0.06), M.steel, at(kx, y + 1.1, d / 2 + 1.28), { cast: false });
+        if (rand() < 0.35) b.add(crate(0.8, 0.55, 0.3), M.acUnit, at(kx + bay * 0.75 + 0.5, y + 0.4, d / 2 + 0.2), { cast: false });
       }
     }
     // AC units scattered on the north face
-    for (let f = 1; f < floors; f++) for (let k = -w / 2 + 2; k < w / 2 - 1; k += 3.3) if (rand() < 0.3) b.add(new THREE.BoxGeometry(0.8, 0.55, 0.3), M.acUnit, at(k, f * fh + 0.35, -d / 2 - 0.16), { cast: false });
+    for (let f = 1; f < floors; f++) for (let k = -w / 2 + 2; k < w / 2 - 1; k += 3.3) if (rand() < 0.3) b.add(crate(0.8, 0.55, 0.3), M.acUnit, at(k, f * fh + 0.35, -d / 2 - 0.16), { cast: false });
   }
   b = all;
   // rooftop: solar water heaters (tube racks + tanks), stair hut, vents
@@ -668,10 +668,10 @@ export function towerDetail(b: Batch, x: number, z: number, w: number, d: number
     const n = Math.floor(rr(2, Math.max(3, w / 4)));
     for (let i = 0; i < n; i++) {
       const sx = rr(-w / 2 + 1.2, w / 2 - 1.2), sz = rr(-d / 2 + 1.2, d / 2 - 1.2);
-      b.add(new THREE.BoxGeometry(1.8, 0.05, 1.5), M.solar, at(sx, H + 1.7, sz + 0.2, 0).multiply(new THREE.Matrix4().makeRotationX(-0.6)), { cast: false });
+      b.add(crate(1.8, 0.05, 1.5), M.solar, at(sx, H + 1.7, sz + 0.2, 0).multiply(new THREE.Matrix4().makeRotationX(-0.6)), { cast: false });
       b.add(new THREE.CylinderGeometry(0.22, 0.22, 1.9, 10), M.tank, at(sx, H + 2.15, sz - 0.35).multiply(new THREE.Matrix4().makeRotationZ(Math.PI / 2)), { cast: false });
-      for (const e of [-0.8, 0.8]) b.add(new THREE.BoxGeometry(0.04, 1.0, 0.04), M.steel, at(sx + e, H + 1.65, sz - 0.3), { cast: false });
+      for (const e of [-0.8, 0.8]) b.add(crate(0.04, 1.0, 0.04), M.steel, at(sx + e, H + 1.65, sz - 0.3), { cast: false });
     }
-    if (floors <= 10) b.add(new THREE.BoxGeometry(3.2, 2.6, 4.0), M.tileWhite, at(rr(-w / 4, w / 4), H + 1.3, 0), { uv: 'box', uvScale: 1, uvRot: ry });
+    if (floors <= 10) b.add(crate(3.2, 2.6, 4.0), M.tileWhite, at(rr(-w / 4, w / 4), H + 1.3, 0), { uv: 'box', uvScale: 1, uvRot: ry });
   }
 }

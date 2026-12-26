@@ -1,5 +1,6 @@
 import { file } from '../core/files';
 import * as THREE from 'three';
+import { fill } from '../core/picture';
 import { LIVE_LIGHT, LivePass } from '../core/live';
 
 /* People: heads and hair of the VRoid sample characters (CC0) on bodies and motion-captured movement from the Microsoft Rocketbox avatar
@@ -37,7 +38,7 @@ export class People {
     const w = window as any; await file('people', 'people_2');
     const D = w.__PEOPLE as { bones: string[]; parents: number[]; bodies: Raw[]; cloth: Record<string, { img: string; nm: string }>; clips: Record<'m' | 'f', Record<string, ClipRaw>> }; D.bodies.push(...w.__PEOPLE2); delete w.__PEOPLE; delete w.__PEOPLE2; const nb = D.bones.length, clips = { m: {}, f: {} } as Record<'m' | 'f', Record<string, { q: Int16Array; p: Float32Array; raw: ClipRaw }>>;
     for (const s of ['m', 'f'] as const) await Promise.all(Object.entries(D.clips[s]).map(async ([k, c]) => { const [q, p] = await Promise.all([runs(c.dq, 2, nb * 4), runs(c.dp, 4, 3)]); clips[s][k] = { q: new Int16Array(q), p: new Float32Array(p), raw: c }; }));
-    const pic = async (b: string, type: string, color: boolean) => { const im = new Image(); im.src = `data:image/${type};base64,` + b; await im.decode().catch(() => new Promise(r => (im.onload = r))); const t = new THREE.Texture(im); t.colorSpace = THREE.NoColorSpace; t.anisotropy = color ? 8 : 2; t.premultiplyAlpha = false; t.needsUpdate = true; return t; };
+    const pic = (b: string, type: string, color: boolean) => { const t = new THREE.Texture(); t.colorSpace = THREE.NoColorSpace; t.anisotropy = color ? 8 : 2; t.premultiplyAlpha = false; return fill(t, `data:image/${type};base64,` + b); };
     const cloth = Object.fromEntries(await Promise.all(Object.entries(D.cloth).map(async ([k, c]) => [k, await Promise.all([pic(c.img, 'jpeg', true), pic(c.nm, 'jpeg', false)])]))) as Record<string, [THREE.Texture, THREE.Texture]>;
     for (const r of D.bodies) {
       // every frame of every motion becomes one line of a picture: the finished bone matrices, ready for the graphics card
@@ -104,9 +105,9 @@ export class People {
   }
 
   /** somebody on a way stops for what stands in front of him */
-  /** steps out of the way of a vehicle that waits in front: sgn says to which side of its heading */
-  aside(s: Someone, sgn: number, yaw: number, dt: number) {
-    if (s.pose === 'sit' || Math.abs(s.stray ?? 0) > 1.3) return; const d = dt * 0.9 * sgn, e = -Math.cos(s.yaw - yaw) * d;
+  /** steps out of the way of a vehicle that waits in front: sgn says to which side of its heading, far how many metres at most */
+  aside(s: Someone, sgn: number, yaw: number, dt: number, far = 1.3) {
+    if (s.pose === 'sit' || Math.abs(s.stray ?? 0) > far) return; const d = dt * 0.9 * sgn, e = -Math.cos(s.yaw - yaw) * d;
     s.pos.x += Math.cos(yaw) * d; s.pos.z -= Math.sin(yaw) * d; s.side += e; s.stray = (s.stray ?? 0) + (Math.abs(e) > Math.abs(d) * 0.3 ? e : d);
   }
   /** jumps clear of something fast: sgn says to which side of its heading. `free`: is there room at a place */

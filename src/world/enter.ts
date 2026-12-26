@@ -1,19 +1,20 @@
 import * as THREE from 'three';
 import { SIDES, cores, openHulls, type Hull } from './hulls';
 import { type Cell, type Gap, type Plan } from './plan';
-import { Shell, isWay, type Surf } from './shell';
+import { Shell, isWay, spent, type Surf } from './shell';
 import { boardSheet, boardUV } from './boards';
 import { cardSheet, cardUV } from './suitelook';
 import { byRange, joined } from '../core/ranges';
-import { roomOf, type Kit, type RoomSort } from './kit';
+import { PHONE } from '../core/lite';
+import { ENOUGH, roomOf, type Kit, type RoomSort } from './kit';
 
 /* The buildings can be entered: the few nearest ones get their real rooms (shell.ts) and furniture (kit.ts), storey by storey so
    nothing stops while walking up to them. Inside, rooms are cells and doors and windows the portals between them: only what an opening
    lets the visitor see is furnished (the cell-and-portal scheme of Teller and Funkhouser's architectural walkthroughs). */
-type Active = { plan: Plan; group: THREE.Group; next: number; plate?: { tex: THREE.CanvasTexture; mat: THREE.Material }; at: number; /** walls and floors of the storeys so far, by material */ walls: Map<string, THREE.BufferGeometry[]> };
+type Active = { plan: Plan; group: THREE.Group; /** what is left to build, step by step; null once the house stands */ work: Generator<number | void> | null; plate?: { tex: THREE.CanvasTexture; mat: THREE.Material }; at: number; /** walls and floors of the storeys so far, by material */ walls: Map<string, THREE.BufferGeometry[]> };
 const PEOPLED = new Set(['class', 'lab', 'office', 'read', 'art', 'mess', 'bureau']);
-const NEAR = 46, FAR = 62, MOST = 4, KEPT = 8; // KEPT: houses left behind whose walls are kept for the way back
-const _p = new THREE.Vector3(), _q = new THREE.Vector3(), _s = new THREE.Sphere(), _f = new THREE.Frustum(), _m = new THREE.Matrix4();
+const NEAR = 46, FAR = 62, AHEAD = 110, MOST = 4, KEPT = 8; // KEPT: houses left behind whose walls are kept for the way back
+const _p = new THREE.Vector3(), _w = new THREE.Vector3(), _q = new THREE.Vector3(), _s = new THREE.Sphere(), _f = new THREE.Frustum(), _m = new THREE.Matrix4();
 
 /** windows with nothing but solid building behind them: a dark pane keeps the eye from looking through the house */
 const DARK = new THREE.MeshBasicMaterial({ color: 0x15191d, side: THREE.DoubleSide, fog: false });
@@ -31,7 +32,7 @@ function ground(p: Plan) {
 }
 
 export class Enter {
-  readonly group = new THREE.Group(); readonly plans: Plan[]; private active: Active[] = []; private kept: Active[] = []; private beat = 0; /** pictures between two storeys being built */ rest = 1;
+  readonly group = new THREE.Group(); readonly plans: Plan[]; private active: Active[] = []; private kept: Active[] = []; 
   /** the furnished rooms in view, nearest first */
   rooms: Cell[] = []; here: { plan: Plan; cell: Cell | null } | null = null; changed = true; /** the rooms to be furnished are others, the walls are the same */ refit = false;
   onRooms: ((rooms: Cell[]) => void) | null = null;
@@ -51,33 +52,66 @@ export class Enter {
 
   /** call every frame; at most one storey is built per call */
   update(cam: THREE.PerspectiveCamera, all = false) {
+    if (cam.position.distanceTo(this.was) < 3) this.way.lerp(_w.copy(cam.position).sub(this.was), 0.05); else this.way.set(0, 0, 0); this.was.copy(cam.position);
     const p = cam.position, near = this.plans.map(plan => ({ plan, d: Math.hypot(Enter.far(plan, p), Math.max(0, p.y - plan.hull.floors * plan.hull.fh - 2) * 1.5) })).sort((a, b) => a.d - b.d);
     const keep = near.filter((n, i) => i < MOST && n.d < (this.active.some(a => a.plan === n.plan) ? FAR : NEAR));
     for (const a of [...this.active]) if (!keep.some(k => k.plan === a.plan)) this.close(a);
     for (const k of keep) if (!this.active.some(a => a.plan === k.plan)) {
-      const old = this.kept.findIndex(a => a.plan === k.plan); if (old >= 0) { const [a] = this.kept.splice(old, 1); this.group.add(a.group); this.active.push(a); if (a.next === a.plan.floors.length) { a.group.visible = true; this.swap(); this.changed = true; } continue; }
-      const g = new THREE.Group(); g.name = 'rooms ' + k.plan.hull.id; g.visible = false; this.group.add(g); this.active.push({ plan: k.plan, group: g, next: 0, at: 0, walls: new Map() }); }
-    // the nearest house first; close to its walls a storey every picture, and nobody ever stands in a house without floors and stairs (the camera may be some way behind)
-    this.beat++; for (const { plan, d } of keep) { const a = this.active.find(q => q.plan === plan)!; if (a.next >= plan.floors.length) continue; const now = all || d < 6; if (!now && d > 20 && this.beat % this.rest) break;
-      do this.raise(a); while (now && a.next < plan.floors.length); if (!all) break; }
+      const old = this.kept.findIndex(a => a.plan === k.plan); if (old >= 0) { const [a] = this.kept.splice(old, 1); this.group.add(a.group); this.active.push(a); if (!a.work) { a.group.visible = true; this.swap(); this.changed = true; } continue; }
+      const a = this.begin(k.plan); this.group.add(a.group); this.active.push(a); }
+    // the nearest house first, a few thousandths of a second in every picture, so that nothing stops on the way to it; nobody ever stands in a house without floors and stairs (the camera may be some way behind)
+    let busy = false; for (const { plan, d } of keep) { const a = this.active.find(q => q.plan === plan)!; if (!a.work) continue; this.work(a, all || d < 6, d < 20 ? 4 : 3.5); busy = true; if (!all) break; }
+    if (!busy && !all && !PHONE) this.ahead(p, near);
     this.look(cam);
   }
 
-  private raise(a: Active) { // the ground floor first, then up; the made-up window rooms make way when all storeys stand
-    const f = a.next++, sh = new Shell(a.plan); for (const c of a.plan.floors[f]) sh.add(c); for (const x of a.plan.annexes ?? []) x.raise(sh, f);
-    for (const [name, g] of sh.build()) { if (name === 'glass') { const m = new THREE.Mesh(g, this.kit.surface(name)); m.name = name; m.receiveShadow = true; m.matrixAutoUpdate = false; m.renderOrder = 2; a.group.add(m); continue; /* see-through: sorted storey by storey */ } let l = a.walls.get(name); if (!l) a.walls.set(name, l = []); l.push(g); }
-    if (sh.plates.length) { a.plate ??= this.signs(a.plan); this.hang(a, sh.plates.flatMap(p => { const i = this.slots.get(a.plan.hull.id + p.name); return i === undefined ? [] : [{ ...p, uv: [(i % 8) / 8, 1 - (Math.floor(i / 8) + 1) / 16, (i % 8 + 1) / 8, 1 - Math.floor(i / 8) / 16] }]; }), f, a.plate.mat); }
-    if (sh.prints.length) this.hang(a, sh.prints.map(p => ({ ...p, uv: boardUV(p.name) })), f, (this.sheet ??= this.kit.textured(boardSheet())));
-    if (sh.cards.length) this.hang(a, sh.cards.map(p => ({ ...p, uv: cardUV(p.name) })), f, (this.cards ??= this.kit.textured(cardSheet())));
-    if (a.next === a.plan.floors.length) { this.wall(a); a.group.add(blind(a.plan)); a.group.visible = true; this.swap(); this.changed = true; }
+  private work(a: Active, now: boolean, ms: number) {
+    const end = performance.now() + ms; let sent = 0; for (;;) { const step = a.work!.next(); if (step.done) break; sent += step.value ?? 0; if (!now && (sent >= ENOUGH || performance.now() >= end)) break; }
   }
-  /** all storeys of a house in one mesh per material: a fifth of the draw calls; storeys out of view are left out when it is drawn */
-  private wall(a: Active) {
-    for (const [name, list] of a.walls) { const { geo, parts } = joined(list), m = new THREE.Mesh(geo, this.kit.surface(name as Exclude<Surf, 'plate'>)); m.name = name; m.castShadow = name !== 'lamp'; m.receiveShadow = true; m.matrixAutoUpdate = false; byRange(m, parts); a.group.add(m); }
+  /** With nothing left to do near by, the next houses are raised out of sight, those on the way first: they stand when one comes to them. */
+  private was = new THREE.Vector3(1e9, 0, 0); private way = new THREE.Vector3();
+  private ahead(p: THREE.Vector3, near: { plan: Plan; d: number }[]) {
+    const soon = _w.copy(this.way).multiplyScalar(150).clampLength(0, 60).add(p), list = near.filter(n => n.d < AHEAD && !this.active.some(a => a.plan === n.plan)).map(n => ({ ...n, d: Math.min(n.d, Enter.far(n.plan, soon) + 10) })).sort((a, b) => a.d - b.d).slice(0, KEPT - 3);
+    for (const { plan } of list) {
+      let a = this.kept.find(k => k.plan === plan); if (a && !a.work) continue;
+      if (!a) {
+        if (this.kept.length >= KEPT) this.forget(list);
+        a = this.begin(plan); this.kept.push(a);
+      }
+      return this.work(a, false, 2);
+    }
+  }
+  private begin(plan: Plan) { const g = new THREE.Group(); g.name = 'rooms ' + plan.hull.id; g.visible = false; const a: Active = { plan, group: g, work: null, at: 0, walls: new Map() }; a.work = this.raise(a); return a; }
+
+  /** builds a house, the ground floor first, then up; every `yield` is a place to stop until the next picture (a number: so many bytes went to the graphics card). The made-up window rooms make way when all storeys stand */
+  private *raise(a: Active): Generator<number | void> {
+    for (let f = 0; f < a.plan.floors.length; f++) {
+      const sh = new Shell(a.plan); for (const c of a.plan.floors[f]) { yield* sh.add(c); yield; } for (const x of a.plan.annexes ?? []) { x.raise(sh, f); yield; }
+      for (const [name, g] of sh.build()) { if (name === 'glass') { const m = new THREE.Mesh(g, this.kit.surface(name)); m.name = name; m.receiveShadow = true; m.matrixAutoUpdate = false; m.renderOrder = 2; a.group.add(m); continue; /* see-through: sorted storey by storey */ } let l = a.walls.get(name); if (!l) a.walls.set(name, l = []); l.push(g); }
+      yield; if (sh.plates.length) { if (!a.plate) { a.plate = this.signs(a.plan); yield ENOUGH; } this.hang(a, sh.plates.flatMap(p => { const i = this.slots.get(a.plan.hull.id + p.name); return i === undefined ? [] : [{ ...p, uv: [(i % 8) / 8, 1 - (Math.floor(i / 8) + 1) / 16, (i % 8 + 1) / 8, 1 - Math.floor(i / 8) / 16] }]; }), f, a.plate.mat); }
+      if (sh.prints.length && !this.sheet) { this.sheet = this.kit.textured(boardSheet()); yield ENOUGH; } if (sh.prints.length) this.hang(a, sh.prints.map(p => ({ ...p, uv: boardUV(p.name) })), f, this.sheet!);
+      if (sh.cards.length && !this.cards) { this.cards = this.kit.textured(cardSheet()); yield ENOUGH; } if (sh.cards.length) this.hang(a, sh.cards.map(p => ({ ...p, uv: cardUV(p.name) })), f, this.cards!);
+      yield;
+    }
+    yield* this.wall(a); a.group.add(blind(a.plan));
+    for (const m of a.group.children as THREE.Mesh[]) yield* this.kit.send(m); // onto the graphics card piece by piece, or the first picture of the house would take it all at once
+    a.work = null; if (this.active.includes(a)) { a.group.visible = true; this.swap(); this.changed = true; }
+  }
+  /** the storeys of a house in one mesh per material (a second one where they have very many corners, which would hold up a picture on their way to the graphics card): a fifth of the draw calls; storeys out of view are left out when it is drawn */
+  private *wall(a: Active): Generator<number | void> {
+    for (const [name, all] of a.walls) {
+      const lots: THREE.BufferGeometry[][] = [[]]; let n = 0; for (const g of all) { const c = g.attributes.position.count; if (n && n + c > 2e5) { lots.push([]); n = 0; } lots.at(-1)!.push(g); n += c; }
+      for (const list of lots) { const { geo, parts } = yield* joined(list), m = new THREE.Mesh(geo, this.kit.surface(name as Exclude<Surf, 'plate'>)); m.name = name; m.castShadow = name !== 'lamp'; m.receiveShadow = true; m.matrixAutoUpdate = false; byRange(m, parts); a.group.add(m); yield; }
+      spent(all);
+    }
     a.walls.clear();
   }
-  private close(a: Active) { this.active.splice(this.active.indexOf(a), 1); this.group.remove(a.group); const stood = a.group.visible; a.group.visible = false; this.kept.push(a); if (this.kept.length > KEPT) this.drop(this.kept.shift()!); if (stood) { this.swap(); this.changed = true; } }
+  private close(a: Active) { this.active.splice(this.active.indexOf(a), 1); this.group.remove(a.group); const stood = a.group.visible; a.group.visible = false; this.kept.push(a); if (this.kept.length > KEPT) this.forget(); if (stood) this.swap(); /* its rooms may stay in the shadow map until that is drawn again: they lie within the walls */ }
+  /** the farthest of the houses kept makes room */
+  private forget(but: { plan: Plan }[] = []) { const d = this.kept.map(a => but.some(b => b.plan === a.plan) ? -1 : Enter.far(a.plan, this.was)), i = d.indexOf(Math.max(...d)); this.drop(this.kept.splice(i, 1)[0]); }
   private drop(a: Active) { a.group.traverse(o => (o as THREE.Mesh).geometry?.dispose()); a.plate?.tex.dispose(); a.plate?.mat.dispose(); }
+  /** the graphics card was lost and is back: the page keeps no copy of finished houses, so they are raised anew */
+  afresh() { for (const a of [...this.active, ...this.kept]) { this.group.remove(a.group); a.group.visible = false; this.drop(a); } this.active = []; this.kept = []; this.swap(); this.changed = true; }
   private swap() {
     const up = this.active.filter(a => a.group.visible); for (const c of cores) c.mesh.visible = !up.some(a => a.plan.hull.id === c.hull);
     for (let i = 0; i < 4; i++) { const h = up[i]?.plan.hull, [x, z, w, d] = up[i] ? ground(up[i].plan) : [0, 0, -1, -1]; openHulls.uOpen.value[i].set(x, z, w, d); openHulls.uOpenR.value[i].set(h ? Math.cos(h.ry) : 1, h ? Math.sin(h.ry) : 0); }

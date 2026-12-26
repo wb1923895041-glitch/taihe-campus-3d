@@ -10,6 +10,7 @@ import { wx, wz } from '../world/layout';
 import type { People } from '../world/people';
 import type { Traffic } from '../world/traffic';
 import { carSpec, isCar } from '../world/vehicles';
+import { hueNow } from './feats';
 import type { Drive } from './drive';
 import type { Noises } from './fx';
 import { Marks } from './marks';
@@ -35,7 +36,31 @@ const LOOK = (body: string, alpha = '1.0') => /* glsl */ `${LIVE_LIGHT} varying 
     vec3 n = normalize(vN), ray = normalize(vW - eye), gs, gb; if (dot(n, ray) > 0.0) n = -n; float nl = max(dot(n, dir), 0.0), sh = nl > 0.0 ? sunny3(vW, n) : 0.0; vec3 amb = skyC * mix(0.5, 1.0, n.y * 0.5 + 0.5) + sunC * 0.09 * (0.5 - 0.5 * n.y); float gk = bounce(vW + vec3(0.0, 0.3, 0.0), n, 0.0, gs, gb); if (gk > 0.0) amb = mix(amb, skyC * skyShare(gs) + sunC * gb * BACK, gk); if (lamps > 0.0) amb += lamps * lampLight(vW, n, 0.1);
     vec3 lit = alb * (amb + sunC * nl * sh) + sunC * sh * pow(max(dot(n, normalize(dir - ray)), 0.0), mix(24.0, 90.0, metal)) * mix(0.03, 0.35, metal) + amb * metal * 0.10; a *= gone; gl_FragColor = vec4(film(lit) * a, a); }`;
 
+/* Merged meshes are looked through in blocks of a few hundred triangles, each with the box it lies in: going through every corner of the campus made each knock stop the picture for a tenth of a second. */
+const BLOCK = 256 * 3, SKIP = /^(grass|core|lake|water|flag)$/, _ball = new THREE.Sphere(), known = new WeakMap<THREE.BufferGeometry, Float32Array>();
+function* measured(g: THREE.BufferGeometry): Generator<void, Float32Array> {
+  const have = known.get(g); if (have) return have; const A = g.attributes.position.array, I = g.index?.array, n = I ? I.length : A.length / 3, out = new Float32Array(Math.ceil(n / BLOCK) * 6);
+  for (let q = 0; q * BLOCK < n; q++) {
+    let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity; for (let t = q * BLOCK, e = Math.min(n, t + BLOCK); t < e; t++) { const i = (I ? I[t] : t) * 3, x = A[i], y = A[i + 1], z = A[i + 2]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; if (z < z0) z0 = z; if (z > z1) z1 = z; }
+    out.set([x0, y0, z0, x1, y1, z1], q * 6); if (q % 8 === 7) yield;
+  }
+  known.set(g, out); return out;
+}
+function blocks(g: THREE.BufferGeometry) { const run = measured(g); for (;;) { const r = run.next(); if (r.done) return r.value; } }
+
+type Rolling = { b: { pos: THREE.Vector3; yaw: number }; v: number; half: number; wide: number };
+/** every car that broken pieces can get under */
+export function cars4(ph: Physics, ride: Drive | null): Rolling[] {
+  const cars: Rolling[] = [...ph.loose.values()].filter(l => isCar(l.v.kind)).map(l => { const c = carSpec(l.v.kind); return { b: l.v, v: 0, half: c.L / 2, wide: c.W / 2 }; }); if (ride?.car) cars.push({ b: ride.body, v: Math.abs(ride.v), half: ride.half, wide: ride.wide }); return cars;
+}
+/** does a piece at p, r across, lie against a car or already under it? */
+export function tuck(p: { x: number; y: number; z: number }, size: number, was: boolean, cars: Rolling[]) {
+  let under = false, close = false; for (const { b, v, half, wide } of cars) { const dx = p.x - b.pos.x, dz = p.z - b.pos.z; if (Math.abs(dx) > 7 || Math.abs(dz) > 7) continue; const s = Math.sin(b.yaw), k = Math.cos(b.yaw), along = Math.abs(dx * s + dz * k) - half, side = Math.abs(dx * k - dz * s) - wide, r = Math.min(size, 0.6); if (along > r + 0.3 + v * 0.05 || side > r + 0.3) continue; close = true; if (p.y - b.pos.y < (was ? 0.75 : 0.42) && along < r + v * 0.04 && side < r) under = true; }
+  return { under, close };
+}
+
 export class Wreck {
+  /** hue of the nitro flame, see feats.ts */ flame = -1;
   private group = new THREE.Group(); private clear = new THREE.Group(); readonly marks: Marks; private stands = new Map<Piece, RigidBody>(); private down: Down[] = []; private chunks: Chunk[] = []; private due = 0; private solid: THREE.ShaderMaterial; private glass: THREE.ShaderMaterial; private panes: THREE.BufferGeometry[] = []; private lumps: THREE.BufferGeometry[] = [];
   private hut!: { mesh: THREE.InstancedMesh; at: THREE.Matrix4[]; bodies: RigidBody[]; cells: [number, number][]; fallen: boolean; roof: number }; private rolled = new Map<RigidBody, THREE.Vector3>(); private lastCrash = 0; private t = 0;
   /** notified when public property breaks (for wanted level / stats) */ onBreak: ((kind: string, weight: number) => void) | null = null;
@@ -46,6 +71,10 @@ export class Wreck {
     this.solid = mat('', {}); this.glass = mat('metal = 1.0;', { transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor }, '0.5'); this.marks = new Marks(live);
     this.build(mat(`vec2 b = vec2(abs(vN.y) > 0.7 ? vL.x : vL.x + vL.z, vL.y); float row = floor(b.y / 0.075 + 20.0); vec2 j = vec2(fract(b.x / 0.25 + 0.5 * mod(row, 2.0)), fract(b.y / 0.075 + 20.0)); if (vT.w > 0.5) { metal = 0.6; alb *= 0.75 + 0.35 * smoothstep(-0.6, 0.6, sin(vL.x * 82.0)); } else alb = mix(alb * (0.78 + 0.44 * h3(vec3(floor(b.x / 0.25 + 0.5 * mod(row, 2.0)), row, floor(vL.z * 3.0)))), vec3(0.30, 0.285, 0.26), max(step(0.95, j.x), step(0.86, j.y)));`, {}));
     live.scene.add(this.group, this.clear); live.casters.push(this.group);
+    // two specks without size, drawn from the start: or the first thing knocked over would wait for its shader
+    const dot = new THREE.BufferGeometry(); for (const [k, n] of [['position', 3], ['normal', 3], ['tint', 4]] as const) dot.setAttribute(k, new THREE.BufferAttribute(new Float32Array(3 * n), n)); for (const [m, to] of [[this.solid, this.group], [this.glass, this.clear]] as const) { const q = new THREE.Mesh(dot, m); q.frustumCulled = false; to.add(q); }
+    // broken once, while the screen is still dark: every crash uses the same pieces, and breaking them takes 50 ms
+    this.panes = this.split(1, 1, 0.006, 20, 5, true, [0.42, 0.56, 0.54, 1]); this.lumps = this.split(0.7, 0.55, 0.16, 13, 9, false, [0.34, 0.27, 0.22, 0]);
   }
   show(on: boolean) { this.group.visible = this.clear.visible = on; this.marks.show(on); }
 
@@ -145,7 +174,6 @@ export class Wreck {
   }
   /** glass or masonry falling out of a wall; n: the way the wall faces */
   shatter(glass: boolean, at: THREE.Vector3, n: THREE.Vector3, size: number, vx: number, vz: number, most = 99) {
-    if (glass && !this.panes.length) this.panes = this.split(1, 1, 0.006, 20, 5, true, [0.42, 0.56, 0.54, 1]); if (!glass && !this.lumps.length) this.lumps = this.split(0.7, 0.55, 0.16, 13, 9, false, [0.34, 0.27, 0.22, 0]);
     const E = this.ph.E, F = new THREE.Matrix4().lookAt(n, new THREE.Vector3(), new THREE.Vector3(0, 1, 0)); _q.setFromRotationMatrix(F); const q = _q.clone();
     for (const g of (glass ? this.panes : this.lumps).slice(0, most)) {
       while (this.chunks.length >= MOST) { const old = this.chunks.find(c => c.shard); if (!old) return; this.drop(old); } const p = (g.userData.at as THREE.Vector3).clone().multiplyScalar(size).applyQuaternion(q).add(at).addScaledVector(n, glass ? 0.05 : 0.14), r = g.boundingSphere!.radius * size, P = g.attributes.position, step = Math.max(1, Math.floor(P.count / 40)), pts: number[] = []; if (p.y < 0.05) p.y = 0.05;
@@ -159,17 +187,22 @@ export class Wreck {
   look(x: number, y: number, z: number, dx: number, dz: number, far: number): { p: THREE.Vector3; n: THREE.Vector3; glass: boolean } | null {
     const o = new THREE.Vector3(x, y, z), dir = new THREE.Vector3(dx, 0, dz).normalize(), end = o.clone().addScaledVector(dir, far), x0 = Math.min(x, end.x), x1 = Math.max(x, end.x), z0 = Math.min(z, end.z), z1 = Math.max(z, end.z), ray = new THREE.Ray(o, dir), a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), hit = new THREE.Vector3(); let best = far, out: { p: THREE.Vector3; n: THREE.Vector3; glass: boolean } | null = null;
     this.world.traverseVisible(q => {
-      const m = q as THREE.Mesh; if (!m.isMesh || (m as unknown as THREE.InstancedMesh).isInstancedMesh || /^(grass|core|lake|water|flag)$/.test(m.name)) return; const g = m.geometry, P = g.attributes.position as THREE.BufferAttribute; if (!P?.array?.length || !(P.array instanceof Float32Array) || (P as any).isInterleavedBufferAttribute) return; const s = g.boundingSphere; if (s && m.matrixWorld.elements[12] === 0 && Math.hypot(s.center.x - x, s.center.z - z) > s.radius + far) return;
-      const A = P.array, I = g.index?.array, n = I ? I.length : A.length / 3, E = m.matrixWorld.elements, plain = E[12] === 0 && E[13] === 0 && E[14] === 0 && E[0] === 1 && E[10] === 1; if (I && !I.length) return;
-      for (let t = 0; t < n; t += 3) {
+      const m = q as THREE.Mesh; if (!m.isMesh || (m as unknown as THREE.InstancedMesh).isInstancedMesh || SKIP.test(m.name)) return; const g = m.geometry, P = g.attributes.position as THREE.BufferAttribute; if (!P?.array?.length || !(P.array instanceof Float32Array) || (P as any).isInterleavedBufferAttribute) return; const s = g.boundingSphere; if (s && m.matrixWorld.elements[12] === 0 && Math.hypot(s.center.x - x, s.center.z - z) > s.radius + far) return;
+      const I = g.index?.array, A = P.array, E = m.matrixWorld.elements, plain = E[12] === 0 && E[13] === 0 && E[14] === 0 && E[0] === 1 && E[10] === 1; if (I && !I.length) return;
+      if (s && !plain && _ball.copy(s).applyMatrix4(m.matrixWorld).center.distanceTo(o) > _ball.radius + far) return;
+      const n = I ? I.length : A.length / 3, B = plain ? blocks(g) : null; for (let q = 0; q * BLOCK < n; q++) { if (B) { const k = q * 6; if (B[k + 3] < x0 || B[k] > x1 || B[k + 5] < z0 || B[k + 2] > z1 || B[k + 4] < y || B[k + 1] > y) continue; }
+      for (let t = q * BLOCK, e = Math.min(n, t + BLOCK); t < e; t += 3) {
         const i = (I ? I[t] : t) * 3, j = (I ? I[t + 1] : t + 1) * 3, k = (I ? I[t + 2] : t + 2) * 3;
         if (plain) { const ax = A[i], bx = A[j], cx = A[k]; if ((ax < x0 && bx < x0 && cx < x0) || (ax > x1 && bx > x1 && cx > x1)) continue; const az = A[i + 2], bz = A[j + 2], cz = A[k + 2]; if ((az < z0 && bz < z0 && cz < z0) || (az > z1 && bz > z1 && cz > z1)) continue; const ay = A[i + 1], by = A[j + 1], cy = A[k + 1]; if ((ay < y && by < y && cy < y) || (ay > y && by > y && cy > y)) continue; }
         a.fromArray(A, i); b.fromArray(A, j); c.fromArray(A, k); if (!plain) { a.applyMatrix4(m.matrixWorld); b.applyMatrix4(m.matrixWorld); c.applyMatrix4(m.matrixWorld); }
         if (!ray.intersectTriangle(a, b, c, false, hit)) continue; const d = hit.distanceTo(o); if (d >= best) continue; const nn = b.clone().sub(a).cross(c.clone().sub(a)).normalize(); if (Math.abs(nn.y) > 0.5) continue; if (nn.dot(dir) > 0) nn.negate(); nn.y = 0; nn.normalize(); best = d; const mt = m.material as THREE.MeshStandardMaterial; out = { p: hit.clone(), n: nn, glass: /^room_|glass/.test(mt.name ?? '') || /room|glass|balcony/i.test(mt.customProgramCacheKey?.() ?? '') || (!!mt.transparent && mt.opacity < 0.9) };
-      }
+      } }
     });
     return out;
   }
+  /** measures the merged shapes a little at a time, ahead of the first knock */
+  private survey: Generator<void> | null = null; private surveyed = false;
+  private *measure() { const all: THREE.Mesh[] = []; this.world.traverse(q => { if ((q as THREE.Mesh).isMesh && !(q as THREE.InstancedMesh).isInstancedMesh && !SKIP.test(q.name)) all.push(q as THREE.Mesh); }); for (const m of all) { const P = m.geometry.attributes.position; if (m.matrixWorld.elements[12] === 0 && P?.array instanceof Float32Array && P.array.length && !(P as any).isInterleavedBufferAttribute) yield* measured(m.geometry); } for (const p of pieces) for (const q of p.parts) { this.shade(q.mesh.material as THREE.MeshStandardMaterial); yield; } }
   /** a vehicle ran into something hard */
   private crash(r: Drive) {
     const b = r.blow, v = b.hard, body = r.body; if (v < 2.5 || this.t - this.lastCrash < 0.45) return; this.lastCrash = this.t; const dx = b.x / v, dz = b.z / v, s = Math.sin(body.yaw), c = Math.cos(body.yaw), reach = r.half * Math.abs(dx * s + dz * c) + r.wide * Math.abs(dx * c - dz * s), y = body.pos.y, ex = body.pos.x + dx * reach, ez = body.pos.z + dz * reach;
@@ -194,7 +227,7 @@ export class Wreck {
       const pipes = b.kind === 5 ? [-0.42, 0.42] : [0];
       for (const off of pipes) {
         const px = b.pos.x - s * (r.half + 0.1) + c * off, pz = b.pos.z - c * (r.half + 0.1) - s * off;
-        this.marks.puff(5, px, b.pos.y + (r.car ? 0.34 : 0.42), pz, 2, 1.3, r.car ? 0.22 : 0.14, 0.2, -s * 5.5, -c * 5.5);
+        this.marks.puff(5, px, b.pos.y + (r.car ? 0.34 : 0.42), pz, 2, 1.3, r.car ? 0.22 : 0.14, 0.2, -s * 5.5, -c * 5.5, this.flame < 0 ? 0 : Math.max(0.001, hueNow(this.flame, performance.now() / 1000)));
       }
     }
     if (r.car && b.hurt) {
@@ -206,6 +239,7 @@ export class Wreck {
     }
   }
   update(dt: number, x: number, z: number, ride: Drive | null) {
+    if (!this.surveyed) { this.survey ??= this.measure(); const end = performance.now() + 0.7; while (performance.now() < end) if (this.survey.next().done) { this.surveyed = true; this.survey = null; break; } }
     this.t += dt; this.due -= dt; if (this.due <= 0) { this.due = 0.25; this.near(x, z); }
     if (ride) { this.crash(ride); this.tyres(ride); this.exhaust(ride); } else for (let i = 0; i < 4; i++) this.marks.rub(i, 0, 0, 0, 0, 0);
     // vehicles that were knocked away knock over what they reach
@@ -213,15 +247,14 @@ export class Wreck {
     for (const t of this.ph.toys) { // a ball through a window
       if (t.kind !== 'ball' || !t.body.isEnabled()) continue; const u = t.body.linvel(), w = this.rolled.get(t.body), p = t.body.translation(); if (w) { const was = Math.hypot(w.x, w.z), lost = Math.hypot(w.x - u.x, w.z - u.z); if (was > 6.5 && lost > 5 && !this.ph.net(p.x, p.z)) { const hit = this.look(p.x, p.y, p.z, w.x, w.z, 1.7); if (hit?.glass) this.pane(hit, was, w.x, w.z); } w.set(u.x, u.y, u.z); } else this.rolled.set(t.body, new THREE.Vector3(u.x, u.y, u.z)); }
     this.wedge(ride); for (const c of [...this.chunks]) this.move(c, dt, x, z);
-    const H = this.hut; if (H.bodies.length) { let moved = false, pose = false; H.bodies.forEach((b, i) => { if (b.isSleeping()) return; pose = true; const p = b.translation(), r = b.rotation(), s = _v.setFromMatrixScale(H.at[i]).clone(); H.mesh.setMatrixAt(i, _m.compose(new THREE.Vector3(p.x, p.y, p.z), _q.set(r.x, r.y, r.z, r.w), s)); if (!H.fallen && Math.hypot(p.x - H.at[i].elements[12], p.z - H.at[i].elements[14]) > 0.2) moved = true; }); if (pose) H.mesh.instanceMatrix.needsUpdate = true; if (moved) { H.fallen = true; this.wall(false); this.noise.crash('stone', 1); this.marks.puff(1, HUT.x, 0.8, HUT.z, 34, 3.2, 1.1, 3.4); this.totalBroken += 4; this.onBreak?.('hut', 3); } }
+    const H = this.hut; if (H.bodies.length) { if (H.fallen) { const cars = cars4(this.ph, ride); for (const b of H.bodies) { const was = b.collider(0).collisionGroups() === GROUP.under, k = tuck(b.translation(), 0.4, was, cars); if (k.close && ride?.car) ride.littered = true; if (k.under !== was) b.collider(0).setCollisionGroups(k.under ? GROUP.under : GROUP.junk); } } let moved = false, pose = false; H.bodies.forEach((b, i) => { if (b.isSleeping()) return; pose = true; const p = b.translation(), r = b.rotation(), s = _v.setFromMatrixScale(H.at[i]).clone(); H.mesh.setMatrixAt(i, _m.compose(new THREE.Vector3(p.x, p.y, p.z), _q.set(r.x, r.y, r.z, r.w), s)); if (!H.fallen && Math.hypot(p.x - H.at[i].elements[12], p.z - H.at[i].elements[14]) > 0.2) moved = true; }); if (pose) H.mesh.instanceMatrix.needsUpdate = true; if (moved) { H.fallen = true; this.wall(false); this.noise.crash('stone', 1); this.marks.puff(1, HUT.x, 0.8, HUT.z, 34, 3.2, 1.1, 3.4); this.totalBroken += 4; this.onBreak?.('hut', 3); } }
     this.marks.update(dt, (a, b) => this.ph.floor(a, b));
   }
   /** what gets under a car is run over; a real one would crush it, here it must not throw the car about */
   private wedge(ride: Drive | null) {
-    const cars = [...this.ph.loose.values()].filter(l => isCar(l.v.kind)).map(l => { const c = carSpec(l.v.kind); return { b: l.v, v: 0, half: c.L / 2, wide: c.W / 2 }; }); if (ride?.car) { cars.push({ b: ride.body, v: Math.abs(ride.v), half: ride.half, wide: ride.wide }); ride.littered = false; }
+    const cars = cars4(this.ph, ride); if (ride?.car) ride.littered = false;
     for (const c of this.chunks) {
-      const p = c.body.translation(); let under = false, close = false; for (const { b, v, half, wide } of cars) { const dx = p.x - b.pos.x, dz = p.z - b.pos.z; if (Math.abs(dx) > 7 || Math.abs(dz) > 7) continue; const s = Math.sin(b.yaw), k = Math.cos(b.yaw), along = Math.abs(dx * s + dz * k) - half, side = Math.abs(dx * k - dz * s) - wide, r = Math.min(c.r, 0.6); if (along > r + 0.3 + v * 0.05 || side > r + 0.3) continue; close = true; if (p.y - b.pos.y < (c.under ? 0.75 : 0.42) && along < r + v * 0.04 && side < r) under = true; }
-      if (close && ride?.car) ride.littered = true; if (c.tall > 2) continue; if (under !== !!c.under) { c.under = under; for (let i = 0; i < c.body.numColliders(); i++) c.body.collider(i).setCollisionGroups(under ? GROUP.under : GROUP.junk); }
+      const { under, close } = tuck(c.body.translation(), c.r, !!c.under, cars); if (close && ride?.car) ride.littered = true; if (c.tall > 2) continue; if (under !== !!c.under) { c.under = under; for (let i = 0; i < c.body.numColliders(); i++) c.body.collider(i).setCollisionGroups(under ? GROUP.under : GROUP.junk); }
     }
   }
   private move(c: Chunk, dt: number, x: number, z: number) {

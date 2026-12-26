@@ -20,6 +20,13 @@ class Buf {
   /** light and turn of the room, colour */
   tail(i: number, lit: number[], cs: number, sn: number) { const l = i * 4, t = i * 2, c = i * 3; this.lit[l] = lit[0]; this.lit[l + 1] = lit[1]; this.lit[l + 2] = lit[2]; this.lit[l + 3] = lit[3]; this.turn[t] = cs; this.turn[t + 1] = sn; this.col[c] = _c.r; this.col[c + 1] = _c.g; this.col[c + 2] = _c.b; }
 }
+/** emptied ones, to be filled again: growing from nothing took a seventh of the time of a house */
+const spare: Buf[] = [], of = new WeakMap<THREE.BufferGeometry, Buf>(); let kept = 0;
+/** what `build` returned has been copied: its arrays may be written over (30 MB of them are kept at most) */
+export function spent(list: THREE.BufferGeometry[]) { for (const g of list) { const b = of.get(g); if (b) { of.delete(g); again(b); } } }
+const again = (b: Buf) => { if (kept + b.cap < 4e5) { kept += b.cap; spare.push(b); } };
+/** colours worked out once: reading one from its hex number goes through the colour spaces every time */
+const tones = new Map<number, THREE.Color>(), tone = (hex: number) => { let c = tones.get(hex); if (!c) { c = new THREE.Color().setHex(hex); if (tones.size < 5000) tones.set(hex, c); } _c.r = c.r; _c.g = c.g; _c.b = c.b; };
 type P3 = [number, number, number];
 type SideId = 'W' | 'C' | 'A' | 'B';
 export const KIT = { class: { x: 0, L: 10 }, lab: { x: 20.48, L: 12 }, office: { x: 32.72, L: 8 } } as Record<string, { x: number; L: number }>;
@@ -44,9 +51,9 @@ export class Shell {
   private kit(p: P3): P3 { if (!this.fit) return p; const v = unfitPoint(this.c.kind as RoomSort, this.fit, _k.set(...p)); return [v.x, v.y, v.z]; } // the same place in the Blender room
   private vert(b: Buf, p: P3, n: P3, u: number, v: number, col: number) {
     b.room(1); const i = b.n++, o = i * 3, k = this.kit(p); _v.set(p[0], p[1], p[2]).applyMatrix4(this.c.m); b.pos[o] = _v.x; b.pos[o + 1] = _v.y; b.pos[o + 2] = _v.z; _v.set(n[0], n[1], n[2]).transformDirection(this.c.m); b.nor[o] = _v.x; b.nor[o + 1] = _v.y; b.nor[o + 2] = _v.z;
-    b.uv[i * 2] = u; b.uv[i * 2 + 1] = v; b.kit[o] = k[0]; b.kit[o + 1] = k[1]; b.kit[o + 2] = k[2]; _c.setHex(col); b.tail(i, this.shade?.(p[0], p[1], p[2], n[0], n[1], n[2]) ?? this.lit, this.cs, this.sn);
+    b.uv[i * 2] = u; b.uv[i * 2 + 1] = v; b.kit[o] = k[0]; b.kit[o + 1] = k[1]; b.kit[o + 2] = k[2]; tone(col); b.tail(i, this.shade?.(p[0], p[1], p[2], n[0], n[1], n[2]) ?? this.lit, this.cs, this.sn);
   }
-  private buf(s: Surf) { let b = this.map.get(s); if (!b) this.map.set(s, b = new Buf()); return b; }
+  private buf(s: Surf) { let b = this.map.get(s); if (!b) { b = spare.pop(); if (b) kept -= b.cap; else b = new Buf(); b.n = 0; this.map.set(s, b); } return b; }
   /** a flat four-sided piece; the winding follows the wanted normal */
   quad(s: Surf, a: P3, b: P3, c: P3, d: P3, n: P3, col = 0xffffff) {
     const o = this.buf(s), ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = d[0] - a[0], vy = d[1] - a[1], vz = d[2] - a[2], f = (uy * vz - uz * vy) * n[0] + (uz * vx - ux * vz) * n[1] + (ux * vy - uy * vx) * n[2] > 0;
@@ -63,7 +70,7 @@ export class Shell {
   parts(list: Part[], s: Surf = 'plain', all: Record<string, THREE.BufferGeometry> = shapes()) {
     const o = this.buf(s), M = new THREE.Matrix4(), W = new THREE.Matrix4(), N = new THREE.Matrix3(), R = new THREE.Vector3(), I = new THREE.Matrix3();
     for (const [k, x, y, z, a, b, d, ry, col] of list) {
-      const g = all[k], P = g.attributes.position.array, Q = g.attributes.normal.array, U = g.attributes.uv.array, c = P.length / 3; o.room(c); const real = !!this.shade && COLOURED.has(s) && s !== 'glow' && (k as string) !== 'rod'; M.makeRotationY(ry).scale(_v.set(a, b, d)).setPosition(x, y, z); const m = M.elements, w = W.multiplyMatrices(this.c.m, M).elements, n = N.getNormalMatrix(W).elements; I.getNormalMatrix(M); _c.setHex(col);
+      const g = all[k], P = g.attributes.position.array, Q = g.attributes.normal.array, U = g.attributes.uv.array, c = P.length / 3; o.room(c); const real = !!this.shade && COLOURED.has(s) && s !== 'glow' && (k as string) !== 'rod'; M.makeRotationY(ry).scale(_v.set(a, b, d)).setPosition(x, y, z); const m = M.elements, w = W.multiplyMatrices(this.c.m, M).elements, n = N.getNormalMatrix(W).elements; I.getNormalMatrix(M); tone(col);
       for (let j = 0; j < c; j++) {
         const i = o.n++, t = i * 3, px = P[j * 3], py = P[j * 3 + 1], pz = P[j * 3 + 2], qx = Q[j * 3], qy = Q[j * 3 + 1], qz = Q[j * 3 + 2], nx = n[0] * qx + n[3] * qy + n[6] * qz, ny = n[1] * qx + n[4] * qy + n[7] * qz, nz = n[2] * qx + n[5] * qy + n[8] * qz, l = 1 / (Math.sqrt(nx * nx + ny * ny + nz * nz) || 1);
         o.pos[t] = w[0] * px + w[4] * py + w[8] * pz + w[12]; o.pos[t + 1] = w[1] * px + w[5] * py + w[9] * pz + w[13]; o.pos[t + 2] = w[2] * px + w[6] * py + w[10] * pz + w[14]; o.nor[t] = nx * l; o.nor[t + 1] = ny * l; o.nor[t + 2] = nz * l; o.uv[i * 2] = U[j * 2]; o.uv[i * 2 + 1] = U[j * 2 + 1];
@@ -201,8 +208,8 @@ export class Shell {
     else if (k === 'read') { for (const [x, z, ry, w] of shelves(c)) for (let l = 0; l < 2; l++) this.card('books', x, 0.52 + l * 0.78, z, ry, w, 0.7); put('slow', 1.6, 0.188, 2.5, ['A', 'B']); }
   }
 
-  add(c: Cell) {
-    this.c = c; this.fit = KIT[c.kind] ? fitOf(c.kind as RoomSort, c.L, c.D, c.H) : null; this.bend = this.fit ? bendsOf(c.kind as RoomSort, this.fit).x : []; const e = c.m.elements; this.cs = e[0]; this.sn = -e[2]; const way = isWay(c); this.lit = [...c.light, isSuite(c) ? sunGate(c) : way || !KIT[c.kind] ? 2 : c.flip ? 1 : 0]; if (c.kind === 'gallery') return; if (isSuite(c)) { suite(this, c); return; }
+  *add(c: Cell): Generator<void> {
+    this.c = c; this.fit = KIT[c.kind] ? fitOf(c.kind as RoomSort, c.L, c.D, c.H) : null; this.bend = this.fit ? bendsOf(c.kind as RoomSort, this.fit).x : []; const e = c.m.elements; this.cs = e[0]; this.sn = -e[2]; const way = isWay(c); this.lit = [...c.light, isSuite(c) ? sunGate(c) : way || !KIT[c.kind] ? 2 : c.flip ? 1 : 0]; if (c.kind === 'gallery') return; if (isSuite(c)) { yield* suite(this, c); return; }
     const st = c.kind === 'stair', s = st ? stairOf(this.plan, c) : null, wall: Surf = c.kind === 'wc' ? 'wc' : way ? 'corridorWall' : 'wall', z1 = s && c.f > 0 ? s.foot : 0, high = st && !c.top ? c.rise : c.H;
     this.flat(c.kind === 'wc' ? 'wc' : way ? 'corridorFloor' : 'floor', 0, true, -c.D, z1); if (c.hatch) { const [a, b, d, e] = c.hatch, X = c.turn ? [c.x1 - d, c.x1 - a] : [a - c.x0, d - c.x0], Z = c.turn ? [c.z0 - e, c.z0 - b] : [b - c.z1, e - c.z1]; for (const [x0, z0, x1, z1] of [[0, -c.D, c.L, Z[0]], [0, Z[1], c.L, 0], [0, Z[0], X[0], Z[1]], [X[1], Z[0], c.L, Z[1]]]) this.quad('ceiling', [x0, c.H, z0], [x1, c.H, z0], [x1, c.H, z1], [x0, c.H, z1], [0, -1, 0]); }
     else this.flat('ceiling', c.H, false, -c.D, s && !c.top ? s.foot : 0);
@@ -220,7 +227,7 @@ export class Shell {
 
   build(): Map<Surf, THREE.BufferGeometry> {
     const out = new Map<Surf, THREE.BufferGeometry>();
-    for (const [k, b] of this.map) { const g = new THREE.BufferGeometry(), at = (n: string, a: Float32Array<ArrayBuffer>, i: number) => g.setAttribute(n, new THREE.BufferAttribute(a.slice(0, b.n * i), i)); at('position', b.pos, 3); at('normal', b.nor, 3); at('uv', b.uv, 2); at('aKit', b.kit, 3); at('aLit', b.lit, 4); at('aTurn', b.turn, 2); if (k === 'plain' || COLOURED.has(k)) at('color', b.col, 3); g.computeBoundingSphere(); out.set(k, g); }
+    for (const [k, b] of this.map) { const g = new THREE.BufferGeometry(), at = (n: string, a: Float32Array<ArrayBuffer>, i: number) => g.setAttribute(n, new THREE.BufferAttribute(k === 'glass' ? a.slice(0, b.n * i) : a.subarray(0, b.n * i), i)) /* all but the panes are copied once more, storey to storey (ranges.ts joined) */; at('position', b.pos, 3); at('normal', b.nor, 3); at('uv', b.uv, 2); at('aKit', b.kit, 3); at('aLit', b.lit, 4); at('aTurn', b.turn, 2); if (k === 'plain' || COLOURED.has(k)) at('color', b.col, 3); if (k === 'glass') { g.computeBoundingSphere(); again(b); } else of.set(g, b); out.set(k, g); }
     this.map.clear(); return out;
   }
 }

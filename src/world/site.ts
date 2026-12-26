@@ -1,10 +1,11 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { Batch, mat4 } from '../core/batch';
 import { pavers, patch, laidSlabs, weatherFloor } from './teachmats';
-import { castYard, townYard, castLane } from './aging';
+import { castYard, castFore, townYard, castLane } from './aging';
 import { std, globalUniforms } from '../core/materials';
 import { T } from '../core/textures';
-import { CAMPUS_POLY, OX, OY, wx, wz } from './layout';
+import { CAMPUS_POLY, OX, OY, wx, wz, WEST_LAWN, WEST_TRIANGLE } from './layout';
 import { bmats } from './buildings';
 import { lakeHole, shorePoints } from './lake';
 import { leafSun } from './trees';
@@ -65,6 +66,7 @@ export function buildSite(root: THREE.Group, season: () => string) {
   const b = new Batch();
   const M = bmats();
   const asphalt = patch(std({ map: T.asphalt().map, normalMap: T.asphalt().normal, roughness: 0.9, normalScale: new THREE.Vector2(0.8, 0.8) }), 'floor', weatherFloor);
+  const drive = patch(std({ map: T.asphalt().map, normalMap: T.asphalt().normal, color: 0x7c7e88, roughness: 0.9, normalScale: new THREE.Vector2(0.8, 0.8) }), 'floor', weatherFloor); // the young asphalt of the campus drives is darker and bluer than the street
   const paveGrey = patch(std({ map: T.paving('grey').map, normalMap: T.paving('grey').normal, roughness: 0.78 }), 'slabs', laidSlabs);
   const paveWarm = patch(std({ map: T.paving('warm').map, normalMap: T.paving('warm').normal, roughness: 0.74 }), 'slabs', laidSlabs);
   const paveDark = patch(std({ map: T.paving('grey').map, normalMap: T.paving('grey').normal, color: 0x9a9a98, roughness: 0.7 }), 'slabs', laidSlabs);
@@ -80,9 +82,10 @@ export function buildSite(root: THREE.Group, season: () => string) {
   // city ground
   const cg = patch(std({ map: T.concrete().map, color: 0x9c968a, roughness: 0.95 }), 'towncast', townYard); // lanes and yards between the houses: the same cast concrete, not a picture
   (cg.map as THREE.Texture) = (cg.map as THREE.Texture).clone(); (cg.map as THREE.Texture).repeat.set(1, 1); (cg.map as THREE.Texture).needsUpdate = true;
-  const gs = new THREE.Shape(); gs.moveTo(-3000, -3000); gs.lineTo(3000, -3000); gs.lineTo(3000, 3000); gs.lineTo(-3000, 3000); gs.closePath();
-  gs.holes.push(lakeHole());
-  const gg = new THREE.ShapeGeometry(gs, 4).rotateX(-Math.PI / 2);
+  // four frames, one inside the other: triangles 3 km long, all ending at the lake, are placed so roughly that the ground now and then came through the paving 11 cm above it
+  const frame = (x: number, z: number, h: number) => [[x - h, -z - h], [x + h, -z - h], [x + h, -z + h], [x - h, -z + h]].map(([a, c]) => new THREE.Vector2(a, c));
+  const frames = [frame(0, 0, 3000), frame(0, 0, 700), frame(0, 0, 220), frame(-76, -6, 64)];
+  const gg = mergeGeometries(frames.map((f, i) => { const q = new THREE.Shape(f); q.holes.push(i + 1 < frames.length ? new THREE.Path(frames[i + 1]) : lakeHole()); return new THREE.ShapeGeometry(q, 4).rotateX(-Math.PI / 2); }));
   { const p = gg.attributes.position, u = gg.attributes.uv; for (let i = 0; i < p.count; i++) u.setXY(i, p.getX(i) / 4, p.getZ(i) / 4); }
   const cityGround = new THREE.Mesh(gg, cg);
   cityGround.position.y = -0.08; cityGround.receiveShadow = true; root.add(cityGround);
@@ -93,7 +96,7 @@ export function buildSite(root: THREE.Group, season: () => string) {
   b.add(new THREE.BoxGeometry(1.6, 0.25, 1400), curb, mat4(wx(14), 0.0, wz(230)), { uv: 'box', uvScale: 2, cast: false });
   b.add(new THREE.BoxGeometry(1.2, 0.24, 1400), std({ map: g0.map, normalMap: g0.normal, color: 0xb4ab94, roughness: 0.95, envMapIntensity: 0.4 }), mat4(wx(14), 0.035, wz(230)), { uv: 'box', uvScale: 6, cast: false }); // dusty turf between the median's trees, 3 cm above the kerb: with less the kerb won in places, both being 1.4 km long
   for (const lx of [8.5, 19.5]) for (let y = -460; y < 920; y += 9) b.add(new THREE.BoxGeometry(0.15, 0.02, 4.5), paint, mat4(wx(lx), 0.015, wz(y)), { cast: false });
-  for (const lx of [3.6, 24.4]) b.add(new THREE.BoxGeometry(0.15, 0.02, 1400), paint, mat4(wx(lx), 0.015, wz(230)), { cast: false });
+  for (const lx of [3.6, 24.4]) b.add(new THREE.BoxGeometry(0.15, 0.02, 1400, 1, 1, 70), paint, mat4(wx(lx), 0.015, wz(230)), { cast: false }); // in pieces of 20 m: triangles 1.4 km long and 2 cm wide drew a dotted line through the cars in front of them
   for (const [x0, x1] of [[-6, 3], [25, 30]]) b.add(new THREE.BoxGeometry(x1 - x0, 0.2, 1400), sidewalk, mat4(wx((x0 + x1) / 2), 0.0, wz(230)), { uv: 'box', uvScale: 2.4, cast: false });
   for (const [y0, y1] of [[-470, 53], [67, 293], [307, 930]]) b.add(new THREE.BoxGeometry(4.6, 0.2, y1 - y0), sidewalk, mat4(wx(-8.2), -0.004, wz((y0 + y1) / 2)), { uv: 'box', uvScale: 2.4, cast: false }); // forecourt of the shops across the road
   flat(b, toShape([[416, -210], [417, 60], [413, 200], [408.9, 262], [407.8, 324], [423, 324], [423, -210]]), sidewalk, 0.012, 2.4); // and of those along 观音堂街
@@ -120,7 +123,7 @@ export function buildSite(root: THREE.Group, season: () => string) {
   flat(b, base, paveGrey, 0.03);
 
   // west gate forecourt with the yellow diamond grid
-  flat(b, toShape([[25, 312], [46, 312], [46, 363], [25, 363]]), paveDark, 0.035);
+  flat(b, toShape([[25, 312], [46, 312], [46, 366], [25, 366]]), paveDark, 0.035);
   const diag = (x0: number, y0: number, x1: number, y1: number, step: number) => {
     const w = x1 - x0, h = y1 - y0;
     for (const s of [1, -1]) for (let k = -h; k < w + h; k += step) {
@@ -131,14 +134,14 @@ export function buildSite(root: THREE.Group, season: () => string) {
       const [a, c] = [pts[0], pts[pts.length - 1]];
       const ax = wx(a[0]), az = wz(a[1]), cx = wx(c[0]), cz = wz(c[1]);
       const len = Math.hypot(cx - ax, cz - az);
-      b.add(new THREE.BoxGeometry(0.22, 0.02, len), yellow, mat4((ax + cx) / 2, 0.05, (az + cz) / 2, Math.atan2(cx - ax, cz - az)), { cast: false });
+      b.add(new THREE.BoxGeometry(0.17, 0.02, len), yellow, mat4((ax + cx) / 2, 0.05, (az + cz) / 2, Math.atan2(cx - ax, cz - az)), { cast: false });
     }
     for (const [ax, ay, cx, cy] of [[x0, y0, x1, y0], [x0, y1, x1, y1], [x0, y0, x0, y1], [x1, y0, x1, y1]]) {
       const len = Math.hypot(cx - ax, cy - ay);
       b.add(new THREE.BoxGeometry(ax === cx ? 0.25 : len, 0.02, ax === cx ? len : 0.25), yellow, mat4(wx((ax + cx) / 2), 0.05, wz((ay + cy) / 2)), { cast: false });
     }
   };
-  diag(27, 314, 45, 361, 2.6);
+  diag(27, 314, 45, 365, 2.6);
   // east gate forecourt (yellow grid as photographed)
   flat(b, toShape([[372, 255], [380, 255], [380, 247.6], [391.5, 247], [398.6, 242.4], [399.2, 242.4], [399.2, 268], [396, 268], [396, 267], [372, 267]]), paveDark, 0.05, 2.4);
   diag(392.5, 247, 398.5, 266, 2.4);
@@ -146,22 +149,26 @@ export function buildSite(root: THREE.Group, season: () => string) {
   // plazas and concrete lanes
   flat(b, toShape([[202, 326], [272, 326], [330, 326], [372, 327.5], [340, 332], [308, 347], [359, 354], [355, 366], [292, 360], [214, 352], [202, 352]]), cast, 0.045, 4); // 集会广场
   flat(b, toShape([[202, 340], [226, 340], [222, 424], [202, 421]]), cast, 0.04, 4);             // N–S road west of the new block
-  flat(b, toShape([[152, 260], [222, 260], [222, 271], [152, 271.5]]), cast, 0.05, 4);           // 综合楼 forecourt
-  flat(b, toShape([[221, 256.5], [372, 256.5], [372, 267], [221, 270]]), patch(std({ map: T.concrete().map, normalMap: T.concrete().normal, color: 0xc6bfb1, roughness: 0.9 }), 'lane', castLane), 0.05, 4);         // north lane
+  flat(b, toShape([[152, 260], [222, 260], [222, 271], [152, 271.5]]), patch(std({ map: T.concrete().map, normalMap: T.concrete().normal, color: 0xbfb29e, roughness: 0.9 }), 'cast', castYard), 0.05, 4);           // 综合楼 forecourt
+  flat(b, toShape([[221, 256.5], [372, 256.5], [372, 267], [221, 270]]), patch(std({ map: T.concrete().map, normalMap: T.concrete().normal, color: 0xc8baa4, roughness: 0.9 }), 'lane', castLane), 0.05, 4);         // north lane
   flat(b, toShape([[219, 270], [223.5, 270], [223.5, 327], [219, 327]]), paveGrey, 0.05, 2.4);         // walk west of 科技楼
   flat(b, toShape([[226, 353], [358, 362], [349, 434], [222.5, 423]]), cast, 0.05, 4);            // around the new block
   flat(b, toShape([[330, 268], [395, 268], [394, 325], [364, 346], [330, 350]]), cast, 0, 4);              // open ground between the teaching block and the east street
   flat(b, toShape([[131, 392], [212, 397], [212, 414], [128, 409]]), cast, 0.045, 4);            // south yard
-  flat(b, toShape([[54, 312], [84, 312], [81, 326], [81, 336], [88, 362], [54, 363]]), paveWarm, 0.045, 2.4); // terrace inside the west gate
+  // inside the west gate (satellite tile and drone film 2025): a pale strip under the gate, a field of reddish concrete, and old beige concrete round it that runs on as a slanting way to the south drive
+  const red: Pt[] = [[52.6, 323], [74.3, 323], [74.3, 353.5], [52.6, 353.5]], fore = toShape([[52.6, 315.2], [84, 312], [81, 326], [80.2, 332.6], WEST_LAWN[1], WEST_LAWN[2], WEST_LAWN[3], [104.6, 366], [94, 363], WEST_TRIANGLE[2], WEST_TRIANGLE[0], WEST_TRIANGLE[1], [80, 361.4], [52.6, 360]]);
+  fore.holes.push(new THREE.Path(toShape(red).getPoints())); const pale = (hex: number) => patch(std({ map: T.concrete().map, normalMap: T.concrete().normal, color: hex, roughness: 0.9 }), 'forecourt', castFore);
+  flat(b, fore, pale(0xab9c8c), 0.045, 4); flat(b, toShape(red), pale(0x967b6e), 0.045, 4); flat(b, toShape([[45.8, 316.6], [52.6, 316.6], [52.6, 366.2], [45.8, 366.2]]), pale(0xb9b5ac), 0.045, 4);
 
   // lawns (raised in granite kerbs)
-  const lakeLawn = toShape([[95, 296], [100, 287], [108, 278.5], [150, 276.5], [200, 275], [201, 288], [193, 296], [191, 306], [197, 316], [203, 322], [203, 329], [201, 338], [169, 338], [167.5, 351], [160, 363], [140, 366.5], [112, 365.5], [96, 357], [94, 334], [94, 316]]);
+  const lakeLawn = toShape([[95, 296], [100, 287], [108, 278.5], [150, 276.5], [200, 275], [201, 288], [193, 296], [191, 306], [197, 316], [203, 322], [203, 329], [201, 338], [169, 338], [167.5, 351], [160, 363], [140, 366.5], [112, 365.4], ...[...WEST_LAWN].reverse(), [84.6, 332], [89, 332], [93, 329], [94, 326.4], [94, 316]]);
   lakeLawn.holes.push(lakeHole());
   slab(b, lakeLawn, lawnMat, 0.14);
   const lawns: Pt[][] = [
+    WEST_TRIANGLE,
     [[84.5, 275], [95, 276.5], [85, 293]],                                                     // triangle by the west drive
     [[170, 342], [201, 342], [201, 365.5], [165, 365.5]],                                      // field east of the lake
-    [[210, 290], [217.5, 276], [217.5, 326], [212, 326], [212, 318]],                          // strip between fountain and 科技楼
+    [[211.6, 291.5], [211.6, 273.2], [217.5, 273.2], [217.5, 326], [212, 326], [212, 318]],                          // strip between fountain and 科技楼
     [[324, 249], [380, 249], [380, 255], [324, 255]],                                          // trees beside the lane, east of 花戏楼
   ];
   for (const l of lawns) slab(b, toShape(l), lawnMat, 0.14);
@@ -172,8 +179,9 @@ export function buildSite(root: THREE.Group, season: () => string) {
 
   /* ------------------------ paths ------------------------ */
   // asphalt drives with a yellow centre line: north branch to 综合楼, south branch past the lake to the plaza
-  strip(b, [[81, 318], [84.5, 306], [91, 293], [100, 281.5], [112, 273.5], [152, 270.5]], 6, asphalt, 0.09, 0.1, 4, { dash: yellow, rim: curb });
-  strip(b, [[78, 352], [88, 364.5], [104, 370.5], [160, 370.8], [214, 372.5]], 6, asphalt, 0.09, 0.1, 4, { dash: yellow, rim: curb });
+  strip(b, [[81, 318], [84.5, 306], [89.6, 295.7]], 6, pale(0xab9c8c), 0.09, 0.1, 4, { rim: curb }); // still the old concrete up to the bend
+  strip(b, [[89.6, 295.7], [91, 293], [100, 281.5], [112, 273.5], [152, 270.5]], 6, drive, 0.09, 0.1, 4, { dash: yellow, rim: curb });
+  strip(b, [[57, 361.2], [71, 361.8], [82, 363.9], [96, 366.2], [110, 369], [124, 370.7], [160, 370.8], [214, 372.5]], 6, drive, 0.09, 0.1, 4, { dash: yellow, rim: curb });
   // lakeside promenade (outside the willow ring)
   const sp = shorePoints(2.5, 5.2).map(p => [p.x + OX, p.y + OY] as Pt);
   const loop: Pt[] = sp.filter(([x, y]) => !(x > 142 && y > 320) && !(y > 355));
@@ -208,7 +216,7 @@ export function buildSite(root: THREE.Group, season: () => string) {
     for (let s = 0; s <= len; s += 0.22) b.add(new THREE.BoxGeometry(0.03, 1.6, 0.03), iron, mat4(x0 + (x1 - x0) * s / len, 1.5, z0 + (z1 - z0) * s / len), { cast: false });
     for (let s = 0; s <= len; s += 4) b.add(new THREE.BoxGeometry(0.5, 2.5, 0.5), wallMat, mat4(x0 + (x1 - x0) * s / len, 1.25, z0 + (z1 - z0) * s / len), { uv: 'box', uvScale: 1.2 });
   };
-  wallRun([36, 264], [36, 312]); wallRun([36, 363], [36, 398]);
+  wallRun([39, 405], [41.5, 398]); // the gate fills the gap between its two neighbours and both stand open to the street: there is no fence before them (drone film 2025)
   wallRun([39, 405], [165.8, 420.6]); wallRun([197.1, 424.6], [210, 426]); // 南院平房 stands on the line and closes it with its own back wall
   wallRun([210, 426], [341, 437]);
   wallRun([341, 437], [352, 436]); wallRun([352, 436], [359, 354]); wallRun([359, 354], [308, 347]);
@@ -244,8 +252,8 @@ function grassTufts(shapes: THREE.Shape[], y: number, density: number) {
     }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); return g;
   };
-  // scatter points over the triangulated lawns, kept by cells of 6 m
-  const cells = new Map<string, { x: number; z: number; pts: number[] }>(), C = 6;
+  // scatter points over the triangulated lawns, kept by squares of 15 m
+  const cells = new Map<string, { x: number; z: number; pts: number[] }>(), C = 15;
   for (const sh of shapes) {
     const g = new THREE.ShapeGeometry(sh, 16), p = g.attributes.position as THREE.BufferAttribute, idx = g.index!;
     for (let t = 0; t < idx.count; t += 3) {
@@ -258,7 +266,7 @@ function grassTufts(shapes: THREE.Shape[], y: number, density: number) {
     }
     g.dispose();
   }
-  const make = (geo: THREE.BufferGeometry, cap: number, from: number, to: number) => {
+  const make = (from: number, to: number) => {
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide, envMapIntensity: 0.4 });
     mat.onBeforeCompile = sh => {
       sh.uniforms.uTime = globalUniforms.uTime; sh.uniforms.uLeafSun = leafSun;
@@ -269,17 +277,23 @@ function grassTufts(shapes: THREE.Shape[], y: number, density: number) {
         transformed.x += sway * transformed.y * 0.22; transformed.z += sway * transformed.y * 0.10;`);
       sh.fragmentShader = 'uniform vec3 uLeafSun;\n' + sh.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize(vNormal);').replace('#include <dithering_fragment>', '#include <dithering_fragment>\ngl_FragColor.a = 0.55 + 0.15 * uLeafSun.y;');
     };
-    const mesh = new THREE.InstancedMesh(geo, mat, cap); mesh.count = 0; mesh.frustumCulled = false; mesh.castShadow = false; mesh.receiveShadow = true; mesh.name = 'grass'; return mesh;
+    return mat;
   };
-  const near = make(tuft(22, 0.27, 1), 15000, -5, 19), far = make(tuft(9, 0.27, 2.6), 30000, 19, 52); near.add(far);
-  const last = new THREE.Vector3(1e9, 0, 0), m = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), v = new THREE.Vector3();
-  const update = (cam: THREE.Vector3) => {
-    if (cam.distanceToSquared(last) < 2.2) return; last.copy(cam); let a = 0, b = 0;
-    if (cam.y < 50) for (const c of cells.values()) {
-      const d = Math.hypot(c.x - cam.x, c.z - cam.z, cam.y - y); if (d > 57) continue;
-      for (let i = 0; i < c.pts.length; i += 4) { const e = Math.hypot(c.pts[i] - cam.x, c.pts[i + 1] - cam.z, cam.y - y), k = c.pts[i + 3]; const put = (mesh: THREE.InstancedMesh, at: number) => mesh.setMatrixAt(at, m.compose(v.set(c.pts[i], y, c.pts[i + 1]), q.setFromAxisAngle(up, c.pts[i + 2]), sc.set(1, k, 1))); if (e < 21 && a < 15000) put(near, a++); if (e > 14 && e < 54 && b < 30000) put(far, b++); }
+  /* Every square keeps its tufts on the graphics card for good, once: the fine and the coarse ones stand in the same places, and the shader above lets
+     each kind grow only at its own distance. Walking changes nothing but which squares are drawn; those out of the picture are left out. */
+  const fine = { geo: tuft(22, 0.27, 1), mat: make(-5, 19), from: 0, to: 19 }, coarse = { geo: tuft(9, 0.27, 2.6), mat: make(19, 52), from: 16, to: 52 };
+  const group = new THREE.Group(), m = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), v = new THREE.Vector3(), list: { mesh: THREE.InstancedMesh; x: number; z: number; from: number; to: number }[] = []; group.name = 'grass';
+  for (const c of cells.values()) {
+    const n = c.pts.length / 4; let places: THREE.InstancedBufferAttribute | null = null;
+    for (const k of [fine, coarse]) {
+      const mesh = new THREE.InstancedMesh(k.geo, k.mat, places ? 0 : n); if (places) { mesh.instanceMatrix = places; mesh.count = n; }
+      else { for (let i = 0; i < n; i++) mesh.setMatrixAt(i, m.compose(v.set(c.pts[i * 4], y, c.pts[i * 4 + 1]), q.setFromAxisAngle(up, c.pts[i * 4 + 2]), sc.set(1, c.pts[i * 4 + 3], 1))); places = mesh.instanceMatrix; }
+      mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(c.x, y, c.z), C / 2 * Math.SQRT2 + 0.6); mesh.castShadow = false; mesh.receiveShadow = true; mesh.visible = false; mesh.name = 'grass'; mesh.matrixAutoUpdate = false; group.add(mesh); list.push({ mesh, x: c.x, z: c.z, from: k.from, to: k.to });
     }
-    near.count = a; far.count = b; near.instanceMatrix.needsUpdate = far.instanceMatrix.needsUpdate = true;
-  };
-  return Object.assign(near, { update });
+    c.pts = [];
+  }
+  const update = (cam: THREE.Vector3) => { for (const c of list) {
+    const dx = Math.abs(c.x - cam.x), dz = Math.abs(c.z - cam.z), h = cam.y - y, r = C / 2 + 0.4; // nearest and furthest corner of the square
+    c.mesh.visible = Math.hypot(Math.max(0, dx - r), Math.max(0, dz - r), h) < c.to && Math.hypot(dx + r, dz + r, h) > c.from; } };
+  return Object.assign(group, { update, /** the blades close by, for the colour of the season */ blades: fine.mat });
 }

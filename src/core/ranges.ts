@@ -9,11 +9,12 @@ export type Stretch = { start: number; count: number; box: THREE.Box3 };
 const PAD = 0.5; // metres, for parts a shader moves a little
 
 let first: Int32Array = new Int32Array(64), many: Int32Array = new Int32Array(64), ready = -1; // ready: how many stretches the next draw sends; -1: all of it
-const _m = new THREE.Matrix4(), seen = new WeakMap<THREE.Camera, { m: THREE.Matrix4; f: THREE.Frustum }>();
+type Seen = { lens: THREE.Matrix4; at: THREE.Matrix4; f: THREE.Frustum };
+const _m = new THREE.Matrix4(), seen = new WeakMap<THREE.Camera, Seen>();
 /** what a camera sees now; worked out again only when it has moved */
 function view(cam: THREE.Camera) {
-  _m.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); let s = seen.get(cam); if (!s) seen.set(cam, s = { m: new THREE.Matrix4().makeScale(0, 0, 0), f: new THREE.Frustum() });
-  if (!s.m.equals(_m)) { s.m.copy(_m); s.f.setFromProjectionMatrix(_m); } return s.f;
+  const lens = cam.projectionMatrix, at = cam.matrixWorldInverse; let s = seen.get(cam); if (!s) seen.set(cam, s = { lens: new THREE.Matrix4().makeScale(0, 0, 0), at: new THREE.Matrix4(), f: new THREE.Frustum() });
+  if (!s.at.equals(at) || !s.lens.equals(lens)) { s.at.copy(at); s.lens.copy(lens); s.f.setFromProjectionMatrix(_m.multiplyMatrices(lens, at)); } return s.f;
 }
 
 /** Teaches the graphics context to send several stretches where one was asked for. Call once, before anything is drawn. */
@@ -51,8 +52,15 @@ export function byPlace(geos: THREE.BufferGeometry[], cell: number): Stretch[] {
 }
 
 /** Several shapes with the same material (the storeys of a house) as one mesh, drawn by the ones in view. */
-export function joined(list: THREE.BufferGeometry[]): { geo: THREE.BufferGeometry; parts: Stretch[] } {
-  const geo = new THREE.BufferGeometry(), parts: Stretch[] = []; let n = 0; for (const g of list) { g.computeBoundingBox(); const count = g.attributes.position.count; parts.push({ start: n, count, box: g.boundingBox! }); n += count; }
-  for (const k of Object.keys(list[0].attributes)) { const size = list[0].attributes[k].itemSize, all = new Float32Array(n * size); list.forEach((g, i) => all.set(g.attributes[k].array as Float32Array, parts[i].start * size)); geo.setAttribute(k, new THREE.BufferAttribute(all, size)); }
-  geo.computeBoundingSphere(); return { geo, parts };
+export function* joined(list: THREE.BufferGeometry[]): Generator<void, { geo: THREE.BufferGeometry; parts: Stretch[] }> {
+  const geo = new THREE.BufferGeometry(), parts: Stretch[] = [], all = new THREE.Box3(); let n = 0;
+  for (const g of list) { g.computeBoundingBox(); const count = g.attributes.position.count; parts.push({ start: n, count, box: g.boundingBox! }); all.union(g.boundingBox!); n += count; yield; }
+  for (const k of Object.keys(list[0].attributes)) { const size = list[0].attributes[k].itemSize, to = new Float32Array(n * size); list.forEach((g, i) => to.set(g.attributes[k].array as Float32Array, parts[i].start * size)); geo.setAttribute(k, new THREE.BufferAttribute(to, size)); yield; }
+  geo.boundingBox = all; geo.boundingSphere = all.getBoundingSphere(new THREE.Sphere()); return { geo, parts };
+}
+
+/** For a group whose parts never move once it stands: their places are worked out the first time only, not looked through again each frame. */
+export function still<T extends THREE.Object3D>(group: T): T {
+  const walk = group.updateMatrixWorld, under = new THREE.Matrix4(); let done = false; // under: where the parent stood; three passes `force` every frame, so it says nothing
+  group.updateMatrixWorld = function (force) { const at = group.parent?.matrixWorld; if (done && at && under.equals(at)) return; walk.call(this, force); if (at) { under.copy(at); done = true; } }; return group;
 }
