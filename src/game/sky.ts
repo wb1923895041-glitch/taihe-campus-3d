@@ -25,7 +25,7 @@ export class Sky {
   readonly flight: Flight; readonly show: Festival; private guard: PatrolChopper;
   /** at the controls */ flying = false; /** out in the air */ mode: SkyMode = null; yaw = 0; speed = 0;
   private vel = new THREE.Vector3(); private T = 0; private lit = 0; private y = 0; private arm = 0; private _p = new THREE.Vector3();
-  constructor(private h: SkyHost) { const w = h.w; this.flight = new Flight(w.live, w.roofs, h.marks, h.noise); this.show = new Festival(w.live, h.marks, h.noise); this.guard = new PatrolChopper(w.live, null); }
+  constructor(private h: SkyHost) { const w = h.w; this.flight = new Flight(w.live, w.roofs, h.marks, h.noise); this.show = new Festival(w.live, h.noise); this.guard = new PatrolChopper(w.live, null); }
   /** neither on foot nor in a vehicle */ get on() { return this.flying || !!this.mode; }
   /** above the ground, metres */ get high() { return Math.max(0, this.h.pos.y - this.floor(this.h.pos.x, this.h.pos.z)); }
   get near() { return !this.on && this.flight.nearChopper(this.h.pos.x, this.h.hero().pos.y, this.h.pos.z); }

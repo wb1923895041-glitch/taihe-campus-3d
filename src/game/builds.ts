@@ -6,11 +6,12 @@ export type Build = { id: string; name: string; sx: number; sy: number; build: (
 type C3 = [number, number, number];
 const RAINBOW: C3[] = [[0.80, 0.09, 0.08], [0.90, 0.34, 0.05], [0.92, 0.66, 0.06], [0.16, 0.56, 0.20], [0.07, 0.42, 0.74], [0.20, 0.20, 0.62], [0.50, 0.16, 0.58]];
 
-/** the winding way of the long row, metres from its middle; the first stone stands at the south end */
+/** the winding way of the long row, metres from its middle; the first stone stands at the south end. Two gaps part it in three: each part begins
+    with a stone that turns its face to the ring of the contest, or a ball would only push it aside. */
 export function snake(): { x: number; z: number; ry: number }[] {
   const out: { x: number; z: number; ry: number }[] = [], at = (t: number) => [Math.sin(t * Math.PI * 2.2) * 5.2, 17 - 34 * t]; let last = at(0), run = 0; const gap = 0.80;
   for (let i = 0; i <= 4000; i++) { const p = at(i / 4000), d = Math.hypot(p[0] - last[0], p[1] - last[1]); run += d; if (!i || run >= gap) { const q = at(Math.min(1, i / 4000 + 0.002)); out.push({ x: p[0], z: p[1], ry: Math.atan2(q[0] - p[0], q[1] - p[1]) }); run = 0; } last = p; }
-  return out;
+  return out.filter((_, i) => i !== 9 && i !== 10 && i !== 31 && i !== 32);
 }
 
 export const BUILDS: Build[] = [

@@ -74,7 +74,7 @@ export class Gadgets {
     private levels: Levels,
     private marks: Marks,
     private noise: Noises,
-    roofs: Roofs,
+    private roofs: Roofs,
     /** something was hit by a ball or by paint */ private struck: (what: 'ball' | 'paint', at: THREE.Vector3) => void = () => {},
   ) {
     this.glowMat = (color: string, alpha = 0.92) => new THREE.ShaderMaterial({
@@ -135,6 +135,9 @@ export class Gadgets {
         float a = 0.92 * g; gl_FragColor = vec4(film(c) * a, a);
       }`, ...BLEND });
   }
+
+  /** something that stands up is within a metre and a half: only there it is worth going through all the walls of the school, which takes milliseconds */
+  private beside(x: number, z: number) { for (const a of [-1.4, -0.7, 0, 0.7, 1.4]) for (const b of [-1.4, -0.7, 0, 0.7, 1.4]) if (this.roofs.at(x + a, z + b) > 0.4 || this.ph.grid.tall(x + a, z + b)) return true; return false; }
 
   /* ---- inside buildings ---- */
   /** the floor a thing at height y flies over when it is in a building, else null */
@@ -358,7 +361,7 @@ export class Gadgets {
       }
       if (!hit && p.lvl !== null) { const old = p.pos.clone(), f = this.fly(p.pos, p.vel, p.lvl, dt, 1); if (f.n) { hit = f.n.y > 0.5 ? p.pos.clone().setY(p.pos.y - 0.24) : f.n.y < -0.5 ? p.pos.clone().setY(p.pos.y + 0.2) : this.wallAt(old, way, p.lvl, f.n); n = f.n; } p.lvl = f.lvl; }
       else if (!hit) {
-        const wall = step > 0.02 ? this.wreck.look(p.pos.x, p.pos.y, p.pos.z, p.vel.x, p.vel.z, step + 0.25) : null; p.pos.addScaledVector(p.vel, dt); const y = this.ph.floor(p.pos.x, p.pos.z);
+        const wall = step > 0.02 && this.beside(p.pos.x, p.pos.z) ? this.wreck.look(p.pos.x, p.pos.y, p.pos.z, p.vel.x, p.vel.z, step + 0.25) : null; p.pos.addScaledVector(p.vel, dt); const y = this.ph.floor(p.pos.x, p.pos.z);
         if (wall) { hit = wall.p; n = wall.n; } else if (p.pos.y <= y + 0.12) hit = p.pos.clone().setY(y);
       }
       if (hit || p.age > 5) {
