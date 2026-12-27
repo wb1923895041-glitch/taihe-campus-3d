@@ -22,19 +22,30 @@ export class Beacon {
 export class Things {
   private list: THREE.Mesh[] = []; private maps: Record<string, THREE.Texture> = {};
   constructor(private live: LivePass) {}
-  private face(kind: 'card' | 'mail') {
+  private face(kind: 'card' | 'mail' | 'paper') {
     if (this.maps[kind]) return this.maps[kind]; const c = document.createElement('canvas'); c.width = 256; c.height = 168; const g = c.getContext('2d')!;
     if (kind === 'card') { g.fillStyle = '#f7f7f2'; g.fillRect(0, 0, 256, 168); g.fillStyle = '#1c3f95'; g.fillRect(0, 0, 256, 46); g.fillStyle = '#ffd86b'; g.font = '600 27px "Microsoft YaHei"'; g.textAlign = 'center'; g.fillText('校 园 卡', 128, 33); g.fillStyle = '#b9c2cf'; g.fillRect(18, 62, 68, 88); g.fillStyle = '#7f8b9b'; g.beginPath(); g.arc(52, 92, 17, 0, 7); g.fill(); g.fillRect(28, 116, 48, 34); g.fillStyle = '#8a93a3'; for (const [y, w] of [[72, 120], [98, 96], [124, 110]]) g.fillRect(106, y, w, 11); }
+    else if (kind === 'paper') { g.fillStyle = '#fbfaf4'; g.fillRect(0, 0, 256, 168); g.fillStyle = '#c0392b'; g.font = '700 34px sans-serif'; g.fillText('98', 200, 40); g.fillStyle = '#8a93a3'; for (let i = 0; i < 8; i++) g.fillRect(18, 26 + i * 17, i < 2 ? 150 : 220 - i % 3 * 34, 6); }
     else { g.fillStyle = '#b98a55'; g.fillRect(0, 0, 256, 168); g.fillStyle = '#d9b27a'; g.fillRect(108, 0, 40, 168); g.fillStyle = '#fff'; g.fillRect(20, 96, 74, 52); g.fillStyle = '#333'; for (let i = 0; i < 9; i++) g.fillRect(27 + i * 7, 104, 2 + i % 3, 26); }
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.NoColorSpace; t.anisotropy = 4; return (this.maps[kind] = t);
   }
-  put(x: number, y: number, z: number, kind: 'card' | 'mail' = 'card') {
+  put(x: number, y: number, z: number, kind: 'card' | 'mail' | 'paper' = 'card') {
     const m = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.41), new THREE.ShaderMaterial({ uniforms: { ...this.live.uniforms, face: { value: this.face(kind) } }, vertexShader: VERT, fragmentShader: `${LIVE_LIGHT} uniform sampler2D face; varying vec2 q; varying vec3 vP; void main(){ float g = hidden(0.05); if (g <= 0.0) discard; vec2 e = min(q, 1.0 - q); vec3 c = texture2D(face, vec2(gl_FrontFacing ? q.x : 1.0 - q.x, q.y)).rgb; c = mix(vec3(1.0, 0.85, 0.35), c, step(0.022, min(e.x * 1.5, e.y))); gl_FragColor = vec4(c * g, g); }`, ...BLEND, depthWrite: true }));
     m.position.set(x, y + 1.05, z); m.userData.y = y + 1.05; m.renderOrder = 3; this.live.scene.add(m); this.list.push(m); return m;
   }
+  /** the transmitter of the campus radio, as tall as a man: it stands with its back to a wall and glows */
+  rack(x: number, y: number, z: number, yaw: number) {
+    if (!this.maps.rack) { const c = document.createElement('canvas'); c.width = 256; c.height = 640; const g = c.getContext('2d')!; g.fillStyle = '#23272c'; g.fillRect(0, 0, 256, 640); g.strokeStyle = '#4b535c'; g.lineWidth = 5; g.strokeRect(8, 8, 240, 624);
+      for (let k = 0; k < 2; k++) { const u = 72 + k * 112; g.fillStyle = '#ffdc9a'; g.beginPath(); g.arc(u, 96, 42, 0, 7); g.fill(); g.strokeStyle = '#3a2a12'; g.lineWidth = 4; g.beginPath(); g.arc(u, 104, 28, 3.6, 5.8); g.stroke(); g.beginPath(); g.moveTo(u, 112); g.lineTo(u + 20 - k * 32, 74); g.stroke(); }
+      g.fillStyle = '#ffb347'; g.fillRect(28, 164, 200, 40); g.fillStyle = '#4a2d08'; for (let i = 0; i < 17; i++) g.fillRect(36 + i * 11.5, 168, 2, i % 4 ? 12 : 22); g.fillStyle = '#ff2d1c'; g.fillRect(142, 162, 5, 44); g.beginPath(); g.arc(56, 244, 15, 0, 7); g.fill(); g.fillStyle = '#8c949d'; for (const u of [112, 158, 204]) { g.beginPath(); g.arc(u, 244, 16, 0, 7); g.fill(); }
+      for (let i = 0; i < 14; i++) { g.fillStyle = i % 2 ? '#15181b' : '#30363c'; g.fillRect(28, 300 + i * 22, 200, 12); } const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.NoColorSpace; t.anisotropy = 4; this.maps.rack = t; }
+    const m = new THREE.Mesh(new THREE.BoxGeometry(0.62, 1.55, 0.42).translate(0, 0.775, 0), new THREE.ShaderMaterial({ uniforms: { ...this.live.uniforms, face: { value: this.maps.rack } }, vertexShader: `varying vec2 q; varying float front; void main(){ q = uv; front = normal.z; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+      fragmentShader: `${LIVE_LIGHT} uniform sampler2D face; varying vec2 q; varying float front; void main(){ float g = hidden(0.05); if (g <= 0.0) discard; vec3 c = front > 0.5 ? texture2D(face, q).rgb : vec3(0.10, 0.115, 0.13); float lamp = step(0.62, c.r) * step(c.b, 0.65); c = c * mix(0.55, 1.0 + 0.12 * sin(time * 5.0), lamp); gl_FragColor = vec4(c * g, g); }`, ...BLEND, depthWrite: true }));
+    m.position.set(x, y, z); m.rotation.y = yaw; m.userData.still = true; m.renderOrder = 3; this.live.scene.add(m); this.list.push(m); return m;
+  }
   take(m: THREE.Mesh) { this.live.scene.remove(m); m.geometry.dispose(); (m.material as THREE.Material).dispose(); this.list.splice(this.list.indexOf(m), 1); }
   clear() { for (const m of [...this.list]) this.take(m); }
-  update(t: number) { for (const m of this.list) { m.rotation.y = t * 1.7; m.position.y = m.userData.y + Math.sin(t * 2.1 + m.position.x) * 0.07; } }
+  update(t: number) { for (const m of this.list) { if (m.userData.still) continue; m.rotation.y = t * 1.7; m.position.y = m.userData.y + Math.sin(t * 2.1 + m.position.x) * 0.07; } }
 }
 
 export const RADIO_NAMES = ['电台关闭', 'Lo-Fi 校园', 'Synthwave 霓虹', '怀旧校园'] as const;
@@ -144,6 +155,8 @@ export class Noises {
     this.note(880, 0.16, 0.24, 0.13, 'triangle'); this.note(1175, 0.24, 0.32, 0.14, 'triangle');
   }
   /** somebody is close behind: a soft double thump, higher the closer he is */
+  /** the pulse under a pursuit: n counts the beats, k is how close it is */
+  pulse(n: number, k: number) { const b = n % 16; this.note([55, 55, 82.4, 55, 55, 65.4, 55, 49][b % 8] * (b > 11 ? 1.189 : 1), 0, 0.2, 0.1 + 0.09 * k, 'sawtooth'); if (b % 4 === 0) this.note(46, 0, 0.16, 0.24, 'sine'); if (k > 0.7 && b % 2) this.note(b % 4 === 1 ? 659 : 784, 0, 0.07, 0.03, 'square'); }
   heart(k: number) { this.note(58 + 14 * k, 0, 0.12, 0.2 + 0.2 * k, 'sine'); this.note(50 + 12 * k, 0.17, 0.14, 0.14 + 0.16 * k, 'sine'); }
   /** crumpled paper thrown a few metres */
   paper() { for (let i = 0; i < 5; i++) this.note(1700 + Math.random() * 2600, i * 0.03, 0.035, 0.03, 'square'); }
@@ -156,6 +169,10 @@ export class Noises {
     this.note(base * 1.25, 0.05, 0.22, 0.14, 'triangle');
     if (mult >= 3) this.note(base * 1.5, 0.1, 0.28, 0.12, 'sine');
   }
+  /** one step higher with every thing that falls or every hit in a row: five tones to the octave, never a wrong one */
+  climb(n: number) { const k = Math.max(0, Math.min(24, Math.round(n))); this.note(330 * 2 ** (Math.floor(k / 5) + [0, 2, 4, 7, 9][k % 5] / 12), 0, 0.22, 0.10); }
+  /** the last seconds */
+  tick() { this.note(1480, 0, 0.05, 0.10, 'square'); }
   /** crisp wind whoosh for high-speed near-miss past traffic */
   nearMiss() {
     const c = this.c; if (!c || !this.on) return; const t = c.currentTime;
@@ -224,7 +241,7 @@ export class Noises {
   /** a balloon */
   pop() { this.splat(); this.note(720, 0, 0.05, 0.2, 'square'); this.note(1180 + Math.random() * 300, 0.03, 0.12, 0.10); }
   /** a clap, then a long roll; k: how near */
-  thunder(k = 1) {
+  thunder(k: number) {
     const c = this.c; if (!c || !this.on) return; const t = c.currentTime, s = c.createBufferSource(), f = c.createBiquadFilter(), a = c.createGain(); s.buffer = this.static(c); s.loop = true; f.type = 'lowpass'; f.Q.value = 0.6; f.frequency.setValueAtTime(260 + 900 * k, t); f.frequency.exponentialRampToValueAtTime(75, t + 1.6);
     a.gain.setValueAtTime(0.0001, t); a.gain.exponentialRampToValueAtTime(1.3 * k, t + 0.05 + 0.25 * (1 - k)); let at = t + 0.3; for (let i = 0; i < 7; i++) { at += 0.22 + Math.random() * 0.3; a.gain.linearRampToValueAtTime(k * (0.25 + Math.random() * 0.6) * (1 - i / 8), at); } a.gain.exponentialRampToValueAtTime(0.0005, at + 1.4);
     s.connect(f).connect(a).connect(this.out); s.start(t, Math.random() * 0.8); s.stop(at + 1.5);
@@ -234,6 +251,12 @@ export class Noises {
     const c = this.c; if (!c) return; if (!this.rub) { if (k <= 0) return; const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(); s.buffer = this.static(c); s.loop = true; f.type = 'bandpass'; f.frequency.value = 950; f.Q.value = 7; g.gain.value = 0; s.connect(f).connect(g).connect(this.out); s.start(); this.rub = { g, f }; }
     this.rub.g.gain.setTargetAtTime(this.on ? k * 0.7 : 0, c.currentTime, 0.05); this.rub.f.frequency.setTargetAtTime(820 + k * 420, c.currentTime, 0.08);
   }
+  /** for sounds that come from a place, see roar.ts */
+  get audio() { return this.c ? { c: this.c, out: this.out, noise: this.static(this.c), on: this.on && this.active } : null; }
+  /** somebody speaks: a few soft syllables at the height of his voice, not words */
+  murmur(f: number, n: number, far = false) { for (let i = 0; i < n; i++) { const p = f * (0.9 + Math.random() * 0.26), at = i * 0.115 + Math.random() * 0.03; this.note(p, at, 0.1, far ? 0.03 : 0.045, 'triangle'); this.note(p * (2.4 + Math.random()), at, 0.07, far ? 0.016 : 0.012, 'sine'); } }
+  /** a telephone */
+  ringing() { for (const at of [0, 0.5]) for (let i = 0; i < 5; i++) this.note(i % 2 ? 1175 : 1480, at + i * 0.07, 0.08, 0.06, 'sine'); }
   private rotNode: { g: GainNode; lfo: OscillatorNode; osc: OscillatorNode } | null = null;
   private windNode: { g: GainNode; f: BiquadFilterNode } | null = null;
   /** continuous helicopter rotor thump (level 0..1, speed 0..1) */
@@ -273,7 +296,7 @@ export class Noises {
     this.windNode.f.frequency.setTargetAtTime(280 + level * 680, t, 0.08);
   }
   /** parachute / wingsuit deploy snap */
-  chuteOpen() {
+  chute() {
     const c = this.c; if (!c || !this.on) return; const t = c.currentTime;
     const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
     s.buffer = this.static(c); f.type = 'lowpass'; f.frequency.setValueAtTime(1400, t); f.frequency.exponentialRampToValueAtTime(240, t + 0.32);
@@ -283,56 +306,14 @@ export class Noises {
   }
   /** shimmering golden sky ring chime */
   ring() { [587.3, 880, 1174.7, 1760].forEach((f, i) => this.note(f, i * 0.05, 0.34, 0.13, 'triangle')); }
-  /** GTA V style 3-step cloud-zoom heavy bass thoom */
-  cloudZoom(step: number) {
+  /** a deep, soft thump between two pictures */
+  thump() {
     const c = this.c; if (!c || !this.on) return; const t = c.currentTime;
     const o = c.createOscillator(), g = c.createGain();
-    o.type = 'sine'; const f0 = 96 + step * 18;
+    o.type = 'sine'; const f0 = 96;
     o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(34, t + 0.26);
     g.gain.setValueAtTime(0.32, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.28);
     o.connect(g).connect(this.out); o.start(t); o.stop(t + 0.3);
-  }
-  /** race start countdown beep (go=true for high start tone) */
-  raceBeep(go = false) { this.note(go ? 1046.5 : 523.3, 0, go ? 0.38 : 0.16, 0.16, go ? 'triangle' : 'sine'); }
-  /** GTA-style police interceptor wail/yelp siren pulse */
-  sirenPulse(stars: number, level: number) {
-    const c = this.c; if (!c || !this.on || level <= 0.05) return; const t = c.currentTime;
-    const o = c.createOscillator(), g = c.createGain();
-    o.type = 'sawtooth';
-    const lo = 640 + stars * 30, hi = 1120 + stars * 55, dur = Math.max(0.28, 0.56 - stars * 0.05);
-    o.frequency.setValueAtTime(lo, t);
-    o.frequency.linearRampToValueAtTime(hi, t + dur * 0.5);
-    o.frequency.linearRampToValueAtTime(lo, t + dur);
-    const f = c.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 1100; f.Q.value = 1.6;
-    g.gain.setValueAtTime(0.001, t);
-    g.gain.linearRampToValueAtTime(0.095 * level, t + 0.05);
-    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
-    o.connect(f).connect(g).connect(this.out); o.start(t); o.stop(t + dur + 0.02);
-  }
-  /** crisp twin exhaust backfire pop on high-RPM upshift or lift-off */
-  backfire() {
-    const c = this.c; if (!c || !this.on) return;
-    for (const at of [0, 0.075]) {
-      const t = c.currentTime + at, s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
-      s.buffer = this.static(c); f.type = 'bandpass'; f.frequency.value = 420 + Math.random() * 240; f.Q.value = 1.4;
-      g.gain.setValueAtTime(0.32, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.055);
-      s.connect(f).connect(g).connect(this.out); s.start(t, Math.random() * 0.4); s.stop(t + 0.065);
-    }
-  }
-  /** neon boost pad sonic surge */
-  boostPad() {
-    const c = this.c; if (!c || !this.on) return; const t = c.currentTime;
-    const o = c.createOscillator(), g = c.createGain();
-    o.type = 'triangle'; o.frequency.setValueAtTime(220, t); o.frequency.exponentialRampToValueAtTime(980, t + 0.36);
-    g.gain.setValueAtTime(0.18, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.4);
-    o.connect(g).connect(this.out); o.start(t); o.stop(t + 0.42);
-    this.bump(5);
-  }
-  /** dramatic GTA BUSTED cinematic low chord */
-  busted() {
-    const c = this.c; if (!c || !this.on) return;
-    [98, 123.5, 146.8].forEach((f, i) => this.note(f, i * 0.04, 1.4, 0.14, 'sawtooth'));
-    this.bump(7);
   }
   private jetNode: { g: GainNode; f: BiquadFilterNode; whine: OscillatorNode; wg: GainNode } | null = null;
   /** continuous twin-turbofan fighter jet roar + compressor whine (level 0..1, afterburner 0..1) */
@@ -378,5 +359,48 @@ export class Noises {
       s.connect(f).connect(g).connect(this.out); s.start(t, Math.random() * 0.4); s.stop(t + 0.1);
     }
   }
-  stop() { this.active = false; this.drive(null, 0, 0); this.nitro(false); this.skid(0); this.rotor(0); this.wind(0); this.jetEngine(0, 0); void this.c?.suspend().catch(() => {}); }
+  stop() { this.active = false; this.drive(null, 0, 0); this.nitro(false); this.skid(0); this.rotor(0); this.wind(0); this.jetEngine(0); void this.c?.suspend().catch(() => {}); }
+  /** GTA-style police interceptor wail/yelp siren pulse */
+  sirenPulse(stars: number, level: number) {
+    const c = this.c; if (!c || !this.on || level <= 0.05) return; const t = c.currentTime;
+    const o = c.createOscillator(), g = c.createGain();
+    o.type = 'sawtooth';
+    const lo = 640 + stars * 30, hi = 1120 + stars * 55, dur = Math.max(0.28, 0.56 - stars * 0.05);
+    o.frequency.setValueAtTime(lo, t);
+    o.frequency.linearRampToValueAtTime(hi, t + dur * 0.5);
+    o.frequency.linearRampToValueAtTime(lo, t + dur);
+    const f = c.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 1100; f.Q.value = 1.6;
+    g.gain.setValueAtTime(0.001, t);
+    g.gain.linearRampToValueAtTime(0.095 * level, t + 0.05);
+    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    o.connect(f).connect(g).connect(this.out); o.start(t); o.stop(t + dur + 0.02);
+  }
+  /** crisp twin exhaust backfire pop on high-RPM upshift or lift-off */
+  backfire() {
+    const c = this.c; if (!c || !this.on) return;
+    for (const at of [0, 0.075]) {
+      const t = c.currentTime + at, s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+      s.buffer = this.static(c); f.type = 'bandpass'; f.frequency.value = 420 + Math.random() * 240; f.Q.value = 1.4;
+      g.gain.setValueAtTime(0.32, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.055);
+      s.connect(f).connect(g).connect(this.out); s.start(t, Math.random() * 0.4); s.stop(t + 0.065);
+    }
+  }
+  /** neon boost pad sonic surge */
+  boostPad() {
+    const c = this.c; if (!c || !this.on) return; const t = c.currentTime;
+    const o = c.createOscillator(), g = c.createGain();
+    o.type = 'triangle'; o.frequency.setValueAtTime(220, t); o.frequency.exponentialRampToValueAtTime(980, t + 0.36);
+    g.gain.setValueAtTime(0.18, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.4);
+    o.connect(g).connect(this.out); o.start(t); o.stop(t + 0.42);
+    this.bump(5);
+  }
+  /** the hook and its line go out */
+  chuteOpen() {
+    const c = this.c; if (!c || !this.on) return; const t = c.currentTime;
+    const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+    s.buffer = this.static(c); f.type = 'lowpass'; f.frequency.setValueAtTime(1400, t); f.frequency.exponentialRampToValueAtTime(240, t + 0.32);
+    g.gain.setValueAtTime(0.01, t); g.gain.linearRampToValueAtTime(0.45, t + 0.03); g.gain.exponentialRampToValueAtTime(0.001, t + 0.36);
+    s.connect(f).connect(g).connect(this.out); s.start(t); s.stop(t + 0.38);
+    this.bump(5);
+  }
 }

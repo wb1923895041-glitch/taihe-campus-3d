@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { LIVE_LIGHT, type LivePass } from '../core/live';
 import { T } from '../core/textures';
-import { wx, wz } from '../world/layout';
+import { TOWN_BLOCKS } from '../world/city';
+import { AIRBASE, HIGHWAY_BOOSTS, HIGHWAY_RAMPS, HIGHWAY_SEGMENTS, RAIL, RING_BOUNDS, WORLD_LIMIT, junction, railAt } from '../world/roadplan';
 import type { Physics } from './physics';
 
 /* Project GTA Expansion — Museum-Grade Edition:
@@ -17,89 +18,7 @@ const BLEND = { transparent: true, toneMapped: false, blending: THREE.CustomBlen
 const VERT = /* glsl */ `varying vec3 vN, vW, vL; varying vec2 vUv; void main(){ vL = position; vUv = uv; mat4 M = modelMatrix; vN = mat3(M) * normal; vec4 w = M * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`;
 const IVERT = /* glsl */ `varying vec3 vN, vW, vL; varying vec2 vUv; void main(){ vL = position; vUv = uv; mat4 M = modelMatrix * instanceMatrix; vN = mat3(M) * normal; vec4 w = M * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`;
 
-export const WORLD_LIMIT = 2200;
-
-export const AIRBASE = {
-  runwayX: -1050,
-  runwayZMin: -950,
-  runwayZMax: 650,
-  runwayW: 46,
-  /** South threshold facing North (yaw = Math.PI -> -Z direction down 1,600m runway) */
-  jetSpawn: { x: -1050, z: 540, yaw: Math.PI },
-  /** Apron beside hangars for quick teleport */
-  apron: { x: -1004, z: 300 },
-  /** Solid structures (world x0, z0, x1, z1, height) */
-  buildings: [
-    { x0: -985, z0: 195, x1: -935, z1: 245, h: 15, name: '1号战机机库' },
-    { x0: -985, z0: 355, x1: -935, z1: 405, h: 15, name: '2号战机机库' },
-    { x0: -974, z0: 46, x1: -946, z1: 74, h: 36, name: '太和空管塔台' },
-  ],
-};
-
-export const RING_BOUNDS = { west: -1380, east: 1220, north: -1250, south: 1150, width: 28, cornerR: 260 };
-
-/** Generate smooth filleted rounded-rectangle loop points (R = 260m sweeping corners) */
-function buildRingLoopPoints(): [number, number][] {
-  const { west: x0, east: x1, north: z0, south: z1, cornerR: R } = RING_BOUNDS;
-  const pts: [number, number][] = [];
-  const addArc = (cx: number, cz: number, a0: number, a1: number, steps = 12) => {
-    for (let i = 0; i <= steps; i++) {
-      const a = a0 + (a1 - a0) * (i / steps);
-      pts.push([cx + Math.cos(a) * R, cz + Math.sin(a) * R]);
-    }
-  };
-  // Clockwise loop: NW -> NE -> SE -> SW -> close back to NW
-  addArc(x0 + R, z0 + R, Math.PI, Math.PI * 1.5);         // NW corner (west -> north)
-  addArc(x1 - R, z0 + R, -Math.PI * 0.5, 0);               // NE corner (north -> east)
-  addArc(x1 - R, z1 - R, 0, Math.PI * 0.5);                // SE corner (east -> south)
-  addArc(x0 + R, z1 - R, Math.PI * 0.5, Math.PI);          // SW corner (south -> west)
-  pts.push(pts[0]);                                         // close loop smoothly
-  return pts;
-}
-
-const RING_LOOP_PTS = buildRingLoopPoints();
-
-/** Road polylines (world x, z) rendered on both 3D world and radar/full map */
-export const HIGHWAY_SEGMENTS: { pts: [number, number][]; w: number; closed?: boolean }[] = [
-  // Grand Ring Loop with sweeping 260m corners
-  { pts: RING_LOOP_PTS, w: RING_BOUNDS.width, closed: true },
-  // West Connector (extends sy=300 road past Airbase to West Ring)
-  { pts: [[wx(-460), wz(300)], [RING_BOUNDS.west, wz(300)]], w: 18 },
-  // North Connector (extends 国泰路 x=wx(14)=-201 north to North Ring)
-  { pts: [[wx(14), wz(-440)], [wx(14), RING_BOUNDS.north]], w: 22 },
-  // South Connector (extends 国泰路 south to South Ring)
-  { pts: [[wx(14), wz(900)], [wx(14), RING_BOUNDS.south]], w: 22 },
-  // East Connector (extends sy=200 east road to East Ring)
-  { pts: [[wx(760), wz(200)], [RING_BOUNDS.east, wz(200)]], w: 18 },
-  // Airbase Taxiway Connector (links West Connector smoothly onto Runway apron)
-  { pts: [[AIRBASE.runwayX + 23, wz(300)], [AIRBASE.runwayX + 54, wz(300)], [AIRBASE.runwayX + 54, 540], [AIRBASE.runwayX + 20, 540]], w: 16 },
-];
-
-export type HighwayBoost = { x: number; z: number; yaw: number; w: number; l: number; boost: number; name: string };
-export const HIGHWAY_BOOSTS: HighwayBoost[] = [
-  { x: RING_BOUNDS.west, z: 320, yaw: Math.PI, w: 10, l: 16, boost: 56, name: '西环高速极速带' },
-  { x: RING_BOUNDS.west, z: -560, yaw: Math.PI, w: 10, l: 16, boost: 60, name: '西环超跑冲刺带' },
-  { x: -120, z: RING_BOUNDS.north, yaw: Math.PI / 2, w: 10, l: 16, boost: 62, name: '北环天际极速带' },
-  { x: 640, z: RING_BOUNDS.north, yaw: Math.PI / 2, w: 10, l: 16, boost: 64, name: '北环超音速加速带' },
-  { x: RING_BOUNDS.east, z: -380, yaw: 0, w: 10, l: 16, boost: 62, name: '东环高速超跑带' },
-  { x: RING_BOUNDS.east, z: 540, yaw: 0, w: 10, l: 16, boost: 60, name: '东环南行极速带' },
-  { x: 320, z: RING_BOUNDS.south, yaw: -Math.PI / 2, w: 10, l: 16, boost: 62, name: '南环直线极速带' },
-  { x: -740, z: RING_BOUNDS.south, yaw: -Math.PI / 2, w: 10, l: 16, boost: 64, name: '南环冲线加速带' },
-];
-
-export const HIGHWAY_RAMPS: { x: number; z: number; yaw: number; w: number; h: number; l: number; name: string }[] = [
-  { x: RING_BOUNDS.west - 4, z: -180, yaw: Math.PI, w: 7.5, h: 4.8, l: 18, name: '西环高速大飞坡' },
-  { x: 260, z: RING_BOUNDS.north - 4, yaw: Math.PI / 2, w: 7.5, h: 5.2, l: 20, name: '北环超跑飞天坡' },
-  { x: RING_BOUNDS.east + 4, z: 120, yaw: 0, w: 7.5, h: 4.8, l: 18, name: '东环天际大跳台' },
-  { x: -260, z: RING_BOUNDS.south + 4, yaw: -Math.PI / 2, w: 7.5, h: 5.2, l: 20, name: '南环极速飞跃坡' },
-];
-
-export const WORLD_EXPANSION_SPOTS = {
-  airbase: { x: AIRBASE.runwayX + 18, z: AIRBASE.jetSpawn.z - 8, name: '🛫 太和航空基地 · 1.6km 战机跑道' },
-  ringWest: { x: RING_BOUNDS.west, z: 560, name: '🛣️ 太和环城超跑高速（西环直线）' },
-  ringNorth: { x: -200, z: RING_BOUNDS.north, name: '🏎️ 太和环城超跑高速（北环极速段）' },
-};
-
+const SIDE = 40;
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _e = new THREE.Euler();
 
 /** Build a seamless mitered horizontal ribbon along a polyline with arc-length UVs (zero corner Z-fighting!) */
@@ -169,6 +88,16 @@ function buildRibbonGeo(
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   g.setIndex(idx);
   return g;
+}
+
+/** the line beside the ring road where its rails run, in pieces: none where another road meets it */
+function stretches(pts: [number, number][], off: number): [number, number][][] {
+  const out: [number, number][][] = []; let run: [number, number][] = [];
+  for (let i = 0; i < pts.length - 1; i++) {
+    const [ax, az] = pts[i], [bx, bz] = pts[i + 1], l = Math.hypot(bx - ax, bz - az); if (l < 0.01) continue; const n = Math.ceil(l / 4), nx = -(bz - az) / l * off, nz = (bx - ax) / l * off;
+    for (let k = 0; k < n; k++) { const x = ax + (bx - ax) * k / n + nx, z = az + (bz - az) * k / n + nz; if (junction(x, z)) { if (run.length > 1) out.push(run); run = []; } else run.push([x, z]); }
+  }
+  if (run.length > 1) { if (out.length && Math.hypot(out[0][0][0] - run.at(-1)![0], out[0][0][1] - run.at(-1)![1]) < 9) out[0].unshift(...run); else out.push(run); } return out;
 }
 
 /** Build a continuous vertical W-beam guardrail ribbon along a polyline at lateral offset `off` */
@@ -405,13 +334,14 @@ export class WorldExpansion {
   readonly group = new THREE.Group();
   private radarDish = new THREE.Group();
   private windsock = new THREE.Group();
-  private animT = 0;
+  private animT = 0; private cells = new Map<number, number[]>(); private posts: [number, number][] = [];
 
   private asphaltTex: THREE.Texture | null = null;
   private concreteTex: THREE.Texture | null = null;
   private corrugTex: THREE.Texture | null = null;
 
-  constructor(private live: LivePass, private ph: Physics) {
+  constructor(private live: LivePass, private ph: Physics | null) {
+    TOWN_BLOCKS.forEach(([x0, z0, x1, z1], n) => { for (let i = Math.floor(x0 / SIDE); i <= Math.floor(x1 / SIDE); i++) for (let j = Math.floor(z0 / SIDE); j <= Math.floor(z1 / SIDE); j++) { const k = i * 1000 + j, l = this.cells.get(k); if (l) l.push(n); else this.cells.set(k, [n]); } });
     if (typeof document !== 'undefined') {
       this.asphaltTex = T.asphalt().map;
       this.concreteTex = T.concrete().map;
@@ -428,20 +358,19 @@ export class WorldExpansion {
     this.group.visible = on;
   }
 
-  /** Obstacle check for walking/driving Grid outside ±470m */
+  /** height of the house that stands there, 0 on open ground */
+  private house(x: number, z: number, pad = 0) { let h = 0; for (const n of this.cells.get(Math.floor(x / SIDE) * 1000 + Math.floor(z / SIDE)) ?? []) { const b = TOWN_BLOCKS[n]; if (x > b[0] - pad && x < b[2] + pad && z > b[1] - pad && z < b[3] + pad) h = Math.max(h, b[4]); } return h; }
+  /** what one runs into beyond the edge of the walking grid */
   isBlocked(x: number, z: number): boolean {
-    for (const b of AIRBASE.buildings) {
-      if (x >= b.x0 - 0.5 && x <= b.x1 + 0.5 && z >= b.z0 - 0.5 && z <= b.z1 + 0.5) return true;
-    }
-    return false;
+    if (Math.abs(x) > WORLD_LIMIT || Math.abs(z) > WORLD_LIMIT || this.house(x, z, 0.3) || railAt(x, z)) return true;
+    for (const b of AIRBASE.buildings) if (x >= b.x0 - 0.3 && x <= b.x1 + 0.3 && z >= b.z0 - 0.3 && z <= b.z1 + 0.3) return true;
+    return this.posts.some(p => Math.abs(p[0] - x) < 0.7 && Math.abs(p[1] - z) < 0.7);
   }
-
-  /** Roof/structure height check for aircraft outside ±512m */
+  /** roofs beyond the reach of roofs.ts */
   heightAt(x: number, z: number): number {
-    for (const b of AIRBASE.buildings) {
-      if (x >= b.x0 && x <= b.x1 && z >= b.z0 && z <= b.z1) return b.h;
-    }
-    return 0;
+    if (Math.abs(x) < 511 && Math.abs(z) < 511) return 0; let h = this.house(x, z);
+    for (const b of AIRBASE.buildings) if (x >= b.x0 && x <= b.x1 && z >= b.z0 && z <= b.z1) h = Math.max(h, b.h);
+    return h;
   }
 
   /** Full LIVE_LIGHT PBR material with real textures, sunny3 shadows, bounce GI, night streetlamps & specular */
@@ -581,8 +510,7 @@ export class WorldExpansion {
       // 4. Continuous W-beam galvanized steel highway guardrails on Grand Ring
       if (closed) {
         this.group.add(
-          new THREE.Mesh(buildRailRibbonGeo(seg.pts, -(hw + 1.55), 0.56, 0.92, true), steelRailMat),
-          new THREE.Mesh(buildRailRibbonGeo(seg.pts, hw + 1.55, 0.56, 0.92, true), steelRailMat),
+          ...[-1, 1].flatMap(side => stretches(seg.pts, side * RAIL).map(l => new THREE.Mesh(buildRailRibbonGeo(l, 0, 0.56, 0.92), steelRailMat))), // open where the roads into town meet it
         );
       }
 
@@ -617,7 +545,8 @@ export class WorldExpansion {
         if (closed) {
           while (nextPost < accum + segLen) {
             for (const side of [-1, 1]) {
-              railPostMats.push(placeAt(nextPost, side * (hw + 1.62), 0.48));
+              const post = placeAt(nextPost, side * (hw + 1.62), 0.48); if (junction(post.elements[12], post.elements[14])) continue;
+              railPostMats.push(post);
               if (Math.round(nextPost) % 24 < 12) {
                 reflectorMats.push(placeAt(nextPost, side * (hw + 1.48), 0.84));
               }
@@ -625,7 +554,8 @@ export class WorldExpansion {
             nextPost += 12;
           }
           while (nextLamp < accum + segLen) {
-            lampPoleMats.push(placeAt(nextLamp, 0, 0));
+            const pole = placeAt(nextLamp, 0, 0); if (junction(pole.elements[12], pole.elements[14])) { nextLamp += 88; continue; }
+            lampPoleMats.push(pole); this.posts.push([pole.elements[12], pole.elements[14]]);
             lampHeadMats.push(placeAt(nextLamp, -2.6, 10.15));
             lampHeadMats.push(placeAt(nextLamp, 2.6, 10.15));
             nextLamp += 88;
@@ -700,6 +630,7 @@ export class WorldExpansion {
 
       // Twin steel lattice columns + concrete footings
       for (const sx of [-span * 0.5, span * 0.5]) {
+        this.posts.push([gt.x + Math.cos(gt.yaw) * sx, gt.z - Math.sin(gt.yaw) * sx]);
         const foot = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.1, 1.4), darkBase);
         foot.position.set(sx, 0.55, 0);
         const colA = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.34, 11.4, 8), trussSteel);
@@ -1103,7 +1034,7 @@ export class WorldExpansion {
     const railGlow = this.pbrMat('#38bdf8', { emissive: 1.6, nightEmissive: 1.8 });
 
     for (const r of HIGHWAY_RAMPS) {
-      this.ph.ramp(r.x, 0.03, r.z, r.yaw, r.w, r.h, r.l);
+            this.ph?.ramp(r.x, 0.03, r.z, r.yaw, r.w, r.h, r.l);
       const rg = new THREE.Group();
       rg.position.set(r.x, 0.03, r.z);
       rg.rotation.y = r.yaw;

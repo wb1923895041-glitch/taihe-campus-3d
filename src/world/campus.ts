@@ -119,7 +119,8 @@ export function buildCampus(root: THREE.Group) {
   southStrip(b);
   buildOuter(b);
   eastGate(b, { x: wx(EAST_GATE.sx), z: wz(EAST_GATE.sy), ry: Math.PI / 2 });
-  huaxilou(b, { x: wx(299), z: wz(253) });
+  huaxilou(b, { x: wx(299), z: wz(250.7) }); // satellite tile and drone picture: the hall's eave stands hardly a metre before those of its wings
+  laneShelter(b);
   flag(root, b);
   root.add(b.build('campus'));
 }
@@ -347,4 +348,15 @@ function flag(root: THREE.Group, b: Batch) {
   mesh.castShadow = true; mesh.name = 'flag';
   mesh.userData.base = (geo.attributes.position.array as Float32Array).slice();
   root.add(mesh);
+}
+
+/** West of 花戏楼: a low vault of yellowed corrugated sheet on thin posts, and hoarding with a blue rim between it and the lane (bottom edge of the drone picture; how far it runs west is a guess). */
+function laneShelter(b: Batch) {
+  const x0 = 262, x1 = 271.3, y0 = 246.6, y1 = 254, rise = 1.25, half = (y1 - y0) / 2, R = (half * half + rise * rise) / (2 * rise), a = Math.asin(half / R), cz = wz((y0 + y1) / 2), base = 2.7;
+  const sheet = std({ color: 0x8c7b50, roughness: 0.6, metalness: 0.1, side: THREE.DoubleSide }), post = std({ color: 0x8d9096, roughness: 0.6, metalness: 0.4 }), white = std({ color: 0xc9cbca, roughness: 0.7 }), blue = std({ color: 0x3a6ea6, roughness: 0.6 });
+  const vault = new THREE.CylinderGeometry(R, R, x1 - x0, 28, 1, true, -a, 2 * a).rotateZ(-Math.PI / 2).rotateX(-Math.PI / 2);
+  b.add(vault, sheet, mat4(wx((x0 + x1) / 2), base + rise - R, cz));
+  for (let x = x0; x <= x1 + 0.01; x += (x1 - x0) / 7) b.add(new THREE.TorusGeometry(R + 0.02, 0.035, 5, 28, 2 * a).rotateZ(Math.PI / 2 - a).rotateY(Math.PI / 2), sheet, mat4(wx(x), base + rise - R, cz), { cast: false });
+  for (const x of [x0 + 0.1, (x0 + x1) / 2, x1 - 0.1]) for (const y of [y0 + 0.05, y1 - 0.05]) b.add(new THREE.CylinderGeometry(0.045, 0.045, base, 8), post, mat4(wx(x), base / 2, wz(y)));
+  b.add(new THREE.BoxGeometry(x1 - x0, 2, 0.06), white, mat4(wx((x0 + x1) / 2), 1.05, wz(255.3))); for (const y of [2.09, 0.06]) b.add(new THREE.BoxGeometry(x1 - x0 + 0.1, 0.12, 0.09), blue, mat4(wx((x0 + x1) / 2), y, wz(255.3)), { cast: false });
 }

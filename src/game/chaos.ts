@@ -25,8 +25,8 @@ const VERT = /* glsl */ `varying vec3 vN, vW, vL; void main(){ vL = position; ma
 export type CarToolId = 'oil' | 'mine' | 'salvo';
 export const CAR_TOOLS: { id: CarToolId; name: string; icon: string; desc: string; cd: number }[] = [
   { id: 'oil', name: '泡沫油膜', icon: '🫧', desc: '车尾喷洒滑溜油膜，让追击拦截车原地 360° 甩尾失控', cd: 2.2 },
-  { id: 'mine', name: '弹力防撞雷', icon: '🏀', desc: '车尾投放巨型弹力雷，将追兵拦截车或路障弹飞 8 米高空', cd: 2.6 },
-  { id: 'salvo', name: '车顶烟花弹', icon: '🎆', desc: '向前连射 3 枚冲击礼花弹，远程引爆油桶与轰飞路障', cd: 1.8 },
+  { id: 'mine', name: '弹力垫', icon: '🏀', desc: '车尾投放巨型弹力垫，将追兵拦截车或路障弹飞 8 米高空', cd: 2.6 },
+  { id: 'salvo', name: '车顶烟花', icon: '🎆', desc: '向前连射 3 枚礼花，远远点响烟花桶', cd: 1.8 },
 ];
 
 type Barrel = {
@@ -46,16 +46,16 @@ const BARREL_CLUSTERS: [sx: number, sy: number, rows: number, cols: number, gap:
   // Right outside the west gate plaza — visible within 3 seconds of spawning!
   [44, 331, 2, 3, 1.1],
   // West gate demolition lot & beside Mega Tower / Mega Domino
-  [-14, 336, 2, 4, 1.15],
-  [-30, 326, 2, 3, 1.2],
-  [-24, 355, 2, 3, 1.15],
+  [-10, 293, 2, 4, 1.15],
+  [-44, 316, 2, 3, 1.2],
+  [-22, 290, 2, 3, 1.15],
   // Guotai Rd stunt bays
   [26, 305, 1, 4, 1.25],
   [26, 405, 1, 4, 1.25],
   // North Sports Field stunt park & bowling lane approaches
-  [342, 108, 2, 4, 1.2],
-  [355, 72, 2, 3, 1.2],
-  [335, 58, 2, 3, 1.2],
+  [334, 108, 2, 4, 1.2],
+  [381, 68, 2, 3, 1.2],
+  [336, 52, 2, 3, 1.2],
 ];
 
 const _m = new THREE.Matrix4(), _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(1, 1, 1);
@@ -252,7 +252,7 @@ export class ChaosSystem {
       this.group.add(mesh);
       this.mines.push({ mesh, x: rearX, y: rearY, z: rearZ, age: 0, life: 18, armed: false });
       this.noise.ping();
-      return { fired: true, note: '🏀 已投放巨型弹力防撞雷！', shake: 0.16 };
+      return { fired: true, note: '🏀 已投放巨型弹力垫！', shake: 0.16 };
     }
 
     // Salvo: 3 forward festive impact rockets from roof!
@@ -268,7 +268,7 @@ export class ChaosSystem {
       this.rockets.push({ mesh, pos, vel, age: 0, hue: Math.random() });
     }
     this.noise.firework('launch');
-    return { fired: true, note: '🎆 车顶三连冲击烟花弹齐射！', shake: 0.32 };
+    return { fired: true, note: '🎆 车顶三连烟花齐射！', shake: 0.32 };
   }
 
   /** Trigger barrel ignition near an impact or gadget blast (returns count ignited) */

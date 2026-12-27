@@ -18,10 +18,7 @@ export function heights(p: THREE.BufferAttribute | THREE.InterleavedBufferAttrib
 
 export class Grid {
   data: Uint8Array; w: number; h: number; /** cells blocked by nothing but things that can be knocked over */ private loose = new Set<number>();
-  /** Expanded open-world drivable/walkable half-extent beyond the high-res campus grid (m) */
-  outerLimit = 2200;
-  /** Optional obstacle predicate for structures built outside the 0.25m campus grid */
-  outerBlocked: ((x: number, z: number) => boolean) | null = null;
+  /** what is in the way beyond its edges; without it nobody gets past them */ outer: ((x: number, z: number) => boolean) | null = null;
   constructor(public x0: number, public z0: number, x1: number, z1: number, public cell: number) {
     this.w = Math.ceil((x1 - x0) / cell); this.h = Math.ceil((z1 - z0) / cell);
     this.data = new Uint8Array(this.w * this.h);
@@ -31,20 +28,10 @@ export class Grid {
     if (i < 0 || j < 0 || i >= this.w || j >= this.h) return -1;
     return j * this.w + i;
   }
-  blocked(x: number, z: number) {
-    const k = this.idx(x, z);
-    if (k >= 0) return this.data[k] !== 0;
-    if (Math.abs(x) > this.outerLimit || Math.abs(z) > this.outerLimit) return true;
-    return this.outerBlocked ? this.outerBlocked(x, z) : false;
-  }
+  blocked(x: number, z: number) { const k = this.idx(x, z); return k < 0 ? !this.outer || this.outer(x, z) : this.data[k] !== 0; }
   /** only something that can be knocked over stands here */
   light(x: number, z: number) { return this.loose.size > 0 && this.loose.has(this.idx(x, z)); }
-  tall(x: number, z: number) {
-    const k = this.idx(x, z);
-    if (k >= 0) return (this.data[k] & 2) !== 0;
-    if (Math.abs(x) > this.outerLimit || Math.abs(z) > this.outerLimit) return true;
-    return this.outerBlocked ? this.outerBlocked(x, z) : false;
-  }
+  tall(x: number, z: number) { const k = this.idx(x, z); return k < 0 ? !this.outer || this.outer(x, z) : (this.data[k] & 2) !== 0; }
   mark(x: number, z: number, v = 1) { const k = this.idx(x, z); if (k >= 0) this.data[k] |= v; }
   /** nobody walks inside this outline (the lake) */
   fill(p: { x: number; y: number }[]) {

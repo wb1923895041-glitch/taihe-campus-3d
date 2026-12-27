@@ -123,5 +123,8 @@ export const WEST_TREES: ['cedar' | 'camphor' | 'ginkgo' | 'osmanthus' | 'palm',
 
 /** the closed row of trees before 综合楼, both sides of the way (satellite tile; photograph from the south): they hide its two lower storeys. Survey x, y, size */
 export const PARK_ROW: ['cedar' | 'camphor' | 'osmanthus', number, number, number][] = [['camphor', 198.4, 275.6, 0.84], ['camphor', 194.6, 274.6, 0.9], ['camphor', 187, 274.8, 0.86], ['camphor', 178.5, 274.4, 0.9], ['camphor', 200.2, 283.4, 0.72], ['camphor', 212.6, 275.4, 0.88], ['cedar', 215.6, 281.6, 0.9], ['camphor', 213.4, 286, 0.62], ['osmanthus', 214.6, 278.6, 0.8]];
-/** round crowns that fill the gaps of the row beside the north lane (drone picture) */
-export const LANE_TREES: [number, number, number][] = [[325.2, 252.6, 0.62], [330.4, 252.4, 0.7], [338, 252.6, 0.66], [345.6, 252.4, 0.7], [353.8, 252.6, 0.66], [362, 252.4, 0.7]];
+/** trees of the north lane (drone picture, satellite tile): the row on the lane east of 花戏楼 with yellow-green crowns, darker ones behind it, and those in the strip between the hall and the flats. Survey x, y, size, how fresh the leaves are */
+export const LANE_TREES: [number, number, number, number][] = [[325.6, 252.4, 0.66, 0.9], [331.6, 252.2, 0.74, 1], [337.6, 252.6, 0.7, 0.85], [344, 252.2, 0.76, 0.95], [351, 252.6, 0.7, 0.5], [358, 252.2, 0.74, 0.25],
+  [327.4, 245.2, 0.62, 0], [334, 244.2, 0.7, 0], [342, 245, 0.62, 0], [350, 244.4, 0.66, 0], [271.6, 243, 0.5, 0.3], [276.8, 243.4, 0.44, 0.1], [282.4, 242.8, 0.52, 0], [288, 243.2, 0.46, 0.1], [293.6, 242.6, 0.5, 0], [300, 242.8, 0.4, 0], [308.6, 242.8, 0.44, 0.1], [316, 243, 0.5, 0], [264, 243.2, 0.56, 0]];
+/** tall old willows behind the first row on the north bank: together they close the view from the bridge (photograph of the bridge from the south) */
+export const NORTH_WILLOWS: [number, number, number][] = [[113.5, 281.4, 1.23], [119.6, 280.4, 1.34], [125.4, 280.8, 1.28], [131.4, 280.2, 1.39], [137.6, 280.6, 1.30], [143.6, 280, 1.36], [149.4, 280.6, 1.25]];

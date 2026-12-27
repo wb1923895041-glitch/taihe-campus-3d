@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { LIVE_LIGHT, type LivePass } from '../core/live';
 import { wx, wz } from '../world/layout';
 import type { Vehicle } from '../world/traffic';
-import { FEATS, LANE, hueNow, starRow, starsFor, type Feat } from './feats';
+import { LANE, PLACED, hueNow, starRow, starsFor, type Feat } from './feats';
 import type { Drive } from './drive';
 import { Beacon, type Noises } from './fx';
 import type { Marks } from './marks';
@@ -13,7 +13,7 @@ import { GROUP, type Physics } from './physics';
    and the coloured light under the player's own car. The place of the pins is made up, like the ramps. */
 const FAR = 150, TALL = 2.1, WIDE = 0.42, PINS: [number, number][] = [];
 for (let row = 0; row < 4; row++) for (let i = 0; i <= row; i++) PINS.push([(i - row / 2) * 2.3, -row * 2]);
-const COLOR = { jump: '#ff8a2a', speed: '#4aa8ff', drift: '#ff5fa8', bowl: '#ffcf3f' } as const;
+const COLOR = { jump: '#ff8a2a', speed: '#4aa8ff', drift: '#ff5fa8', bowl: '#ffcf3f', land: '#ff5a4d', glide: '#4aa8ff' } as const;
 const GLOW = { transparent: true, depthWrite: false, toneMapped: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor } as const;
 const HUE = `vec3 hueRgb(float h){ return clamp(abs(mod(h * 6.0 + vec3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0); }`;
 const _m = new THREE.Matrix4(), _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _one = new THREE.Vector3(1, 1, 1), _e = new THREE.Euler();
@@ -33,7 +33,7 @@ export class Arena {
         float nl = max(dot(n, dir), 0.0), sh = nl > 0.0 ? sunny3(vW, n) : 0.0; vec3 amb = skyC * mix(0.5, 1.0, n.y * 0.5 + 0.5) + sunC * 0.09 * (0.5 - 0.5 * n.y); float gk = bounce(vW + vec3(0.0, 0.3, 0.0), n, 0.0, gs, gb); if (gk > 0.0) amb = mix(amb, skyC * skyShare(gs) + sunC * gb * BACK, gk); if (lamps > 0.0) amb += lamps * lampLight(vW, n, 0.1);
         vec3 lit = alb * (amb + sunC * nl * sh) + sunC * sh * pow(max(dot(n, normalize(dir - ray)), 0.0), 120.0) * 0.5 + skyC * 0.10 * pow(1.0 - max(dot(n, -ray), 0.0), 4.0); gl_FragColor = vec4(film(lit) * gone, gone); }` }), PINS.length);
     this.pins.frustumCulled = false; for (const [a, b] of PINS) { const x = wx(LANE.sx) + a, z = wz(LANE.pins) + b; this.stand.push(new THREE.Vector3(x, ph.floor(x, z), z)); } this.upright(); this.group.add(this.pins);
-    for (const feat of FEATS) {
+    for (const feat of PLACED) {
       const c = document.createElement('canvas'); c.width = 512; c.height = 176; const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.NoColorSpace;
       const mesh = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 4.6 * 176 / 512), new THREE.ShaderMaterial({ uniforms: { ...live.uniforms, face: { value: tex } }, ...GLOW, vertexShader: 'varying vec2 q; void main(){ q = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }', fragmentShader: `${LIVE_LIGHT} uniform sampler2D face; varying vec2 q; void main(){ vec4 c = texture2D(face, q); float g = hidden(0.05) * c.a; if (g < 0.01) discard; gl_FragColor = vec4(c.rgb * g, g); }` }));
       mesh.position.set(feat.x, ph.floor(feat.x, feat.z) + (feat.kind === 'speed' || feat.kind === 'drift' ? 4.6 : 5.2), feat.z); mesh.renderOrder = 3; mesh.visible = false; live.scene.add(mesh);

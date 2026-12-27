@@ -15,4 +15,4 @@ export { default as RAPIER } from '@dimforge/rapier3d-compat';
 export { Tricks } from '../../src/game/tricks';
 export { FEATS, LANE, Watch, starsFor } from '../../src/game/feats';
 export { Arena } from '../../src/game/arena';
-export { RAMPS, Sandbox } from '../../src/game/sandbox';
+export { BOOST_PADS, LOOP, MEGA, RAMPS, Sandbox } from '../../src/game/sandbox';

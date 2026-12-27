@@ -16,7 +16,7 @@ import { carSpec, isCar } from '../world/vehicles';
    traffic keep to their lanes and are only felt. Nobody is ever pushed: vehicles stop short of people (drive.ts, `spare` here). */
 export type Engine = typeof RAPIER;
 export const G = 9.81;
-const TILE = 32, STEP = 0.5, CELL = 0.25, NEAR = 44, FAR = 80, MAX_H = 1 / 60, DRIVE_H = 1 / 120;
+const TILE = 32, STEP = 0.5, CELL = 0.25, NEAR = 44, FAR = 80, MAX_H = 1 / 60;
 /** what a body is, and what it meets */
 export const IS = { floor: 1, wall: 2, shore: 4, span: 8, car: 16, bike: 32, toy: 64, person: 128, hero: 256, junk: 512 } as const;
 const meets = (is: number, what: number) => ((is << 16) | what) >>> 0;
@@ -48,50 +48,15 @@ const _w = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0), _q = new THREE.Q
 
 export class Physics {
   readonly world: World; readonly toys: Toy[] = []; /** nets of goals: no higher than they look */ net: (x: number, z: number) => boolean = () => false; /** snow on the ground */ slippery = false; /** rain on the ground */ wetRoad = false; /** the vehicle the player drives, moved by drive.ts */ own: Vehicle | null = null; /** and its body */ driven: RigidBody | null = null; /** runs before every small step */ before: ((h: number) => void) | null = null;
-  private tiles = new Map<string, Collider[]>(); readonly loose = new Map<Vehicle, Loose>(); private flow = new Map<Vehicle, Rider>(); private rivals = new Map<Vehicle, Rider>(); private folk = new Map<Someone, RigidBody>(); private hero: RigidBody; private heroOn = false; private speeds = new WeakMap<Vehicle, { x: number; z: number }>(); private due = 0; private lake: Grid;
+  private tiles = new Map<string, Collider[]>(); readonly loose = new Map<Vehicle, Loose>(); private flow = new Map<Vehicle, Rider>(); private folk = new Map<Someone, RigidBody>(); private hero: RigidBody; private heroOn = false; private speeds = new WeakMap<Vehicle, { x: number; z: number }>(); private due = 0; private lake: Grid;
 
   constructor(readonly E: Engine, readonly grid: Grid, readonly levels: Levels, readonly people: People, private traffic: Traffic) {
     this.world = new E.World({ x: 0, y: -G, z: 0 });
-    // Higher solver precision keeps multi-story stacks, dominoes, and 4-wheel suspensions rock-solid
-    if (this.world.integrationParameters) {
-      this.world.integrationParameters.numSolverIterations = 8;
-      if ('numAdditionalFrictionIterations' in this.world.integrationParameters) {
-        (this.world.integrationParameters as { numAdditionalFrictionIterations: number }).numAdditionalFrictionIterations = 4;
-      }
-    }
     let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9; for (const p of LAKE) { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); z0 = Math.min(z0, p.y); z1 = Math.max(z1, p.y); }
     this.lake = new Grid(x0 - 1, z0 - 1, x1 + 1, z1 + 1, CELL); this.lake.fill(LAKE);
     this.hero = this.world.createRigidBody(E.RigidBodyDesc.kinematicPositionBased().setTranslation(0, -60, 0));
     this.world.createCollider(E.ColliderDesc.capsule(0.55, 0.22).setCollisionGroups(GROUP.hero).setFriction(0.3).setRestitution(0.1), this.hero);
   }
-
-  /** Register active GT Race rival vehicles as real kinematic Rapier bodies so bumper-to-bumper contact feels physical */
-  syncRivals(activeRivals: Vehicle[]) {
-    const keep = new Set(activeRivals);
-    for (const [v, r] of this.rivals) {
-      if (!keep.has(v)) { this.world.removeRigidBody(r.body); this.rivals.delete(v); }
-    }
-    const E = this.E;
-    for (const v of activeRivals) {
-      if (this.rivals.has(v)) continue;
-      this.put(v);
-      const c = carSpec(v.kind);
-      const body = this.world.createRigidBody(E.RigidBodyDesc.kinematicPositionBased().setTranslation(v.pos.x, v.pos.y, v.pos.z));
-      this.world.createCollider(
-        E.ColliderDesc.roundCuboid(c.W / 2 - 0.08, 0.54, c.L / 2 - 0.08, 0.08).setTranslation(0, 0.64, 0).setFriction(0.28).setRestitution(0.22).setCollisionGroups(GROUP.car),
-        body,
-      );
-      this.rivals.set(v, { v, body });
-    }
-  }
-
-  /** Live-update Rapier world gravity (e.g. 1.62 m/s² Moon Gravity from TITAN PRO Studio) */
-  setGravity(g: number) {
-    this.world.gravity = { x: 0, y: -Math.max(0.5, g), z: 0 };
-  }
-
-  /** True if (x, z) lies inside Zhuangyuan Lake water surface (excluding bridges) */
-  isWater(x: number, z: number) { return this.wet(x, z) && bridgeDeck(x, z) === null; }
 
   /* ---- the ground ---- */
   private wet(x: number, z: number) { const L = this.lake; return x > L.x0 && z > L.z0 && x < L.x0 + L.w * CELL && z < L.z0 + L.h * CELL && L.blocked(x, z); }
@@ -145,18 +110,6 @@ export class Physics {
     return this.world.createCollider(desc.setTranslation(x, y, z).setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }).setFriction(0.95).setCollisionGroups(GROUP.floor));
   }
 
-  /** static tilted deck plank for 360° stunt loops */
-  deck(x: number, y: number, z: number, rx: number, ry: number, rz: number, w: number, t: number, l: number) {
-    const q = _q.setFromEuler(_e.set(rx, ry, rz, 'YXZ'));
-    return this.world.createCollider(
-      this.E.ColliderDesc.cuboid(w / 2, t / 2, l / 2)
-        .setTranslation(x, y, z)
-        .setRotation({ x: q.x, y: q.y, z: q.z, w: q.w })
-        .setFriction(1.05)
-        .setCollisionGroups(GROUP.floor),
-    );
-  }
-
   /** radial impulse on loose vehicles and toys (for air cannon / gadgets); people are never struck */
   blast(ox: number, oy: number, oz: number, radius: number, strength: number, lift = 0.45, extra?: RigidBody[]) {
     const push = (body: RigidBody, cap: number, massScale = 1) => {
@@ -166,9 +119,8 @@ export class Physics {
       const fall = (1 - d / radius) ** 1.35, dv = Math.min(cap, strength * massScale * fall / Math.max(1, Math.sqrt(body.mass())));
       const ux = dx / d, uz = dz / d, u = body.linvel();
       body.wakeUp();
-      const spin = dv * (body.mass() > 300 ? 0.14 : 0.65);
       body.setLinvel({ x: u.x + ux * dv, y: u.y + Math.max(0.32, dy / d + lift) * dv * 0.72, z: u.z + uz * dv }, true);
-      body.setAngvel({ x: (Math.random() - 0.5) * spin, y: (Math.random() - 0.5) * spin, z: (Math.random() - 0.5) * spin }, true);
+      body.setAngvel({ x: (Math.random() - 0.5) * dv * 0.65, y: (Math.random() - 0.5) * dv * 0.65, z: (Math.random() - 0.5) * dv * 0.65 }, true);
     };
     const boost = Math.sqrt(Math.max(1, strength / 115));
     for (const l of this.loose.values()) push(l.body, 10.5 * boost, 3.2);
@@ -189,31 +141,17 @@ export class Physics {
   }
   private put(v: Vehicle) { const l = this.loose.get(v); if (l) { this.world.removeRigidBody(l.body); this.loose.delete(v); } }
   /** the player gets in: from now on drive.ts has a body of its own for it */
-  take(v: Vehicle) { this.put(v); this.own = v; v.from = undefined; }
-  /** he gets out: it stands there again, or rockets forward as a GTA ghost-car missile if bailed out at speed! */
-  leave(v: Vehicle, vx = 0, vy = 0, vz = 0) {
-    if (this.own === v) this.own = null;
-    this.put(v);
-    const l = this.stand(v);
-    if (Math.hypot(vx, vz) > 1.5) {
-      l.body.wakeUp();
-      l.body.setLinvel({ x: vx, y: vy, z: vz }, true);
-      this.speeds.set(v, { x: vx, z: vz });
-    }
-  }
+  take(v: Vehicle) { this.moved(v); this.own = v; v.from = undefined; }
+  /** he gets out: it stands there again like any other */
+  leave(v: Vehicle, vx = 0, vz = 0) { if (this.own === v) this.own = null; this.put(v); const l = this.stand(v); if (vx || vz) { l.body.wakeUp(); l.body.setLinvel({ x: vx, y: 0, z: vz }, true); this.speeds.set(v, { x: vx, z: vz }); } }
+  /** a plank of the loop: fixed, tilted along its way */
+  deck(x: number, y: number, z: number, pitch: number, yaw: number, w: number, t: number, l: number) { const q = _q.setFromEuler(_e.set(pitch, yaw, 0, 'YXZ')); return this.world.createCollider(this.E.ColliderDesc.cuboid(w / 2, t / 2, l / 2).setTranslation(x, y, z).setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }).setFriction(1.05).setCollisionGroups(GROUP.floor)); }
   /** it was put somewhere else */
-  moved(v: Vehicle) { this.put(v); }
-  /** dynamic non-pedestrian bodies (parked vehicles & sports toys) eligible for Gravity Beam levitation */
-  getLooseBodies(): RigidBody[] {
-    const out: RigidBody[] = [];
-    for (const l of this.loose.values()) if (l.body.isEnabled()) out.push(l.body);
-    for (const t of this.toys) if (t.body.isEnabled()) out.push(t.body);
-    return out;
-  }
+  moved(v: Vehicle) { this.put(v); const f = this.flow.get(v); if (f) { this.world.removeRigidBody(f.body); this.flow.delete(v); } }
 
   private around(x: number, z: number) {
     for (const v of this.traffic.all) {
-      const d = Math.hypot(v.pos.x - x, v.pos.z - z); if (v === this.own || this.rivals.has(v)) continue; if (v.from && d > 85 && this.traffic.rejoin(v)) continue;
+      const d = Math.hypot(v.pos.x - x, v.pos.z - z); if (v === this.own) continue; if (v.from && d > 85 && this.traffic.rejoin(v, x, z)) continue;
       if (v.lane) { const f = this.flow.get(v); if (d < 34 && !f) { const E = this.E, car = isCar(v.kind), c = carSpec(v.kind), body = this.world.createRigidBody(E.RigidBodyDesc.kinematicPositionBased().setTranslation(v.pos.x, v.pos.y, v.pos.z)); this.world.createCollider((car ? E.ColliderDesc.roundCuboid(c.W / 2 - 0.1, 0.55, c.L / 2 - 0.1, 0.1) : E.ColliderDesc.cuboid(0.28, 0.6, 0.85)).setTranslation(0, 0.75, 0).setFriction(0.3).setCollisionGroups(car ? GROUP.car : GROUP.bike), body); this.flow.set(v, { v, body }); } else if (d > 40 && f) { this.world.removeRigidBody(f.body); this.flow.delete(v); } continue; }
       const l = this.loose.get(v); if (!l && d < 26 && !(v.flags & 1) && this.laid(v.pos.x, v.pos.z)) this.stand(v); else if (l && d > 34) this.put(v);
     }
@@ -238,20 +176,6 @@ export class Physics {
     const d = new THREE.Vector3(bx - ax, by - ay, bz - az), q = _q.setFromUnitVectors(Y, d.clone().normalize());
     this.world.createCollider(this.E.ColliderDesc.capsule(d.length() / 2, r).setTranslation((ax + bx) / 2, (ay + by) / 2, (az + bz) / 2).setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }).setRestitution(0.5).setCollisionGroups(GROUP.wall));
   }
-  /** Apply realistic Archimedes buoyancy + hydrodynamic drag to any dynamic body in Zhuangyuan Lake */
-  applyBuoyancy(body: RigidBody, halfH: number, buoyRatio: number, h: number): boolean {
-    if (!body.isEnabled() || body.isSleeping()) return false;
-    const p = body.translation();
-    if (p.y >= WATER_Y + halfH || !this.wet(p.x, p.z) || bridgeDeck(p.x, p.z) !== null) return false;
-    const sub = Math.min(1, (WATER_Y + halfH - p.y) / Math.max(0.2, 2 * halfH));
-    const v = body.linvel(), w = body.angvel();
-    const drag = Math.exp(-(2.4 + Math.hypot(v.x, v.y, v.z) * 0.22) * sub * h);
-    const adrag = Math.exp(-3.2 * sub * h);
-    body.setLinvel({ x: v.x * drag, y: (v.y + G * buoyRatio * sub * h) * drag, z: v.z * drag }, true);
-    body.setAngvel({ x: w.x * adrag, y: w.y * adrag, z: w.z * adrag }, true);
-    return true;
-  }
-
   private air(h: number) {
     for (const t of this.toys) {
       if (!t.body.isEnabled() || t.body.isSleeping()) continue; const p = t.body.translation(), v = t.body.linvel(), s = Math.hypot(v.x, v.y, v.z);
@@ -260,11 +184,6 @@ export class Physics {
       if (t.kind !== 'ball' || s < 1e-3) continue;
       // drag of the air, and grass that slowly stops what rolls
       let k = 0.0133 * s * h; if (p.y - this.floor(p.x, p.z) < t.r + 0.03 && Math.abs(v.y) < 0.6) k += Math.min(1, 0.55 * h / s); k = 1 - Math.min(1, k); t.body.setLinvel({ x: v.x * k, y: v.y * k, z: v.z * k }, true);
-    }
-    // Hydrodynamic water buoyancy & drag for loose parked cars/bikes knocked or thrown into Zhuangyuan Lake
-    for (const l of this.loose.values()) {
-      const car = isCar(l.v.kind);
-      this.applyBuoyancy(l.body, car ? 0.68 : 0.42, car ? 1.38 : 1.55, h);
     }
   }
 
@@ -275,14 +194,12 @@ export class Physics {
   /** hero: where the player walks, null while he drives */
   step(dt: number, x: number, z: number, hero: THREE.Vector3 | null) {
     this.lay(x, z); this.due -= dt; if (this.due <= 0) { this.due = 0.2; this.around(x, z); }
-    const stepCap = this.before ? DRIVE_H : MAX_H;
-    const n = Math.max(1, Math.min(10, Math.ceil(dt / stepCap - 0.05))), h = dt / n, place = (b: RigidBody, px: number, py: number, pz: number, k: number) => { const p = b.translation(); if (Math.abs(p.x - px) + Math.abs(p.z - pz) > 3) b.setTranslation({ x: px, y: py, z: pz }, false); else b.setNextKinematicTranslation({ x: p.x + (px - p.x) * k, y: p.y + (py - p.y) * k, z: p.z + (pz - p.z) * k }); };
+    const n = Math.max(1, Math.ceil(dt / MAX_H - 0.05)), h = dt / n, place = (b: RigidBody, px: number, py: number, pz: number, k: number) => { const p = b.translation(); if (Math.abs(p.x - px) + Math.abs(p.z - pz) > 3) b.setTranslation({ x: px, y: py, z: pz }, false); else b.setNextKinematicTranslation({ x: p.x + (px - p.x) * k, y: p.y + (py - p.y) * k, z: p.z + (pz - p.z) * k }); };
     if (!hero && this.heroOn) { this.hero.setTranslation({ x: 0, y: -60, z: 0 }, false); this.heroOn = false; }
     this.world.timestep = h;
     for (let i = 0; i < n; i++) {
       const k = 1 / (n - i);
       for (const f of this.flow.values()) { place(f.body, f.v.pos.x, f.v.pos.y, f.v.pos.z, k); f.body.setNextKinematicRotation(_q.setFromAxisAngle(Y, f.v.yaw)); }
-      for (const r of this.rivals.values()) { place(r.body, r.v.pos.x, r.v.pos.y, r.v.pos.z, k); r.body.setNextKinematicRotation(_q.setFromAxisAngle(Y, r.v.yaw)); }
       for (const [s, b] of this.folk) place(b, s.pos.x, s.pos.y + 0.8, s.pos.z, k);
       if (hero) { if (!this.heroOn) { this.hero.setTranslation({ x: hero.x, y: hero.y + 0.79, z: hero.z }, false); this.heroOn = true; } else place(this.hero, hero.x, hero.y + 0.79, hero.z, k); }
       this.air(h); this.before?.(h); this.collide(h); const was = this.falls(); this.world.step(); this.crumple(was); this.spare();

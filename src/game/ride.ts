@@ -9,35 +9,22 @@ import { carSpec, isCar } from '../world/vehicles';
 /* Driving: a simple model of a car or an e-bike on the walking grid. It cannot leave the ground, run through a wall or hit anybody:
    in front of people it brakes by itself. */
 /** m/s, without nitro */
-export const topSpeed = (kind: number) => kind === 5 ? 35 : kind === 6 ? 19 : isCar(kind) ? [23, 22, 20.5][kind] ?? 23 : 9.8;
-export type Tuning = { turbo: number; tires: number; /** drift kit */ drift?: number; /** keeps its balance in the air */ air?: number };
-export type AssistMode = 'sim' | 'comfort';
+export const topSpeed = (kind: number) => kind === 5 ? 33 : kind === 6 ? 19 : isCar(kind) ? [23, 22, 20.5][kind] ?? 23 : 9.8;
+export type Tuning = { turbo: number; tires: number; /** drift kit */ drift: number; /** keeps its balance in the air */ air: number };
 export type Pedals = { go: number; steer: number; stop: boolean; /** does not go faster than this by itself */ most?: number; /** nitro boost active */ boost?: boolean };
 const discs = (v: Vehicle, x = v.pos.x, z = v.pos.z, yaw = v.yaw): [number, number, number][] => { const car = isCar(v.kind), r = car ? (v.kind === 6 ? 1.15 : 0.98) : 0.3, o = v.kind === 6 ? [-2.6, 0, 2.6] : car ? [-1.4, 0, 1.4] : [-0.45, 0.45]; return o.map(k => [x + Math.sin(yaw) * k, z + Math.cos(yaw) * k, r]); };
 export class Ride {
   v = 0; private wheel = 0; protected aside = 1; readonly car: boolean; readonly half: number; readonly wide: number; protected rim: [number, number][] = []; private held = 0; private tried = 0; private fails = 0; private from = [0, 0]; protected out: [number, number, number, number][] = []; yielding = false; bump = 0;
   /** physical upgrades purchased via campus phone */ tuning: Tuning = { turbo: 0, tires: 0, drift: 0, air: 0 };
-  /** driving dynamics assist mode: 'sim' (sharper weight-transfer/oversteer) or 'comfort' (stronger ABS/TCS) */ assistMode: AssistMode = 'sim';
   /** nitro tank 0..1 and whether actively boosting */ nitro = 1; boosting = false;
   /** airborne and drift telemetry for stunts */ airborne = false; airTime = 0; airPeak = 0; driftDist = 0;
-  /** live vehicle dynamics telemetry for cockpit HUD */
-  gLat = 0; gLong = 0; absActive = false; tcsActive = false; downforceN = 0;
-  readonly suspLoad: [number, number, number, number] = [0.5, 0.5, 0.5, 0.5];
-  protected realGear = 1; protected realRpm = 0.14; protected shiftT = 0;
   constructor(readonly body: Vehicle, protected grid: Grid, protected levels: Levels, protected people: People, protected traffic: Traffic) {
     this.car = isCar(body.kind); const c = carSpec(body.kind); this.half = this.car ? c.L / 2 : 0.88; this.wide = this.car ? c.W / 2 : 0.3;
     const w = this.wide + 0.02, h = this.half, n = this.car ? 6 : 3; for (let i = 0; i <= n; i++) for (const s of [-1, 1]) this.rim.push([s * w * (i === 0 || i === n ? 0.8 : 1), -h + 2 * h * i / n]); this.rim.push([0, h], [0, -h]);
   }
-  get drivetrain(): 'RWD' | 'FWD' | 'AWD' | 'EV' {
-    if (!this.car) return 'EV';
-    if (this.body.kind === 5) return 'RWD';
-    if (this.body.kind === 1) return 'AWD';
-    if (this.body.kind === 6) return 'RWD';
-    return 'FWD';
-  }
   get top() { return topSpeed(this.body.kind); }
-  get gear(): string { const s = this.v; if (s < -0.3) return 'R'; if (Math.abs(s) < 0.25) return 'N'; if (!this.car) return 'D'; return String(this.realGear); }
-  get rpm(): number { return this.realRpm; }
+  get gear(): string { const s = this.v; if (s < -0.3) return 'R'; if (Math.abs(s) < 0.25) return 'N'; if (!this.car) return 'D'; const km = s * 3.6; return String(km < 22 ? 1 : km < 44 ? 2 : km < 68 ? 3 : km < 94 ? 4 : km < 120 ? 5 : 6); }
+  get rpm(): number { const s = Math.abs(this.v) * 3.6; if (s < 1) return 0.14; const cuts = this.car ? [0, 22, 44, 68, 94, 120, 165] : [0, 48]; let i = 0; while (i < cuts.length - 2 && s > cuts[i + 1]) i++; return THREE.MathUtils.clamp(0.2 + (s - cuts[i]) / Math.max(10, cuts[i + 1] - cuts[i]) * 0.78 + (this.boosting ? 0.12 : 0), 0.15, 1); }
   repair() { this.body.hurt = undefined; this.nitro = Math.min(1, this.nitro + 0.5); }
   launch(_vy: number, _vf = 0) {}
   private solid(x: number, z: number) { if (!this.grid.blocked(x, z)) return this.levels.open(x, 0, z) !== 'out'; return this.car || bridgeDeck(x, z) === null; }
@@ -48,7 +35,7 @@ export class Ride {
     const b = this.body; if (!p.go || p.stop || this.yielding || Math.hypot(b.pos.x - this.from[0], b.pos.z - this.from[1]) > 0.5) { this.held = 0; this.from = [b.pos.x, b.pos.z]; } else this.held += dt; if (!p.go || p.stop || this.yielding) { this.out = []; this.fails = this.tried = 0; } else if (this.held > 0.8 && !this.out.length && (this.tried -= dt) < 0) { this.out = this.shunt(p); if (!this.out.length) this.out = this.shunt(p, true); this.fails = this.out.length ? 0 : Math.min(6, this.fails + 1); this.tried = 0.5 + this.fails; }
   }
   /** the player gets out */
-  end(_keepVel = false) {}
+  end(_roll = false) {}
   halt() { this.v = 0; }
 
   update(dt: number, p: Pedals) {
@@ -80,11 +67,6 @@ export class Ride {
       if (!ok) { if (Math.abs(v) > 1.2) this.bump = Math.abs(v); else if (p.go && !jam) this.free(dt, p); v = Math.abs(v) > 1.5 ? -v * 0.18 : 0; break; }
     }
     this.v = v; this.others();
-    const km = Math.abs(this.v) * 3.6;
-    const cuts = this.car ? [0, 22, 44, 68, 94, 120, 170] : [0, 48];
-    let gi = 0; while (gi < cuts.length - 2 && km > cuts[gi + 1]) gi++;
-    this.realGear = gi + 1;
-    this.realRpm = km < 1 ? 0.14 : THREE.MathUtils.clamp(0.2 + (km - cuts[gi]) / Math.max(10, cuts[gi + 1] - cuts[gi]) * 0.78 + (this.boosting ? 0.12 : 0), 0.15, 1);
     b.roll += this.v * dt; b.brake += ((p.stop || p.go * this.v < 0 || this.yielding ? 1 : 0) - b.brake) * Math.min(1, dt * 10); b.v = this.v; b.yaw = Math.atan2(Math.sin(b.yaw), Math.cos(b.yaw));
     const y = Math.max(0.012, this.people.ground(b.pos.x, b.pos.z, 0.4), this.car ? 0 : bridgeDeck(b.pos.x, b.pos.z) ?? 0); b.pos.y += (y - b.pos.y) * Math.min(1, dt * 12);
   }

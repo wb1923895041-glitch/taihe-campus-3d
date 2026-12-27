@@ -24,7 +24,7 @@ const BALL = /* glsl */ `vec3 p = abs(normalize(vL)); float g = 1.6180340, k = 1
 const CONE = /* glsl */ `vec3 alb = vL.y < 0.031 ? vec3(0.02) : vec3(0.80, 0.115, 0.018); if ((vL.y > 0.24 && vL.y < 0.35) || (vL.y > 0.44 && vL.y < 0.53)) alb = vec3(0.74); float gloss = 0.03;`;
 
 export class Toys {
-  private meshes: THREE.Mesh[] = []; private group = new THREE.Group(); private under = new THREE.Group(); /** a goal was just scored */ scored = false; private back = 0; private last: Toy | null = null;
+  private meshes: THREE.Mesh[] = []; private group = new THREE.Group(); private under = new THREE.Group(); /** a goal was just scored: from how far, how fast, in the corner, how many in a row */ scored: { far: number; fast: number; corner: boolean; row: number; at: THREE.Vector3 } | null = null; private from = new THREE.Vector3(); private row = 0; private out = 99; private open = false; /** balls in a net and when they come back */ private caught = new Map<Toy, number>(); private last: Toy | null = null;
   constructor(live: LivePass, private ph: Physics, levels: Levels, private people: People) {
     ph.net = inGoal; const geo = { ball: shape('ball'), cone: shape('cone') }, mat = (body: string) => new THREE.ShaderMaterial({ uniforms: live.uniforms, vertexShader: VERT, toneMapped: false, fragmentShader: `${LIVE_LIGHT} varying vec3 vL, vN, vW; void main(){ float gone = hidden(0.03); if (gone <= 0.01) discard; ${body}
       vec3 n = normalize(vN), ray = normalize(vW - eye), gs, gb; float nl = max(dot(n, dir), 0.0), sh = nl > 0.0 ? sunny3(vW, n) : 0.0; vec3 amb = skyC * mix(0.5, 1.0, n.y * 0.5 + 0.5) + sunC * 0.09 * (0.5 - 0.5 * n.y); float gk = bounce(vW + vec3(0.0, 0.3, 0.0), n, 0.0, gs, gb); if (gk > 0.0) amb = mix(amb, skyC * skyShare(gs) + sunC * gb * BACK, gk); if (lamps > 0.0) amb += lamps * lampLight(vW, n, 0.1);
@@ -38,16 +38,27 @@ export class Toys {
   show(on: boolean) { this.group.visible = this.under.visible = on; }
   /** the ball one could kick from here */
   near(p: THREE.Vector3, reach = 1.15): Toy | null { let best: Toy | null = null, bd = reach; for (const t of this.ph.toys) if (t.kind === 'ball' && t.body.isEnabled() && !t.wet) { const q = t.body.translation(), d = Math.hypot(q.x - p.x, q.z - p.z); if (d < bd && Math.abs(q.y - p.y) < 0.9) { bd = d; best = t; } } return best; }
-  /** (dx, dz): where to; speed: how fast he runs. With somebody in the way it is only a gentle pass. */
-  kick(t: Toy, dx: number, dz: number, speed: number) {
-    const p = t.body.translation(); let v = 7.5 + speed * 1.7, up = 1.4 + speed * 0.75; if (this.people.list.some(q => { const x = q.pos.x - p.x, z = q.pos.z - p.z, a = x * dx + z * dz; return a > 0 && a < 16 && Math.abs(x * dz - z * dx) < 1 + a * 0.12; })) { v = 4; up = 0.4; }
-    t.body.setLinvel({ x: dx * v, y: up, z: dz * v }, true); t.body.setAngvel({ x: dz * v * 4, y: 0, z: -dx * v * 4 }, true); this.last = t; return v;
+  /** (dx, dz): where to; speed: how fast he runs; k: how far the leg was drawn back, 0 for a tap; rise: how far up he looks. With somebody in
+      the way it is only a gentle pass. */
+  kick(t: Toy, dx: number, dz: number, speed: number, k = 0, rise = 0): { v: number; gentle: boolean } {
+    const p = t.body.translation(); let v = 7.5 + speed * 1.7, up = 1.4 + speed * 0.75, gentle = false; if (k > 0) { v = Math.max(v, 10 + speed * 0.9 + 14 * k); up = 1.6 + 2.6 * k + v * THREE.MathUtils.clamp(rise, 0, 0.7); }
+    if (this.people.list.some(q => { const x = q.pos.x - p.x, z = q.pos.z - p.z, a = x * dx + z * dz; return a > 0 && a < 16 + 12 * k && Math.abs(x * dz - z * dx) < 1 + a * 0.12; })) { v = 4; up = 0.4; gentle = true; }
+    if (this.open) this.row = 0; this.open = !gentle; this.from.set(p.x, p.y, p.z); this.out = 0; t.body.setLinvel({ x: dx * v, y: up, z: dz * v }, true); t.body.setAngvel({ x: dz * v * 4, y: 0, z: -dx * v * 4 }, true); this.last = t; this.caught.delete(t); return { v, gentle };
+  }
+  /** the ball he kicked last has rolled off and he may have it back */
+  away(p: THREE.Vector3) { const t = this.last; if (!t || this.caught.has(t) || this.out < 1.2 || this.out > 25) return false; const q = t.body.translation(); return Math.hypot(q.x - p.x, q.z - p.z) > 5 && Math.hypot(this.from.x - p.x, this.from.z - p.z) < 60; }
+  /** it lies where he kicked it from, or before his feet when he has gone on */
+  recall(p: THREE.Vector3, look: number, free: (x: number, z: number) => boolean) {
+    const t = this.last; if (!t) return; let x = this.from.x, z = this.from.z; if (Math.hypot(x - p.x, z - p.z) > 9) { const a = p.x - Math.sin(look) * 0.9, b = p.z - Math.cos(look) * 0.9; if (!free(a, b)) return; x = a; z = b; } this.ph.home(t); t.body.setTranslation({ x, y: this.ph.floor(x, z) + 0.12, z }, true); this.out = 99; this.open = false;
   }
   update(dt: number, x: number, z: number) {
     this.ph.toys.forEach((t, i) => {
       const m = this.meshes[i], s = this.under.children[i], p = t.body.translation(), r = t.body.rotation(); m.position.set(p.x, p.y, p.z); m.quaternion.set(r.x, r.y, r.z, r.w); const near = Math.hypot(p.x - x, p.z - z) < 90; m.visible = near; const y = this.ph.floor(p.x, p.z), h = Math.max(0, p.y - y - (t.kind === 'ball' ? 0.11 : 0)), k = (t.kind === 'ball' ? 0.13 : 0.26) * (1 + h); s.visible = near && !t.wet && h < 1.5; s.position.set(p.x, y + 0.015, p.z); s.scale.set(k, 1, k);
-      if (t.kind !== 'ball' || !t.body.isEnabled() || (this.back > 0 && this.last === t)) return; const [a, b] = into(p.x, p.z), d = Math.abs(a) - PITCH.half; if (d > 0.2 && d < PITCH.deep && Math.abs(b) < PITCH.mouth && p.y < PITCH.bar) { this.scored = true; this.last = t; this.back = 3; const v = t.body.linvel(); t.body.setLinvel({ x: v.x * 0.15, y: v.y * 0.3, z: v.z * 0.15 }, true); } // caught by the net
+      if (t.kind !== 'ball' || !t.body.isEnabled() || this.caught.has(t)) return; const [a, b] = into(p.x, p.z), d = Math.abs(a) - PITCH.half; if (d > 0.2 && d < PITCH.deep && Math.abs(b) < PITCH.mouth && p.y < PITCH.bar) { const v = t.body.linvel(), mine = this.last === t && this.out < 8, far = mine ? Math.hypot(p.x - this.from.x, p.z - this.from.z) : 0; if (mine) { this.row++; this.open = false; } this.scored = { far, fast: Math.hypot(v.x, v.y, v.z), corner: Math.abs(b) > PITCH.mouth - 0.95 || p.y > PITCH.bar - 0.7, row: mine ? this.row : 1, at: new THREE.Vector3(p.x, p.y, p.z) }; this.caught.set(t, 1.3); t.body.setLinvel({ x: v.x * 0.15, y: v.y * 0.3, z: v.z * 0.15 }, true); } // caught by the net
     });
-    if (this.back > 0 && (this.back -= dt) <= 0 && this.last) this.ph.home(this.last);
+    this.out += dt; for (const [t, s] of this.caught) {
+      if (s > dt) { this.caught.set(t, s - dt); continue; } this.caught.delete(t); this.ph.home(t); const f = this.from; if (t !== this.last) continue;
+      if (this.out < 12 && Math.hypot(f.x - x, f.z - z) < 12) t.body.setTranslation({ x: f.x, y: this.ph.floor(f.x, f.z) + 0.12, z: f.z }, true); this.out = 99; // back to the spot it was shot from, for the next one
+    }
   }
 }

@@ -1,25 +1,15 @@
-import type { RigidBody } from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import { LIVE_LIGHT, type LivePass } from '../core/live';
 import { wx, wz } from '../world/layout';
-import { GROUP, type Physics } from './physics';
+import type { Physics } from './physics';
 
-/* Phase C: 3-5 Star Aerial Security Patrol Helicopter with Volumetric Searchlight Cone +
-   4-5 Star Dynamic Rapier Physical Roadblocks (smashable traffic barriers & striped cones). */
+/* From three stars on a helicopter circles above and follows him with its searchlight. Brought over from PR 53, without the road blocks: they stood in the
+   lanes of the traffic. It only gives light; what the guards make of it is in play.ts. */
 
 const VERT = /* glsl */ `varying vec3 vN, vW, vL; varying vec2 vUv; void main(){ vL = position; vUv = uv; mat4 M = modelMatrix; vN = mat3(M) * normal; vec4 w = M * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`;
-const INST_VERT = /* glsl */ `attribute vec4 tint; varying vec4 vT; varying vec3 vN, vW, vL; void main(){ vT = tint; vL = position; mat4 M = modelMatrix * instanceMatrix; vN = mat3(M) * normal; vec4 w = M * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`;
 const BLEND = { transparent: true, toneMapped: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor } as const;
 
-type BlockPiece = { body: RigidBody; w: number; h: number; d: number; r: number; g: number; b: number };
-const ROADBLOCK_SITES: { sx: number; sy: number; yaw: number }[] = [
-  { sx: 14, sy: 255, yaw: 0 },
-  { sx: 14, sy: 418, yaw: 0 },
-  { sx: 46, sy: 337, yaw: Math.PI / 2 },
-  { sx: 330, sy: 263, yaw: Math.PI / 2 },
-];
-
-const _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _m = new THREE.Matrix4(), _up = new THREE.Vector3(0, 1, 0), _down = new THREE.Vector3(0, -1, 0), _dir = new THREE.Vector3();
+const _p = new THREE.Vector3(), _down = new THREE.Vector3(0, -1, 0), _dir = new THREE.Vector3();
 
 export class PatrolChopper {
   readonly group = new THREE.Group();
@@ -33,12 +23,6 @@ export class PatrolChopper {
   illuminated = false;
   private orbit = 0;
   private rotAng = 0;
-
-  // Dynamic Rapier roadblocks (spawned at 4-5 stars)
-  private blocksActive = false;
-  private blocks: BlockPiece[] = [];
-  private blockMesh: THREE.InstancedMesh | null = null;
-  private blockTint: THREE.InstancedBufferAttribute | null = null;
 
   constructor(private live: LivePass, private ph: Physics | null) {
     this.buildHeli();
@@ -216,104 +200,9 @@ export class PatrolChopper {
     this.group.add(this.cone, this.spot);
   }
 
-  private spawnRoadblocks() {
-    if (this.blocksActive || !this.ph) return;
-    this.blocksActive = true;
-    const E = this.ph.E;
-    const list: BlockPiece[] = [];
-    for (const site of ROADBLOCK_SITES) {
-      const cx = wx(site.sx), cz = wz(site.sy), s = Math.sin(site.yaw), c = Math.cos(site.yaw);
-      // 3 smashable striped barriers + 4 cones across the road width
-      for (const off of [-4.2, 0, 4.2]) {
-        const bx = cx + c * off, bz = cz - s * off;
-        const by = this.ph.floor(bx, bz) + 0.55;
-        const q = new THREE.Quaternion().setFromAxisAngle(_up, site.yaw);
-        const body = this.ph.world.createRigidBody(
-          E.RigidBodyDesc.dynamic().setTranslation(bx, by, bz).setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }).setLinearDamping(0.4).setAngularDamping(0.6)
-        );
-        this.ph.world.createCollider(
-          E.ColliderDesc.cuboid(1.1, 0.52, 0.22).setMass(26).setFriction(0.6).setRestitution(0.15).setCollisionGroups(GROUP.junk),
-          body
-        );
-        list.push({ body, w: 2.2, h: 1.04, d: 0.44, r: 0.96, g: 0.34, b: 0.12 });
-      }
-      for (const off of [-6.2, -2.1, 2.1, 6.2]) {
-        const bx = cx + c * off + s * 1.4, bz = cz - s * off + c * 1.4;
-        const by = this.ph.floor(bx, bz) + 0.38;
-        const body = this.ph.world.createRigidBody(
-          E.RigidBodyDesc.dynamic().setTranslation(bx, by, bz).setLinearDamping(0.35).setAngularDamping(0.5)
-        );
-        this.ph.world.createCollider(
-          E.ColliderDesc.cuboid(0.22, 0.36, 0.22).setMass(8).setFriction(0.55).setRestitution(0.25).setCollisionGroups(GROUP.junk),
-          body
-        );
-        list.push({ body, w: 0.44, h: 0.72, d: 0.44, r: 1.0, g: 0.65, b: 0.08 });
-      }
-    }
-    this.blocks = list;
-    const geo = new THREE.BoxGeometry(1, 1, 1);
-    const tints = new Float32Array(list.length * 4);
-    list.forEach((b, i) => { tints[i * 4] = b.r; tints[i * 4 + 1] = b.g; tints[i * 4 + 2] = b.b; tints[i * 4 + 3] = 0.25; });
-    this.blockTint = new THREE.InstancedBufferAttribute(tints, 4);
-    geo.setAttribute('tint', this.blockTint);
-    const mat = new THREE.ShaderMaterial({
-      uniforms: { ...this.live.uniforms },
-      vertexShader: INST_VERT,
-      fragmentShader: `${LIVE_LIGHT} varying vec4 vT; varying vec3 vN, vW, vL;
-        void main(){
-          float g = hidden(0.03); if (g <= 0.01) discard;
-          float stripe = step(0.5, fract((vL.x + vL.y) * 4.5));
-          vec3 alb = mix(vT.rgb, vec3(0.95, 0.96, 0.98), stripe * 0.55);
-          vec3 n = normalize(vN);
-          float nl = max(dot(n, dir), 0.0);
-          vec3 lit = alb * (skyC * 0.65 + sunC * nl * 0.9);
-          gl_FragColor = vec4(film(lit) * g, g);
-        }`,
-      ...BLEND,
-    });
-    this.blockMesh = new THREE.InstancedMesh(geo, mat, list.length);
-    this.blockMesh.frustumCulled = false;
-    this.blockMesh.renderOrder = 3;
-    this.live.scene.add(this.blockMesh);
-  }
-
-  clearRoadblocks() {
-    if (!this.blocksActive) return;
-    this.blocksActive = false;
-    if (this.ph) {
-      for (const b of this.blocks) this.ph.world.removeRigidBody(b.body);
-    }
-    this.blocks = [];
-    if (this.blockMesh) {
-      this.live.scene.remove(this.blockMesh);
-      this.blockMesh.geometry.dispose();
-      (this.blockMesh.material as THREE.Material).dispose();
-      this.blockMesh = null;
-      this.blockTint = null;
-    }
-  }
-
-  /** Expose dynamic roadblock bodies so Air Cannon / Gravity Gun can also hurl them! */
-  getRoadblockBodies(): RigidBody[] {
-    return this.blocks.map(b => b.body);
-  }
-
   update(dt: number, stars: number, playerPos: THREE.Vector3, indoor: boolean): { active: boolean; illuminated: boolean; dist: number } {
     this.active = stars >= 3;
     this.group.visible = this.active;
-
-    if (stars >= 4) this.spawnRoadblocks();
-    else if (this.blocksActive) this.clearRoadblocks();
-
-    // Sync instanced roadblock meshes from Rapier rigid bodies
-    if (this.blockMesh && this.blocks.length) {
-      for (let i = 0; i < this.blocks.length; i++) {
-        const b = this.blocks[i], t = b.body.translation(), r = b.body.rotation();
-        _m.compose(_p.set(t.x, t.y, t.z), _q.set(r.x, r.y, r.z, r.w), _s.set(b.w, b.h, b.d));
-        this.blockMesh.setMatrixAt(i, _m);
-      }
-      this.blockMesh.instanceMatrix.needsUpdate = true;
-    }
 
     if (!this.active) {
       this.illuminated = false;
