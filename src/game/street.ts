@@ -10,7 +10,11 @@ import type { Bubbles } from './cast';
 type Walk = { route: Route; side: number };
 type Pass = { group: Someone[]; walk: number };
 const SAY = {
-  hello: ['今天车真多啊。', '晚上吃什么？', '作业写完了吗？', '前面那家面馆还不错。', '走快点，要迟到了。', '周末一起打球去？', '听说校园电台要重新开播了。', '老唐修车手艺真好。'],
+  hello: ['今天车真多啊。', '晚上吃什么？', '作业写完了吗？', '前面那家面馆还不错。', '走快点，要迟到了。', '周末一起打球去？', '老唐修车手艺真好。'],
+  story0: ['听说综合楼二楼以前有个老广播室，锁了二十多年了。', '昨晚路过校门，好像有辆老灰车停了很久。', '你收音机调到 98.7 试试，夜里偶尔有沙沙声。'],
+  story1: ['听说昨晚综合楼二楼居然亮灯了，保安跑了好几趟！', '对面修车铺的老唐，最近总在捣鼓老式收音机。', '有人看见雨夜里操场有直升机升空，是在拍校庆吗？'],
+  story2: ['昨晚 98.7 的广播你听见了吗？我妈说那是她当年高中的校园电台！', '听说有个二十五年前的老站长回太和了，还带着一只旧铁箱。', '科技楼实验室今天一早灯就亮着，听说在修老磁带。'],
+  story3: ['今晚 98.7 又有新节目！两代播音员一起录的！', '太和之声真的重新开播了，晚自习下课听着真舒服。', '听说状元湖和花戏楼的故事都被写进新广播稿里了！'],
   wet: ['哎呀，忘带伞了！', '雨越下越大了。', '快找个地方躲躲雨。'], cold: ['好冷啊，手都冻红了。', '下雪路滑，慢点走。'], night: ['这么晚了，早点回家吧。', '路灯亮了，真好看。'],
   fast: ['慢点开呀！', '哇，这车好快！', '开车看着点路！', '吓我一跳！'], horn: ['听见啦，听见啦。', '别按了，这就让。', '按什么喇叭呀。'], jump: ['哎哟，小心点！', '看路呀！'], drift: ['哇，漂移！', '这车技可以啊！'],
 };
@@ -39,14 +43,15 @@ export class Street {
   /** a horn sounds at that place */
   honk() { this.horn = 1.2; }
 
-  update(dt: number, me: THREE.Vector3, speed: number, ride: boolean, drift: boolean, cam: THREE.PerspectiveCamera, mood: Mood, others: readonly Someone[]) {
+  update(dt: number, me: THREE.Vector3, speed: number, ride: boolean, drift: boolean, cam: THREE.PerspectiveCamera, mood: Mood, others: readonly Someone[], storyDone = 0) {
     this.T += dt; this.horn -= dt; if (!this.list.length) return; this.seen.setFromProjectionMatrix(this.m.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
     // one group each picture: far behind? then on again somewhere ahead
     const p = this.list[this.k++ % this.list.length], far = Math.hypot(p.group[0].pos.x - me.x, p.group[0].pos.z - me.z);
     if (far > 150 && this.hidden(p.group[0].pos)) for (let i = 0; i < 6; i++) { const w = Math.floor(Math.random() * this.walks.length), r = this.walks[w].route, f = Math.random(), q = r.pts[Math.min(r.pts.length - 1, Math.round(1 + (r.total - 2) * f))], d = Math.hypot(q.x - me.x, q.z - me.z); if (d < 45 || d > 140 || (d < 95 && !this.hidden(q))) continue; this.place(p, w, f, Math.random() < 0.5 ? 1 : -1); break; }
     // a word now and then
     if ((this.quiet -= dt) > 0) return; this.quiet = 0.25; let who: Someone | null = null, bd = ride ? 9 : 5; for (const s of others) { if (s.unseen || s.pose === 'sit' || Math.abs(s.pos.x - me.x) > 9 || Math.abs(s.pos.z - me.z) > 9 || Math.abs(s.pos.y - me.y) > 1.5) continue; const d = Math.hypot(s.pos.x - me.x, s.pos.z - me.z); if (d < bd && this.T - (this.told.get(s) ?? -99) > 25) { bd = d; who = s; } } if (!who) return;
-    const say = who.leap ? SAY.jump : this.horn > 0 ? SAY.horn : ride && drift ? SAY.drift : ride ? (speed > 11 ? SAY.fast : null) : mood.wet ? SAY.wet : mood.cold && Math.random() < 0.4 ? SAY.cold : mood.night && Math.random() < 0.4 ? SAY.night : SAY.hello; if (!say || this.bubbles.busy(who)) return;
+    const gossip = storyDone >= 12 ? SAY.story3 : storyDone >= 7 ? SAY.story2 : storyDone >= 3 ? SAY.story1 : SAY.story0;
+    const say = who.leap ? SAY.jump : this.horn > 0 ? SAY.horn : ride && drift ? SAY.drift : ride ? (speed > 11 ? SAY.fast : null) : mood.wet ? SAY.wet : mood.cold && Math.random() < 0.4 ? SAY.cold : mood.night && Math.random() < 0.4 ? SAY.night : Math.random() < 0.42 ? gossip : SAY.hello; if (!say || this.bubbles.busy(who)) return;
     if (this.bubbles.say(who, say[Math.floor(Math.random() * say.length)])) { this.told.set(who, this.T); this.quiet = ride ? 2.5 : 6 + Math.random() * 7; }
   }
 }

@@ -25,8 +25,8 @@ export class Plot {
   /** the car that was followed, once it has stopped */ car: Vehicle | null = null;
   constructor(private h: Stage) { this.box.id = 'c-pick'; this.box.hidden = true; h.ui.append(this.box); this.box.onclick = e => { const b = (e.target as HTMLElement).closest('button'); if (b) this.pick(+b.dataset.i!); }; }
 
-  /** 1 or 2: decided */
-  key(code: string): boolean { const k = /^(?:Digit|Numpad)([12])$/.exec(code); if (!k || !this.asks) return false; this.pick(+k[1] - 1); return true; }
+  /** 1, 2 or 3: decided */
+  key(code: string): boolean { const k = /^(?:Digit|Numpad)([123])$/.exec(code); if (!k || !this.asks) return false; this.pick(+k[1] - 1); return true; }
   private pick(i: number) { const s = this.asks, o = s?.options[i]; if (!s || !o) return; this.asks = null; this.box.hidden = true; this.h.keep(s.key, o.value); this.h.noise.ping(); this.picked = o.value; this.phase = 1; this.h.talk.say(o.lines, () => { this.phase = 2; }); }
   off() { this.asks = null; this.box.hidden = true; this.run = null; this.h.bar(''); this.phase = 0; }
 
@@ -41,7 +41,7 @@ export class Plot {
       const e = this.run = h.cast.take(s.who, at[0], at[1], Math.atan2(to[0] - at[0], to[1] - at[1])); if (e) h.stay(s.who, e); if (s.lines) h.talk.say(s.lines); h.goal(at[0], at[1], 0, 3);
     }
   }
-  private ask(s: Extract<Step, { do: 'choose' }>) { this.asks = s; this.t = 0; this.box.innerHTML = `<b>${s.ask}</b><div>${s.options.map((o, i) => `<button data-i="${i}"><kbd>${i + 1}</kbd>${o.text}</button>`).join('')}</div><i><u></u></i>`; this.box.hidden = false; this.h.noise.unlock(); }
+  private ask(s: Extract<Step, { do: 'choose' }>) { this.asks = s; this.t = 0; this.box.innerHTML = `<b>${s.ask}</b>${s.note ? `<small class="note">${s.note}</small>` : ''}<div class="${s.options.length > 2 ? 'three' : ''}">${s.options.map((o, i) => `<button data-i="${i}"><kbd>${i + 1}</kbd>${o.text}</button>`).join('')}</div><i><u></u></i>`; this.box.hidden = false; this.h.noise.unlock(); }
 
   /** the pulse under a pursuit; k from 0 to 1 */
   private pulse(dt: number, k: number) { if ((this.beat -= dt) > 0) return; this.beat += 0.24; if (this.beat < 0) this.beat = 0.24; this.h.noise.pulse(this.n++, k); }

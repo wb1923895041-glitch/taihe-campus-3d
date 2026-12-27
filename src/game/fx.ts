@@ -22,14 +22,15 @@ export class Beacon {
 export class Things {
   private list: THREE.Mesh[] = []; private maps: Record<string, THREE.Texture> = {};
   constructor(private live: LivePass) {}
-  private face(kind: 'card' | 'mail' | 'paper') {
+  private face(kind: 'card' | 'mail' | 'paper' | 'tape') {
     if (this.maps[kind]) return this.maps[kind]; const c = document.createElement('canvas'); c.width = 256; c.height = 168; const g = c.getContext('2d')!;
     if (kind === 'card') { g.fillStyle = '#f7f7f2'; g.fillRect(0, 0, 256, 168); g.fillStyle = '#1c3f95'; g.fillRect(0, 0, 256, 46); g.fillStyle = '#ffd86b'; g.font = '600 27px "Microsoft YaHei"'; g.textAlign = 'center'; g.fillText('校 园 卡', 128, 33); g.fillStyle = '#b9c2cf'; g.fillRect(18, 62, 68, 88); g.fillStyle = '#7f8b9b'; g.beginPath(); g.arc(52, 92, 17, 0, 7); g.fill(); g.fillRect(28, 116, 48, 34); g.fillStyle = '#8a93a3'; for (const [y, w] of [[72, 120], [98, 96], [124, 110]]) g.fillRect(106, y, w, 11); }
     else if (kind === 'paper') { g.fillStyle = '#fbfaf4'; g.fillRect(0, 0, 256, 168); g.fillStyle = '#c0392b'; g.font = '700 34px sans-serif'; g.fillText('98', 200, 40); g.fillStyle = '#8a93a3'; for (let i = 0; i < 8; i++) g.fillRect(18, 26 + i * 17, i < 2 ? 150 : 220 - i % 3 * 34, 6); }
+    else if (kind === 'tape') { g.fillStyle = '#252830'; g.fillRect(0, 0, 256, 168); g.fillStyle = '#f4ebd4'; g.fillRect(18, 16, 220, 96); g.fillStyle = '#c84b31'; g.fillRect(18, 16, 220, 26); g.fillStyle = '#fff8e7'; g.font = '700 18px "Microsoft YaHei"'; g.textAlign = 'center'; g.fillText('太和之声 · 98.7', 128, 35); g.fillStyle = '#2b2e35'; g.fillRect(58, 56, 140, 40); g.fillStyle = '#f5f5f0'; for (const x of [90, 166]) { g.beginPath(); g.arc(x, 76, 15, 0, 7); g.fill(); g.fillStyle = '#2b2e35'; g.beginPath(); g.arc(x, 76, 6, 0, 7); g.fill(); g.fillStyle = '#f5f5f0'; } g.fillStyle = '#3d424d'; g.fillRect(48, 126, 160, 28); }
     else { g.fillStyle = '#b98a55'; g.fillRect(0, 0, 256, 168); g.fillStyle = '#d9b27a'; g.fillRect(108, 0, 40, 168); g.fillStyle = '#fff'; g.fillRect(20, 96, 74, 52); g.fillStyle = '#333'; for (let i = 0; i < 9; i++) g.fillRect(27 + i * 7, 104, 2 + i % 3, 26); }
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.NoColorSpace; t.anisotropy = 4; return (this.maps[kind] = t);
   }
-  put(x: number, y: number, z: number, kind: 'card' | 'mail' | 'paper' = 'card') {
+  put(x: number, y: number, z: number, kind: 'card' | 'mail' | 'paper' | 'tape' = 'card') {
     const m = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.41), new THREE.ShaderMaterial({ uniforms: { ...this.live.uniforms, face: { value: this.face(kind) } }, vertexShader: VERT, fragmentShader: `${LIVE_LIGHT} uniform sampler2D face; varying vec2 q; varying vec3 vP; void main(){ float g = hidden(0.05); if (g <= 0.0) discard; vec2 e = min(q, 1.0 - q); vec3 c = texture2D(face, vec2(gl_FrontFacing ? q.x : 1.0 - q.x, q.y)).rgb; c = mix(vec3(1.0, 0.85, 0.35), c, step(0.022, min(e.x * 1.5, e.y))); gl_FragColor = vec4(c * g, g); }`, ...BLEND, depthWrite: true }));
     m.position.set(x, y + 1.05, z); m.userData.y = y + 1.05; m.renderOrder = 3; this.live.scene.add(m); this.list.push(m); return m;
   }
@@ -257,6 +258,15 @@ export class Noises {
   murmur(f: number, n: number, far = false) { for (let i = 0; i < n; i++) { const p = f * (0.9 + Math.random() * 0.26), at = i * 0.115 + Math.random() * 0.03; this.note(p, at, 0.1, far ? 0.03 : 0.045, 'triangle'); this.note(p * (2.4 + Math.random()), at, 0.07, far ? 0.016 : 0.012, 'sine'); } }
   /** a telephone */
   ringing() { for (const at of [0, 0.5]) for (let i = 0; i < 5; i++) this.note(i % 2 ? 1175 : 1480, at + i * 0.07, 0.08, 0.06, 'sine'); }
+  /** brief retro FM static crackle & cassette click */
+  staticPop() {
+    const c = this.c; if (!c || !this.on) return; const t = c.currentTime;
+    const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+    s.buffer = this.static(c); f.type = 'bandpass'; f.frequency.setValueAtTime(1650, t); f.frequency.exponentialRampToValueAtTime(920, t + 0.14); f.Q.value = 2.6;
+    g.gain.setValueAtTime(0.001, t); g.gain.linearRampToValueAtTime(0.09, t + 0.015); g.gain.exponentialRampToValueAtTime(0.0008, t + 0.16);
+    s.connect(f).connect(g).connect(this.out); s.start(t, Math.random() * 0.5); s.stop(t + 0.18);
+    this.note(820, 0, 0.04, 0.025, 'sine');
+  }
   private rotNode: { g: GainNode; lfo: OscillatorNode; osc: OscillatorNode } | null = null;
   private windNode: { g: GainNode; f: BiquadFilterNode } | null = null;
   /** continuous helicopter rotor thump (level 0..1, speed 0..1) */

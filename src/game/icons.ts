@@ -23,5 +23,6 @@ export const ICON = {
   drift: draw('<path d="M4 19c8 0 5-8 9-11 2-1.500 4.500-1.500 7-1M8 20.500c8-.5 5-8 8.500-10.500 1-.7 2.300-.8 3.500-.7"/>'),
   miss: draw('<path d="M12.800 3 6 13.500h5L10.500 21 18 10h-5.500z"/>'),
   wreck: draw('<path d="M4 19.500h16M5 19.500v-5h6v5M8 14.500v-5h6v5M14 19.500v-3.500h5v3.500M15.500 9.500l3.500-4M17.500 10.500l3-1M13.500 7.500l.5-3"/>'),
+  radio: draw('<rect x="4" y="9" width="16" height="11" rx="2"/><path d="M7 9l9-5M8 14.5h4M8 17h3"/><circle cx="15.8" cy="15.2" r="2.1"/>'),
 } as const;
 export type IconName = keyof typeof ICON;

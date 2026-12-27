@@ -12,6 +12,10 @@ export const WHO: Record<string, Look> = {
   lin: { name: '林姐', body: 6, tint: 0.75, size: 0.98, ink: '#f7a8d0', voice: 245 },
   qi: { name: '小七', body: 0, tint: 0.85, size: 0.93, ink: '#9fc9ff', voice: 190 },
   nuo: { name: '诺诺', body: 4, tint: 0.4, size: 0.93, ink: '#d3b6ff', voice: 320 },
+  chen: { name: '陈明远', body: 5, tint: 0.68, size: 1.01, ink: '#7dd3fc', voice: 112 },
+  zhou: { name: '周予安', body: 1, tint: 0.72, size: 0.96, ink: '#a7f3d0', voice: 178 },
+  tape: { name: '旧磁带', body: 5, tint: 0.3, size: 1, ink: '#fde047', voice: 155 },
+  radio: { name: '98.7 频道', body: 6, tint: 0.5, size: 1, ink: '#fbbf24', voice: 230 },
   voice: { name: '陌生号码', body: 5, tint: 0.1, size: 1, ink: '#ff8d7a', voice: 92 },
   shade: { name: '黑影', body: 0, tint: 0.85, size: 0.93, ink: '#b9c2d0', voice: 190 },
   driver: { name: '司机师傅', body: 5, tint: 0.9, size: 0.99, ink: '#ffb08a', voice: 125 },
@@ -25,7 +29,7 @@ const AWAY = 4000, turn = (a: number, b: number) => Math.atan2(Math.sin(b - a), 
 export type Extra = { s: Someone; who: string; /** where they still have to go, and how fast */ way: XZ[]; pace: number; v: number; then?: () => void; /** how many steps behind the player they walk; 0: not following */ after: number; on: boolean };
 export class Cast {
   private all: Extra[] = []; private trail: XZ[] = [];
-  constructor(private people: People, size = 14) {
+  constructor(private people: People, size = 16) {
     for (let i = 0; i < size; i++) { const s = people.make(0, { pose: 'idle', unseen: true, pos: new THREE.Vector3(AWAY, -9, AWAY + i * 9) }, 900 + i); people.list.push(s); this.all.push({ s, who: '', way: [], pace: 1.3, v: 0, after: 0, on: false }); }
   }
   private clip(e: Extra, name: string) { return (this.people as unknown as { bodies: { clips: Record<string, { speed: number; len: number }> }[] }).bodies[e.s.body].clips[name]; }

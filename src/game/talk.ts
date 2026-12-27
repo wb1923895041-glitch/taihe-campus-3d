@@ -5,32 +5,38 @@ import type { Noises } from './fx';
 
 /* What people say: lines at the foot of the screen, calls on the telephone, and scenes with a camera of their own. The camera of a scene never
    moves: it stands still for every line and cuts to the next, so that nobody gets dizzy. */
-export type Line = [who: string, text: string, /** over the telephone */ tel?: 1];
-const time = (s: string) => 1.3 + s.length * 0.135;
+export type Line = [who: string, text: string, /** 1: telephone, 2: radio / cassette */ tel?: 1 | 2];
+const time = (s: string) => 1.45 + s.length * 0.14;
 const el = (id: string, html = '') => { const e = document.createElement('div'); e.id = id; e.innerHTML = html; return e; };
 type Shot = { at: THREE.Vector3; to: THREE.Vector3; fov: number };
 
 export class Talk {
-  private queue: Line[] = []; private now: Line | null = null; private t = 0; private then: (() => void) | null = null; private phone = false;
-  private sub = el('c-sub', '<b></b><span></span>'); private card = el('c-call', '<i>📞</i><div><b></b><span>来电</span></div><p><kbd>Y</kbd> 接听</p>');
+  private queue: Line[] = []; private now: Line | null = null; private t = 0; private then: (() => void) | null = null; private phone = false; private total = 0; private idx = 0;
+  private sub = el('c-sub', '<b></b><span></span>'); private card = el('c-call', '<i>📞</i><div><b></b><span>来电</span></div><p><kbd>Y</kbd> 接听</p>'); private bars = el('c-bars', '<i></i><i></i><p><em></em><kbd>空格</kbd> / 点击 下一句</p>');
   /** a scene is on: the player does nothing but listen */ film = false; private actors: Record<string, Someone> = {}; private shot: Shot | null = null; private cuts = 0;
   /** somebody is ringing */ ring: { who: string; left: number; take: () => void; miss: () => void } | null = null; private beat = 0;
-  constructor(private ui: HTMLElement, private noise: Noises, private clear: (p: THREE.Vector3) => boolean) { ui.append(this.sub, this.card, el('c-bars', '<i></i><i></i><p><kbd>空格</kbd> 下一句</p>')); this.card.onclick = () => this.answer(); this.sub.hidden = this.card.hidden = true;
+  constructor(private ui: HTMLElement, private noise: Noises, private clear: (p: THREE.Vector3) => boolean) { ui.append(this.sub, this.card, this.bars); this.card.onclick = () => this.answer(); this.bars.onclick = () => { if (this.film) this.skip(); }; this.sub.onclick = () => { if (this.film) this.skip(); }; this.sub.hidden = this.card.hidden = true;
     const low = ui.querySelector<HTMLElement>('#g-low'); if (low) new ResizeObserver(() => ui.style.setProperty('--low', `${low.offsetHeight + 46}px`)).observe(low); } // what is said stands above what can be done, never on it
   get busy() { return !!this.now || this.film; }
 
   /** while the game goes on */
-  say(lines: Line[], then?: () => void, phone = false) { if (this.film) this.end(); const f = this.then; this.then = null; f?.(); this.then = then ?? null; this.phone = phone; this.queue = [...lines]; this.next(); }
+  say(lines: Line[], then?: () => void, phone = false) { if (this.film) this.end(); const f = this.then; this.then = null; f?.(); this.then = then ?? null; this.phone = phone; this.queue = [...lines]; this.total = lines.length; this.idx = 0; this.next(); }
   /** the game stands back; `who`: those who stand there, the player under 'me' */
-  scene(lines: Line[], who: Record<string, Someone>, then?: () => void) { this.say(lines, then); this.actors = who; this.film = true; this.cuts = 0; this.ui.classList.add('film'); this.cut(); }
-  call(who: string, take: () => void, miss: () => void) { this.ring = { who, left: 14, take, miss }; this.beat = 0; this.card.querySelector('b')!.textContent = WHO[who].name; this.card.hidden = false; }
+  scene(lines: Line[], who: Record<string, Someone>, then?: () => void) { this.say(lines, then); this.actors = who; this.film = true; this.cuts = 0; this.ui.classList.add('film'); this.cut(); this.progress(); }
+  call(who: string, take: () => void, miss: () => void) { this.ring = { who, left: 16, take, miss }; this.beat = 0; this.card.querySelector('b')!.textContent = WHO[who].name; this.card.hidden = false; }
   answer() { const r = this.ring; if (!r) return false; this.ring = null; this.card.hidden = true; r.take(); return true; }
-  hush() { this.queue = []; this.now = null; this.then = null; this.ring = null; this.sub.hidden = this.card.hidden = true; this.end(); }
+  hush() { this.queue = []; this.now = null; this.then = null; this.ring = null; this.sub.hidden = this.card.hidden = true; this.sub.classList.remove('air'); this.end(); }
   private end() { this.film = false; this.shot = null; this.actors = {}; this.ui.classList.remove('film'); }
+  private progress() { const e = this.bars.querySelector('em'); if (e) e.textContent = this.total > 1 ? `${Math.min(this.idx, this.total)} / ${this.total}　` : ''; }
   private next() {
-    this.now = this.queue.shift() ?? null; this.sub.hidden = !this.now; if (!this.now) { const f = this.then; this.then = null; if (this.film) this.end(); f?.(); return; }
-    const [who, text, tel] = this.now, w = WHO[who], far = who === 'voice' || !!tel || this.phone && who !== 'me'; this.t = time(text); const b = this.sub.querySelector('b')!; b.textContent = (far ? '📞 ' : '') + w.name; b.style.color = w.ink; this.sub.querySelector('span')!.textContent = text; this.noise.murmur(w.voice, Math.min(9, Math.ceil(text.length / 3)), far);
-    if (this.film) this.cut();
+    this.now = this.queue.shift() ?? null; this.sub.hidden = !this.now; if (!this.now) { this.sub.classList.remove('air'); const f = this.then; this.then = null; if (this.film) this.end(); f?.(); return; }
+    this.idx++;
+    const [who, text, tel] = this.now, w = WHO[who] ?? WHO.voice, air = tel === 2 || who === 'tape' || who === 'radio', far = !air && (who === 'voice' || tel === 1 || this.phone && who !== 'me');
+    this.t = time(text); const b = this.sub.querySelector('b')!; b.textContent = (air ? (who === 'tape' ? '📼 ' : '📻 ') : far ? '📞 ' : '') + w.name; b.style.color = w.ink; this.sub.querySelector('span')!.textContent = text;
+    this.sub.classList.toggle('air', air);
+    if (air) this.noise.staticPop();
+    this.noise.murmur(w.voice, Math.min(9, Math.ceil(text.length / 3)), far || air);
+    if (this.film) { this.cut(); this.progress(); }
   }
   /** the next line at once */
   skip() { if (!this.now) return; this.next(); }

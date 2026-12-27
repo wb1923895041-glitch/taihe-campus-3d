@@ -3,24 +3,28 @@ import type { Kind as Room } from '../world/plan';
 import type { Course } from './rivals';
 import type { Cargo } from './shift';
 import { STORY, type Tale } from './story';
+import { SIDES } from './sides';
 import type { Line } from './talk';
 import type { Trial } from './trial';
 
 /* The jobs of the game. Places are survey metres of the real campus (see world/layout.ts); what happens there is made up.
    Facts in `fact` steps come from research/README.md and the descriptions in layout.ts, nothing else. */
 export type Spot = [sx: number, sy: number];
-export type Step = { /** only where the player decided so before, see 'choose' */ when?: [key: string, value: string] } & (
+export type When = [key: string, value: string] | [key: string, value: string, invert: true];
+export const matchesWhen = (plot: Record<string, string>, when?: When): boolean => !when || (when[2] ? plot[when[0]] !== when[1] : plot[when[0]] === when[1]);
+export type Step = { /** only where the player decided so before, see 'choose' */ when?: When } & (
   | { do: 'go'; to: Spot; r?: number; say: string; ride?: boolean; lines?: Line[]; /** it has to stand still there */ halt?: boolean; /** people wait there */ wait?: Spot; /** no line and no light: he has to find it from these words */ riddle?: string }                 // ride: arrive in or on a vehicle
   | { do: 'ride'; what: 'bike' | 'car' | 'sport' | 'bus' | 'any'; say: string; lines?: Line[] }
   | { do: 'room'; id: string; kind: Room; f: number; say: string; lines?: Line[]; /** the transmitter stands there */ rack?: boolean }
-  | { do: 'collect'; at: Spot[]; say: string; lines?: Line[]; /** what the places are called, when something is brought there rather than found */ names?: string[]; r?: number; /** so many of the places, others every time */ pick?: number; /** so many of them are blown on when he nearly has them */ gust?: number; /** what is brought to the place named first is urgent: so many seconds more than the way there takes */ rush?: number }
+  | { do: 'collect'; at: Spot[]; say: string; lines?: Line[]; /** what the places are called, when something is brought there rather than found */ names?: string[]; kind?: 'card' | 'mail' | 'paper' | 'tape'; r?: number; /** so many of the places, others every time */ pick?: number; /** so many of them are blown on when he nearly has them */ gust?: number; /** what is brought to the place named first is urgent: so many seconds more than the way there takes */ rush?: number }
   | { do: 'show'; say: string }                                                         // tricks for points until the time is up, see trial.ts
   | { do: 'wreck'; count: number; say: string }
   | { do: 'escape'; say: string }                                                       // until no star is left; how many there are is the level of the drill
   | { do: 'alarm'; stars: number; say: string }                                       // from here on the guards are after him
   | { do: 'fact'; title: string; text: string }
+  | { do: 'clue'; id: string; title: string; text: string }                             // recorded into the Story Dossier & shown as a clue card
   // those of the story, see life.ts; `lines` are said on the way there or, with 'talk', in a scene of their own
-  | { do: 'talk'; to: Spot | 'van' | /** who was caught up with */ 'runner'; who: string; /** and who else stands there */ with?: string[]; say: string; lines: Line[] }
+  | { do: 'talk'; to: Spot | 'van' | /** who was caught up with */ 'runner'; who: string; /** and who else stands there */ with?: string[]; say: string; lines: Line[]; /** fireworks & drones */ show?: boolean }
   | { do: 'pick'; to: Spot; foot: Spot; who: string[]; say: string; lines: Line[] }        // stop beside them, they get in
   | { do: 'drop'; to: Spot; r?: number; say: string; lines: Line[]; /** fireworks */ show?: boolean }
   | { do: 'lead'; to: Spot; from: Spot; who: string[]; say: string; lines: Line[] }        // they come along on foot
@@ -32,7 +36,7 @@ export type Step = { /** only where the player decided so before, see 'choose' *
   | { do: 'race'; course: Course; n: number; pace: number[]; /** at least this place */ need: number; say: string }
   // those of the story that thrill, see plot.ts
   | { do: 'hear'; say: string; lines: Line[] }                                            // go on listening
-  | { do: 'choose'; key: string; ask: string; sec: number; say: string; lines?: Line[]; /** the last one when the time runs out */ options: { text: string; value: string; lines: Line[] }[] }
+  | { do: 'choose'; key: string; ask: string; note?: string; sec: number; say: string; lines?: Line[]; /** the last one when the time runs out */ options: { text: string; value: string; lines: Line[] }[] }
   | { do: 'close'; ahead: number; far: number; pace: number; /** seconds right behind it */ hold: number; say: string; lines: Line[]; beats: { at: number; surge: number; lines: Line[] }[]; end: Line[] }
   | { do: 'shake'; /** seconds out of his sight */ hold: number; say: string; lines: Line[]; end: Line[] }                                 // a car that follows
   | { do: 'flee'; who: string; from?: Spot; ways: Spot[]; /** he starts to run when one is that near */ head: number; shout: string[]; goal: string; say: string; lines?: Line[] }
@@ -109,6 +113,7 @@ const ALL: Mission[] = [
     trial: { kind: 'time', rule: '绕操场两圈，越快越好。漏一道光门加 2 秒，不用回头。', keys: '弯前点 <kbd>空格</kbd> 甩尾，松开后按住油门漂过去　<kbd>N</kbd> 氮气', ride: 5, at: [322, 134], yaw: 180, goals: [36, 43, 54] },
     steps: [1, 2].flatMap(k => ([[312, 100], [317, 50], [345, 42], [376, 52], [379, 95], [362, 128], [330, 132]] as Spot[]).map((to, i): Step => ({ do: 'go', to, r: 5.5, ride: true, say: `第 ${k} 圈，光门 ${i + 1} / 7` }))) },
   ...STORY,
+  ...SIDES,
 ];
 /** the yard is not there in the plain game */ export const MISSIONS = PLAIN ? ALL.filter(m => m.id !== 'wreck') : ALL;
 for (const m of MISSIONS) if (m.legs) m.limit = m.legs.reduce((a, b) => a + b, 0);

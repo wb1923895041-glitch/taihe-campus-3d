@@ -10,7 +10,7 @@ import type { Talk } from './talk';
    same door, cards are blown on, and the time that is left makes gold, silver or bronze. It works for the jobs that ask for it (`legs`, `cargo`, `rival` in
    missions.ts) and leaves all others alone. */
 /** what is on board: so many of them, how much of a push they bear (m/s²), from which step on; `ouch` is said by whom it belongs to */
-export type Cargo = { name: string; n: number; unit: string; bears: number; from?: number; who: string; ouch: string[]; gone: string };
+export type Cargo = { name: string; n: number; unit: string; bears: number; from?: number; to?: number; who: string; ouch: string[]; gone: string };
 Object.assign(WHO, {
   desk: { name: '报到处老师', body: 6, tint: 0.55, size: 0.98, ink: '#f7a8d0', voice: 240 }, teach: { name: '王老师', body: 5, tint: 0.7, size: 1, ink: '#ffb08a', voice: 128 }, pal: { name: '同桌', body: 1, tint: 0.3, size: 0.97, ink: '#8fe0a8', voice: 185 },
   cook: { name: '食堂师傅', body: 5, tint: 0.45, size: 1, ink: '#ffd36b', voice: 118 }, seat: { name: '乘客', body: 2, tint: 0.4, size: 0.95, ink: '#bfe3ff', voice: 270 }, boss: { name: '驿站老板', body: 6, tint: 0.15, size: 0.98, ink: '#ffe08a', voice: 225 },
@@ -56,7 +56,7 @@ export class Shift {
     const m = this.job; if (!m) return false; this.plusT -= dt; this.said -= dt; this.sore -= dt;
     if (on && m.legs) { const t = Math.ceil(this.limit - time); if (t <= 10 && t < this.beep && t > 0) { this.beep = t; this.k.tick(1 - t / 10); } }
     const q = this.rival; if (q && on && !q.off) { q.off = true; this.k.cast.send(q.e, q.way.slice(1), q.len / m.limit!); }
-    const c = m.cargo; if (!c || step < (c.from ?? 0) || !r) { this.v = r?.v ?? 0; this.yaw = r?.body.yaw ?? 0; this.push = 0; return false; }
+    const c = m.cargo; if (!c || step < (c.from ?? 0) || step > (c.to ?? 99) || !r) { this.v = r?.v ?? 0; this.yaw = r?.body.yaw ?? 0; this.push = 0; return false; }
     const turn = Math.atan2(Math.sin(r.body.yaw - this.yaw), Math.cos(r.body.yaw - this.yaw)), a = Math.hypot((r.v - this.v) / dt, r.v * turn / dt); this.v = r.v; this.yaw = r.body.yaw; this.push += (Math.min(a, 25) - this.push) * (1 - Math.exp(-dt * 7));
     if (this.sore > 0) return false; if (r.bump > 2) this.lose(Math.max(1, Math.min(4, Math.round(r.bump / 2.5)))); else { this.wear = Math.max(0, this.wear + (this.push / c.bears - 1) * dt * (this.push > c.bears ? 3 : 1.2)); if (this.wear > 1) this.lose(1); } return this.left <= 0;
   }
@@ -69,7 +69,7 @@ export class Shift {
   /** the line below the clock */
   line(step: number, time: number): string {
     const m = this.job; if (!m) return ''; const out: string[] = [], c = m.cargo, q = this.rival;
-    if (c && step >= (c.from ?? 0)) { const k = this.left / c.n, hot = this.push > c.bears * 0.75; out.push(`<s class="${hot ? 'hot' : k < 0.5 ? 'low' : ''}">${c.name} ${this.left} / ${c.n}${hot ? '　要倒了，慢点！' : ''}</s>`); }
+    if (c && step >= (c.from ?? 0) && step <= (c.to ?? 99)) { const k = this.left / c.n, hot = this.push > c.bears * 0.75; out.push(`<s class="${hot ? 'hot' : k < 0.5 ? 'low' : ''}">${c.name} ${this.left} / ${c.n}${hot ? '　要倒了，慢点！' : ''}</s>`); }
     if (q) { const w = q.e.way.length, f = q.off ? w / q.way.length * q.len : q.len; out.push(`<s class="${f < 30 ? 'hot' : ''}">王老师离教室 ${Math.round(f / 5) * 5} 米</s>`); }
     const g = m.legs && !m.made ? marksOf(m) : undefined; if (g) { const i = g.findIndex(s => time <= s); if (i >= 0 && i < 2 && (!c || this.left / c.n >= (i ? 0.5 : 0.8))) out.push(`<s class="medal">${['金牌', '银牌'][i]}还剩 ${Math.ceil(g[i] - time)} 秒</s>`); }
     return out.join('');

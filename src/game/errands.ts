@@ -12,6 +12,10 @@ const LOADS: Load[] = [
   { name: '运动会奖牌', brief: '颁奖马上开始，越快越好。', rush: 0.78 },
   { name: '忘带的课本', brief: '同学在等，路上小心。', bonus: { kind: 'calm', text: '全程不惊动保安' } },
   { name: '给流浪猫的猫粮', brief: '听说保安队长不许喂猫，悄悄送过去。', stars: 1 },
+  { name: '刚出炉的手抓饼', brief: '校门口刚加完里脊和生菜，凉了就不脆了，抓紧送！', rush: 0.82 },
+  { name: '没盖紧的冰美式', brief: '学长点名要的提神神器，杯盖有点松，急转弯必洒！', bonus: { kind: 'whole', text: '一滴都不洒' }, cargo: { name: '冰美式', n: 4, unit: '杯', bears: 4.8, from: 1, who: 'boss', ouch: ['哎呀洒出来半杯！', '慢点慢点，冰块都要飞出来了！'], gone: '四杯冰美式全洒光了' } },
+  { name: '实验用的小金鱼', brief: '生物社团买的小金鱼装在透明水袋里，开稳点，别把鱼晃晕了！', bonus: { kind: 'whole', text: '小金鱼安然无恙' }, cargo: { name: '水袋稳度', n: 6, unit: '', bears: 5.2, from: 1, who: 'boss', ouch: ['水花晃起来了！', '慢点拐弯，金鱼要晕车啦！'], gone: '水袋晃破了，赶紧重新装一袋' } },
+  { name: '社团招新大喇叭', brief: '文艺部急用，顺路千万别不小心按响引来巡逻保安！', bonus: { kind: 'calm', text: '全程不惊动保安' } },
 ];
 let before = '';
 /** `far`: metres along the way through these places */
