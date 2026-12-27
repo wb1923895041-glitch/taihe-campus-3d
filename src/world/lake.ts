@@ -5,7 +5,7 @@ import { std, phys, globalUniforms } from '../core/materials';
 import { T } from '../core/textures';
 import { wx, wz } from './layout';
 import { tmats } from './traditional';
-import { stones, bridgeStones, block, boulder, lathe } from './stone';
+import { stones, bridgeStones, block, boulder } from './stone';
 import { waterUniforms } from '../core/water';
 import { hexPavilion, corridorRun, twinPavilion } from './classical';
 

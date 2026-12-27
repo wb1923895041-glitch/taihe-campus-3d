@@ -8,6 +8,11 @@ import { LAMP_GLSL, lampUniforms } from './lamplight';
 import { WATER_GLSL, waterUniforms, MIST_GLSL } from './water';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 
+/** The clouds in the sky (see skyAt below), to be tuned by eye: the height of their layer in metres, how large they are (larger
+    number, smaller clouds; 1.15 is how they always looked from the ground), and how much of the sky they cover (1 as before, 0 none). */
+export const CLOUDS = { base: 1800, scale: 1.15, amount: 1, /** the clouds seen from above, once the eye has climbed over them: 1 as thick as from below, 0 none */ sea: 1 };
+const CLOUD_GLSL = `const float CLOUD_BASE = ${CLOUDS.base.toFixed(1)}, CLOUD_SCALE = ${CLOUDS.scale.toFixed(3)}, CLOUD_AMOUNT = ${CLOUDS.amount.toFixed(3)}, CLOUD_SEA = ${CLOUDS.sea.toFixed(3)};`;
+
 /** A picture and the camera it was taken with (it was made from a render of this very model, so it lines up). */
 export type PhotoView = {
   id: string; pos: THREE.Vector3; target: THREE.Vector3; fov: number;
@@ -186,6 +191,7 @@ export class PhotoPass extends Pass {
     this.mix = raw(/* glsl */ `precision highp float; precision highp sampler2DShadow;
       uniform sampler2D tDiffuse, tPaint, tRatio, tDepth, tAO, tWide, tFine, tFolk; uniform float folkOn; uniform sampler2DShadow tNear; uniform mat4 inv, nearM, wideM, view; uniform vec3 eye, dir, sunC, skyC, horizon, zenith;
       uniform float autumn, winter, rim, relief; uniform sampler2D tFall; uniform vec3 room; uniform mat4 fwd; uniform float plush, strength, lamps, time, frame, nearOn, nearSize; uniform int debug; varying vec2 vUv;
+      ${CLOUD_GLSL}
       ${BOUNCE_GLSL} ${LAMP_GLSL} ${BACK_GLSL}
       ${ROOM_FILM}
       vec3 world(vec2 u){ vec4 p = inv * vec4(vec3(u, min(texture2D(tDepth, u).r, 0.99999)) * 2.0 - 1.0, 1.0); return p.xyz / p.w; }
@@ -196,8 +202,10 @@ export class PhotoPass extends Pass {
       vec3 skyAt(vec3 r){
         float up = max(r.y, 0.0), s = max(dot(r, dir), 0.0);
         vec3 c = mix(horizon, zenith, 1.0 - exp(-up * 3.2)); c += sunC * (0.05 * pow(s, 6.0) + 0.16 * pow(s, 60.0) + 2.5 * smoothstep(0.99985, 0.99995, s));
-        vec2 q = r.xz / (up + 0.16) * 1.15 + time * 0.0016; float bend = 0.6 * fbm(q * 1.7), n = fbm(q + bend), n2 = fbm(q + dir.xz * 0.12 + bend);
-        float cover = smoothstep(mix(0.50, 0.18, winter), mix(0.78, 0.62, winter), n) * smoothstep(0.02, 0.2, up); vec3 cl = skyC * mix(0.95, 0.55, clamp(lamps, 0.0, 1.0)) + sunC * (0.34 + 0.9 * clamp((n - n2) * 2.2 + 0.12, 0.0, 0.55));
+        /* the clouds lie on a layer CLOUD_BASE metres up: they slide past as the eye travels, come closer as it climbs, and are gone once it is above them; from the ground they look as before */
+        float below = max(1.0 - eye.y / CLOUD_BASE, 0.0);
+        vec2 q = eye.xz * (CLOUD_SCALE / CLOUD_BASE) + r.xz * below / (up + 0.16 * below + 1e-4) * CLOUD_SCALE + time * 0.0016; float bend = 0.6 * fbm(q * 1.7), n = fbm(q + bend), n2 = fbm(q + dir.xz * 0.12 + bend);
+        float cover = smoothstep(mix(0.50, 0.18, winter), mix(0.78, 0.62, winter), n) * smoothstep(0.02, 0.2, up) * smoothstep(0.0, 0.12, below) * CLOUD_AMOUNT; vec3 cl = skyC * mix(0.95, 0.55, clamp(lamps, 0.0, 1.0)) + sunC * (0.34 + 0.9 * clamp((n - n2) * 2.2 + 0.12, 0.0, 0.55));
         return mix(c, cl, cover * 0.85);
       }
       ${MIST_GLSL} ${WATER_GLSL}
@@ -371,6 +379,16 @@ export class PhotoPass extends Pass {
           if (winter < 0.5 && spring > 0.5 && abs(w.y - 0.45) < 0.012 + dist * 0.0003 && n.y > 0.9 && length(w.xz - fountainAt) > 3.3) lit = basin3(w, ray, dist, sh, amb);
           float high = smoothstep(30.0, 130.0, eye.y); vec3 far = mix(horizon, skyAt(normalize(vec3(ray.x, 0.03, ray.z))), 0.4); lit = mix(lit, far, (1.0 - exp(-max(dist - mix(260.0, 110.0, winter), 0.0) * mix(0.00042 * (1.0 - 0.4 * high), 0.0011, winter) - max(dist - 60.0, 0.0) * 0.00065 * (1.0 - 0.85 * high) * (1.0 - winter))) * 0.85); // air: a plain in Anhui is never quite clear, but the haze lies low: aerial photographs of the campus are crisp
           if (mist > 0.0) lit = mix(lit, fogC, misty(eye.y, ray.y, dist));
+        }
+        { /* from above the cloud layer: the same clouds, seen from on top, between the eye and the ground */
+          float top = eye.y - CLOUD_BASE, hitY = d >= 0.9999999 ? -1e9 : w.y;
+          if (top > 0.0 && ray.y < -0.001 && hitY < CLOUD_BASE) {
+            float t = top / -ray.y; vec2 q = (eye.xz + ray.xz * t) * (CLOUD_SCALE / CLOUD_BASE) + time * 0.0016;
+            float bend = 0.6 * fbm(q * 1.7), n = fbm(q + bend), n2 = fbm(q + dir.xz * 0.12 + bend);
+            float cover = smoothstep(mix(0.50, 0.18, winter), mix(0.78, 0.62, winter), n) * smoothstep(0.0, 0.08, -ray.y) * smoothstep(0.0, 150.0, top) * (1.0 - smoothstep(15000.0, 40000.0, t)) * CLOUD_AMOUNT * CLOUD_SEA;
+            vec3 cl = skyC * mix(0.95, 0.55, clamp(lamps, 0.0, 1.0)) + sunC * (0.34 + 0.25 * max(dir.y, 0.0) + 0.9 * clamp((n - n2) * 2.2 + 0.12, 0.0, 0.55));
+            lit = mix(lit, cl, cover * 0.85);
+          }
         }
         lit = max(lit, 0.0) * room.z; vec3 hi = max(lit - 0.55, 0.0); lit = min(lit, 0.55) + 0.45 * (1.0 - exp(-hi / 0.45)); // soft shoulder
         { float lead = lit.r - max(lit.g, lit.b); float k = smoothstep(0.10, 0.42, lead) * smoothstep(0.45, 0.85, lead / max(lit.r, 1e-3)); lit = mix(lit, vec3(dot(lit, vec3(0.34, 0.5, 0.16))), 0.24 * k) * (1.0 - 0.24 * k); } // sunlit red paint and cloth fade towards what a camera sees

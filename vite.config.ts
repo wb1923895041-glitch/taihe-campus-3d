@@ -74,7 +74,7 @@ export default defineConfig({
     modulePreload: false,
     chunkSizeWarningLimit: 4000,
     rollupOptions: {
-      output: { format: 'iife', inlineDynamicImports: true, entryFileNames: 'assets/campus.js', assetFileNames: 'assets/[name][extname]' },
+      output: { format: 'iife', entryFileNames: 'assets/campus.js', assetFileNames: 'assets/[name][extname]' },
     },
   },
   server: { port: 5199, host: '127.0.0.1' },

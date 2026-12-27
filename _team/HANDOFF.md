@@ -456,6 +456,7 @@
 - 抢来的车原本带着一个跟着它走的运动学碰撞体，`physics.take()` 必须先 `moved(v)` 去掉它，不然两个碰撞体互相顶，车每秒升 30 多米。
 - 城外：`src/world/roadplan.ts` 是机场和环城高速的数据，`src/game/world_ext.ts` 按它建。470 米网格外的房子（`city.ts` 的 `TOWN_BLOCKS`）、护栏和灯杆由 `walk.ts` 里 Grid 的 `outer` 判断挡人。保安出了 455 米就不追，网格外没有寻路，别让他们过去。
 - 战斗机（取自 main 的 b536305 和 1fe8d9c）：`flight_fdm.ts` 是六自由度飞行模型，改自 OpenSkyFlight（MIT，许可原文在文件头，别删）；`jet.ts` 是机身，`jethud.ts` 是仪表，`sky.ts` 管上下、按键、镜头和弹射。鼠标指哪飞哪，滚轮调油门，C 压机头（Ctrl+W 会关网页，所以不用 Ctrl），H 换成键盘直接操纵，G 收放起落架。镜头地平线保持水平；关了平稳镜头又用键盘飞时才跟着翻。座舱视角用 `jet.inside()` 藏掉金色座舱盖，不然整个画面发黄。联机里朋友看得见。
+- main 上的 PR 61 至 68 也已搬来：云在 1800 米一层上（`photoproject.ts` 的 `CLOUDS`）、飞行时阴影变宽（`main.ts` 的 `AIR_SHADOWS`）、战斗机推力和边界掉头（`EDGE_TURN`）、大过载时画面四周变灰（`gvision.ts`）、关了平稳镜头时开车镜头随加速刹车前后移。仪表仍用中文的 `jethud.ts`，加了迎角，`redraw()` 只改变化的部分，所以没有 `jetpanel.ts`。
 - `src/game/plain.ts` 的 `PLAIN`：为真时跟 1fe8d9c 一样精简，收起道具栏、北操场小挑战、爆破场、大回环、车尾道具、钩索、喷气背包、随机事件弹窗。代码都在，改成 `false` 重新构建就全放回来。上面几条讲这些东西的，要在 `false` 时才看得到。
 - 全部走 LIVE 通道，不在预算光照里，改它们不用重算光照。
 - 没测：真实显卡、声音、真人手感。

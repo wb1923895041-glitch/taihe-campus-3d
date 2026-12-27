@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { Batch, mat4 } from '../core/batch';
 import { std, phys, withNightEmissive } from '../core/materials';
-import { T, textTexture, seed, rand, rr, pick } from '../core/textures';
+import { T, seed, rand, rr } from '../core/textures';
 import { bmats } from './buildings';
 import { Hedges } from './hedge';
 import { GATE_BED, WEST_BALLS, WEST_LAWN, WEST_TRIANGLE, wx, wz } from './layout';

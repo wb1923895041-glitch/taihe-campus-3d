@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { std, globalUniforms } from '../core/materials';
+import { std } from '../core/materials';
 import { roomPatch } from './rooms';
 import { wallWear } from './aging';
 import { T, canvas, toTex, heightToNormal, noiseFill, speckle, seed, rand, rr } from '../core/textures';

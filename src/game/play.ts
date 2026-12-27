@@ -48,6 +48,8 @@ import { Hop, Sky } from './sky';
 import { HELIPAD, SKY_RINGS } from './flight';
 import { WorldExpansion } from './world_ext';
 import { Wreck } from './wreck';
+import { GVision } from './gvision';
+import { redraw } from './jethud';
 import { Together, type Stage } from '../net';
 
 /* The campus as an open world: a pupil seen from behind, e-bikes, sedans, sports cars and a campus bus to drive,
@@ -99,7 +101,8 @@ export class Play {
   /** the camera keeps calm (see `steer`); the small map keeps north up; how fast the view swings round behind a vehicle, and how long it still waits before it draws back */
   private steady = steadyView(); private north = kept('taihe.north') === '1'; private swing = 0; private hold = 0.7; private seat: Ride | null = null; private nose = 0; private wait4 = 0; private was = new THREE.Vector3();
   private keys = new Set<string>(); private touch = new Map<number, { x: number; y: number; dx: number; dy: number; walk: boolean }>(); private drag = false; private locked = false;
-  private fingers = false; private rush = false; private brake = false; private beside = 0; private lift = 0; private gone = false;
+  private fingers = false; private rush = false; private brake = false; private beside = 0; private lift = 0; private gone = false; private pull = 0; private pace = 0;
+  /** grey or red edges of the view under high G */ private gvision!: GVision;
   private ui: HTMLElement; private $ = <T extends HTMLElement>(s: string) => this.ui.querySelector(s) as T; private text = new Map<string, string>();
   readonly noise = new Noises(); private beacon: Beacon; private starts: Beacon[]; private things: Things; private map: CityMap; readonly nav: Nav; readonly patrol: Patrol;
   private phone!: CampusPhone; private album = new Album(); private stand: Showroom | null = null; private relock = false; private frogs: [number, number] = [0, 0]; private family: [number, number] = [0, 0];
@@ -167,7 +170,7 @@ export class Play {
       this.sandbox.onMore = pieces => { if (this.job?.steps[this.step]?.do === 'wreck') { this.missionProg += pieces; this.say(); } };
     }
     this.ghost = new Ghost(w.live, w.traffic);
-    this.ui = this.build(); this.pops = new Pops(this.ui, w.camera);
+    this.ui = this.build(); this.pops = new Pops(this.ui, w.camera); this.gvision = new GVision(this.ui);
     if (this.sandbox) this.tally = new Tally(this.sandbox, this.pops, this.noise, n => { const pay = Math.min(40, n); this.saved.credit += pay; this.save(); this.noise.ring(); this.toast(`一口气推倒 <b>${n}</b> 块，新纪录！学分 +${pay}`, 3.5); }); this.net = new Together(this.stage());
     this.land = new WorldExpansion(w.live, this.phys); this.trip = new Hop(this.ui, this.noise); this.trial = new Trials(w.live, this.ui, this.noise);
     this.sky = new Sky({ w, noise: this.noise, marks: this.wreck?.marks ?? null, pos: this.pos, hero: () => this.hero, toast: (t, q) => this.toast(t, q), round: (to, dt) => this.steady ? this.round(to, dt) : to * (1 - Math.exp(-dt * 2.8)), steady: () => this.steady,
@@ -288,7 +291,7 @@ export class Play {
     this.setPhotoMode(false); this.setPhone(false); this.setSlowMo(false, true); this.timeScale = 1; this.cancel(); this.hunt.drop(); this.asked = null; this.$('#g-held').hidden = true; this.landed.off(); this.flying = null; this.on = false;
     this.toys?.show(false); this.wreck?.tidy(); this.wreck?.show(false); this.sandbox?.tidy(); this.sandbox?.show(false); this.thrills?.show(false); this.arena?.show(false); this.pops.clear(); this.ruin = null; this.gadgets?.clear(); this.gadgets?.show(false); this.fair?.show(false); this.life.show(false); this.sky.open(false); this.land.show(false); this.w.grid.outer = null;
     this.w.people.hero = null; this.w.people.keep.r = 0; this.beacon.off(); this.starts.forEach(b => b.off()); this.showMap(false); this.menu(false); this.setWheel(false);
-    this.ui.hidden = true; document.body.classList.remove('playing', 'slowmo'); this.noise.stop(); if (document.pointerLockElement) document.exitPointerLock();
+    this.gvision.update(99, 1, false); this.ui.hidden = true; document.body.classList.remove('playing', 'slowmo'); this.noise.stop(); if (document.pointerLockElement) document.exitPointerLock();
   }
   private save() { this.saved.top = this.score(); try { localStorage.setItem(KEY, JSON.stringify(this.saved)); } catch { /* private window */ } }
 
@@ -1031,6 +1034,9 @@ export class Play {
     const jumped = this.head.distanceToSquared(goal) > 25; if (jumped) this.head.copy(goal); this.head.x = goal.x; this.head.z = goal.z; this.head.y += (goal.y - this.head.y) * (1 - Math.exp(-dt * (first ? 20 : calm ? 8 : 12)));
     const q = new THREE.Euler(this.tilt, this.look, 0, 'YXZ'), back = new THREE.Vector3(0, 0, 1).applyEuler(q), right = new THREE.Vector3(1, 0, 0).applyEuler(q);
     let reach = r ? (r.car ? (r.body.kind === 6 ? 9.2 : 6.4) : 3.9) : inside ? 2.3 : 3.2; if (this.away === 2) reach *= 1.55; if (r instanceof Drive && r.airborne && Math.hypot(r.turned.x, r.turned.z) > 0.4) reach += 3.6; /* room to see a flip */ if (first) reach = 0;
+    // with the calm view off, a car's camera falls back a little under acceleration and closes in under braking, so the push and the stop can be felt
+    const v = r instanceof Drive ? r.body.v : 0, push = r instanceof Drive && r === this.seat && dt > 0 ? THREE.MathUtils.clamp((v - this.pace) / dt / 9.81, -1, 1) : 0; this.pace = v;
+    this.pull += ((calm || first ? 0 : push * (push > 0 ? 0.7 : 0.5)) - this.pull) * (1 - Math.exp(-dt * 3)); if (!first) reach = Math.max(0.5, reach + this.pull);
     const from = this.head.clone(); if (!r && !first) { const o = inside ? 0.22 : this.armed ? OUTER : 0.34, p = new THREE.Vector3(); let w = 0; while (w < o && this.clear(p.copy(from).addScaledVector(right, w + 0.2))) w += 0.04; w = Math.min(w, o); this.beside = w < this.beside && !calm ? w : calm && w < this.beside ? Math.max(w, Math.min(w + 0.12, this.beside + (w - this.beside) * (1 - Math.exp(-dt * 7)))) : this.beside + (w - this.beside) * (1 - Math.exp(-dt * 5)); from.addScaledVector(right, this.beside); }
     let far = 0; const p = new THREE.Vector3(); if (calm) far = this.room(from, back, reach); else { while (far < reach) { p.copy(from).addScaledVector(back, far + 0.12 + 0.2); if (!this.clear(p)) break; far += 0.12; } far = Math.min(far, reach); }
     if (r && !first) { const up2 = Math.max(0, 0.75 - far / reach) * (r.car ? 2.4 : 1.1); this.lift += (up2 - this.lift) * (1 - Math.exp(-dt * 6)); if (this.lift > 0.02 && this.clear(p.copy(from).setY(from.y + this.lift + 0.2))) from.y += this.lift; } else this.lift = 0;
@@ -1065,6 +1071,8 @@ export class Play {
     if (this.floorY > 1.2 && p.y > this.floorY + 2.6 && this.w.roofs.at(p.x, p.z) > p.y) return false;
     return !(this.w.grid.tall(p.x, p.z) && (p.y < 2.5 || this.w.roofs.at(p.x, p.z) > p.y));
   }
+  /** metres above the ground in the jet, the helicopter or under the glider; 0 otherwise */
+  airHeight() { return this.sky.jetting ? Math.max(0, this.sky.jet.state.agl) : this.sky.on ? this.sky.high : 0; }
   /** a point ahead of the figure: shadows are drawn finest there */
   ahead(d: number) { return new THREE.Vector3(this.pos.x - Math.sin(this.look) * d, 0, this.pos.z - Math.cos(this.look) * d); }
 
@@ -1098,11 +1106,12 @@ export class Play {
     return out;
   }
   private draw(dt: number) {
+    this.gvision.update(dt, this.sky.jetting ? this.sky.jet.state.gLoad : 1, this.sky.jetting && !this.sky.jet.state.grounded);
     if (this.toastT > 0 && (this.toastT -= dt) <= 0) this.put('#g-toast', '');
     if (this.bigT > 0 && (this.bigT -= dt) <= 0) { this.$('#g-big').classList.remove('on'); this.ui.classList.remove('titled'); }
     if (this.stuntT > 0 && (this.stuntT -= dt) <= 0) this.$('#g-stunt').classList.remove('on');
     if (this.again && (this.againT -= dt) <= 0) this.again = null;
-    if (this.frame % 2) this.put('#g-jet', this.sky.hud()); else this.map.small(this.$('#g-map canvas') as HTMLCanvasElement, this.pos.x, this.pos.z, this.north ? 0 : this.look, this.yaw + Math.PI, this.sky.jetting ? 0.2 : this.sky.on ? 0.62 : this.ride?.car ? 1.0 : this.ride ? 1.35 : this.inner && this.indoors() ? 5 : 1.8, this.way, this.blips());
+    if (this.frame % 2) redraw(this.$('#g-jet'), this.sky.hud()); else this.map.small(this.$('#g-map canvas') as HTMLCanvasElement, this.pos.x, this.pos.z, this.north ? 0 : this.look, this.yaw + Math.PI, this.sky.jetting ? 0.2 : this.sky.on ? 0.62 : this.ride?.car ? 1.0 : this.ride ? 1.35 : this.inner && this.indoors() ? 5 : 1.8, this.way, this.blips());
     // Smooth Focus bar update
     const fw = this.$('#g-focus-wrap');
     fw.classList.toggle('on', this.slowMoOn);
