@@ -26,7 +26,7 @@ export const LIVE_LIGHT = /* glsl */ `
   float sunny3(vec3 w, vec3 n){
     vec4 a = nearM * vec4(w + dir * 0.05 + n * 0.03, 1.0), b = wideM * vec4(w + dir * 0.6 + n * 0.1, 1.0); float lit = 0.0;
     for (int i = 0; i < 4; i++) lit += textureLod(tNear, vec3(a.xy + (vec2(float(i % 2), float(i / 2)) - 0.5) / 2600.0, a.z), 0.0) * 0.25;
-    vec2 e = abs(a.xy - 0.5); float wide = b.z - 0.0002 <= textureLod(tWide, b.xy, 0.0).r ? 1.0 : 0.0; return mix(wide, lit, nearOn * (1.0 - smoothstep(0.44, 0.49, max(e.x, e.y)))); }
+    vec2 e = abs(a.xy - 0.5); vec2 f = abs(b.xy - 0.5); float wide = mix(b.z - 0.0002 <= textureLod(tWide, b.xy, 0.0).r ? 1.0 : 0.0, 1.0, smoothstep(0.46, 0.5, max(f.x, f.y))); /* the wide map ends some 1400 m out: open sun beyond it, not stripes */ return mix(wide, lit, nearOn * (1.0 - smoothstep(0.44, 0.49, max(e.x, e.y)))); }
   vec3 film(vec3 lit){
     if (mist > 0.0) { vec4 v = pinv * vec4(gl_FragCoord.xy / res * 2.0 - 1.0, gl_FragCoord.z * 2.0 - 1.0, 1.0); lit = mix(lit, fogC, misty(eye.y, 0.0, length(v.xyz / v.w))); }
     lit = max(lit, 0.0); vec3 hi = max(lit - 0.55, 0.0); lit = min(lit, 0.55) + 0.45 * (1.0 - exp(-hi / 0.45)); lit = pow(lit, vec3(1.0 / 2.2));
