@@ -86,7 +86,7 @@ export class PhotoMode {
     _e.set(this.pitch, this.yaw, THREE.MathUtils.degToRad(this.roll), 'YXZ'); this.pos.addScaledVector(_v.set(0, 0, -1).applyEuler(_e), f * spd).addScaledVector(_v.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw)), s * spd); this.pos.y += u * spd;
     const home = this.h.feet(), off = _v.copy(this.pos).sub(home); if (off.length() > 95) this.pos.copy(home).add(off.setLength(95)); this.pos.y = Math.max(0.25, Math.min(110, this.pos.y));
     c.position.copy(this.pos); c.quaternion.setFromEuler(_e); if (Math.abs(c.fov - this.fov) > 0.01) { c.fov = this.fov; c.updateProjectionMatrix(); } c.updateMatrixWorld();
-    const F = this.h.focus; F.enabled = this.lens > 0; F.open = this.lens * Math.min(2.2, 54 / this.fov); F.at = this.onMe ? Math.max(0.5, _v.copy(home).setY(home.y + 1.3).sub(this.pos).dot(_w.set(0, 0, -1).applyEuler(_e))) : 0;
+    const F = this.h.focus; F.taps = 150; F.enabled = this.lens > 0; F.open = this.lens * Math.min(2.2, 54 / this.fov); F.at = this.onMe ? Math.max(0.5, _v.copy(home).setY(home.y + 1.3).sub(this.pos).dot(_w.set(0, 0, -1).applyEuler(_e))) : 0;
   }
   /** what of the list can be seen: the place lies well inside the picture, near enough, with nothing big in between */
   private seen(): string[] {

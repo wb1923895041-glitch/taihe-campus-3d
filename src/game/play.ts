@@ -11,7 +11,10 @@ import type { Enter } from '../world/enter';
 import type { People, Someone } from '../world/people';
 import type { Traffic, Vehicle } from '../world/traffic';
 import { carSpec, isCar } from '../world/vehicles';
-import { Beacon, Noises, RADIO_NAMES, Things } from './fx';
+import { Beacon, Noises, RADIO_NAMES, ScanWave, Things } from './fx';
+import { WHO } from './cast';
+import { STORY_CAST, STORY_CHOICES } from './story';
+import { SIDE_CHOICES } from './sides';
 import { GADGETS, Gadgets, type GadgetId } from './gadgets';
 import { PLAIN } from './plain';
 import { ICON } from './icons';
@@ -67,6 +70,7 @@ export type World = {
   /** weight and collisions; without them driving falls back to the simple model in ride.ts */ engine: Engine | null;
   /** all that stands on the campus, and what to do when some of it was broken off */ scene: THREE.Object3D; changed: () => void;
   /** how the picture is drawn: asks, or sets it */ look: (p?: PlayLook) => PlayLook;
+  /** Detroit cinematic color grade preset */ detroit?: (on?: boolean) => boolean;
 };
 type Mark = { step: number; time: number; at?: XZ; y?: number; look?: number; ride?: { v: Vehicle; x: number; z: number; yaw: number } };
 type Saved = { credit: number; done: Record<string, number>; who: number; up: Upgrades; paint: string; stats: CareerStats; achs: string[]; /** highest score so far, see scoreOf */ top: number; /** best results of the challenges, see feats.ts */ feats: Record<string, number>; flair: Flair; /** extras seen to, level reached in the drill, errands in a row */ extra: string[]; drill: number; streak: number; /** best medal of a job: 3 gold, 2 silver, 1 bronze */ grade: Record<string, number>; /** lifts given, people helped, street races won, see life.ts */ town: Town; /** what was decided in the story, see plot.ts */ plot: Record<string, string>; /** story clues unlocked, see story.ts */ clues: string[] };
@@ -130,6 +134,7 @@ export class Play {
   /** friends in the same campus, see src/net */ readonly net: Together; private stance: string | null = null; private loan: Vehicle | null = null;
   private free = new Map<string, XZ>(); private mapOpen = false; private saved: Saved; private homes: { v: Vehicle; x: number; z: number; yaw: number }[] = []; private next: Mission | null = null;
   private again: Mission | null = null; /** slipping out is taken up again at the last place he got to */ private from: Mark | null = null; /** where the present step of a chapter began */ private mark: Mark | null = null; private rack: THREE.Mesh | null = null; /** the way in, to find the way out again */ private came: Indoors | null = null; private againT = 0; private ready: XZ | null = null; private toastT = 0; private bigT = 0; private frame = 0; private running = false;
+  private filmDof = false; private scanWave!: ScanWave; private scanT = 0; private scanTags!: HTMLElement; private impactEl!: HTMLElement; private impactT = 0;
 
   constructor(private w: World) {
     let raw: Partial<Saved> = {};
@@ -146,7 +151,7 @@ export class Play {
       top: raw.top ?? 0,
       extra: Array.isArray(raw.extra) ? raw.extra : [], drill: raw.drill ?? 0, streak: raw.streak ?? 0, grade: { ...(raw.grade ?? {}) }, town: { fares: 0, helped: 0, races: 0, ...(raw.town ?? {}) }, plot: { ...(raw.plot ?? {}) }, clues: Array.isArray(raw.clues) ? raw.clues : [],
     };
-    this.nav = new Nav(w.grid, (x, z) => !!w.engine && rampAt(x, z, 0.3) !== null); this.patrol = new Patrol(w.people, w.levels, w.grid, this.nav, w.live); this.hunt = new Pursuit(w.live, w.people, w.levels, w.grid, w.traffic); this.landed = new Beacon(w.live); this.map = new CityMap(w.roofs); this.beacon = new Beacon(w.live); this.starts = MISSIONS.map(() => new Beacon(w.live)); this.things = new Things(w.live);
+    this.nav = new Nav(w.grid, (x, z) => !!w.engine && rampAt(x, z, 0.3) !== null); this.patrol = new Patrol(w.people, w.levels, w.grid, this.nav, w.live); this.hunt = new Pursuit(w.live, w.people, w.levels, w.grid, w.traffic); this.landed = new Beacon(w.live); this.map = new CityMap(w.roofs); this.beacon = new Beacon(w.live); this.starts = MISSIONS.map(() => new Beacon(w.live)); this.things = new Things(w.live); this.scanWave = new ScanWave(w.live);
     this.weather = new Weather(w.live, w.roofs, (x, z) => w.people.ground(x, z, 0.4), this.noise, w.air);
     if (w.engine) {
       this.phys = new Physics(w.engine, w.grid, w.levels, w.people, w.traffic);
@@ -170,7 +175,7 @@ export class Play {
       this.sandbox.onMore = pieces => { if (this.job?.steps[this.step]?.do === 'wreck') { this.missionProg += pieces; this.say(); } };
     }
     this.ghost = new Ghost(w.live, w.traffic);
-    this.ui = this.build(); this.pops = new Pops(this.ui, w.camera); this.gvision = new GVision(this.ui);
+    this.ui = this.build(); this.scanTags = this.$('#d-scan'); this.impactEl = this.$('#c-impact'); this.pops = new Pops(this.ui, w.camera); this.gvision = new GVision(this.ui);
     if (this.sandbox) this.tally = new Tally(this.sandbox, this.pops, this.noise, n => { const pay = Math.min(40, n); this.saved.credit += pay; this.save(); this.noise.ring(); this.toast(`一口气推倒 <b>${n}</b> 块，新纪录！学分 +${pay}`, 3.5); }); this.net = new Together(this.stage());
     this.land = new WorldExpansion(w.live, this.phys); this.trip = new Hop(this.ui, this.noise); this.trial = new Trials(w.live, this.ui, this.noise);
     this.sky = new Sky({ w, noise: this.noise, marks: this.wreck?.marks ?? null, pos: this.pos, hero: () => this.hero, toast: (t, q) => this.toast(t, q), round: (to, dt) => this.steady ? this.round(to, dt) : to * (1 - Math.exp(-dt * 2.8)), steady: () => this.steady,
@@ -191,6 +196,7 @@ export class Play {
       buyUpgrade: (key, cost) => this.buyUpgrade(key, cost),
       hour: () => this.w.hour(), setHour: h => this.w.setTime(h), season: () => this.w.getSeason(), setSeason: s => this.w.season(s), weathers: () => WEATHERS(this.w.getSeason() === 'winter'), weather: id => { if (id) this.setWeather(id as WeatherId); return this.weather.kind; },
       radio: n => n === undefined ? this.noise.radio : this.noise.setRadio(n), sound: on => { if (on !== undefined) { this.noise.on = on; this.w.sound(on); } return this.noise.on && this.w.sound(); },
+      detroit: on => this.w.detroit ? this.w.detroit(on) : true,
       repair: () => { this.wreck?.tidy(); this.sandbox?.tidy(); this.thrills?.tidy(); this.gadgets?.clear(); this.noise.repair(); this.toast('撞坏的东西都复原了', 2.6); },
       photo: () => { this.setPhone(false); this.setPhotoMode(true); }, apologize: () => this.apologizeClear(), close: () => this.closePhone(),
       met: () => ({ frogs: this.frogs, family: this.family }), album: this.album,
@@ -214,7 +220,7 @@ export class Play {
       guide: (to, name, m) => this.guide(to, name, m), pin: to => { if (this.job) return; this.next = null; this.pin = to; this.route(); if (!to) this.lead(); }, route: (a, b, ride) => { const l = this.nav.route(a[0], a[1], b[0], b[1], ride); let d = l.length < 2 ? 999 : 0; for (let i = 1; i < l.length; i++) d += Math.hypot(l[i][0] - l[i - 1][0], l[i][1] - l[i - 1][1]); return d; },
       pay: (n, what, kind) => { this.saved.credit += n; this.saved.town[kind]++; this.save(); this.noise.pass(); this.phone.tell(`${what}，学分 +${n}`); this.toast(`${what}　学分 <b>+${n}</b>`, 4); this.checkAchievements(); }, toast: (t, q) => this.toast(t, q), tell: t => this.phone.tell(t), failed: (a, b) => this.failed(a, b),
       stand: (x, z, yaw) => { const y = this.w.levels.ground(x, z, 3); this.pos.set(x, y, z); this.floorY = y; this.halt(); this.hero.pos.set(x, Math.max(y, y < 0.05 ? this.w.people.ground(x, z, 0.4) : y), z); this.hero.yaw = this.yaw = yaw; this.look = yaw + Math.PI + 0.35; this.tilt = -0.12; this.head.set(0, 0, 0); }, fireworks: (x, z) => { this.gadgets?.sky.battery(x + 6, 0.2, z - 6, 0); this.hunt.over(); this.drones(true); },
-      begin: m => { if (!this.job && this.grounded()) this.begin(m); }, keep: (k, v) => { this.saved.plot[k] = v; this.save(); }, way: (a, b) => this.nav.route(a[0], a[1], b[0], b[1]),
+      begin: m => { if (!this.job && this.grounded()) this.begin(m); }, keep: (k, v) => { this.saved.plot[k] = v; this.save(); this.onChoiceImpact(k, v); }, way: (a, b) => this.nav.route(a[0], a[1], b[0], b[1]),
     });
     this.shift = new Shift({ cast: this.life.cast, talk: this.life.talk, place: q => this.place(q), route: (a, b) => this.nav.route(a[0], a[1], b[0], b[1]), put: (x, z) => w.levels.nearestFree(x, w.levels.ground(x, z, 3), z, 0.3), ground: (x, z) => w.people.ground(x, z), ping: () => this.noise.ping(), bump: () => this.noise.bump(3), tick: k => this.noise.heart(k), paper: () => this.noise.paper(), toast: (t, q) => this.toast(t, q) });
     this.applyUpgrades();
@@ -291,7 +297,7 @@ export class Play {
     if (this.ride) this.leaveRide(this.ride);
     this.setPhotoMode(false); this.setPhone(false); this.setSlowMo(false, true); this.timeScale = 1; this.cancel(); this.hunt.drop(); this.asked = null; this.$('#g-held').hidden = true; this.landed.off(); this.flying = null; this.on = false;
     this.toys?.show(false); this.wreck?.tidy(); this.wreck?.show(false); this.sandbox?.tidy(); this.sandbox?.show(false); this.thrills?.show(false); this.arena?.show(false); this.pops.clear(); this.ruin = null; this.gadgets?.clear(); this.gadgets?.show(false); this.fair?.show(false); this.life.show(false); this.sky.open(false); this.land.show(false); this.w.grid.outer = null;
-    this.w.people.hero = null; this.w.people.keep.r = 0; this.beacon.off(); this.starts.forEach(b => b.off()); this.showMap(false); this.menu(false); this.setWheel(false);
+    this.w.people.hero = null; this.w.people.keep.r = 0; this.w.live.cinema = 0; if (this.filmDof) { this.w.focus.enabled = false; this.filmDof = false; } this.scanWave.off(); this.scanT = 0; this.scanTags.innerHTML = ''; this.ui.classList.remove('scan'); this.impactT = 0; this.impactEl.classList.remove('on'); this.beacon.off(); this.starts.forEach(b => b.off()); this.showMap(false); this.menu(false); this.setWheel(false);
     this.gvision.update(99, 1, false); this.ui.hidden = true; document.body.classList.remove('playing', 'slowmo'); this.noise.stop(); if (document.pointerLockElement) document.exitPointerLock();
   }
   private save() { this.saved.top = this.score(); try { localStorage.setItem(KEY, JSON.stringify(this.saved)); } catch { /* private window */ } }
@@ -520,7 +526,7 @@ export class Play {
     if (this.job!.tale && s.do !== 'escape' && s.do !== 'choose' && s.do !== 'clue' && this.floorY > -0.5) { const b = this.ride?.body; this.mark = { step: i, time: this.time, at: [this.pos.x, this.pos.z], y: this.floorY, look: this.look, ride: b ? { v: b, x: b.pos.x, z: b.pos.z, yaw: b.yaw } : undefined }; }
     if (s.do === 'rest') { this.patrol.end(); return this.aim(i + 1); }
     if (s.do === 'fact') { this.fact(s.title, s.text); return this.aim(i + 1); }
-    if (s.do === 'clue') { if (!this.saved.clues.includes(s.id)) { this.saved.clues.push(s.id); this.save(); } this.noise.paper(); this.fact(s.title, s.text); this.phone.tell(`记入剧情档案：${s.title.replace(/^线索记录：/, '')}`); return this.aim(i + 1); }
+    if (s.do === 'clue') { if (!this.saved.clues.includes(s.id)) { this.saved.clues.push(s.id); this.save(); } this.noise.paper(); this.fact(s.title, s.text); this.impact('◇ 线索已写入流程图', s.title.replace(/^线索记录：/, ''), 'clue'); this.phone.tell(`记入剧情档案：${s.title.replace(/^线索记录：/, '')}`); return this.aim(i + 1); }
     if (s.do === 'alarm') { this.wanted(s.stars, s.say); return this.aim(i + 1); }
     if (s.do === 'go') { const [x, z] = this.place(s.to), y = this.w.levels.ground(x, z, 3); this.goal = { x, z, y, r: s.r ?? 1.5 }; const race = !!this.job!.trial; this.beacon.at(x, Math.max(y, this.w.people.ground(x, z)), z, this.goal.r, race ? 5 : 2.4); const n = race ? this.job!.steps[i + 1] : null; if (n?.do === 'go') { const [a, b] = this.place(n.to); this.trial.ahead(a, this.w.people.ground(a, b), b, n.r ?? 4); } else this.trial.alone(); }
     if (s.do === 'ride') { let bd = 1e9; for (const v of this.w.traffic.all) if (!(v.flags & 1) && v.kind !== 3 && this.matchRide(s.what, v.kind)) { const d = Math.hypot(v.pos.x - this.pos.x, v.pos.z - this.pos.z) - (this.job!.tale && v.kind === 5 ? 25 : 0); /* the story talks of the sports car */ if (d < bd) { bd = d; this.goal = { x: v.pos.x, z: v.pos.z, y: 0, r: 1.3 }; } } if (this.goal) this.beacon.at(this.goal.x, this.w.people.ground(this.goal.x, this.goal.z), this.goal.z, 1.3, 2); }
@@ -607,6 +613,7 @@ export class Play {
     if (m.id === 'errand') { this.saved.streak++; more += `　已连续完成 ${this.saved.streak} 单`; } if (m.id === 'drill') { this.saved.drill = Math.min(5, this.saved.drill + 1); more += this.saved.drill < 5 ? `　下次是第 ${this.saved.drill + 1} 关` : '　五关全部通过'; }
     const quicker = this.ghost.finish(t) && !first || record; this.saved.done[m.id] = first ? t : Math.min(best, t); this.saved.credit += pay; this.save(); this.noise.pass(); const timed = m.medals || m.limit;
     this.title(m.tale ? (m.tale.side ? `支线完成 · ${m.name.replace(/^支线　/, '')}` : `${m.name}　完`) : '任务完成', `${medal ? medal + '　' : ''}${timed ? '用时 ' + clock(t) + '　' : ''}${quicker ? '新纪录　' : ''}学分 +${pay}${more}`); this.job = null; this.shift.end(); this.life.quit(m); this.calmer(); this.hunt.kept = false; this.goal = null; this.inner = this.ready = null; this.way = []; this.beacon.off(); this.put('#g-task', ''); this.patrol.end(); this.marks(); this.lead();
+    if (m.tale) this.impact(m.tale.side ? '◈ 支线节点已解锁' : '◆ 主线流程图已更新', m.name.replace(/^支线　/, ''), 'node');
     this.phone.tell(`完成“${m.name}”${medal && medal !== '跑完全程' ? '，' + medal : ''}，学分 +${pay}`); if (m.id === 'wreck') this.wreckedAt = this.simTime; this.checkAchievements();
     const fresh = MISSIONS.filter(q => q.needs === m.id), sides = fresh.filter(q => q.tale?.side); if (first && m.tale && !m.tale.side && sides.length) setTimeout(() => this.on && !this.job && this.toast(`新支线解锁：<b>${sides.map(q => q.name).join('、')}</b>　按 <b>B</b> 到“剧情 → 支线奇遇”查看`, 6.5), 4200); else if (m.tale) { /* main story rings by itself */ } else if (first && fresh.length) setTimeout(() => this.on && !this.job && this.toast(`新任务：${fresh.map(q => q.name).join('、')}　${this.fingers ? '点小地图' : '按 <b>M</b> '}看地图`, 6), 4200); else if (first && MISSIONS.every(q => q.id in this.saved.done)) setTimeout(() => this.on && !this.job && this.toast('所有任务都完成了！蓝色光圈可以再做一次，也可以按 B 改装满配载具', 8), 4200);
   }
@@ -835,7 +842,17 @@ export class Play {
     }
 
     this.life.update(simDt);
-    if (this.life.film) { this.beacon.off(); if (!this.glowed && this.w.night() > 0.4) { this.glowed = true; this.w.air({ flash: 0.3, tint: LAMP }); } /* one sees their faces at night; skyGlow takes it back */ this.phys?.step(simDt, this.pos.x, this.pos.z, this.hero.pos); this.noise.drive(null, 0, 0); this.steer(dt); this.w.people.hero = this.hero; this.life.talk.frame(this.w.camera); this.draw(dt); return; }
+    if (this.impactT > 0 && (this.impactT -= dt) <= 0) this.impactEl.classList.remove('on');
+    if (this.life.film) {
+      this.beacon.off(); if (!this.glowed && this.w.night() > 0.4) { this.glowed = true; this.w.air({ flash: 0.3, tint: LAMP }); }
+      this.w.live.cinema = 1;
+      this.phys?.step(simDt, this.pos.x, this.pos.z, this.hero.pos); this.noise.drive(null, 0, 0); this.steer(dt); this.w.people.hero = this.hero;
+      const dof = this.life.talk.frame(this.w.camera, dt, this.steady);
+      if (!this.photoMode && !this.steady && !PHONE && dof.open > 0.05) { this.w.focus.enabled = true; this.w.focus.taps = 36; this.w.focus.at = dof.focus; this.w.focus.open = dof.open; this.filmDof = true; }
+      this.draw(dt); return;
+    }
+    this.w.live.cinema = 0;
+    if (this.filmDof && !this.photoMode) { this.w.focus.enabled = false; this.filmDof = false; }
 
     const k = this.keys, has = (...c: string[]) => c.some(x => k.has(x));
     let f = (has('KeyW', 'ArrowUp') ? 1 : 0) - (has('KeyS', 'ArrowDown') ? 1 : 0), s = (has('KeyD', 'ArrowRight') ? 1 : 0) - (has('KeyA', 'ArrowLeft') ? 1 : 0), fast = has('ShiftLeft', 'ShiftRight') || this.rush, gain = 1;
@@ -887,7 +904,90 @@ export class Play {
       const { origin, dir } = this.aimOriginDir();
       this.gadgets.aimPreview(origin, dir, !this.wheelOpen && !this.mapOpen && !this.sky.on);
     }
-    this.trial.mark(this.w.camera, this.marked(), this.pos, this.sky.on); this.draw(dt); this.pops.update(dt);
+    this.trial.mark(this.w.camera, this.marked(), this.pos, this.sky.on); this.draw(dt); this.updateScan(dt); this.pops.update(dt);
+  }
+  /** Detroit-style Mind Palace / 3D Investigation Scan (Z key) */
+  private triggerScan() {
+    this.scanWave.pulse(this.pos.x, this.floorY, this.pos.z);
+    this.scanT = 5.6;
+    this.noise.scan();
+    this.ui.classList.add('scan');
+    this.$('#g-scan')?.classList.add('on');
+  }
+  private bondOf(who: string): string {
+    const done = this.saved.done;
+    let pts = 0;
+    for (const m of MISSIONS) if (m.tale && m.id in done && (m.tale.who === who || m.tale.open?.some(l => l[0] === who))) pts += m.tale.side ? 2 : 1;
+    if (pts >= 4) return '挚友';
+    if (pts >= 2) return '信任';
+    if (pts >= 1) return '熟识';
+    return '初遇';
+  }
+  private impact(head: string, sub: string, kind: 'trust' | 'clue' | 'node' = 'trust') {
+    this.impactEl.className = `on ${kind}`;
+    this.impactEl.innerHTML = `<i></i><div><b>${head}</b><span>${sub}</span></div>`;
+    this.impactT = 4.6;
+    this.noise.impact(true);
+  }
+  private onChoiceImpact(key: string, val: string) {
+    const sc = STORY_CHOICES.find(c => c.key === key) ?? Object.values(SIDE_CHOICES).find(c => c.key === key);
+    const who = this.job?.tale?.who;
+    const person = who && WHO[who] ? WHO[who].name : '';
+    const picked = sc?.values[val] ?? val;
+    this.impact(person ? `▲ ${person} · 羁绊提升` : '⚡ 蝴蝶效应 · 剧情分叉', `已记录「${picked}」`, 'trust');
+  }
+  private updateScan(dt: number) {
+    this.scanWave.update(dt);
+    if (this.scanT <= 0) return;
+    this.scanT -= dt;
+    if (this.scanT <= 0 || this.life.film || this.photoMode) {
+      this.scanT = 0; this.scanTags.innerHTML = ''; this.ui.classList.remove('scan'); this.$('#g-scan')?.classList.remove('on'); return;
+    }
+    const cam = this.w.camera, W = innerWidth, H = innerHeight, out: string[] = [];
+    const proj = (x: number, y: number, z: number, cls: string, title: string, sub: string, dist: number) => {
+      const v = new THREE.Vector3(x, y, z).project(cam);
+      if (v.z > 1 || v.z < -1 || Math.abs(v.x) > 0.94 || Math.abs(v.y) > 0.90) return;
+      const sx = Math.round((v.x * 0.5 + 0.5) * W), sy = Math.round((-v.y * 0.5 + 0.5) * H);
+      out.push(`<div class="d-tag ${cls}" style="transform:translate(${sx}px,${sy}px)"><i></i><div><b>${title}</b><span>${sub} · ${dist.toFixed(1)}m</span></div></div>`);
+    };
+    const seen = new Set<string>(), seenJob = new Set<string>();
+    for (const { who, s } of this.life.castList()) {
+      const d = s.pos.distanceTo(this.pos); if (d > 78 || seen.has(who)) continue; seen.add(who);
+      const w = WHO[who], cast = STORY_CAST.find(c => c.who === who);
+      const m = MISSIONS.find(q => q.tale?.who === who && !(q.id in this.saved.done) && this.open(q));
+      if (m) seenJob.add(m.id);
+      const tag = m ? (m.tale?.side ? '◇ 支线奇遇' : '◆ 主线章节') : (cast?.role ?? '校园人物');
+      proj(s.pos.x, s.pos.y + 1.85 * s.size, s.pos.z, m?.tale?.side ? 'side' : m ? 'story' : 'npc', `${w?.name ?? who} · ${this.bondOf(who)}`, tag, d);
+    }
+    if (!this.job) {
+      let extraJobs = 0;
+      for (const m of MISSIONS) {
+        if (m.id in this.saved.done || !this.open(m) || seenJob.has(m.id)) continue;
+        const [x, z] = this.place(m.start), d = Math.hypot(x - this.pos.x, z - this.pos.z);
+        if (d > 82) continue;
+        const y = Math.max(this.w.levels.ground(x, z, 3), this.w.people.ground(x, z));
+        const cls = m.tale?.side ? 'side' : m.tale ? 'story' : 'npc';
+        const sub = m.tale?.side ? '◇ 支线奇遇' : m.tale ? '◆ 主线剧情' : '◈ 校园任务';
+        proj(x, y + 1.9, z, cls, m.name.replace(/^支线　/, ''), sub, d);
+        if (++extraJobs >= 5) break;
+      }
+    }
+    if (this.goal && this.veil <= 0) {
+      const d = Math.hypot(this.goal.x - this.pos.x, this.goal.z - this.pos.z);
+      if (d < 140) proj(this.goal.x, this.goal.y + 1.9, this.goal.z, 'goal', '▶ 当前任务目标', this.job?.name.replace(/^支线　/, '') ?? '导航点', d);
+    }
+    for (const c of this.left.slice(0, 6)) {
+      const d = Math.hypot(c.x - this.pos.x, c.z - this.pos.z);
+      if (d < 85) proj(c.x, c.mesh.position.y + 0.55, c.z, 'clue', c.name ? `◇ ${c.name}` : '◇ 可调查物证', '线索对象', d);
+    }
+    let vehs = 0;
+    for (const v of this.w.traffic.all) {
+      if ((v.flags & 1) || v.kind === 3 || v === this.ride?.body) continue;
+      const d = v.pos.distanceTo(this.pos); if (d > 38) continue;
+      proj(v.pos.x, v.pos.y + 1.7, v.pos.z, 'veh', `◈ ${vehicleLabel(v.kind)}`, '可驾驶载具', d);
+      if (++vehs >= 2) break;
+    }
+    this.scanTags.innerHTML = out.join('');
   }
   /** fireworks throw their light on the campus at night */
   private skyGlow() { const s = this.gadgets!.sky; const k = s.glow * 0.15 * Math.min(1, this.w.night() * 1.5) * (this.steady ? 0.6 : 1); if (this.weather.shows.bolt || (!k && !this.glowed)) return; this.glowed = k > 0; this.w.air({ flash: k, tint: s.tint }); } private glowed = false;
@@ -1166,8 +1266,10 @@ export class Play {
     const u = el(`<div id="game" hidden>
       <div id="g-rush"></div>
       <div id="g-focus-fx"></div>
+      <div id="d-scan"></div>
+      <div id="c-impact"></div>
       <div id="g-map"><canvas></canvas><p id="g-place"></p></div>
-      <div id="g-top"><div class="g-row"><span id="g-stars"></span><span id="g-clock"></span></div><div class="g-credit"><span id="g-rank-tag"></span>学分 <b id="g-credit">0</b></div><div><span id="g-focus-wrap" title="按 X 开启焦点慢动作">⏱ 专注 <span id="g-focus-bar"><i style="width:100%"></i></span></span></div><div id="g-under"><div id="g-time"></div><div id="g-chase"></div><div id="g-extra"></div></div></div>
+      <div id="g-top"><div class="g-row"><span id="g-stars"></span><span id="g-clock"></span></div><div class="g-credit"><span id="g-rank-tag"></span>学分 <b id="g-credit">0</b></div><div><span id="g-focus-wrap" title="按 X 开启焦点慢动作">⏱ 专注 <span id="g-focus-bar"><i style="width:100%"></i></span></span><button id="g-scan" type="button" title="底特律式 3D 侦查扫描 (Z)">◈ 扫描 <kbd class="keys">Z</kbd></button></div><div id="g-under"><div id="g-time"></div><div id="g-chase"></div><div id="g-extra"></div></div></div>
       <button id="g-call" type="button" title="打开校园终端 (B)">${ICON.home}<span>终端</span><kbd class="keys">B</kbd></button>
       <div id="g-bar">${barBtns}</div>
       <div id="g-dot" hidden></div><div id="g-fair" hidden></div>
@@ -1193,8 +1295,8 @@ export class Play {
         <div class="g-set"><span>镜头</span><button data-c="1">平稳</button><button data-c="0">动感</button><small>容易头晕选平稳</small></div>
         <div class="g-set"><span>小地图</span><button data-n="0">跟着转</button><button data-n="1">固定朝北</button></div>
         <div class="g-set"><span>声音</span><button data-a="mute">开</button>${document.documentElement.requestFullscreen ? '<button data-a="full">全屏</button>' : ''}</div>
-        <dl class="touch"><dt>终端</dt><dd>右上角打开：地图传送、任务、叫车喷漆、改装、相册</dd><dt>专注</dt><dd>点击专注条开启焦点慢动作</dd>${PLAIN ? '' : '<dt>道具栏</dt><dd>点选趣味道具，按黄色“发射”使用</dd>'}<dt>小地图</dt><dd>点开大地图定位飞坡与挑战</dd></dl>
-        <dl class="keys"><dt>W A S D</dt><dd>移动、驾驶</dd><dt>B / X</dt><dd>校园终端(地图/任务/车库/改装) / 焦点慢动作</dd>${PLAIN ? '' : '<dt>C / Y</dt><dd>空手飞索，空中按住空格喷气 / 跑动时滑铲，开车时弹跳</dd>'}<dt>N / Shift</dt><dd>氮气加速 / 冲刺</dd><dt>空格</dt><dd>跳跃 / 甩尾，松开后按住油门一直漂</dd><dt>空中按住空格</dt><dd>W S 前后空翻，A D 侧滚，松开自动摆正</dd>${PLAIN ? '' : '<dt>1-7 / Tab</dt><dd>切换趣味道具 / 轮盘</dd><dt>左键 / Q</dt><dd>使用道具（空气炮可按住蓄力）</dd><dt>右键</dt><dd>道具的第二种用法</dd>'}<dt>T</dt><dd>丢纸团引开保安</dd><dt>F / G / L</dt><dd>上下车、向停下的司机借车 / 瞬修 / 远光灯</dd><dt>E / Y</dt><dd>接任务、答应路上的事 / 接电话</dd><dt>直升机</dt><dd>空格 / C 升降，W S 前后，A D 转弯，F 上下机、高处跳伞，再按空格开滑翔翼、降落伞</dd><dt>C / H / V</dt><dd>电台 / 喇叭 / 视角(含车内)</dd><dt>K / U / M</dt><dd>拍照模式 / 换天气 / 地图</dd></dl>
+        <dl class="touch"><dt>终端</dt><dd>右上角打开：地图传送、任务、剧情流程图、叫车改装</dd><dt>扫描</dt><dd>点右上角“扫描”释放 3D 全息侦查脉冲</dd><dt>专注</dt><dd>点击专注条开启焦点慢动作</dd>${PLAIN ? '' : '<dt>道具栏</dt><dd>点选趣味道具，按黄色“发射”使用</dd>'}<dt>小地图</dt><dd>点开大地图定位飞坡与挑战</dd></dl>
+        <dl class="keys"><dt>W A S D</dt><dd>移动、驾驶</dd><dt>B / Z / X</dt><dd>校园终端(流程图/支线/车库) / 3D 侦查扫描 / 焦点慢动作</dd>${PLAIN ? '' : '<dt>C / Y</dt><dd>空手飞索，空中按住空格喷气 / 跑动时滑铲，开车时弹跳</dd>'}<dt>N / Shift</dt><dd>氮气加速 / 冲刺</dd><dt>空格</dt><dd>跳跃 / 甩尾，松开后按住油门一直漂</dd><dt>空中按住空格</dt><dd>W S 前后空翻，A D 侧滚，松开自动摆正</dd>${PLAIN ? '' : '<dt>1-7 / Tab</dt><dd>切换趣味道具 / 轮盘</dd><dt>左键 / Q</dt><dd>使用道具（空气炮可按住蓄力）</dd><dt>右键</dt><dd>道具的第二种用法</dd>'}<dt>T</dt><dd>丢纸团引开保安</dd><dt>F / G / L</dt><dd>上下车、向停下的司机借车 / 瞬修 / 远光灯</dd><dt>E / Y</dt><dd>接任务、答应路上的事 / 接电话</dd><dt>直升机</dt><dd>空格 / C 升降，W S 前后，A D 转弯，F 上下机、高处跳伞，再按空格开滑翔翼、降落伞</dd><dt>C / H / V</dt><dd>电台 / 喇叭 / 视角(含车内)</dd><dt>K / U / M</dt><dd>拍照模式 / 换天气 / 地图</dd></dl>
         </section></div></div>`);
     for (const id of ['stars', 'chase', 'extra', 'time', 'ask', 'task', 'toast', 'speed', 'trick']) u.querySelector('#g-' + id)!.classList.add('empty');
     u.classList.toggle('plain', PLAIN); document.body.append(u); return u;
@@ -1284,6 +1386,7 @@ export class Play {
       this.keys.add(e.code); if (/^Arrow|Space/.test(e.code) || this.sky.jetting && /^Alt/.test(e.code)) e.preventDefault(); if (e.repeat) return;
       if (!(e.code === 'KeyE' && (this.near()?.trial || this.near() && !this.ride)) && this.life.key(e.code)) return;
       if (e.code === 'KeyX') this.setSlowMo(!this.slowMoOn);
+      if (e.code === 'KeyZ') this.triggerScan();
       if (e.code === 'KeyF') this.use();
       if (e.code === 'KeyR') { if (!this.fair?.now && (this.job || this.again || this.redo)) this.retry(); else this.anew(); }
       if (e.code === 'KeyE') { const m = this.near(); const g = !m && !this.ride && !this.job && !this.sky.on ? this.fair?.near(this.pos) : null; if (m && (!this.ride || m.trial)) this.begin(m); else if (g) this.fair!.begin(g, this.$('#g-fair')); else this.kick(); }
@@ -1348,6 +1451,7 @@ export class Play {
     // Hotbar, radial wheel, phone button & focus pill clicks
     this.$('#g-call').onclick = () => { if (this.on && !this.paused && !this.photoMode) this.setPhone(true); };
     this.$('#g-focus-wrap').onclick = () => { if (live()) this.setSlowMo(!this.slowMoOn); };
+    this.$('#g-scan').onclick = () => { if (live() && !this.life.film) this.triggerScan(); };
     this.$('#g-bar').addEventListener('click', e => {
       const b = (e.target as HTMLElement).closest<HTMLElement>('button[data-g]');
       if (b?.dataset.g) this.selectGadget(b.dataset.g as GadgetId);

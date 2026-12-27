@@ -19,25 +19,28 @@ const GradeShader = {
     uSaturation: { value: 1.12 },
     uContrast: { value: 1.14 },
     uWarm: { value: 0.0 },
+    uDetroit: { value: 0.0 },
     uBalance: { value: new THREE.Vector3(1, 1, 1) }, // white balance, set for the rooms
     uTime: { value: 0 },
   },
   vertexShader: /* glsl */ `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
   fragmentShader: /* glsl */ `
-    uniform sampler2D tDiffuse; uniform vec3 uBalance; uniform float uVignette, uSaturation, uWarm, uTime, uContrast; varying vec2 vUv;
+    uniform sampler2D tDiffuse; uniform vec3 uBalance; uniform float uVignette, uSaturation, uWarm, uDetroit, uTime, uContrast; varying vec2 vUv;
     float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233)) + uTime) * 43758.5453); }
     void main(){
       vec4 c = texture2D(tDiffuse, vUv);
       c.rgb *= uBalance;
-      c.rgb = pow(max(c.rgb, vec3(0.0)) / 0.18, vec3(uContrast)) * 0.18; // contrast in log space
+      float ctr = uContrast + uDetroit * 0.10;
+      c.rgb = pow(max(c.rgb, vec3(0.0)) / 0.18, vec3(ctr)) * 0.18; // contrast in log space
       float l = dot(c.rgb, vec3(0.2126,0.7152,0.0722));
-      c.rgb = mix(vec3(l), c.rgb, uSaturation);
-      // split-tone: cool shadows, warm highlights
-      vec3 sh = vec3(1.0, 1.0, 1.0), hi = vec3(1.03 + uWarm, 1.0, 0.97 - uWarm*0.5);
-      c.rgb *= mix(sh, hi, smoothstep(0.05, 1.2, l));
-      vec2 d = vUv - 0.5; float v = 1.0 - dot(d, d) * uVignette * 2.2;
+      c.rgb = mix(vec3(l), c.rgb, uSaturation - uDetroit * 0.08);
+      // split-tone: Detroit cool-steel shadows, warm amber highlights
+      vec3 sh = mix(vec3(1.0), vec3(0.90, 0.96, 1.07), uDetroit);
+      vec3 hi = mix(vec3(1.03 + uWarm, 1.0, 0.97 - uWarm * 0.5), vec3(1.07 + uWarm, 1.01, 0.93 - uWarm * 0.4), uDetroit);
+      c.rgb *= mix(sh, hi, smoothstep(0.04, 1.05, l));
+      vec2 d = vUv - 0.5; float v = 1.0 - dot(d, d) * (uVignette + uDetroit * 0.20) * 2.2;
       c.rgb *= v;
-      c.rgb += (h(vUv * 1000.0) - 0.5) * 0.006; // fine grain / dither
+      c.rgb += (h(vUv * 1000.0) - 0.5) * (0.006 + uDetroit * 0.004); // fine 35mm grain
       gl_FragColor = c;
     }`,
 };
@@ -153,9 +156,18 @@ export class Renderer {
   private near = -1;
   private occlusion() { const k = Math.round(this.photo.room.inside * 20) / 20; if (k === this.near) return; this.near = k; this.gtao.updateGtaoMaterial({ radius: THREE.MathUtils.lerp(2.2, 0.45, k), thickness: THREE.MathUtils.lerp(3, 0.6, k) }); }
 
+  /** Detroit cinematic color grade preset (cool shadows, warm highlights, richer bloom) */
+  detroit = readStore('taihe.detroit') !== '0';
+  private detNow = 0;
+  setDetroit(on: boolean) { this.detroit = on; writeStore('taihe.detroit', on ? '1' : '0'); }
+
   render(dt: number) {
     this.occlusion();
     this.gtao.blendIntensity = this.photo.enabled && this.photo.strength > 0 ? 0 : 0.85; // the relighting puts the contact shadows in itself: taken off the base picture as well, eaves and corners went black
+    const want = this.detroit ? Math.max(0.58, this.live.cinema) : this.live.cinema * 0.72;
+    this.detNow += (want - this.detNow) * (1 - Math.exp(-Math.min(dt, 0.1) * 5));
+    (this.grade.uniforms as any).uDetroit.value = this.detNow;
+    this.bloom.strength = 0.22 + this.detNow * 0.14;
     (this.grade.uniforms as any).uTime.value += dt;
     if (!this.live.hold) this.photo.time += dt; this.photo.frame++;
     this.settle.begin();

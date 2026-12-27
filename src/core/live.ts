@@ -18,7 +18,7 @@ import type { DepthRenderPass, PhotoPass } from './photoproject';
 /** light arriving at a spot, and the way from light to screen colour; shared by all live materials */
 export const LIVE_LIGHT = /* glsl */ `
   precision highp float; precision highp sampler2DShadow;
-  uniform sampler2D tDepth, tWide; uniform sampler2DShadow tNear; uniform mat4 nearM, wideM, pinv; uniform vec3 eye, dir, sunC, skyC; uniform float lamps, nearOn, winter; uniform vec2 res; uniform float time;
+  uniform sampler2D tDepth, tWide; uniform sampler2DShadow tNear; uniform mat4 nearM, wideM, pinv; uniform vec3 eye, dir, sunC, skyC; uniform float lamps, nearOn, winter, cinema, wet; uniform vec2 res; uniform float time;
   ${BOUNCE_GLSL} ${LAMP_GLSL} ${MIST_GLSL}
   float hidden(float soft){ // is this bit behind the campus?
     float d = texture2D(tDepth, gl_FragCoord.xy / res).r; vec4 a = pinv * vec4(0.0, 0.0, d * 2.0 - 1.0, 1.0), b = pinv * vec4(0.0, 0.0, gl_FragCoord.z * 2.0 - 1.0, 1.0);
@@ -30,7 +30,10 @@ export const LIVE_LIGHT = /* glsl */ `
   vec3 film(vec3 lit){
     if (mist > 0.0) { vec4 v = pinv * vec4(gl_FragCoord.xy / res * 2.0 - 1.0, gl_FragCoord.z * 2.0 - 1.0, 1.0); lit = mix(lit, fogC, misty(eye.y, 0.0, length(v.xyz / v.w))); }
     lit = max(lit, 0.0); vec3 hi = max(lit - 0.55, 0.0); lit = min(lit, 0.55) + 0.45 * (1.0 - exp(-hi / 0.45)); lit = pow(lit, vec3(1.0 / 2.2));
-    lit = mix(vec3(dot(lit, vec3(0.2126, 0.7152, 0.0722))), lit, mix(1.0, 0.94, clamp(lamps, 0.0, 1.0))); return clamp(mix(lit, lit * lit * (3.0 - 2.0 * lit), 0.14), 0.0, 1.0); }
+    float luma = dot(lit, vec3(0.2126, 0.7152, 0.0722));
+    lit = mix(vec3(luma), lit, mix(1.0, 0.94, clamp(lamps, 0.0, 1.0)));
+    if (cinema > 0.01) { vec3 coolSh = lit * vec3(0.92, 0.97, 1.05), warmHi = lit * vec3(1.04, 1.00, 0.95); lit = mix(lit, mix(coolSh, warmHi, smoothstep(0.18, 0.78, luma)), cinema * 0.55); }
+    return clamp(mix(lit, lit * lit * (3.0 - 2.0 * lit), 0.14 + cinema * 0.12), 0.0, 1.0); }
   uniform float roomE, roomX; // brightness of the room light at this hour, exposure of the rooms
   ${ROOM_FILM}
   vec3 glowOn(vec3 glow, vec3 way, vec3 n){ return glow * 1.5 * max(1.0 + 1.1 * dot(way, n), 0.42); } // softer than on walls: a face also gets light back from desks, paper and the people around
@@ -43,7 +46,7 @@ export class LivePass extends Pass {
   /** shadow casters only: seen by the sun, never by the visitor */
   readonly casters: THREE.Object3D[] = [];
   readonly uniforms: Record<string, THREE.IUniform>;
-  indoor = false; /** time stands still (photo mode) */ hold = false; private t = 0; // indoor: no longer used, main.ts may drop it
+  indoor = false; /** time stands still (photo mode) */ hold = false; /** cinematic portrait lighting strength 0..1 */ cinema = 0; private cinNow = 0; private t = 0;
   readonly rt = new THREE.WebGLRenderTarget(4, 4, { samples: 4 });
   readonly folk = new THREE.WebGLRenderTarget(cut(2048), cut(2048), { depthTexture: new THREE.DepthTexture(cut(2048), cut(2048), THREE.UnsignedIntType) });
   private quad = new FullScreenQuad();
@@ -51,7 +54,7 @@ export class LivePass extends Pass {
     fragmentShader: `uniform sampler2D a, b; varying vec2 vUv; void main(){ vec4 l = texture2D(b, vUv); gl_FragColor = vec4(texture2D(a, vUv).rgb * (1.0 - l.a) + l.rgb, 1.0); }` });
   constructor(private source: DepthRenderPass, private camera: THREE.PerspectiveCamera, private photo: PhotoPass) {
     super(); const L = photo.light, v = (x: any) => ({ value: x });
-    this.uniforms = { tDepth: v(null), tWide: v(null), tNear: v(null), nearM: v(new THREE.Matrix4()), wideM: v(photo.wideMatrix), pinv: v(new THREE.Matrix4()), eye: v(new THREE.Vector3()), dir: v(L.dir), sunC: v(L.sun), skyC: v(L.sky), lamps: v(0), nearOn: v(0), winter: v(0), res: v(new THREE.Vector2()), time: v(0), roomE: roomView.e, roomX: roomView.exposure, mist: waterUniforms.mist, fogC: waterUniforms.fogC, ...photo.bounce.uniforms, ...lampUniforms };
+    this.uniforms = { tDepth: v(null), tWide: v(null), tNear: v(null), nearM: v(new THREE.Matrix4()), wideM: v(photo.wideMatrix), pinv: v(new THREE.Matrix4()), eye: v(new THREE.Vector3()), dir: v(L.dir), sunC: v(L.sun), skyC: v(L.sky), lamps: v(0), nearOn: v(0), winter: v(0), cinema: v(0), wet: v(0), res: v(new THREE.Vector2()), time: v(0), roomE: roomView.e, roomX: roomView.exposure, mist: waterUniforms.mist, fogC: waterUniforms.fogC, ...photo.bounce.uniforms, ...lampUniforms };
     this.scene.matrixWorldAutoUpdate = true;
   }
   override setSize(w: number, h: number) { this.rt.setSize(w, h); }
@@ -63,7 +66,8 @@ export class LivePass extends Pass {
     this.photo.folk = this.folk.depthTexture!;
   }
   override render(renderer: THREE.WebGLRenderer, writeBuffer: THREE.WebGLRenderTarget, readBuffer: THREE.WebGLRenderTarget, dt: number) {
-    const u = this.uniforms, c = this.camera, sh = this.photo.sun?.shadow, near = sh?.map?.depthTexture; if (!this.hold) this.t += Math.min(dt, 0.1); u.time.value = this.t;
+    const u = this.uniforms, c = this.camera, sh = this.photo.sun?.shadow, near = sh?.map?.depthTexture; const step = Math.min(dt, 0.1); if (!this.hold) this.t += step; u.time.value = this.t;
+    this.cinNow += (this.cinema - this.cinNow) * (1 - Math.exp(-step * 6)); u.cinema.value = this.cinNow; u.wet.value = waterUniforms.soaked.value;
     u.tDepth.value = this.source.rt.depthTexture; u.tWide.value = this.photo.wideMap; u.wideM.value = this.photo.wideMatrix; u.nearOn.value = near ? 1 : 0; if (near) { u.tNear.value = near; u.nearM.value.copy(sh!.matrix); }
     u.pinv.value.copy(c.projectionMatrixInverse); u.eye.value.setFromMatrixPosition(c.matrixWorld); u.lamps.value = this.photo.light.lamps; u.winter.value = this.photo.season === 'winter' ? 1 : 0; u.res.value.set(this.rt.width, this.rt.height);
     const col = renderer.getClearColor(new THREE.Color()), al = renderer.getClearAlpha(); renderer.setClearColor(0, 0); renderer.setRenderTarget(this.rt); renderer.clear(); renderer.render(this.scene, c); renderer.setClearColor(col, al);

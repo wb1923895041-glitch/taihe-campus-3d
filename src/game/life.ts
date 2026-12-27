@@ -165,4 +165,6 @@ export class Life {
     this.talk.call(m.tale!.who, () => this.talk.say(m.tale!.call!, () => { if (!this.h.job()) this.h.guide(this.h.place(m.start), m.name, m); }, true), () => this.h.tell(`${WHO[m.tale!.who].name}来过电话，没有接到。去${m.name}的光圈处找`));
   }
   blips(): Blip[] { const out: Blip[] = [], e = this.events.now?.at(); if (e) out.push({ x: e[0], z: e[1], kind: 'event' }); if (this.rivals.on || this.rivals.flee) for (const v of this.rivals.cars) out.push({ x: v.pos.x, z: v.pos.z, kind: 'rival' }); return out; }
+  /** active story/side NPCs currently standing in the campus, for Detroit 3D investigation scan */
+  castList(): { who: string; s: Someone }[] { return [...this.on.entries()].map(([who, e]) => ({ who, s: e.s })); }
 }

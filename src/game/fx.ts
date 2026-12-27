@@ -18,6 +18,31 @@ export class Beacon {
   off() { this.group.visible = false; }
 }
 
+/** Detroit-style 3D expanding cyan holographic ground scan wave */
+export class ScanWave {
+  private mesh: THREE.Mesh; private uProg = { value: 2 }; private t = 9;
+  constructor(live: LivePass) {
+    this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({
+      uniforms: { ...live.uniforms, prog: this.uProg }, vertexShader: VERT,
+      fragmentShader: `${LIVE_LIGHT} uniform float prog; varying vec2 q; varying vec3 vP;
+        void main(){
+          float r = length(vP.xz); if (r > 1.0) discard;
+          float lead = smoothstep(0.68, 0.97, r) * smoothstep(1.0, 0.982, r);
+          float trail = smoothstep(0.32, 0.94, r) * (1.0 - smoothstep(0.95, 1.0, r)) * 0.28;
+          vec2 g = abs(fract(vP.xz * 14.0) - 0.5); float grid = smoothstep(0.44, 0.49, max(g.x, g.y)) * trail * 1.4;
+          float fade = (1.0 - prog) * (1.0 - prog * 0.35);
+          float a = (lead * 0.95 + trail + grid) * fade * hidden(0.22);
+          if (a <= 0.006) discard;
+          vec3 col = mix(vec3(0.12, 0.78, 1.0), vec3(0.85, 0.98, 1.0), lead);
+          gl_FragColor = vec4(col * a * 1.35, a * 0.72);
+        }`, ...BLEND }));
+    this.mesh.renderOrder = 4; this.mesh.visible = false; live.scene.add(this.mesh);
+  }
+  pulse(x: number, y: number, z: number) { this.t = 0; this.mesh.position.set(x, y + 0.09, z); this.mesh.scale.setScalar(1.5); this.uProg.value = 0; this.mesh.visible = true; }
+  update(dt: number) { if (this.t > 1.9) { this.mesh.visible = false; return; } this.t += dt; const p = Math.min(1, this.t / 1.85), ease = 1 - (1 - p) ** 2.4; this.uProg.value = p; this.mesh.scale.setScalar(2 + ease * 78); }
+  off() { this.t = 9; this.mesh.visible = false; }
+}
+
 /** a lost campus card or parcel, turning slowly above the ground */
 export class Things {
   private list: THREE.Mesh[] = []; private maps: Record<string, THREE.Texture> = {};
@@ -412,5 +437,20 @@ export class Noises {
     g.gain.setValueAtTime(0.01, t); g.gain.linearRampToValueAtTime(0.45, t + 0.03); g.gain.exponentialRampToValueAtTime(0.001, t + 0.36);
     s.connect(f).connect(g).connect(this.out); s.start(t); s.stop(t + 0.38);
     this.bump(5);
+  }
+  /** Detroit-style cybernetic mind-palace scan pulse */
+  scan() {
+    const c = this.c; if (!c || !this.on) return; const t = c.currentTime;
+    const o = c.createOscillator(), g = c.createGain();
+    o.type = 'sine'; o.frequency.setValueAtTime(340, t); o.frequency.exponentialRampToValueAtTime(1180, t + 0.32);
+    g.gain.setValueAtTime(0.001, t); g.gain.linearRampToValueAtTime(0.14, t + 0.04); g.gain.exponentialRampToValueAtTime(0.0008, t + 0.65);
+    o.connect(g).connect(this.out); o.start(t); o.stop(t + 0.68);
+    this.note(1318.5, 0.08, 0.42, 0.09, 'sine');
+    this.note(1760, 0.16, 0.48, 0.07, 'sine');
+  }
+  /** crisp geometric chime when a choice shifts trust or unlocks a flowchart branch */
+  impact(up = true) {
+    if (up) { this.note(587.3, 0, 0.24, 0.12, 'triangle'); this.note(880, 0.07, 0.36, 0.13, 'sine'); this.note(1174.7, 0.14, 0.55, 0.10, 'sine'); }
+    else { this.note(440, 0, 0.26, 0.11, 'triangle'); this.note(349.2, 0.09, 0.42, 0.11, 'sine'); }
   }
 }

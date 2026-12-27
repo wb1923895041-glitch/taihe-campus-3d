@@ -124,6 +124,7 @@ export type PhoneHost = {
   album: Album;
   /** best results of the challenges; colours opened by their stars */ feats(): Record<string, number>; flair(): Flair; setFlair(part: keyof Flair, i: number): void;
   /** main story progress, choices and clues */ story(): { done: Record<string, number>; plot: Record<string, string>; clues: string[] };
+  /** Detroit cinematic color grade preset */ detroit(on?: boolean): boolean;
 };
 
 const TABS = [['home', '总览', 'home'], ['map', '地图', 'map'], ['story', '剧情', 'radio'], ['jobs', '任务', 'flag'], ['cars', '车库', 'car'], ['tune', '改装', 'wrench'], ['campus', '环境', 'sun'], ['album', '相册', 'camera'], ['career', '生涯', 'medal']] as const satisfies readonly (readonly [string, string, IconName])[];
@@ -141,7 +142,7 @@ export class CampusPhone {
   readonly root: HTMLElement; open = false;
   private tab: Tab = 'home'; private body: HTMLElement; private log: { at: string; text: string }[] = [];
   private car: CarKind = 5; private yaw = 0.7; private turn = 0; private thumbs = new Map<string, HTMLCanvasElement>();
-  private job = ''; private chap = ''; private side = ''; private storyView: 'chapters' | 'sides' | 'clues' | 'cast' | 'choices' = 'chapters'; private pick: { name: string; p: XZ; spot?: Spot; job?: string } | null = null; private plan: ReturnType<PhoneHost['map']> | null = null;
+  private job = ''; private chap = ''; private side = ''; private fnode = ''; private storyView: 'flow' | 'chapters' | 'sides' | 'clues' | 'cast' | 'choices' = 'flow'; private pick: { name: string; p: XZ; spot?: Spot; job?: string } | null = null; private plan: ReturnType<PhoneHost['map']> | null = null;
   private shots: Shot[] = []; private shot = 0; private urls: string[] = []; private sure = false; private noteT = 0;
 
   constructor(private host: PhoneHost) {
@@ -213,6 +214,7 @@ export class CampusPhone {
       case 'tojob': this.job = arg; return this.go('jobs');
       case 'chap': this.chap = arg; break;
       case 'side': this.side = arg; break;
+      case 'fnode': this.fnode = arg; break;
       case 'sview': this.storyView = arg as typeof this.storyView; break;
       case 'visit': { const j = h.jobs().find(j => j.id === arg); if (j) h.teleport(j.spot, `${j.name}的起点`); return; }
       case 'pick': { const t = TELEPORTS[+arg]; this.pick = { name: t.name, p: h.place(t.spot), spot: t.spot }; break; }
@@ -229,6 +231,7 @@ export class CampusPhone {
       case 'weather': h.weather(arg); break;
       case 'radio': h.radio(+arg); break;
       case 'sound': h.sound(arg === '1'); break;
+      case 'detroit': h.detroit(arg === '1'); break;
       case 'heli': return h.heli();
       case 'jet': return h.jet();
       case 'drones': h.drones(!h.drones()); break;
@@ -272,9 +275,46 @@ export class CampusPhone {
     const doneN = STORY.filter(m => m.id in st.done).length, sideDone = SIDES.filter(m => m.id in st.done).length;
     const clueOn = (c: typeof STORY_CLUES[number]) => st.clues.includes(c.id) || c.chapter in st.done;
     const cluesN = STORY_CLUES.filter(clueOn).length;
+    const choiceN = STORY_CHOICES.filter(c => !!st.plot[c.key]).length + Object.values(SIDE_CHOICES).filter(c => !!st.plot[c.key]).length;
+    const totalNodes = STORY.length + SIDES.length + STORY_CLUES.length + STORY_CHOICES.length + Object.keys(SIDE_CHOICES).length;
+    const flowPct = Math.round(((doneN + sideDone + cluesN + choiceN) / totalNodes) * 100);
     const actNow = doneN >= 12 ? '全十二章已完结' : doneN >= 7 ? '下篇 · 二十五年后的回响' : doneN >= 4 ? '中篇 · 守夜的频率' : '上篇 · 失落的磁带';
-    const views: [typeof this.storyView, string][] = [['chapters', `主线 (${doneN}/${STORY.length})`], ['sides', `支线奇遇 (${sideDone}/${SIDES.length})`], ['clues', `线索 (${cluesN}/${STORY_CLUES.length})`], ['cast', '人物'], ['choices', '抉择']];
-    const head = `<header class="ph-shead"><div><h4>《陌生频率》 · 校园主线与支线</h4><p>${actNow}　主线 ${doneN}/${STORY.length}　支线 ${sideDone}/${SIDES.length}　线索 ${cluesN}/${STORY_CLUES.length}</p>${bar((doneN + sideDone) / (STORY.length + SIDES.length))}</div><div class="ph-seg">${views.map(([k, n]) => btn('sview:' + k, n, { on: this.storyView === k })).join('')}</div></header>`;
+    const views: [typeof this.storyView, string][] = [['flow', `流程图 ${flowPct}%`], ['chapters', `主线 (${doneN}/${STORY.length})`], ['sides', `支线奇遇 (${sideDone}/${SIDES.length})`], ['clues', `线索 (${cluesN}/${STORY_CLUES.length})`], ['cast', '人物羁绊'], ['choices', '抉择']];
+    const head = `<header class="ph-shead"><div><h4>《陌生频率》 · 底特律式剧情流程图</h4><p>${actNow}　探索度 ${flowPct}%　主线 ${doneN}/${STORY.length}　支线 ${sideDone}/${SIDES.length}　线索 ${cluesN}/${STORY_CLUES.length}</p>${bar(flowPct / 100)}</div><div class="ph-seg">${views.map(([k, n]) => btn('sview:' + k, n, { on: this.storyView === k })).join('')}</div></header>`;
+
+    if (this.storyView === 'flow') {
+      const busy = jobs.some(q => q.state === 'on');
+      const cur = STORY.find(m => byId.get(m.id)?.state === 'on') ?? STORY.find(m => byId.get(m.id)?.state === 'open') ?? STORY[STORY.length - 1];
+      const selId = this.fnode && byId.has(this.fnode) ? this.fnode : cur.id; this.fnode = selId;
+      const selJ = byId.get(selId)!, selMeta = STORY_META.find(q => q.id === selId), selSide = SIDE_META.find(q => q.id === selId);
+      const actCols = [1, 2, 3].map(act => {
+        const list = STORY_META.filter(m => m.act === act);
+        const nodes = list.map(m => {
+          const q = byId.get(m.id)!, chChoice = STORY_CHOICES.filter(c => c.chapter === m.id);
+          const offSides = SIDES.filter(s => (s.needs ?? 'c1') === m.id);
+          const tag = q.state === 'on' ? '进行中' : q.state === 'done' ? '已解锁' : q.state === 'open' ? '可推进' : '未解锁';
+          const short = q.name.replace(/^第[一二三四五六七八九十]+章　/, '');
+          const branchHtml = chChoice.map(c => {
+            const v = st.plot[c.key];
+            const keys = Object.keys(c.values);
+            return `<div class="ph-fbranch"><span class="ph-fdiamond${v ? ' on' : ''}">◆ ${safe(c.label)}</span><div class="ph-fopts">${keys.map(k => `<i class="${v === k ? 'on' : ''}">${v === k ? safe(c.values[k]) : v ? safe(c.values[k]) : '未探索分支'}</i>`).join('')}</div></div>`;
+          }).join('');
+          const sideHtml = offSides.length ? `<div class="ph-fsides">${offSides.map(s => {
+            const sq = byId.get(s.id)!;
+            return btn('fnode:' + s.id, `<em>◇ 支线</em><span>${safe(sq.name.replace(/^支线　/, ''))}</span>`, { cls: `ph-fside ${sq.state}`, on: s.id === selId });
+          }).join('')}</div>` : '';
+          return `<div class="ph-fstep ${q.state}">${btn('fnode:' + m.id, `<small>${m.id.toUpperCase()} · ${tag}</small><b>${safe(short)}</b>`, { cls: `ph-fnode ${q.state}`, on: m.id === selId })}${branchHtml}${sideHtml}</div>`;
+        }).join('');
+        return `<section class="ph-fcol"><h5>${safe(list[0].actName)}</h5><div class="ph-fchain">${nodes}</div></section>`;
+      }).join('');
+      const sc = selSide ? SIDE_CHOICES[selId] : STORY_CHOICES.find(c => c.chapter === selId);
+      const picked = sc && st.plot[sc.key] ? ` · 已抉择：${safe(sc.values[st.plot[sc.key]] ?? st.plot[sc.key])}` : '';
+      const info = selJ.state === 'shut' ? `需先完成「${safe(selJ.first ?? '')}」以解锁此节点。` : selJ.state === 'done' ? safe(selMeta?.recap ?? selSide?.recap ?? selJ.brief) : safe(selJ.brief);
+      const actBtns = selJ.state === 'on' ? btn('close', '继续当前节点', { cls: 'main' })
+        : selJ.state === 'shut' ? ''
+        : btn('track:' + selJ.id, selJ.state === 'done' ? '重温节点' : '黄线带路', { cls: 'main', off: busy }) + btn('visit:' + selJ.id, '传送到起点', { off: busy });
+      return `${head}<div class="ph-scroll ph-flow"><div class="ph-fgrid">${actCols}</div></div><footer class="ph-fbar"><div><b>${safe(selJ.name.replace(/^支线　/, '支线 · '))}${picked}</b><p>${info}</p></div><div class="ph-row">${actBtns}</div></footer>`;
+    }
 
     if (this.storyView === 'chapters') {
       const busy = jobs.some(q => q.state === 'on');
@@ -319,11 +359,17 @@ export class CampusPhone {
     }
 
     if (this.storyView === 'cast') {
+      const bondOf = (who: string) => {
+        let pts = 0;
+        for (const m of [...STORY, ...SIDES]) if (m.id in st.done && (m.tale?.who === who || m.tale?.open?.some(l => l[0] === who))) pts += m.tale?.side ? 2 : 1;
+        return pts >= 4 ? ['挚友', 1] : pts >= 2 ? ['信任', 0.72] : pts >= 1 ? ['熟识', 0.42] : ['初遇', 0.16];
+      };
       return `${head}<div class="ph-scroll ph-cards">${STORY_CAST.map(c => {
         const w = WHO[c.who];
         const unlocked = c.stages.filter(s => !s.after || s.after in st.done);
         const cur = unlocked[unlocked.length - 1];
-        return `<section class="ph-card${cur ? ' on' : ''}"><h5><i class="ph-dot" style="background:${cur ? w.ink : '#9aa5b5'}"></i>${cur ? safe(w.name) : '？？？'}<small>${cur ? safe(c.role) : '尚未结识'}</small></h5>${cur ? `<p class="ph-sub">${safe(cur.title)}</p><p>${safe(cur.bio)}</p>` : '<p>随着《陌生频率》的推进，你会逐渐认识这位关键人物。</p>'}</section>`;
+        const [tier, pct] = bondOf(c.who) as [string, number];
+        return `<section class="ph-card${cur ? ' on' : ''}"><h5><i class="ph-dot" style="background:${cur ? w.ink : '#9aa5b5'}"></i>${cur ? safe(w.name) : '？？？'}<small>${cur ? `${safe(c.role)} · 羁绊：${tier}` : '尚未结识'}</small></h5>${cur ? `${bar(pct)}<p class="ph-sub">${safe(cur.title)}</p><p>${safe(cur.bio)}</p>` : '<p>随着《陌生频率》的推进，你会逐渐认识这位关键人物。</p>'}</section>`;
       }).join('')}</div>`;
     }
 
@@ -389,11 +435,12 @@ export class CampusPhone {
   }
 
   private campus() {
-    const h = this.host, t = h.hour(), s = h.season(), sky = h.weather(), radio = h.radio(), sound = h.sound(), stars = h.stars();
+    const h = this.host, t = h.hour(), s = h.season(), sky = h.weather(), radio = h.radio(), sound = h.sound(), det = h.detroit(), stars = h.stars();
     const group = (name: string, inner: string, hint = '') => `<section><h4>${name}</h4><div class="ph-seg">${inner}</div>${hint ? `<small>${hint}</small>` : ''}</section>`;
     return `<section class="ph-hour"><h4>时辰</h4><output>${oclock(t)}</output><input id="ph-hour" type="range" min="5.4" max="21" step="0.1" value="${t}" aria-label="时辰"><div class="ph-seg">${HOURS.map(([n, v]) => btn('hour:' + v, n, { on: Math.abs(v - t) < 0.35 })).join('')}</div></section>
       ${group('时节', SEASONS.map(([k, n]) => btn('season:' + k, n, { on: k === s })).join(''), '换季时画面会停一两秒。')}
-      ${group('天气', h.weathers().map(w => btn('weather:' + w.id, w.name, { on: w.id === sky, off: w.off })).join(''), s === 'winter' ? '瑞雪时节不下雨，路面有雪会打滑。' : '下雨时路面湿滑，更容易漂移。')}
+      ${group('天气', h.weathers().map(w => btn('weather:' + w.id, w.name, { on: w.id === sky, off: w.off })).join(''), s === 'winter' ? '瑞雪时节不下雨，路面有雪会打滑。' : '下雨时路面湿滑，人物衣物与地面会呈现湿润反光。')}
+      ${group('画面风格', btn('detroit:1', '底特律电影', { on: det }) + btn('detroit:0', '自然太和', { on: !det }), '底特律电影：冷钢暗部、暖金高光、35mm 胶片质感与过场实时景深。')}
       ${group('车载电台', RADIO_NAMES.map((n, i) => btn('radio:' + i, i ? n : '关闭', { on: i === radio })).join(''), '上车后播放，开车时按 C 换台。')}
       ${group('声音', btn('sound:1', '开', { on: sound }) + btn('sound:0', '关', { on: !sound }))}
       <section class="ph-serve">${ICON.flag}<p><b>无人机表演</b>300 架无人机在状元湖上空排出图案，开始时会调到晚上。</p>${btn('drones', h.drones() ? '结束表演' : '开始表演')}</section>

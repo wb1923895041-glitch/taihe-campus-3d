@@ -13,7 +13,7 @@ type Clip = { at: number; n: number; len: number; speed: number };
 type Body = { raw: { name: string; H: number; sex: 'm' | 'f' }; clips: Record<string, Clip>; lods: Lod[] };
 /** three grades of detail, made beforehand by scripts/people/lods.mjs: every lash close by, about 4000 triangles across a room, 1700 further off */
 type Lod = { data: THREE.InstancedBufferAttribute[]; meshes: THREE.Mesh[]; count: number };
-const GRADES = [4.2, 13], DATA = ['place', 'anim', 'look', 'glow', 'way', 'act', 'gaze'];
+const GRADES = [9.5, 24], DATA = ['place', 'anim', 'look', 'glow', 'way', 'act', 'gaze'];
 /** numbers of the bodies: two boys, four girls, a teacher and his colleague */
 export const BOYS = [0, 1], GIRLS = [2, 3, 4, 7], pupil = (body: number) => body < 5 || body === 7;
 export type Pose = 'walk' | 'idle' | 'talk' | 'listen' | 'sit' | 'chair' | 'teach' | 'lean';
@@ -79,15 +79,52 @@ export class People {
               vec3 t = texture2D(nm, vUv).xyz * 2.0 - 1.0, dx = dFdx(vW), dy = dFdy(vW); vec2 ux = dFdx(vUv), uy = dFdy(vUv); vec3 T = dx * uy.y - dy * ux.y, B = dy * ux.x - dx * uy.x; float det = ux.x * uy.y - ux.y * uy.x, s = det < 0.0 ? -1.0 : 1.0, len = max(dot(T, T), dot(B, B)); if (hand) t.xy *= 0.25; if (len > 0.0) { float k = s / sqrt(len); n = normalize(n * max(t.z, 0.2) + T * k * t.x * 0.9 + B * k * t.y * 0.9); }
             } else { vec4 h = texture2D(head, vUv); c = h.rgb; a = face ? 1.0 : h.a; }
             if (HAIR == 0) { if ((strand || line || ball) && a < 0.55) discard; a = 1.0; } else { if (a < 0.03) discard; a = smoothstep(0.03, 0.6, a); }
-            vec3 alb = pow(clamp(c, 0.0, 1.0), vec3(2.2)); if (flesh) alb *= mix(vec3(0.58, 0.55, 0.53), vec3(0.70, 0.69, 0.69), vT); else if (strand) alb *= mix(vec3(0.62, 0.62, 0.66), vec3(1.25, 1.12, 1.02), fract(vT * 7.3)); else if (ball || line) alb *= 0.86; else alb *= mix(0.92, 1.06, fract(vT * 3.7));
-            float raw = dot(n, dir), wrap = flesh ? 0.30 : strand ? 0.32 : 0.10, nl = max((raw + wrap) / (1.0 + wrap), 0.0), gk = 0.0, sh = 0.0; if (flesh) nl = mix(nl, smoothstep(0.05, 0.55, nl) * 0.86, 0.6); if (ball || line) nl = 0.62 * smoothstep(-0.5, 0.3, dot(normalize(vN), dir)) + 0.1; // skin and eyes in broad, calm light
+            vec3 alb = pow(clamp(c, 0.0, 1.0), vec3(2.2)); if (flesh) alb *= mix(vec3(0.58, 0.55, 0.53), vec3(0.70, 0.69, 0.69), vT); else if (strand) alb *= mix(vec3(0.62, 0.62, 0.66), vec3(1.25, 1.12, 1.02), fract(vT * 7.3)); else if (ball || line) alb *= 0.88; else alb *= mix(0.92, 1.06, fract(vT * 3.7));
+            float wetOut = vGlow.w > 0.5 ? 0.0 : wet; if (cloth) alb *= mix(1.0, 0.72, wetOut * 0.85);
+            float raw = dot(n, dir), wrap = flesh ? 0.34 : strand ? 0.32 : 0.12, nl = max((raw + wrap) / (1.0 + wrap), 0.0), gk = 0.0, sh = 0.0; if (flesh) nl = mix(nl, smoothstep(0.03, 0.58, nl) * 0.90, 0.52); if (ball || line) nl = 0.64 * smoothstep(-0.5, 0.3, dot(normalize(vN), dir)) + 0.14;
             vec3 gs, gb, amb, sun = sunC; if (nl > 0.0) sh = sunny3(vW, normalize(vN));
             if (vGlow.w > 0.5) { if (flesh) alb *= 1.5; else if (ball || line) alb *= 1.2; amb = glowOn(vGlow.rgb, vWay, ball || line ? normalize(n + vec3(0.0, 0.3, 0.0)) : n); } else { amb = skyC * mix(0.58, 1.0, n.y * 0.5 + 0.5) + sunC * 0.09 * (0.5 - 0.5 * n.y); gk = bounce(vW + vec3(0.0, 0.3, 0.0), n, 0.0, gs, gb); if (gk > 0.0) amb = mix(amb, skyC * skyShare(gs) + sunC * gb * BACK, gk); if (lamps > 0.0) amb += lamps * (lampLight(vW, n, 0.15) + vec3(0.9, 0.76, 0.58) * 0.045); amb *= mix(0.62, 1.0, smoothstep(-0.05, 0.8, vL.y)); }
-            float under = face || strand ? mix(0.66, 1.0, smoothstep(-0.75, 0.15, n.y)) : 1.0; if (strand) under *= mix(0.78, 1.0, smoothstep(0.0, 0.7, -dot(n, ray))); amb *= under; // chin and locks shade themselves
-            vec3 lit = alb * (amb + sun * nl * sh); if (flesh) lit += alb * vec3(0.34, 0.09, 0.05) * sun * sh * smoothstep(0.35, 0.0, abs(raw - 0.05)) * 0.5;
-            vec3 h = normalize(dir - ray); float gloss = flesh ? 26.0 : 7.0, amt = flesh ? 0.04 : 0.006, fr = pow(1.0 - max(dot(-ray, n), 0.0), 4.0);
-            if (strand) { vec3 lock = normalize(vUp - n * dot(vUp, n)); float g1 = dot(lock, normalize(h + n * 0.18)), g2 = dot(lock, normalize(normalize(vec3(0.0, 1.0, 0.0) - ray) + n * 0.1)); lit += (alb * 0.9 + 0.012) * (sun * sh * pow(max(1.0 - g1 * g1, 0.0), 60.0) * 0.55 + amb * pow(max(1.0 - g2 * g2, 0.0), 26.0) * 0.6) * smoothstep(-0.2, 0.5, dot(n, -ray)); /* the ring of light on smooth hair */ }
-            else if (!ball && !line) lit += sun * sh * pow(max(dot(n, h), 0.0), gloss) * amt * max(raw, 0.0) * 3.0; lit += amb * fr * (strand ? 0.03 : 0.05) * (ball || line ? 0.0 : 1.0);
+            float under = face || strand ? mix(0.64, 1.0, smoothstep(-0.75, 0.18, n.y)) : 1.0; if (strand) under *= mix(0.76, 1.0, smoothstep(0.0, 0.7, -dot(n, ray))); if (ball) under *= mix(0.72, 1.0, smoothstep(0.45, -0.15, n.y)); amb *= under;
+            vec3 viewD = -ray; float nv = max(dot(viewD, n), 0.0), fr = pow(1.0 - nv, 4.0), fr3 = pow(1.0 - nv, 3.0);
+            // AAA Detroit-style 3-point portrait studio fill & cool-steel rim separation
+            vec3 camRight = normalize(vec3(-ray.z, 0.0, ray.x)), keyDir = normalize(viewD * 0.72 + camRight * 0.45 + vec3(0.0, 0.48, 0.0));
+            vec3 rimDir = normalize(-viewD * 0.55 - camRight * 0.65 + vec3(0.0, 0.52, 0.0));
+            float cinK = 0.22 + cinema * 0.78, keyN = max(dot(n, keyDir), 0.0), rimMask = smoothstep(0.05, 0.85, max(dot(n, rimDir), 0.0)) * fr3;
+            vec3 lit = alb * (amb + sun * nl * sh + vec3(1.0, 0.91, 0.82) * keyN * cinema * 0.24);
+            // Dual-lobe skin subsurface scattering (warm hemoglobin terminator bleed + backlit ear/cheek glow)
+            if (flesh) {
+              float sss = smoothstep(0.42, 0.0, abs(raw - 0.06)) * (0.48 + cinema * 0.25);
+              float backSss = pow(max(dot(ray, dir), 0.0), 3.0) * fr3 * 0.35;
+              lit += alb * vec3(0.42, 0.11, 0.06) * (sun * sh * (sss + backSss) + vec3(0.35, 0.24, 0.18) * keyN * cinema * 0.14);
+            }
+            vec3 h = normalize(dir + viewD), hKey = normalize(keyDir + viewD);
+            if (strand) {
+              // Dual-lobe Kajiya-Kay anisotropic hair sheen
+              vec3 lock = normalize(vUp - n * dot(vUp, n));
+              float g1 = dot(lock, normalize(h + n * 0.14)), g2 = dot(lock, normalize(h - n * 0.22)), gSky = dot(lock, normalize(normalize(vec3(0.0, 1.0, 0.0) + viewD) + n * 0.12));
+              float vis = smoothstep(-0.2, 0.5, nv);
+              lit += (vec3(0.85, 0.88, 0.95) * pow(max(1.0 - g1 * g1, 0.0), 84.0) * 0.42 + (alb * 1.1 + 0.02) * pow(max(1.0 - g2 * g2, 0.0), 28.0) * 0.48) * sun * sh * vis;
+              lit += (alb * 0.95 + 0.02) * amb * pow(max(1.0 - gSky * gSky, 0.0), 22.0) * 0.65 * vis;
+              lit += vec3(0.55, 0.82, 1.0) * rimMask * (0.18 + cinema * 0.38);
+            } else if (ball) {
+              // Wet corneal dual catchlights (key/sun glint + soft studio sky reflection + wet glaze)
+              float cSun = pow(max(dot(n, h), 0.0), 190.0) * (0.85 + sh * 0.65);
+              float cKey = pow(max(dot(n, hKey), 0.0), 140.0) * (0.55 + cinema * 0.55);
+              float cSky = pow(max(dot(n, normalize(vec3(0.0, 0.85, 0.0) + viewD)), 0.0), 42.0) * 0.18;
+              lit += (sun * cSun + vec3(0.95, 0.98, 1.0) * (cKey + cSky)) * 1.35 + skyC * fr * 0.28;
+            } else if (flesh) {
+              // Dual-lobe skin specular (broad velvet oil + tight micro-pore sheen) + rain gloss
+              float fSkin = 0.028 + 0.972 * fr;
+              float spBroad = pow(max(dot(n, h), 0.0), 18.0) * 0.045 + pow(max(dot(n, hKey), 0.0), 20.0) * 0.032 * cinK;
+              float spTight = pow(max(dot(n, h), 0.0), 76.0) * (0.095 + wetOut * 0.28) + pow(max(dot(n, hKey), 0.0), 86.0) * (0.055 + wetOut * 0.16) * cinK;
+              lit += (sun * sh * max(raw, 0.0) * (spBroad + spTight) * 2.8 + vec3(1.0, 0.96, 0.92) * (spBroad + spTight) * 0.75) * (0.55 + fSkin * 3.5);
+              lit += (amb * 0.07 + vec3(0.45, 0.80, 1.0) * rimMask * (0.14 + cinema * 0.34)) * (1.0 + wetOut * 0.6);
+            } else if (!line) {
+              // Woven cloth Charlie grazing sheen + wet clearcoat + Detroit cool rim backlight
+              float clothSp = pow(max(dot(n, h), 0.0), mix(12.0, 64.0, wetOut)) * mix(0.024, 0.22, wetOut) * max(raw, 0.0) * 2.6;
+              float sheen = fr3 * (0.08 + wetOut * 0.12);
+              lit += sun * sh * clothSp + (alb * 0.45 + vec3(0.18)) * amb * sheen + vec3(0.45, 0.78, 1.0) * rimMask * (0.12 + cinema * 0.34);
+            }
             a *= gone; gl_FragColor = vec4((vGlow.w > 0.5 ? roomFinish(lit) : film(lit)) * a, a); }` });
         m.blending = THREE.CustomBlending; m.blendSrc = THREE.OneFactor; m.blendDst = THREE.OneMinusSrcAlphaFactor; m.transparent = pass === 1; m.depthWrite = pass === 0; return m;
       };
@@ -125,16 +162,17 @@ export class People {
     const f = s.face ??= { yaw: 0, nod: 0, gx: 0, gy: 0, smile: 0, to: 0, dip: 0, look: 0, until: 0, next: time + 4 + (s.seed % 9), ease: 5.5, sway: 0 }, still = s.pose === 'sit' || s.pose === 'chair', hero = s === this.hero;
     if (!hero && !s.leap && s.rate > 0 && !s.route && time > f.next && VARIANTS[s.pose].includes(s.clip)) { // another posture, or the other one speaks
       const m = s.mate, swap = m && !m.route && (s.pose === 'talk' || s.pose === 'listen') && (m.pose === 'talk' || m.pose === 'listen') && s.pose !== m.pose; for (const o of swap ? [s, m] : [s]) { if (swap) o.pose = o.pose === 'talk' ? 'listen' : 'talk'; const set = VARIANTS[o.pose].filter(c => c !== o.clip && this.bodies[o.body].clips[c]); if (set.length) o.clip = set[Math.floor(Math.random() * set.length)]; if (o.face) { o.face.next = time + 9 + Math.random() * 14; o.face.ease = 1.5; } } }
-    const talks = !hero && (s.pose === 'talk' || s.pose === 'teach' ? true : s.route && s.mate ? Math.sin(time * 0.42 + Math.min(s.seed, s.mate.seed)) * (s.seed < s.mate.seed ? 1 : -1) > 0.25 : false);
+    const talks = (s.pose === 'talk' || s.pose === 'teach' ? true : !hero && s.route && s.mate ? Math.sin(time * 0.42 + Math.min(s.seed, s.mate.seed)) * (s.seed < s.mate.seed ? 1 : -1) > 0.25 : false);
     if (time > f.until) { // somewhere else to look at
       f.until = time + 1.4 + Math.random() * (still ? 6 : 3.5); const k = Math.random(); f.look = 0; f.to = (Math.random() - 0.5) * (still ? 0.5 : 0.9) * (k < 0.4 ? 0.3 : 1); f.dip = still && s.pose !== 'chair' ? (k < 0.6 ? 0.16 : -0.06) : (Math.random() - 0.4) * 0.16;
-      if (s.mate && k < (s.route ? 0.6 : 0.85)) f.look = 1; else if (!hero && d < 4.5 && k > 0.35) f.look = 2; }
-    let yaw = f.to, nod = f.dip, warm = talks ? 0.35 : 0.12; const at = f.look === 1 && s.mate ? s.mate.pos : f.look === 2 && d < 5.5 ? cam : null;
-    if (at) { const dx = at.x - s.pos.x, dz = at.z - s.pos.z, l = Math.hypot(dx, dz), t = Math.atan2(dx, dz) - s.yaw, turn = Math.atan2(Math.sin(t), Math.cos(t)); if (Math.abs(turn) < 1.5) { yaw = turn; nod = f.look === 2 ? -Math.atan2(cam.y - s.pos.y - (still ? 1.12 : 1.5) * s.size, Math.max(l, 0.6)) : 0; warm = 0.75; } }
-    if (hero) { yaw *= moving ? 0.3 : 0.7; nod *= 0.5; } yaw = THREE.MathUtils.clamp(yaw, -0.95, 0.95); nod = THREE.MathUtils.clamp(nod, -0.35, 0.4); const e = 1 - Math.exp(-dt * 4.2), q = 1 - Math.exp(-dt * 16), clamp = THREE.MathUtils.clamp;
+      if (s.mate && k < (s.route ? 0.6 : 0.85)) f.look = 1; else if (!hero && d < 5.5 && k > 0.25) f.look = 2; }
+    let yaw = f.to, nod = f.dip, warm = talks ? 0.42 : 0.14; const at = f.look === 1 && s.mate ? s.mate.pos : f.look === 2 && d < 6.0 ? cam : null;
+    if (at) { const dx = at.x - s.pos.x, dz = at.z - s.pos.z, l = Math.hypot(dx, dz), t = Math.atan2(dx, dz) - s.yaw, turn = Math.atan2(Math.sin(t), Math.cos(t)); if (Math.abs(turn) < 1.5) { yaw = turn; nod = f.look === 2 ? -Math.atan2(cam.y - s.pos.y - (still ? 1.12 : 1.5) * s.size, Math.max(l, 0.6)) : 0; warm = 0.78; } }
+    if (talks && d < 6.5) { nod += Math.sin(time * 3.8 + s.seed) * 0.065; yaw += Math.sin(time * 1.45 + s.seed * 1.7) * 0.055; }
+    if (hero) { yaw *= moving ? 0.3 : talks ? 0.55 : 0.7; nod *= 0.55; } yaw = THREE.MathUtils.clamp(yaw, -0.95, 0.95); nod = THREE.MathUtils.clamp(nod, -0.35, 0.4); const e = 1 - Math.exp(-dt * 4.6), q = 1 - Math.exp(-dt * 16), clamp = THREE.MathUtils.clamp;
     f.gx += (clamp((yaw - f.yaw) * 2.2, -1, 1) - f.gx) * q; f.gy += (clamp((f.nod - nod) * 2.5, -1, 1) - f.gy) * q; f.yaw += (yaw - f.yaw) * e; f.nod += (nod - f.nod) * e; f.smile += (warm - f.smile) * e * 0.5; f.sway += ((moving ? 1 : 0) - f.sway) * e;
     const every = 2.6 + (s.seed % 3.1), beat = time / every + s.seed, n = Math.floor(beat), odd = Math.sin(n * 91.7 + s.seed) * 0.5 + 0.5, t = (beat - n - odd * 0.6) * every, lid = (x: number) => clamp(1 - Math.abs(x - 0.09) / 0.09, 0, 1), blink = Math.min(1, 1.25 * Math.max(lid(t), odd > 0.75 ? lid(t - 0.3) : 0));
-    const word = talks && Math.sin(time * 1.1 + s.seed * 3) > -0.55 ? Math.abs(Math.sin(time * 8.3 + s.seed) * Math.sin(time * 5.1 + s.seed * 2)) * 0.62 : 0;
+    const word = talks && Math.sin(time * 1.1 + s.seed * 3) > -0.62 ? Math.abs(Math.sin(time * 8.3 + s.seed) * Math.sin(time * 5.1 + s.seed * 2)) * 0.68 : 0;
     return { blink, word, swing: Math.sin(time * (moving ? 5.2 : 1.3) + s.seed) * (moving ? 0.55 : 0.22), lag: f.sway * 0.5, f };
   }
   private waits(s: Someone) { const k = this.keep; if (!k.r) return false; const dx = k.x - s.pos.x, dz = k.z - s.pos.z, d = Math.hypot(dx, dz); return d < k.r + 0.9 && dx * Math.sin(s.yaw) + dz * Math.cos(s.yaw) > 0.25 * d; }
