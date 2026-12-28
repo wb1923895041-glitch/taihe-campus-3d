@@ -27,7 +27,7 @@ export function draw(m: Mission, far: (stops: Spot[]) => number): Mission {
   return { ...m, legs, limit: legs.reduce((a, b) => a + b, 0), steps: [{ ...s, at: on.map(i => s.at[i]), names: s.names && on.map(i => s.names![i]), rush: s.rush && Math.round(secs(m.start, s.at[on[0]]) + s.rush) }, ...m.steps.slice(1)] };
 }
 
-export type Kit = { cast: Cast; talk: Talk; place: (s: Spot) => XZ; route: (a: XZ, b: XZ) => XZ[]; put: (x: number, z: number) => XZ; ground: (x: number, z: number) => number; ping: () => void; bump: () => void; tick: (k: number) => void; paper: () => void; toast: (t: string, s?: number) => void };
+export type Kit = { cast: Cast; talk: Talk; place: (s: Spot) => XZ; route: (a: XZ, b: XZ, within?: number) => XZ[]; put: (x: number, z: number) => XZ; ground: (x: number, z: number) => number; ping: () => void; bump: () => void; tick: (k: number) => void; paper: () => void; toast: (t: string, s?: number) => void };
 export class Shift {
   /** seconds there are by now */ limit = 0; /** what was won last, and for how long it is still shown */ private plus = 0; private plusT = 0;
   private job: Mission | null = null; private leg = 0; /** left of the cargo */ left = 0; private wear = 0; private v = 0; private yaw = 0; private push = 0; private sore = 0; private said = 0; private beep = 99;
@@ -61,7 +61,7 @@ export class Shift {
     if (this.sore > 0) return false; if (r.bump > 2) this.lose(Math.max(1, Math.min(4, Math.round(r.bump / 2.5)))); else { this.wear = Math.max(0, this.wear + (this.push / c.bears - 1) * dt * (this.push > c.bears ? 3 : 1.2)); if (this.wear > 1) this.lose(1); } return this.left <= 0;
   }
   /** a card that somebody nearly has is blown on. Where to, or null when there is no room */
-  gust(x: number, z: number, me: THREE.Vector3): XZ | null { const a = Math.atan2(x - me.x, z - me.z); for (let i = 0; i < 8; i++) { const t = a + (Math.random() - 0.5) * (0.8 + i * 0.4), d = 6 + Math.random() * 4, p = this.k.put(x + Math.sin(t) * d, z + Math.cos(t) * d); if (Math.hypot(p[0] - me.x, p[1] - me.z) < 5 || this.k.ground(...p) > 0.6) continue; const w = this.k.route([x, z], p); let l = 0; for (let j = 1; j < w.length; j++) l += Math.hypot(w[j][0] - w[j - 1][0], w[j][1] - w[j - 1][1]); const e = w[w.length - 1]; if (w.length > 1 && Math.hypot(e[0] - p[0], e[1] - p[1]) < 0.7 && l < d * 1.5 + 2) { this.k.paper(); return p; } } return null; }
+  gust(x: number, z: number, me: THREE.Vector3): XZ | null { const a = Math.atan2(x - me.x, z - me.z); for (let i = 0; i < 8; i++) { const t = a + (Math.random() - 0.5) * (0.8 + i * 0.4), d = 6 + Math.random() * 4, p = this.k.put(x + Math.sin(t) * d, z + Math.cos(t) * d); if (Math.hypot(p[0] - me.x, p[1] - me.z) < 5 || this.k.ground(...p) > 0.6) continue; const w = this.k.route([x, z], p, d * 1.5 + 2); let l = 0; for (let j = 1; j < w.length; j++) l += Math.hypot(w[j][0] - w[j - 1][0], w[j][1] - w[j - 1][1]); const e = w[w.length - 1]; if (w.length > 1 && Math.hypot(e[0] - p[0], e[1] - p[1]) < 0.7 && l < d * 1.5 + 2) { this.k.paper(); return p; } } return null; }
 
   /** where the other one is, for the map */
   get other(): XZ | null { return this.rival ? [this.rival.e.s.pos.x, this.rival.e.s.pos.z] : null; }

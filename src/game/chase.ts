@@ -1,5 +1,6 @@
 import type { RigidBody } from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
+import { pack } from '../core/pack';
 import { LIVE_LIGHT, type LivePass } from '../core/live';
 import type { Grid } from '../core/walk';
 import { wx, wz } from '../world/layout';
@@ -63,7 +64,6 @@ export type ChaseEvent = {
 export class ChaseFleet {
   readonly group = new THREE.Group();
   readonly interceptors: Interceptor[] = [];
-  private bayMeshes: THREE.Group[] = [];
   private sprayCd = 0;
   private spawnCd = 0;
   private sirenBeat = 0;
@@ -86,6 +86,7 @@ export class ChaseFleet {
     this.field = new Field(grid, levels, 1.15);
     this.buildMaterials();
     this.buildSprayBays();
+    pack(this.group);
     this.group.visible = false;
     live.scene.add(this.group);
   }
@@ -324,7 +325,6 @@ export class ChaseFleet {
 
       g.add(roof, pad);
       this.group.add(g);
-      this.bayMeshes.push(g);
     }
   }
 

@@ -50,8 +50,8 @@ export class Enter {
     return null;
   }
 
-  /** call every frame; at most one storey is built per call */
-  update(cam: THREE.PerspectiveCamera, all = false) {
+  /** call every frame; at most one storey is built per call. `all`: every house near by is finished at once, 'one': only the nearest */
+  update(cam: THREE.PerspectiveCamera, all: boolean | 'one' = false) {
     if (cam.position.distanceTo(this.was) < 3) this.way.lerp(_w.copy(cam.position).sub(this.was), 0.05); else this.way.set(0, 0, 0); this.was.copy(cam.position);
     const p = cam.position, near = this.plans.map(plan => ({ plan, d: Math.hypot(Enter.far(plan, p), Math.max(0, p.y - plan.hull.floors * plan.hull.fh - 2) * 1.5) })).sort((a, b) => a.d - b.d);
     const keep = near.filter((n, i) => i < MOST && n.d < (this.active.some(a => a.plan === n.plan) ? FAR : NEAR));
@@ -60,7 +60,7 @@ export class Enter {
       const old = this.kept.findIndex(a => a.plan === k.plan); if (old >= 0) { const [a] = this.kept.splice(old, 1); this.group.add(a.group); this.active.push(a); if (!a.work) { a.group.visible = true; this.swap(); this.changed = true; } continue; }
       const a = this.begin(k.plan); this.group.add(a.group); this.active.push(a); }
     // the nearest house first, a few thousandths of a second in every picture, so that nothing stops on the way to it; nobody ever stands in a house without floors and stairs (the camera may be some way behind)
-    let busy = false; for (const { plan, d } of keep) { const a = this.active.find(q => q.plan === plan)!; if (!a.work) continue; this.work(a, all || d < 6, d < 20 ? 4 : 3.5); busy = true; if (!all) break; }
+    let busy = false; for (const { plan, d } of all === 'one' ? keep.slice(0, 1) : keep) { const a = this.active.find(q => q.plan === plan)!; if (!a.work) continue; this.work(a, !!all || d < 6, d < 20 ? 4 : 3.5); busy = true; if (!all) break; }
     if (!busy && !all && !PHONE) this.ahead(p, near);
     this.look(cam);
   }
@@ -80,6 +80,16 @@ export class Enter {
       }
       return this.work(a, false, 2);
     }
+  }
+  /** Raises the houses that will be up for somebody at `at`, and the nearest to each of the places `one`, for so many milliseconds and out of sight, so that they need not be waited for later; true: they stand. */
+  stand(at: THREE.Vector3, one: THREE.Vector3[], ms: number) {
+    const want: { plan: Plan; d: number }[] = []; for (const p of [at, ...one]) for (const n of this.plans.map(plan => ({ plan, d: Enter.far(plan, p) })).sort((a, b) => a.d - b.d).slice(0, p === at ? MOST : 1)) if (n.d < NEAR && want.length < KEPT && !want.some(w => w.plan === n.plan)) want.push(n);
+    for (const { plan } of want) {
+      let a = this.active.find(q => q.plan === plan) ?? this.kept.find(q => q.plan === plan); if (a && !a.work) continue;
+      if (!a) { if (this.kept.length >= KEPT) this.forget(want); a = this.begin(plan); this.kept.push(a); }
+      this.work(a, false, ms); return false;
+    }
+    return true;
   }
   private begin(plan: Plan) { const g = new THREE.Group(); g.name = 'rooms ' + plan.hull.id; g.visible = false; const a: Active = { plan, group: g, work: null, at: 0, walls: new Map() }; a.work = this.raise(a); return a; }
 
