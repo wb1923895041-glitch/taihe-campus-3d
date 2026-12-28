@@ -17,7 +17,7 @@ export { DRY_DETENT };
 import type { Noises } from './fx';
 import type { Marks } from './marks';
 import { sampleWind3D } from './flight';
-import { AIRBASE, WORLD_LIMIT, airbaseAt } from '../world/roadplan';
+import { AIRBASE, FLY_CEILING, FLY_LIMIT, airbaseAt } from '../world/roadplan';
 import { buildJ10, buildY20, type Built } from './planes';
 
 /* Supersonic Stealth Fighter Jet ("太和苍穹号 · TH-20"):
@@ -42,15 +42,13 @@ const _aimSteer = { pitch: 0, roll: 0, yaw: 0 };
 /** Real sea-level speed of sound (ISA 1976) = 340.3 m/s */
 export const MACH_1_MS = 340.3;
 export const JET_VR_MS = 64;
-export const JET_MAX_ALT = 4500;
 /** centre of the aircraft above the ground on its wheels: 1.5 m for the TH-20, more for the transport */
 const restHeight = () => TH20.restHeight;
 const FIXED_SUBSTEP = 1 / 240;
 /** Turning back at the edge of the world. A jet closing on the wall starts to turn once the wall is nearer than the room a `gPlan` G turn
     would need (but at least `bandMin` and at most `bandMax` metres); it turns toward the middle only as hard as it needs to (times `margin`),
-    between `gMin` and `gMax` G, with the aim led by `lead` because the jet lags behind it, but never more than `ahead` (radians) off where the jet goes; it keeps turning until it heads within `release` (radians) of the middle. */
-export const EDGE_TURN = { gPlan: 4, bandMin: 500, bandMax: 2400, margin: 1.3, gMin: 2.5, gMax: 8.5, lead: 1.3, release: 0.5, ahead: 0.5 };
-let _edgeTurning = false;
+    between `gMin` and `gMax` G, with the aim led by `lead` because the jet lags behind it, but never more than `ahead` (radians) off where the jet goes; it keeps turning until it heads within `release` (radians) of the middle, then the pilot has it back. */
+export const EDGE_TURN = { gPlan: 3.2, bandMin: 500, bandMax: 6500, margin: 1.3, gMin: 2.5, gMax: 8.5, lead: 1.3, release: 1.1, ahead: 0.3 };
 
 export type JetInput = {
   throttle: number;     // -1 throttle down / brake .. +1 throttle up (W/S)
@@ -94,6 +92,11 @@ export type JetState = {
   /** height of the ground under the jet when last it stood on something it could stand on: a wall it runs into is not ground */
   lastFloor: number;
   touchdown: boolean;
+  /** has been well below the speed of sound since it last broke it */
+  slowed: boolean;
+  /** metres to the edge of the world, and whether it is turning back there by itself */
+  edge: number;
+  turning: boolean;
   pitchCmd: number;
   rollCmd: number;
   controlMode: 'mouse' | 'stick';
@@ -153,7 +156,7 @@ export function createJetState(x = AIRBASE.jetSpawn.x, y = restHeight() + 0.06, 
     justBrokeMach: false,
     wallHit: 0,
     lastFloor: 0.05,
-    touchdown: false,
+    touchdown: false, slowed: true, edge: FLY_LIMIT, turning: false,
     pitchCmd: 0,
     rollCmd: 0,
     controlMode: 'mouse',
@@ -277,17 +280,15 @@ export function stepJet(
   const manualStick = piloted && (Math.abs(inp.pitch) > 0.04 || Math.abs(inp.roll) > 0.04);
   const manualYaw = piloted && Math.abs(inp.yaw) > 0.04;
 
-  // Airspace soft-turnback near the 8.4 km perimeter so jet banks smoothly back over the world
-  const maxBound = WORLD_LIMIT - 80;
-  // The nearest wall of the world, how fast the jet closes on it, and how far it still is
-  const wallX = Math.abs(fdm.position.x) > Math.abs(fdm.position.z), wallSign = Math.sign(wallX ? fdm.position.x : fdm.position.z) || 1;
-  const closing = Math.max(0, (wallX ? fdm.velocity.x : fdm.velocity.z) * wallSign), toWall = maxBound - Math.abs(wallX ? fdm.position.x : fdm.position.z);
-  const band = THREE.MathUtils.clamp((closing * closing) / (9.81 * EDGE_TURN.gPlan), EDGE_TURN.bandMin, EDGE_TURN.bandMax);
+  // Near the edge of the world, a circle round the campus, the jet banks round by itself; as soon as it heads inwards the pilot has it again
+  const out = Math.hypot(fdm.position.x, fdm.position.z), closing = Math.max(0, (fdm.velocity.x * fdm.position.x + fdm.velocity.z * fdm.position.z) / (out || 1));
+  st.edge = FLY_LIMIT - out;
+  const most = TH20.loadFactorMax / 9; // a transport cannot pull what a fighter can: planned for more room and a flatter turn
+  const band = THREE.MathUtils.clamp((closing * closing) / (9.81 * EDGE_TURN.gPlan * most), EDGE_TURN.bandMin, EDGE_TURN.bandMax);
   const toCenterYaw = Math.atan2(fdm.position.x, fdm.position.z);
-  // once started, the turn goes on until the jet points at the middle, so it does not run into the next wall along
   const velYaw = Math.atan2(-fdm.velocity.x, -fdm.velocity.z), offCenter = Math.abs(Math.atan2(Math.sin(toCenterYaw - velYaw), Math.cos(toCenterYaw - velYaw)));
-  _edgeTurning = !fdm.onGround && piloted && ((closing > 5 && toWall < band) || (_edgeTurning && offCenter > EDGE_TURN.release && toWall < EDGE_TURN.bandMax));
-  const nearEdge = _edgeTurning;
+  st.turning = !fdm.onGround && piloted && (st.turning ? offCenter > EDGE_TURN.release && st.edge < EDGE_TURN.bandMax * 1.2 : closing > 5 && st.edge < band);
+  const nearEdge = st.turning;
 
   let cmdPitch = 0;
   let cmdRoll = 0;
@@ -304,12 +305,12 @@ export function stepJet(
     }
   } else if (nearEdge) {
     // Arc back toward the middle in a banked turn just tight enough to turn away before the wall, instead of a sudden 9 G loop
-    const gWant = ((closing * closing) / (9.81 * Math.max(toWall, 40))) * EDGE_TURN.margin, gNeed = THREE.MathUtils.clamp(gWant, EDGE_TURN.gMin, EDGE_TURN.gMax);
-    if (gWant > EDGE_TURN.gMax) fdm.controls.airbrake = 1; // too fast to turn in the room left: the airbrake comes out until it can
+    const gWant = ((closing * closing) / (9.81 * Math.max(st.edge, 40))) * EDGE_TURN.margin / Math.sqrt(most), gNeed = THREE.MathUtils.clamp(gWant, 1 + (EDGE_TURN.gMin - 1) * most, EDGE_TURN.gMax * most);
+    if (gWant > EDGE_TURN.gMax * most) fdm.controls.airbrake = 1; // too fast to turn in the room left: the airbrake comes out until it can
     const rate = ((gNeed * 9.81) / Math.max(fdm.airspeed, 60)) * EDGE_TURN.lead * frameDt;
     const dYaw = Math.atan2(Math.sin(toCenterYaw - inst.yaw), Math.cos(toCenterYaw - inst.yaw));
     const next = inst.yaw + THREE.MathUtils.clamp(dYaw, -rate, rate), lead = Math.atan2(Math.sin(next - velYaw), Math.cos(next - velYaw)); // never far ahead of where the jet goes, or the aim pulls 9 G
-    inst.set(velYaw + THREE.MathUtils.clamp(lead, -EDGE_TURN.ahead, EDGE_TURN.ahead), THREE.MathUtils.clamp(inst.pitch, -0.05, 0.25));
+    inst.set(velYaw + THREE.MathUtils.clamp(lead, -EDGE_TURN.ahead * Math.sqrt(most), EDGE_TURN.ahead * Math.sqrt(most)), THREE.MathUtils.clamp(inst.pitch, -0.05, 0.25));
     inst.steer(fdm, _aimSteer);
     cmdPitch = _aimSteer.pitch;
     cmdRoll = _aimSteer.roll;
@@ -358,15 +359,16 @@ export function stepJet(
     if (fdm.wheels.touchdownSink > maxTouchdownSink) maxTouchdownSink = fdm.wheels.touchdownSink;
   }
 
-  // Soft ceiling & building roof clearance protection
-  if (fdm.position.y > JET_MAX_ALT) {
-    fdm.position.y = JET_MAX_ALT;
-    if (fdm.velocity.y > 0) fdm.velocity.y *= 0.85;
+  // Towards the ceiling the climb eases off; the aim is let down with it, so the jet levels out there instead of hanging on its nose
+  const room = FLY_CEILING - fdm.position.y;
+  if (room < 1200) {
+    fdm.velocity.y = Math.min(fdm.velocity.y, Math.max(0, room) * 0.25);
+    if (piloted && inst.pitch > 0.02 + Math.max(0, room) / 1200) inst.set(inst.yaw, inst.pitch + (0.02 + Math.max(0, room) / 1200 - inst.pitch) * Math.min(1, frameDt * 3));
+    fdm.position.y = Math.min(fdm.position.y, FLY_CEILING);
   }
   collide(st, floorAt);
   st.lastFloor = ground(fdm.position.x, fdm.position.z);
-  fdm.position.x = THREE.MathUtils.clamp(fdm.position.x, -maxBound, maxBound);
-  fdm.position.z = THREE.MathUtils.clamp(fdm.position.z, -maxBound, maxBound);
+  const past = Math.hypot(fdm.position.x, fdm.position.z) / FLY_LIMIT; if (past > 1) { fdm.position.x /= past; fdm.position.z /= past; }
 
   // ── 4. Sync Telemetry & Legacy Angles from True Quaternion ──
   _nose.set(0, 0, -1).applyQuaternion(fdm.quaternion);
@@ -402,8 +404,9 @@ export function stepJet(
   if (!wasGrounded && fdm.onGround && maxTouchdownSink > 0.6) {
     st.touchdown = true;
   }
-  if (prevMach < 1.0 && st.mach >= 1.0 && !st.grounded) {
-    st.justBrokeMach = true;
+  if (st.mach < 0.85) st.slowed = true; // hovering about Mach 1 is one crossing, not ten
+  if (prevMach < 1.0 && st.mach >= 1.0 && !st.grounded && st.slowed) {
+    st.justBrokeMach = true; st.slowed = false;
   }
 }
 

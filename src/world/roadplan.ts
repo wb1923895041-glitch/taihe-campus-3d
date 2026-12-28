@@ -3,6 +3,9 @@ import { wx, wz } from './layout';
 /* Where the ring road and the airfield of the game lie, a kilometre and more outside the campus. They are made up: there is nothing like it in 太和. */
 export const WORLD_LIMIT = 24000; // how far one can walk, drive and land; the ground goes on to 90 km (plain.ts)
 
+/** how far from the middle the jet may fly, metres, and how high. Beyond FLY_LIMIT it turns back; the ground has to go on well past it. */
+export const FLY_LIMIT = 24000, FLY_CEILING = 12000;
+
 export const AIRBASE = {
   runwayX: -1050,
   runwayZMin: -950,

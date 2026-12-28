@@ -30,6 +30,8 @@ const NOTHING: Stick = { go: 0, side: 0, yaw: 0, lift: 0, fast: false, pull: 0 }
 const FIELDS: [number, number][] = [[349, 88], [349, 40], [284, 344], [172, 330], [60, 330], [-20, 330], [349, 180]];
 /** lower than that over ground and roofs counts as flying low; there the parachute opens by itself */
 const LOW = 15, OPEN = 5;
+/** nearest that is drawn when walking, driving and in a cockpit, metres */
+const CLOSE = 0.06;
 
 export class Sky {
   /** the target on the ground */ target: THREE.Vector3 | null = null; private rim: Beacon; private eye: Beacon; private low = 0; private lowT = 0; private from: { p: THREE.Vector3; v: THREE.Vector3; yaw: number } | null = null;
@@ -126,7 +128,7 @@ export class Sky {
 
   /** the camera behind the machine or behind him. It keeps the horizon level, does not zoom and does not shake; `look` is where the mouse has turned it */
   camera(dt: number, look: number, tilt: number, idle: number, away: number, free = false): number {
-    if (this.jetting) return this.chase(dt, look, tilt, away, free);
+    if (this.jetting) return this.chase(dt, look, tilt, away, free); this.lens();
     const h = this.h, cam = h.w.camera, p = h.pos, first = !away && this.flying; if (idle > 1.2) look += h.round(turn(look, this.yaw + Math.PI), dt);
     const tall = this.flying ? first ? 1.75 : 2.6 : 1.5; if (Math.abs(p.y - this.y) > 12) this.y = p.y; this.y += (p.y - this.y) * (1 - Math.exp(-dt * (first ? 20 : 9)));
     const e = new THREE.Euler(tilt, look, 0, 'YXZ'), back = this._p.set(0, 0, 1).applyEuler(e), from = new THREE.Vector3(p.x, this.y + tall, p.z), reach = first ? 0 : (this.flying ? 13 : 6.6) * (away === 2 ? 1.45 : 1); let far = 0; if (first) { const nose = 1.5; from.x += Math.sin(this.yaw) * nose; from.z += Math.cos(this.yaw) * nose; }
@@ -135,6 +137,7 @@ export class Sky {
   }
 
   /** behind the jet. The horizon stays level, except in the cockpit and, for whoever has the calm view off, when it is flown by the keys */
+  /** the lens as it is on the ground again */ lens() { const c = this.h.w.camera; if (c.near !== CLOSE) { c.near = CLOSE; c.updateProjectionMatrix(); } }
   private chase(dt: number, look: number, tilt: number, away: number, free: boolean): number {
     const h = this.h, cam = h.w.camera, st = this.jet.state, e = this._e; const v = this.jet.view; let q = this.eyeQ, tall = v.tall, reach = away === 2 ? v.reach * 1.4 : v.reach; this.jet.inside(!away);
     if (!away) { cam.position.set(v.eye[0], v.eye[1], v.eye[2]).applyQuaternion(st.quaternion).add(st.pos); cam.quaternion.copy(st.quaternion); look = st.yaw + Math.PI; }
@@ -149,6 +152,8 @@ export class Sky {
       }
       cam.position.set(0, tall, reach).applyQuaternion(q).add(st.pos); cam.position.y = Math.max(cam.position.y, this.floor(cam.position.x, cam.position.z) + 0.6); cam.quaternion.copy(q);
     }
+    // from outside nothing is close to the lens; a nearer clipping plane would leave no depth for land ten kilometres off
+    const near = !away ? CLOSE : st.agl > 60 ? 1 : 0.5; if (cam.near !== near) { cam.near = near; cam.updateProjectionMatrix(); }
     if (Math.abs(cam.fov - 62) > 0.05) { cam.fov += (62 - cam.fov) * (1 - Math.exp(-dt * 5)); cam.updateProjectionMatrix(); } cam.updateMatrixWorld(); h.w.people.hero = null; return look;
   } private _e = new THREE.Euler();
 
@@ -163,7 +168,7 @@ export class Sky {
   card(): string {
     if (this.jetting) return ''; // it has a glass of its own
     const st = this.flight.state, v = Math.round(this.speed * 3.6), y = Math.round(this.high), climb = this.flying ? st.vel.y : this.vel.y, chip = this.flying ? st.agl < 0.3 ? '停在地面' : climb > 1 ? '上升' : climb < -1 ? '下降' : '平飞' : this.mode === 'chute' ? '降落伞' : this.mode === 'wingsuit' ? '滑翔翼' : '自由下落';
-    return `<div class="v-head"><span class="v-gear">${this.flying ? '直升机' : '空中'}</span><span><span class="v-num">${y}</span><span class="v-unit">米高</span></span></div><div class="v-bars"><div class="v-bar v-rpm"><i style="width:${Math.min(100, Math.round(y / 1.45))}%"></i></div></div><div class="v-meta"><span class="v-chip on">${chip}</span><span class="v-chip">${v} km/h</span></div>`;
+    return `<div class="v-head"><span class="v-gear">${this.flying ? '直升机' : '空中'}</span><span><span class="v-num">${y}</span><span class="v-unit">米高</span></span></div><div class="v-bars"><div class="v-bar v-rpm"><i style="width:${Math.min(100, Math.round(y / 6))}%"></i></div></div><div class="v-meta"><span class="v-chip on">${chip}</span><span class="v-chip">${v} km/h</span></div>`;
   }
   blips(): Blip[] { const out: Blip[] = [], s = this.flight.state.pos; if (!this.flying) out.push({ x: s.x, z: s.z, kind: 'heli' }); const j = this.jet.state.pos; if (!this.jetting) out.push({ x: j.x, z: j.z, kind: 'jet' }); else { JET_RINGS.forEach((r, i) => { if (!this.jet.ringsHit.has(i)) out.push({ x: r.x, z: r.z, kind: 'ring' }); }); return out; } if (this.on) SKY_RINGS.forEach((r, i) => { if (!this.flight.ringsHit.has(i)) out.push({ x: wx(r.sx), z: wz(r.sy), kind: 'ring' }); }); return out; }
 }
