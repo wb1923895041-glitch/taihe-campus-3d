@@ -1,4 +1,3 @@
-import { pastTown } from './farmland';
 import * as THREE from 'three';
 import { Batch, crate, mat4 } from '../core/batch';
 import { patch } from './teachmats';
@@ -9,7 +8,7 @@ import { rowAt, goOn } from '../core/random';
 import { tower, bmats, building, hipRoof, towerDetail } from './buildings';
 import { CAMPUS_POLY, wx, wz } from './layout';
 import { StreetFronts } from './shops';
-import { inTheWay } from './roadplan';
+import { inTheWay, pastTown } from './roadplan';
 
 /**
  * Surrounding 太和县城, traced from the satellite mosaic: high-rise compounds to the

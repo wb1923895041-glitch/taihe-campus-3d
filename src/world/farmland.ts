@@ -2,11 +2,12 @@
    grey slab. Now it is the plain of northern Anhui: wheat in long strips inside square blocks of lanes and poplars, a village here and there
    among its trees. Worked out in the shader from where the ground lies, so nothing repeats and nothing is downloaded. */
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { std } from '../core/materials';
+import { pastTown } from './roadplan';
+import { TOWN_BLOCKS } from './city';
 
 type Patch = (sh: any) => void;
-/** how far a point lies outside the town (the ring road with some room), in metres; less than 0 inside */
-export const pastTown = (x: number, z: number) => { const ox = Math.abs(x + 80) - 1110, oz = Math.abs(z + 50) - 1010; return Math.hypot(Math.max(ox, 0), Math.max(oz, 0)) + Math.min(Math.max(ox, oz), 0) - 300; };
 
 /* Where the villages lie: the same every time, never in the town, never one on top of another */
 const VILLAGES: { x: number; z: number; r: number }[] = [];
@@ -52,6 +53,18 @@ export const farmland: Patch = (sh) => {
     .replace('float snowAmt = snowCover();', FARM + '\n        float snowAmt = snowCover();');
 };
 
+/** A house of one unit each way, its walls white in the vertex colour (the instance gives the brick or the whitewash), with a door and
+    windows on the south front and windows at the back, dark as glass and shade are from outside. */
+function houseBody() {
+  const box = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0).toNonIndexed(), parts: THREE.BufferGeometry[] = [box];
+  const hole = (x: number, y: number, w: number, h: number, back: boolean) => { const g = new THREE.PlaneGeometry(w, h).toNonIndexed(); if (back) g.rotateY(Math.PI); g.translate(x, y, back ? -0.503 : 0.503); return g; };
+  const dark: THREE.BufferGeometry[] = [hole(0, 0.34, 0.09, 0.62, false)]; // the door, in the middle
+  for (const x of [-0.30, -0.16, 0.16, 0.30]) dark.push(hole(x, 0.52, 0.09, 0.34, false));
+  for (const x of [-0.25, 0.25]) dark.push(hole(x, 0.6, 0.08, 0.22, true));
+  const tint = (g: THREE.BufferGeometry, v: number) => g.setAttribute('color', new THREE.Float32BufferAttribute(new Array(g.attributes.position.count * 3).fill(v), 3));
+  tint(box, 1); for (const g of dark) { g.deleteAttribute('uv'); tint(g, 0.12); parts.push(g); } box.deleteAttribute('uv');
+  return mergeGeometries(parts)!;
+}
 /** The houses and the trees of the villages: low brick houses with ridged roofs facing south, as they are built on the plain,
     and the trees that stand thick among them. Three draw calls for all of them; they cast no shadow, being kilometres away. */
 export function buildVillages() {
@@ -65,7 +78,9 @@ export function buildVillages() {
       const x = v.x + lx * Math.cos(turn) - lz * Math.sin(turn), z = v.z + lx * Math.sin(turn) + lz * Math.cos(turn);
       if (Math.hypot(lx, lz) > v.r * (0.75 + 0.3 * rnd()) || rnd() < 0.18) continue;
       const w = 11 + 7 * rnd(), d = 6.5 + 2 * rnd(), h = 3.2 + (rnd() < 0.25 ? 3 : 0); // a few have a second storey
-      homes.push(new THREE.Matrix4().compose(new THREE.Vector3(x, 0, z), q.setFromAxisAngle(up, turn + (rnd() < 0.08 ? Math.PI / 2 : 0)), new THREE.Vector3(w, h, d)));
+      const yaw = turn + (rnd() < 0.08 ? Math.PI / 2 : 0); homes.push(new THREE.Matrix4().compose(new THREE.Vector3(x, 0, z), q.setFromAxisAngle(up, yaw), new THREE.Vector3(w, h, d)));
+      { const hx = Math.abs(Math.cos(yaw)) * w / 2 + Math.abs(Math.sin(yaw)) * d / 2, hz = Math.abs(Math.sin(yaw)) * w / 2 + Math.abs(Math.cos(yaw)) * d / 2;
+        TOWN_BLOCKS.push([x - hx, z - hz, x + hx, z + hz, h * 1.62]); } // one walks, drives and crashes into it as into the houses of the town
       const g = rnd(); walls.push(new THREE.Color().setRGB(g < 0.5 ? 0.80 : g < 0.8 ? 0.62 : 0.55, g < 0.5 ? 0.78 : g < 0.8 ? 0.50 : 0.53, g < 0.5 ? 0.74 : g < 0.8 ? 0.42 : 0.50, THREE.SRGBColorSpace));
       const t = rnd(); roofs.push(new THREE.Color().setRGB(t < 0.6 ? 0.36 : 0.52, t < 0.6 ? 0.37 : 0.30, t < 0.6 ? 0.39 : 0.24, THREE.SRGBColorSpace));
     }
@@ -76,7 +91,7 @@ export function buildVillages() {
       const l = 0.8 + 0.4 * rnd(); leaves.push(new THREE.Color().setRGB(0.20 * l, 0.30 * l, 0.12 * l, THREE.SRGBColorSpace));
     }
   }
-  const body = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
+  const body = houseBody();
   const roof = new THREE.BufferGeometry(); { const r = 0.62, o = 0.04; // a ridge along the long side, eaves a little over the walls
     const P = [[-0.5 - o, 1, -0.5 - o], [0.5 + o, 1, -0.5 - o], [0.5 + o, 1 + r, 0], [-0.5 - o, 1 + r, 0], [-0.5 - o, 1, 0.5 + o], [0.5 + o, 1, 0.5 + o]];
     const tri = [0, 2, 1, 0, 3, 2, 4, 5, 2, 4, 2, 3, 0, 4, 3, 1, 2, 5];
@@ -86,7 +101,7 @@ export function buildVillages() {
   const put = (geo: THREE.BufferGeometry, mat: THREE.Material, ms: THREE.Matrix4[], cs: THREE.Color[]) => {
     const im = new THREE.InstancedMesh(geo, mat, ms.length); ms.forEach((x, i) => { im.setMatrixAt(i, x); im.setColorAt(i, cs[i]); });
     im.castShadow = false; im.receiveShadow = true; im.computeBoundingSphere(); g.add(im); };
-  put(body, std({ roughness: 0.92 }), homes, walls);
+  put(body, std({ roughness: 0.92, vertexColors: true }), homes, walls);
   put(roof, std({ roughness: 0.8, side: THREE.DoubleSide }), homes, roofs);
   put(crown, std({ roughness: 0.95, flatShading: true }), trees, leaves);
   void m;

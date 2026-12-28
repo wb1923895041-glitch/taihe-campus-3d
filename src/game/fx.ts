@@ -6,6 +6,13 @@ import { LIVE_LIGHT, type LivePass } from '../core/live';
 const BLEND = { transparent: true, depthWrite: false, toneMapped: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor } as const;
 const VERT = `varying vec2 q; varying vec3 vP; void main(){ q = uv; vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
 
+/** A four-cylinder engine's note: the firing harmonic and its double strong, the odd ones between weak (they come from cylinders
+    that do not fire quite alike), the top rolled off; a sawtooth has every harmonic as loud as the last, and buzzes. */
+function engineWave(c: BaseAudioContext) {
+  const N = 24, re = new Float32Array(N), im = new Float32Array(N);
+  for (let h = 1; h < N; h++) im[h] = (h % 2 === 0 ? 1 : 0.28) * (h === 2 || h === 4 ? 1.6 : 1) / Math.pow(h, 0.85);
+  return c.createPeriodicWave(re, im);
+}
 export class Beacon {
   readonly group = new THREE.Group(); private tint = { value: new THREE.Color('#ffcf3f') };
   constructor(live: LivePass) {
@@ -87,7 +94,7 @@ export class Noises {
   start() {
     this.active = true;
     if (this.c) { if (this.on) this.wake(); return; } const c = this.c = new AudioContext(); this.out = c.createGain(); this.out.gain.value = 0.5; this.out.connect(c.destination);
-    this.humG = c.createGain(); this.humG.gain.value = 0; this.humF = c.createBiquadFilter(); this.humF.type = 'lowpass'; this.humF.frequency.value = 300; this.hum = c.createOscillator(); this.hum.type = 'sawtooth'; this.hum2 = c.createOscillator(); this.hum2.type = 'triangle'; this.hum.connect(this.humF); this.hum2.connect(this.humF); this.humF.connect(this.humG).connect(this.out); this.hum.start(); this.hum2.start();
+    this.humG = c.createGain(); this.humG.gain.value = 0; this.humF = c.createBiquadFilter(); this.humF.type = 'lowpass'; this.humF.frequency.value = 300; this.hum = c.createOscillator(); this.hum.setPeriodicWave(engineWave(c)); this.hum2 = c.createOscillator(); this.hum2.type = 'triangle'; this.hum.connect(this.humF); this.hum2.connect(this.humF); this.humF.connect(this.humG).connect(this.out); this.hum.start(); this.hum2.start();
     const n = c.sampleRate * 2, b = c.createBuffer(1, n, c.sampleRate), d = b.getChannelData(0); let v = 0; for (let i = 0; i < n; i++) d[i] = (v = v * 0.96 + (Math.random() * 2 - 1) * 0.1); const s = c.createBufferSource(); s.buffer = b; s.loop = true; this.road = c.createGain(); this.road.gain.value = 0; s.connect(this.road).connect(this.out); s.start();
     revive(c, () => this.active && this.on); // telephones only let sound start, or start again, from a touch
   }
@@ -350,27 +357,38 @@ export class Noises {
     g.gain.setValueAtTime(0.32, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.28);
     o.connect(g).connect(this.out); o.start(t); o.stop(t + 0.3);
   }
-  private jetNode: { g: GainNode; f: BiquadFilterNode; whine: OscillatorNode; wg: GainNode } | null = null;
-  /** continuous twin-turbofan fighter jet roar + compressor whine (level 0..1, afterburner 0..1) */
+  private jetNode: { all: GainNode; roarF: BiquadFilterNode; roar: GainNode; rumble: GainNode; crack: GainNode; whine: OscillatorNode[]; whineF: BiquadFilterNode; wg: GainNode; fan: OscillatorNode; fanF: BiquadFilterNode; fg: GainNode } | null = null;
+  /** Twin turbofans heard from the cockpit. The roar is broad noise whose top opens with the spool, under it a rumble felt more than
+      heard; the compressors whine as two tones a hair apart, so they beat as two engines do; the fan buzzes at its blade rate; with
+      the afterburner lit the rumble deepens and the flame crackles. All of it through the canopy, which takes the top off.
+      level 0..1, afterburner 0..1 */
   jetEngine(level: number, afterburner = 0) {
     const c = this.c; if (!c) return;
     if (!this.jetNode) {
       if (level <= 0.01) return;
-      const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
-      const whine = c.createOscillator(), wg = c.createGain();
-      s.buffer = this.static(c); s.loop = true; f.type = 'bandpass'; f.frequency.value = 320; f.Q.value = 0.7; g.gain.value = 0;
-      whine.type = 'sine'; whine.frequency.value = 880; wg.gain.value = 0;
-      s.connect(f).connect(g).connect(this.out);
-      whine.connect(wg).connect(this.out);
-      s.start(); whine.start();
-      this.jetNode = { g, f, whine, wg };
+      const sr = c.sampleRate, n = sr * 3, noise = c.createBuffer(2, n, sr); // three seconds, each ear its own: one second looped is heard to repeat
+      for (let k = 0; k < 2; k++) { const d = noise.getChannelData(k); for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1; }
+      const cr = c.createBuffer(1, sr * 2, sr), cd = cr.getChannelData(0); // the flame: short sharp bursts at random, some 40 a second
+      for (let at = 0; at < cd.length;) { const len = Math.floor(sr * (0.002 + Math.random() * 0.005)), amp = 0.3 + Math.random() * 0.7; for (let i = 0; i < len && at + i < cd.length; i++) cd[at + i] += (Math.random() * 2 - 1) * amp * Math.exp(-i / (len * 0.35)); at += 1 + Math.floor(sr * -Math.log(1 - Math.random()) / 40); }
+      const loop = (buf: AudioBuffer) => { const x = c.createBufferSource(); x.buffer = buf; x.loop = true; x.start(0, Math.random() * buf.duration); return x; };
+      const filt = (type: BiquadFilterType, f: number, q = 0.7) => { const x = c.createBiquadFilter(); x.type = type; x.frequency.value = f; x.Q.value = q; return x; };
+      const gain = (v = 0) => { const x = c.createGain(); x.gain.value = v; return x; };
+      const all = gain(), canopy = filt('lowpass', 5200, 0.5); all.connect(canopy).connect(this.out);
+      const roarF = filt('lowpass', 800, 0.5), roar = gain(); loop(noise).connect(roarF).connect(roar).connect(all);
+      const rumble = gain(); loop(noise).connect(filt('lowpass', 110, 0.6)).connect(rumble).connect(all);
+      const crack = gain(); loop(cr).connect(filt('bandpass', 1300, 0.8)).connect(crack).connect(all);
+      const whineF = filt('bandpass', 3000, 5), wg = gain(); whineF.connect(wg).connect(all);
+      const whine = [0, 1].map(k => { const o = c.createOscillator(); o.type = 'triangle'; o.frequency.value = 3000 * (1 + k * 0.006); o.connect(whineF); o.start(); return o; });
+      const fan = c.createOscillator(), fanF = filt('bandpass', 400, 3), fg = gain(); fan.type = 'sawtooth'; fan.frequency.value = 400; fan.connect(fanF).connect(fg).connect(all); fan.start();
+      this.jetNode = { all, roarF, roar, rumble, crack, whine, whineF, wg, fan, fanF, fg };
     }
-    const t = c.currentTime;
-    const on = this.on && level > 0.01;
-    this.jetNode.g.gain.setTargetAtTime(on ? (0.14 + level * 0.24 + afterburner * 0.22) : 0, t, 0.07);
-    this.jetNode.f.frequency.setTargetAtTime(240 + level * 420 + afterburner * 520, t, 0.08);
-    this.jetNode.whine.frequency.setTargetAtTime(720 + level * 1250 + afterburner * 480, t, 0.08);
-    this.jetNode.wg.gain.setTargetAtTime(on ? 0.025 + level * 0.032 : 0, t, 0.08);
+    const t = c.currentTime, j = this.jetNode, on = this.on && level > 0.01, to = (p: AudioParam, v: number, k = 0.12) => p.setTargetAtTime(v, t, k);
+    const spool = THREE.MathUtils.clamp((level - 0.2) / 0.8, 0, 1), ab = THREE.MathUtils.clamp(afterburner, 0, 1);
+    to(j.all.gain, on ? 1 : 0, 0.08);
+    to(j.roar.gain, 0.10 + 0.22 * spool + 0.16 * ab); to(j.roarF.frequency, 520 + 2300 * spool * spool + 1400 * ab, 0.25); // a turbine spools up slowly: the sound follows over a quarter second
+    to(j.rumble.gain, 0.20 + 0.45 * spool + 0.9 * ab, 0.2); to(j.crack.gain, 0.22 * ab * ab, 0.1);
+    const n2 = 2400 + 3400 * spool; j.whine.forEach((o, k) => to(o.frequency, n2 * (1 + k * 0.006), 0.3)); to(j.whineF.frequency, n2, 0.3); to(j.wg.gain, 0.012 + 0.020 * spool * (1 - 0.5 * ab));
+    const fanHz = 160 + 620 * spool; to(j.fan.frequency, fanHz, 0.35); to(j.fanF.frequency, fanHz * 2, 0.35); to(j.fg.gain, 0.016 + 0.018 * spool);
   }
   /** supersonic Mach 1.0 shockwave sonic boom */
   sonicBoom() {
