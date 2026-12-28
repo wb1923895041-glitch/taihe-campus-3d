@@ -31,8 +31,11 @@ export class Nav {
       for (let t = 0; t <= n; t++) for (let b = -h; b <= h; b++) for (let a = -h; a <= h; a++) { const i = this.cell(ax + (bx - ax) * t / n + a, az + (bz - az) * t / n + b); if (i >= 0) this.road[i] = 1; }
     }
   }
-  /** room for a body (28 cm to every side) */
-  private fits(x: number, z: number) { if (this.also(x, z)) return false; for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const u = x + a * 0.28, v = z + b * 0.28; if (this.grid.blocked(u, v) && deck(u, v) === null) return false; } return true; }
+  /** room for a body (24 cm to every side). Every square of the walking grid it touches is looked at: a low wall is only one of them thick */
+  private fits(x: number, z: number) {
+    if (this.also(x, z)) return false; const q = 0.25, a = Math.floor((x - 0.24) / q), b = Math.floor((x + 0.24) / q), c = Math.floor((z - 0.24) / q), d = Math.floor((z + 0.24) / q);
+    for (let j = c; j <= d; j++) for (let i = a; i <= b; i++) { const u = (i + 0.5) * q, v = (j + 0.5) * q; if (this.grid.blocked(u, v) && deck(u, v) === null) return false; } return true;
+  }
   /** nothing stands on the straight line between two points */
   private straight(ax: number, az: number, bx: number, bz: number) { const n = Math.ceil(Math.hypot(bx - ax, bz - az) / 0.25); for (let i = 0; i <= n; i++) if (!this.fits(ax + (bx - ax) * i / (n || 1), az + (bz - az) * i / (n || 1))) return false; return true; }
   /** metres to the nearest thing in the way, for each cell; `work` gets it ready while one plays, and whoever drives before that waits for the rest of it */
@@ -59,10 +62,14 @@ export class Nav {
   private cell(x: number, z: number) { const i = Math.floor((x + HALF) / C), j = Math.floor((z + HALF) / C); return i < 0 || j < 0 || i >= N || j >= N ? -1 : j * N + i; }
   private at(k: number): XZ { return [(k % N + 0.5) * C - HALF, (Math.floor(k / N) + 0.5) * C - HALF]; }
   private wall(i: number, j: number) { return this.shut[(2 * j + 1) * M + 2 * i + 1] === 1; }
+  /** the same for whoever stands at (x, z) himself: shoulder to the wall there is no room to every side of him, but the wall is still not to be crossed */
+  private seen(u: number, v: number, x: number, z: number) {
+    const l = Math.hypot(u - x, v - z), n = Math.ceil(l / 0.2); for (let i = 0; i <= n; i++) { const t = i / (n || 1), a = u + (x - u) * t, b = v + (z - v) * t, d = l * (1 - t); if (d < 0.25) break; if (d < 0.8 ? this.grid.blocked(a, b) && deck(a, b) === null : !this.fits(a, b)) return false; } return true;
+  }
   /** the nearest cell to stand on, one with a clear line to the point if there is any */
   private open(x: number, z: number) {
     let best = -1, bd = 1e9; const c = this.cell(x, z); if (c < 0) return -1; const ci = c % N, cj = Math.floor(c / N);
-    for (let b = -12; b <= 12; b++) for (let a = -12; a <= 12; a++) { const i = ci + a, j = cj + b; if (i < 0 || j < 0 || i >= N || j >= N || this.wall(i, j)) continue; const k = j * N + i, [u, v] = this.at(k); let d = Math.hypot(u - x, v - z); if (d >= bd) continue; if (d < 3 && !this.straight(u, v, x, z)) d += 8; if (d < bd) { bd = d; best = k; } } return best;
+    for (let b = -12; b <= 12; b++) for (let a = -12; a <= 12; a++) { const i = ci + a, j = cj + b; if (i < 0 || j < 0 || i >= N || j >= N || this.wall(i, j)) continue; const k = j * N + i, [u, v] = this.at(k); let d = Math.hypot(u - x, v - z); if (d >= bd) continue; if (!this.seen(u, v, x, z)) d += 20; if (d < bd) { bd = d; best = k; } } return best;
   }
 
   /** The way from a to b; when b lies inside a house it ends as near as one can get. wheels: not over the bridge or through the corridor; wide: half the width of a car or bus, which keeps to where it has room to turn. */
