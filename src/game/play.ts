@@ -523,7 +523,7 @@ export class Play {
     const [d, a] = best[0] < 9 ? best : [1, 0], k = Math.max(0.75, d - 0.24); this.rack = this.things.rack(x + Math.sin(a) * k, y, z + Math.cos(a) * k, a + Math.PI);
   }
   private aim(i: number) {
-    this.step = i; this.missionProg = 0; const rack = this.rack; this.rack = null; this.things.clear(); if (rack && i > 0) this.rack = this.things.rack(rack.position.x, rack.position.y, rack.position.z, rack.rotation.y); this.left = []; this.goal = null; this.inner = null; this.houses.clear(); this.beacon.off(); const s = this.job!.steps[i]; if (!s) return this.finish(); if (!matchesWhen(this.saved.plot, s.when)) return this.aim(i + 1);
+    this.step = i; this.missionProg = 0; const rack = this.rack; this.rack = null; this.things.clear(); if (rack && i > 0) this.rack = this.things.rack(rack.position.x, rack.position.y, rack.position.z, rack.rotation.y); this.left = []; this.goal = null; this.inner = null; this.within = false; this.houses.clear(); this.beacon.off(); const s = this.job!.steps[i]; if (!s) return this.finish(); if (!matchesWhen(this.saved.plot, s.when)) return this.aim(i + 1);
     if (this.job!.tale && s.do !== 'escape' && s.do !== 'choose' && s.do !== 'clue' && this.floorY > -0.5) { const b = this.ride?.body; this.mark = { step: i, time: this.time, at: [this.pos.x, this.pos.z], y: this.floorY, look: this.look, ride: b ? { v: b, x: b.pos.x, z: b.pos.z, yaw: b.yaw } : undefined }; }
     if (s.do === 'rest') { this.patrol.end(); return this.aim(i + 1); }
     if (s.do === 'fact') { this.fact(s.title, s.text); return this.aim(i + 1); }
@@ -636,7 +636,7 @@ export class Play {
   }
   private houses = new Map<unknown, boolean>(); /** the way out of the house he is in, when he has to go elsewhere */ private leaving = false;
   private wayOut(): XZ[] | null {
-    const out = new Indoors(this.w.levels, { x: this.pos.x, z: this.pos.z, y: this.floorY }), l = out.door && out.way(out.door[0], out.door[1], 0); return l && l.length > 1 ? l.reverse() : null;
+    for (const net of [0.3, 0.12]) { const out = new Indoors(this.w.levels, { x: this.pos.x, z: this.pos.z, y: this.floorY }, net), l = out.door && out.way(out.door[0], out.door[1], 0); if (l && l.length > 1) return l.reverse(); } return null;
   }
   private indoors() { return !this.ride && !this.sky?.on && !!this.w.levels.where(this.pos.x, this.floorY + 0.1, this.pos.z); }
   /** on the porch or the steps of a house: the map of the grounds ends below them */

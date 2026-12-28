@@ -65,12 +65,13 @@ export class Sky {
     return w.traffic.all.every(v => Math.hypot(v.pos.x - x, v.pos.z - z) > 6.5) && w.people.list.every(s => Math.hypot(s.pos.x - x, s.pos.z - z) > 5.5);
   }
 
+  /** seconds it has been kept up by who or what is below; then he may hop off from there */ private hung = 0;
   board(quiet = false) { this.flying = true; this.mode = null; const s = this.flight.state; this.yaw = s.yaw; this.y = s.pos.y; this.arm = 6; if (quiet) return; this.h.noise.ping(); this.h.toast('<b>空格</b> 上升　<b>C</b> 下降　<b>W S</b> 前后　<b>A D</b> 转弯　<b>Q E</b> 原地转　<b>Shift</b> 加速　高处按 <b>F</b> 跳伞', 8); }
   /** F: down on the ground he gets out, high up he jumps */
   leave() {
     if (this.jetting) { this.leaveJet(); return; }
-    const st = this.flight.state, high = this.flight.state.agl; if (high > 1.2 && high < 14) { this.h.toast('降到地面才能下机，升到 14 米以上可以跳伞', 2.6); return; } const x = st.pos.x + Math.cos(st.yaw) * 2.8, z = st.pos.z - Math.sin(st.yaw) * 2.8;
-    if (high <= 1.2) { if (this.floor(st.pos.x, st.pos.z) > 0.6) { this.h.toast('楼顶没有出口，换一块平地再下机', 2.6); return; } const at = this.beside(x, z, 7); if (!at) { this.h.toast('这里站不住人，换个地方降落', 2.6); return; } this.flying = false; this.h.noise.rotor(0); this.h.noise.wind(0); this.h.land(at[0], at[1], st.yaw); return; }
+    const st = this.flight.state, high = this.flight.state.agl; const hop = high < 3.2 && this.hung > 0.8; if (high > 1.2 && high < 14 && !hop) { this.h.toast('降到地面才能下机，升到 14 米以上可以跳伞', 2.6); return; } const x = st.pos.x + Math.cos(st.yaw) * 2.8, z = st.pos.z - Math.sin(st.yaw) * 2.8;
+    if (high <= 1.2 || hop) { if (this.floor(st.pos.x, st.pos.z) > 0.6) { this.h.toast('楼顶没有出口，换一块平地再下机', 2.6); return; } const at = this.beside(x, z, 7); if (!at) { this.h.toast('这里站不住人，换个地方降落', 2.6); return; } this.flying = false; this.h.noise.rotor(0); this.h.noise.wind(0); this.h.land(at[0], at[1], st.yaw); return; }
     this.flying = false; this.mode = 'freefall'; this.h.pos.set(x, st.pos.y - 0.6, z); this.vel.copy(st.vel).multiplyScalar(0.6); this.vel.y = Math.min(-2, this.vel.y); this.yaw = st.yaw; this.y = this.h.pos.y; this.low = 0; this.from = { p: this.h.pos.clone(), v: this.vel.clone(), yaw: this.yaw }; this.kept = this.target; if (!this.target) { this.aimAt(this.choose()); this.kept = this.target; } this.h.noise.chute(); this.h.toast('落到<b>红圈</b>里，越靠近金色中心分越高　<b>空格</b> 滑翔翼，再按一次降落伞', 5);
   }
   /** space bar in the air */
@@ -104,10 +105,11 @@ export class Sky {
   update(dt: number, q: Stick, stars: number, indoors: boolean): boolean {
     const h = this.h, w = h.w, st = this.flight.state, was = st.pos.y, up = st.agl > 0.3; this.T += dt; const gale = w.live.uniforms.winter.value > 0 ? 0.1 : h.w.night() * 0.05 + 0.06, k = this.flying ? q : NOTHING;
     const hit = this.flight.update(dt, this.flying, { lift: k.lift, pitch: k.go, strafe: k.side, yaw: k.yaw, boost: k.fast }, h.pos, this.yaw, this.mode, gale, this.mode ? q.side : 0);
+    const over = this.hung; this.hung = Math.max(0, over - dt);
     if (up && st.agl < 2.6) { // it never comes down on anybody: it stays above their heads until they are out from under it
       let under = false; for (const s of w.people.list) { const dx = s.pos.x - st.pos.x, dz = s.pos.z - st.pos.z, d = Math.hypot(dx, dz); if (d > 6 || s === h.hero()) continue; under ||= d < 5; w.people.startle(s, Math.sign(dx * Math.cos(st.yaw) - dz * Math.sin(st.yaw)) || 1, st.yaw, (x, z) => w.levels.free(x, w.levels.ground(x, z, s.pos.y), z, 0.25)); }
       for (const v of w.traffic.all) under ||= Math.hypot(v.pos.x - st.pos.x, v.pos.z - st.pos.z) < 5.4;
-      if (under) { st.pos.y = Math.max(st.pos.y, Math.min(was, st.pos.y + 2.6 - st.agl), st.pos.y + Math.min(2.6 - st.agl, 3 * dt)); st.vel.y = Math.max(0, st.vel.y); st.landed = false; }
+      if (under) { st.pos.y = Math.max(st.pos.y, Math.min(was, st.pos.y + 2.6 - st.agl), st.pos.y + Math.min(2.6 - st.agl, 3 * dt)); st.vel.y = Math.max(0, st.vel.y); st.landed = false; this.hung = Math.min(1.5, over + dt); if (this.flying && over <= 0.8 && this.hung > 0.8) h.toast('下面有人或有车，挪几米再降，或者按 <b>F</b> 从这里跳下去', 4); }
     }
     if (this.flying) { h.pos.copy(st.pos); this.yaw = st.yaw; this.speed = st.speed; const hero = h.hero(); hero.pos.set(st.pos.x, -50, st.pos.z); h.noise.rotor(0.35 + st.rpm * 0.65, st.rpm * (st.boosting ? 1 : 0.72)); h.noise.wind(THREE.MathUtils.clamp((st.speed - 14) / 36, 0, 0.85)); }
     this.fly(dt, this.jetting ? q : NOTHING, gale); if (this.mode) this.fall(dt, q, gale);
