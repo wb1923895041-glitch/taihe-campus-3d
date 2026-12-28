@@ -82,7 +82,7 @@ export class PhotoPass extends Pass {
   light = { dir: new THREE.Vector3(0, 1, 0), sun: new THREE.Color(), sky: new THREE.Color(), horizon: new THREE.Color(), zenith: new THREE.Color(), lamps: 0, dim: 1, lift: 0.9 };
   sun: THREE.DirectionalLight | null = null;
   time = 0; frame = 0;
-  season: 'summer' | 'autumn' | 'winter' = 'summer';
+  season: 'summer' | 'autumn' | 'winter' = 'summer'; readonly round = new THREE.Vector2();
   /** where leaves have come down: ginkgo yellow, brown, willow (400 × 260 m around the campus) */
   fallen: THREE.Texture = new THREE.DataTexture(new Uint8Array(4), 1, 1);
   rim = 1; // darker picture corners
@@ -190,7 +190,7 @@ export class PhotoPass extends Pass {
       { tDiffuse: { value: null }, tPaint: { value: this.paint.texture }, tDepth: { value: this.source.rt.depthTexture }, ...dayBack.uniforms });
     this.mix = raw(/* glsl */ `precision highp float; precision highp sampler2DShadow;
       uniform sampler2D tDiffuse, tPaint, tRatio, tDepth, tAO, tWide, tFine, tFolk; uniform float folkOn; uniform sampler2DShadow tNear; uniform mat4 inv, nearM, wideM, view; uniform vec3 eye, dir, sunC, skyC, horizon, zenith;
-      uniform float autumn, winter, rim, relief; uniform sampler2D tFall; uniform vec3 room; uniform mat4 fwd; uniform float plush, strength, lamps, time, frame, nearOn, nearSize; uniform int debug; varying vec2 vUv;
+      uniform float autumn, winter, rim, relief; uniform sampler2D tFall; uniform vec3 room; uniform vec2 round_; /* how far the eye has been brought round the world: the clouds stay where they were */ uniform mat4 fwd; uniform float plush, strength, lamps, time, frame, nearOn, nearSize; uniform int debug; varying vec2 vUv;
       ${CLOUD_GLSL}
       ${BOUNCE_GLSL} ${LAMP_GLSL} ${BACK_GLSL}
       ${ROOM_FILM}
@@ -204,7 +204,7 @@ export class PhotoPass extends Pass {
         vec3 c = mix(horizon, zenith, 1.0 - exp(-up * 3.2)); c += sunC * (0.05 * pow(s, 6.0) + 0.16 * pow(s, 60.0) + 2.5 * smoothstep(0.99985, 0.99995, s));
         /* the clouds lie on a layer CLOUD_BASE metres up: they slide past as the eye travels, come closer as it climbs, and are gone once it is above them; from the ground they look as before */
         float below = max(1.0 - eye.y / CLOUD_BASE, 0.0);
-        vec2 q = eye.xz * (CLOUD_SCALE / CLOUD_BASE) + r.xz * below / (up + 0.16 * below + 1e-4) * CLOUD_SCALE + time * 0.0016; float bend = 0.6 * fbm(q * 1.7), n = fbm(q + bend), n2 = fbm(q + dir.xz * 0.12 + bend);
+        vec2 q = (eye.xz + round_) * (CLOUD_SCALE / CLOUD_BASE) + r.xz * below / (up + 0.16 * below + 1e-4) * CLOUD_SCALE + time * 0.0016; float bend = 0.6 * fbm(q * 1.7), n = fbm(q + bend), n2 = fbm(q + dir.xz * 0.12 + bend);
         float cover = smoothstep(mix(0.50, 0.18, winter), mix(0.78, 0.62, winter), n) * smoothstep(0.02, 0.2, up) * smoothstep(0.0, 0.12, below) * CLOUD_AMOUNT; vec3 cl = skyC * mix(0.95, 0.55, clamp(lamps, 0.0, 1.0)) + sunC * (0.34 + 0.9 * clamp((n - n2) * 2.2 + 0.12, 0.0, 0.55));
         return mix(c, cl, cover * 0.85);
       }
@@ -326,7 +326,7 @@ export class PhotoPass extends Pass {
             if (n.y > 0.8 && w.y < 1.0 && pond < 0.5) { vec4 f = litter(w, dist, 1.0); c = mix(c, f.rgb, f.a * autumn * smoothstep(0.15, 0.5, open)); }
           }
           if (winter > 0.0 && glass < 0.5 && leaf < 0.5) {
-            float v = veg(c), l = dot(c, vec3(0.3, 0.55, 0.15)); c = mix(c, l * vec3(1.12, 1.0, 0.76), v * winter * 0.75); snowy = snowOn(w, n, open, c, dist) * winter; if (w.y < 0.1 && max(abs(w.x + 25.0) - 590.0, abs(w.z + 140.0) - 650.0) > 0.0) snowy *= 0.34 + 0.62 * smoothstep(0.24, 0.50, l); /* fields: thin snow, the rows, ditches and lanes show through */
+            float v = veg(c), l = dot(c, vec3(0.3, 0.55, 0.15)); c = mix(c, l * vec3(1.12, 1.0, 0.76), v * winter * 0.75); snowy = snowOn(w, n, open, c, dist) * winter; if (w.y < 0.1 && max(abs(w.x + 25.0) - 590.0, abs(w.z + 140.0) - 650.0) > 0.0) snowy *= 0.46 + 0.52 * smoothstep(0.24, 0.50, l); /* fields: thin snow, the rows, ditches and lanes show through */
             if (pond > 0.5) { float crust = vn(w.xz * 0.16 + 3.0) * 0.6 + vn(w.xz * 0.7) * 0.3 + vn(w.xz * 3.1) * 0.1; c = mix(c, vec3(0.50, 0.57, 0.60) + 0.05 * vn(w.xz * 1.9), 0.55); snowy = smoothstep(0.50, 0.66, crust) * 0.8; }
             else { wet = step(0.8, n.y) * step(w.y, 4.0) * smoothstep(0.12, 0.4, open) * (1.0 - snowy) * winter; c = mix(c, c * mix(0.60, 0.9, snowy), step(0.8, n.y) * smoothstep(0.2, 0.5, open)); } // melt water darkens what lies bare
             vec2 g1 = w.xz * 2.2, g2 = w.xz * 9.0; float soft = 1.0 / (1.0 + dist * 0.03); vec2 b2 = vec2(vn(g1 + vec2(0.3, 0.0)) - vn(g1), vn(g1 + vec2(0.0, 0.3)) - vn(g1)) + 0.45 * vec2(vn(g2 + vec2(0.3, 0.0)) - vn(g2), vn(g2 + vec2(0.0, 0.3)) - vn(g2));
@@ -388,7 +388,7 @@ export class PhotoPass extends Pass {
         { /* from above the cloud layer: the same clouds, seen from on top, between the eye and the ground */
           float top = eye.y - CLOUD_BASE, hitY = d >= 0.9999999 ? -1e9 : w.y;
           if (top > 0.0 && ray.y < -0.001 && hitY < CLOUD_BASE) {
-            float t = top / -ray.y; vec2 q = (eye.xz + ray.xz * t) * (CLOUD_SCALE / CLOUD_BASE) + time * 0.0016;
+            float t = top / -ray.y; vec2 q = (eye.xz + round_ + ray.xz * t) * (CLOUD_SCALE / CLOUD_BASE) + time * 0.0016;
             float bend = 0.6 * fbm(q * 1.7), n = fbm(q + bend), n2 = fbm(q + dir.xz * 0.12 + bend);
             float cover = smoothstep(mix(0.50, 0.18, winter), mix(0.78, 0.62, winter), n) * smoothstep(0.0, 0.08, -ray.y) * smoothstep(0.0, 150.0, top) * (1.0 - smoothstep(15000.0, 40000.0, t)) * CLOUD_AMOUNT * CLOUD_SEA;
             vec3 cl = skyC * mix(0.95, 0.55, clamp(lamps, 0.0, 1.0)) + sunC * (0.34 + 0.25 * max(dir.y, 0.0) + 0.9 * clamp((n - n2) * 2.2 + 0.12, 0.0, 0.55));
@@ -404,7 +404,7 @@ export class PhotoPass extends Pass {
         if (debug == 1) lit = mix(vec3(1.0, 0.0, 0.6), p.rgb, p.a);
         gl_FragColor = vec4(mix(base, clamp(lit, 0.0, 1.0), strength), 1.0);
       }`, { tDiffuse: { value: null }, tPaint: { value: this.paint.texture }, tRatio: { value: this.ratio.texture }, tDepth: { value: this.source.rt.depthTexture }, tFine: { value: this.paint.textures[1] }, tAO: { value: null }, tWide: { value: this.wide.depthTexture }, tNear: { value: null },
-        rim: { value: 1 }, relief: { value: 1 }, plush: { value: 1 }, fwd: { value: new THREE.Matrix4() }, autumn: { value: 0 }, winter: { value: 0 }, tFall: { value: this.fallen }, room: { value: new THREE.Vector3(1, 0, 1) }, strength: { value: 1 }, debug: { value: 0 }, time: { value: 0 }, frame: { value: 0 }, nearOn: { value: 0 }, nearSize: { value: 4096 }, nearM: { value: new THREE.Matrix4() }, wideM: { value: this.wideMat }, view: { value: new THREE.Matrix4() },
+        rim: { value: 1 }, relief: { value: 1 }, plush: { value: 1 }, fwd: { value: new THREE.Matrix4() }, autumn: { value: 0 }, winter: { value: 0 }, tFall: { value: this.fallen }, room: { value: new THREE.Vector3(1, 0, 1) }, round_: { value: this.round }, strength: { value: 1 }, debug: { value: 0 }, time: { value: 0 }, frame: { value: 0 }, nearOn: { value: 0 }, nearSize: { value: 4096 }, nearM: { value: new THREE.Matrix4() }, wideM: { value: this.wideMat }, view: { value: new THREE.Matrix4() },
         dir: { value: this.light.dir }, sunC: { value: this.light.sun }, skyC: { value: this.light.sky }, horizon: { value: this.light.horizon }, zenith: { value: this.light.zenith }, lamps: { value: 0 }, inv: this.project.uniforms.inv, eye: this.project.uniforms.eye, tFolk: { value: null }, folkOn: { value: 0 }, tMirror: waterUniforms.tMirror, mirrorM: waterUniforms.mirrorM, mirrorGain: waterUniforms.mirrorGain, fountainAt: waterUniforms.fountainAt, jetsOn: waterUniforms.jetsOn, rain: waterUniforms.rain, soaked: waterUniforms.soaked, mist: waterUniforms.mist, fogC: waterUniforms.fogC, ...this.bounce.uniforms, ...lampUniforms, ...dayBack.uniforms });
   }
   private views: PhotoView[] = []; private shot!: THREE.WebGLRenderTarget; private bake: THREE.ShaderMaterial | null = null;
@@ -517,6 +517,8 @@ export class SettlePass extends Pass {
   private last = new THREE.Matrix4(); private lastP = new THREE.Matrix4(); private seen = new THREE.Matrix4(); private seeing = new THREE.Matrix4(); private lastAt = new THREE.Vector3(); still = 0; private fresh = true; private step = 0;
   constructor(private camera: THREE.PerspectiveCamera, private source: DepthRenderPass) { super(); }
   override setSize(w: number, h: number) { this.a.setSize(w, h); this.b.setSize(w, h); this.still = 0; this.fresh = true; }
+  /** the eye has been put elsewhere by so much, and all it sees with it: what was drawn still stands in the same place of the picture */
+  moved(dx: number, dz: number) { this.seeing.multiply(new THREE.Matrix4().makeTranslation(-dx, 0, -dz)); }
   /** before drawing: shift the view by part of a pixel, and remember where it was */
   begin() {
     const c = this.camera, w = this.a.width, h = this.a.height; c.updateMatrixWorld(); if (c.view) c.clearViewOffset();

@@ -129,6 +129,9 @@ export class Country {
   /** something has gone up or come down since it was last looked at */ changed = false;
   constructor() { this.group.name = 'country'; this.group.add(this.rows.group); }
 
+  /** the eye has been brought round the world: all that stands goes up anew at the new place, at once */
+  shifted(eye: THREE.Vector3) { this.at.set(1e9, 0, 0); this.update(eye, true); }
+
   /** what is due near the eye goes up a few pieces of land at a time. `all`: at once, for a picture */
   update(eye: THREE.Vector3, all = false) {
     const high = Math.max(0, eye.y - 900); // from high up they are finer than a picture point: the ground shows them well enough
@@ -155,7 +158,7 @@ export class Country {
     const M = () => [[], []] as [THREE.Matrix4[], THREE.Color[]], bodies = [M(), M(), M()], steep = M(), flat = M(), lids = M(), q = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0), P = new THREE.Vector3(), S = new THREE.Vector3();
     const add = (to: [THREE.Matrix4[], THREE.Color[]], x: number, y: number, z: number, w: number, h: number, d: number, c: THREE.Color) => { to[0].push(new THREE.Matrix4().compose(P.set(x, y, z), q, S.set(w, h, d))); to[1].push(c); };
     const turn = this.turn((l.r[0] + l.r[2]) / 2, (l.r[1] + l.r[3]) / 2).yaw; q.setFromAxisAngle(Y, turn);
-    for (const o of list) { const [x, z] = unbend(o.x, o.z), k = 0.8 + 0.36 * o.tone, u = H(Math.round(o.x), Math.round(o.z), 81), c = l.use === 'works' ? srgb(0.72, 0.73, 0.72, k) : u < 0.42 ? srgb(0.80, 0.785, 0.75, k) : u < 0.72 ? srgb(0.60, 0.44, 0.36, k) : u < 0.88 ? srgb(0.63, 0.61, 0.57, k) : srgb(0.74, 0.66, 0.52, k);
+    for (const o of list) { const [x, z] = unbend(o.x, o.z), k = 0.8 + 0.36 * o.tone, u = H(Math.round(o.x - l.off[0]), Math.round(o.z - l.off[1]), 81), c = l.use === 'works' ? srgb(0.72, 0.73, 0.72, k) : u < 0.42 ? srgb(0.80, 0.785, 0.75, k) : u < 0.72 ? srgb(0.60, 0.44, 0.36, k) : u < 0.88 ? srgb(0.63, 0.61, 0.57, k) : srgb(0.74, 0.66, 0.52, k);
       add(bodies[o.h > 9 ? 2 : o.h > 5 && l.use !== 'works' ? 1 : 0], x, 0, z, o.w * 2, o.h, o.d * 2, c);
       const roof = o.roof === 0 ? srgb(0.375, 0.375, 0.380, k) : o.roof === 1 ? srgb(0.520, 0.285, 0.215, k) : o.roof === 2 ? srgb(0.590, 0.575, 0.545, k) : srgb(0.260, 0.405, 0.575, k);
       if (o.roof === 2) add(lids, x, o.h, z, o.w * 2, 0.55, o.d * 2, roof); else add(o.roof === 3 || l.use === 'works' ? flat : steep, x, o.h, z, o.w * 2, o.d * 2 * (l.use === 'works' ? 0.7 : 1), o.d * 2, roof);
@@ -170,8 +173,8 @@ export class Country {
   }
   private trees(l: Leaf, how: number) {
     const ms: THREE.Matrix4[][] = [[], []], cs: THREE.Color[][] = [[], []], q = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0);
-    for (const [px, pz, h, round] of treesOf(l)) { const [x, z] = unbend(px, pz); if (farmed(x, z) < 12 || taken(x, z, 2) || spoken(x, z, 5)) continue; const n = round > 0 ? 1 : 0, r = H(Math.round(px * 3), Math.round(pz * 3), 82), wide = n ? h * (0.9 + 0.5 * round) : h * (1.0 + 0.35 * r);
-      ms[n].push(new THREE.Matrix4().compose(new THREE.Vector3(x, -0.1, z), q.setFromAxisAngle(Y, r * 6.28), new THREE.Vector3(wide, h, wide))); cs[n].push(srgb(0.255, 0.335, 0.140, 0.82 + 0.4 * H(Math.round(px), Math.round(pz), 83))); }
+    for (const [px, pz, h, round] of treesOf(l)) { const [x, z] = unbend(px, pz); if (farmed(x, z) < 12 || taken(x, z, 2) || spoken(x, z, 5)) continue; const n = round > 0 ? 1 : 0, ax = px - l.off[0], az = pz - l.off[1], r = H(Math.round(ax * 3), Math.round(az * 3), 82), wide = n ? h * (0.9 + 0.5 * round) : h * (1.0 + 0.35 * r);
+      ms[n].push(new THREE.Matrix4().compose(new THREE.Vector3(x, -0.1, z), q.setFromAxisAngle(Y, r * 6.28), new THREE.Vector3(wide, h, wide))); cs[n].push(srgb(0.255, 0.335, 0.140, 0.82 + 0.4 * H(Math.round(ax), Math.round(az), 83))); }
     return ms.flatMap((m, i) => this.put(this.crowns[how][i], this.leaf, m, cs[i]));
   }
 }

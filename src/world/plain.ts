@@ -4,12 +4,18 @@
    It is a made-up plain of the kind that lies round 太和 (flat, cut by straight canals, narrow strips of field, a village every kilometre), not a survey. */
 import { wx, wz } from './layout';
 import { TOWN_BLOCKS } from './city';
-import { AIRBASE, RING_BOUNDS, inTheWay } from './roadplan';
+import { AIRBASE, RING_BOUNDS, WORLD_SPAN, inTheWay } from './roadplan';
 
 /** the ground is laid this far out, metres from the middle; the haze has closed long before */
-export const PLAIN = 90000;
+export const PLAIN = 240000;
 /** rows of land and the cells in them, metres */
 const ROW = 1500, COL = 1700, DEEP = 4, SMALL = 90000;
+/* The plain comes round to itself every WORLD_SPAN metres: every curve goes a whole number of times into it, the numbers of rows and cells are taken
+   round, and what is drawn by noise is asked for at the place within the middle span. So the land is without end and nobody meets a seam. */
+const ROWS = WORLD_SPAN / ROW, COLS = WORLD_SPAN / COL, home = (v: number) => v - WORLD_SPAN * Math.round(v / WORLD_SPAN), round_ = (n: number, of: number) => n - of * Math.floor(n / of + 0.5);
+/** length of a curve, as the divisor of its metres, that goes `n` times into the span */
+const L = (n: number) => WORLD_SPAN / (2 * Math.PI * n);
+const B = [L(17), L(44), L(8), L(14), L(40), L(9)], R1 = [L(6), L(17)], R2 = [L(5), L(22)], MW = L(5);
 
 /** 0…1 from two whole numbers and the number of the question */
 export function H(x: number, y: number, s: number) {
@@ -20,23 +26,25 @@ export function H(x: number, y: number, s: number) {
 const N = (x: number, y: number, s: number) => { const i = Math.floor(x), j = Math.floor(y); let f = x - i, g = y - j; f = f * f * (3 - 2 * f); g = g * g * (3 - 2 * g); const a = H(i, j, s), b = H(i + 1, j, s), c = H(i, j + 1, s), d = H(i + 1, j + 1, s); return (a + (b - a) * f) * (1 - g) + (c + (d - c) * f) * g; };
 
 /** no road out here is quite straight: the pattern of the land is bent a little */
-export const bend = (x: number, z: number): [number, number] => [x + 140 * Math.sin(z / 1900 + 0.7) + 60 * Math.sin(z / 730 + 2.1 + x / 4100), z + 120 * Math.sin(x / 2300 + 1.3) + 50 * Math.sin(x / 810 + 0.4 + z / 3700)];
+export const bend = (x: number, z: number): [number, number] => [x + 140 * Math.sin(z / B[0] + 0.7) + 60 * Math.sin(z / B[1] + 2.1 + x / B[2]), z + 120 * Math.sin(x / B[3] + 1.3) + 50 * Math.sin(x / B[4] + 0.4 + z / B[5])];
 /** the way back: where in the world a place of the pattern lies */
 export function unbend(px: number, pz: number): [number, number] { let x = px, z = pz; for (let i = 0; i < 9; i++) { const [a, b] = bend(x, z); x += px - a; z += pz - b; } return [x, z]; }
 
 /* the two rivers, the highway, and the roads that carry on the four roads out of the town: metres from the middle of each */
-const river1 = (x: number) => 3700 + 850 * Math.sin(x / 5200 + 0.6) + 330 * Math.sin(x / 1900 + 2), river2 = (x: number) => -8300 + 900 * Math.sin(x / 6100 + 2.2) + 260 * Math.sin(x / 1500), motorway = (x: number) => -5300 + 420 * Math.sin(x / 6500 + 0.3);
+const river1 = (x: number) => 3700 + 850 * Math.sin(x / R1[0] + 0.6) + 330 * Math.sin(x / R1[1] + 2), river2 = (x: number) => -8300 + 900 * Math.sin(x / R2[0] + 2.2) + 260 * Math.sin(x / R2[1]), motorway = (x: number) => -5300 + 420 * Math.sin(x / MW + 0.3);
 const S0 = wz(300), N0 = wz(200), away = (a: number, l: number, by: number) => by * (1 - Math.cos(Math.max(a - 1400, 0) / l));
-const eastWest = (x: number) => x < 0 ? S0 + away(-x, 3100, 330) : N0 - away(x, 2700, 280), northSouth = (z: number) => -201 + (z < 0 ? away(-z, 2900, 300) : -away(z, 3300, 260));
+/** the four roads out of the town meet again at the back of the world */
+const meet = (a: number) => { const t = Math.min(Math.max((a - 80000) / 20000, 0), 1); return t * t * (3 - 2 * t); }, MEET = (S0 + N0) / 2;
+const eastWest = (x: number) => { x = home(x); const y = x < 0 ? S0 + away(-x, 3100, 330) : N0 - away(x, 2700, 280); return y + (MEET - y) * meet(Math.abs(x)); }, northSouth = (z: number) => { z = home(z); return -201 + (z < 0 ? away(-z, 2900, 300) : -away(z, 3300, 260)) * (1 - meet(Math.abs(z))); };
 const off = (f: (t: number) => number, along: number, across: number) => { const s = (f(along + 4) - f(along - 4)) / 8; return Math.abs(across - f(along)) / Math.sqrt(1 + s * s); };
 /** half widths: water, foot of the bank, all of it */
 export const RIVERS: [number, number, number][] = [[68, 116, 150], [30, 58, 80]];
 export const riverAt = (x: number, z: number): [number, number] => { const a = off(river1, x, z), b = off(river2, x, z); return a < b * 1.8 ? [a, 0] : [b, 1]; };
 /** is that spot taken by a river, the highway or a main road (with their trees)? */
-export const taken = (x: number, z: number, room = 0) => { const [d, k] = riverAt(x, z); return d < RIVERS[k][2] + room || off(motorway, x, z) < 26 + room || off(eastWest, x, z) < 18 + room || off(northSouth, z, x) < 18 + room; };
+export const taken = (x: number, z: number, room = 0) => { x = home(x); z = home(z); const [d, k] = riverAt(x, z); return d < RIVERS[k][2] + room || off(motorway, x, z) < 26 + room || off(eastWest, x, z) < 18 + room || off(northSouth, z, x) < 18 + room; };
 export const mainRoads = { eastWest, northSouth, motorway, river1, river2 };
 
-const rowAt = (j: number) => ROW * (j + 0.5 * (H(j, 0, 1) - 0.5)), colAt = (i: number, j: number) => COL * (i + 0.5 * (H(i, j, 2) - 0.5));
+const rowAt = (j: number) => ROW * (j + 0.5 * (H(round_(j, ROWS), 0, 1) - 0.5)), colAt = (i: number, j: number) => COL * (i + 0.5 * (H(round_(i, COLS), round_(j, ROWS), 2) - 0.5));
 /** what runs along an edge: half width of the paving, of the water, how far from the middle the trees stand (0: none), half width of it all */
 export function edge(kind: number, h: number): [number, number, number, number] {
   if (kind === 0) return h < 0.5 ? [3.2, 0, 6, 9.5] : [0, 8, 13, 17];
@@ -46,20 +54,20 @@ export function edge(kind: number, h: number): [number, number, number, number] 
 }
 export type Use = 'field' | 'village' | 'wood' | 'tunnels' | 'works';
 /** a piece of land: its four sides (west, north, east, south; in the pattern's metres), what runs along each */
-export interface Leaf { key: string; a: number; b: number; r: [number, number, number, number]; kind: number[]; h: number[]; use: Use; town: boolean }
+export interface Leaf { key: string; a: number; b: number; r: [number, number, number, number]; kind: number[]; h: number[]; use: Use; town: boolean; /** how many metres it lies from its place within the middle span */ off: [number, number] }
 const useOf = (a: number, b: number, i: number, j: number, r: Leaf['r']): [Use, boolean] => { const near = outskirts((r[0] + r[2]) / 2, (r[1] + r[3]) / 2), town = near || H(i, j, 20) < 0.07, u = near ? H(a, b, 21) * 0.66 : H(a, b, 21); return u < (town ? 0.6 : 0.16) ? ['village', town] : u > 0.965 ? ['wood', town] : u > 0.940 ? ['tunnels', town] : u > (town ? 0.86 : 0.930) ? ['works', town] : ['field', town]; };
 
 /** all the pieces of one cell */
 function cell(i: number, j: number): Leaf[] {
-  const out: Leaf[] = [], [use0] = [useOf];
+  const out: Leaf[] = [], ri = i, rj = j, rows = [rowAt(j), rowAt(j + 1)], cols = [colAt(i, j), colAt(i + 1, j)]; i = round_(i, COLS); j = round_(j, ROWS); const off: Leaf['off'] = [(ri - i) * COL, (rj - j) * ROW];
   const go = (r: Leaf['r'], kind: number[], h: number[], node: number, l: number) => {
     const w = r[2] - r[0], d = r[3] - r[1], a = i * 32 + node;
-    if (l === DEEP || w * d < SMALL) { const [use, town] = use0(a, j, i, j, r); out.push({ key: a + '/' + j, a, b: j, r, kind, h, use, town }); return; }
+    if (l === DEEP || w * d < SMALL) { const [use, town] = useOf(a, j, i, j, r); out.push({ key: ri * 32 + node + '/' + rj, a, b: j, r, kind, h, use, town, off }); return; }
     const t = 0.36 + 0.28 * H(a, j, 3), g = H(a, j, 4), k = l < 2 ? 2 : 3, v = w > d * 1.05, m = v ? r[0] + w * t : r[1] + d * t, lo = v ? 2 : 3, hi = v ? 0 : 1;
     const with_ = <T>(x: T[], n: number, y: T) => { const c = x.slice(); c[n] = y; return c; };
     go(with_(r, lo, m) as Leaf['r'], with_(kind, lo, k), with_(h, lo, g), node * 2, l + 1); go(with_(r, hi, m) as Leaf['r'], with_(kind, hi, k), with_(h, hi, g), node * 2 + 1, l + 1);
   };
-  go([colAt(i, j), rowAt(j), colAt(i + 1, j), rowAt(j + 1)], [1, 0, 1, 0], [H(i, j, 5), H(j, 0, 6), H(i + 1, j, 5), H(j + 1, 0, 6)], 1, 0);
+  const i1 = round_(i + 1, COLS), j1 = round_(j + 1, ROWS); go([cols[0], rows[0], cols[1], rows[1]], [1, 0, 1, 0], [H(i, j, 5), H(j, 0, 6), H(i1, j, 5), H(j1, 0, 6)], 1, 0);
   return out;
 }
 const kept = new Map<string, Leaf[]>();
@@ -75,7 +83,7 @@ export function leavesNear(x: number, z: number, reach: number): Leaf[] {
 /* ---- inside a village: rows of plots, the house along the north side of each, its yard to the south ---- */
 export const PLOT = 25;
 /** is that place of the pattern inside the outline of the village? */
-export const inVillage = (l: Leaf, px: number, pz: number) => { const cx = (l.r[0] + l.r[2]) / 2, cz = (l.r[1] + l.r[3]) / 2, k = outskirts(cx, cz) ? 0.72 : 1, u = k * (px - cx) / ((l.r[2] - l.r[0]) / 2 - 8), v = k * (pz - cz) / ((l.r[3] - l.r[1]) / 2 - 8); return Math.sqrt(Math.sqrt(u * u * u * u + v * v * v * v)) + (N(px / 45, pz / 45, 30) - 0.5) * 0.4 < 0.88; };
+export const inVillage = (l: Leaf, px: number, pz: number) => { const cx = (l.r[0] + l.r[2]) / 2, cz = (l.r[1] + l.r[3]) / 2, k = outskirts(cx, cz) ? 0.72 : 1, u = k * (px - cx) / ((l.r[2] - l.r[0]) / 2 - 8), v = k * (pz - cz) / ((l.r[3] - l.r[1]) / 2 - 8); return Math.sqrt(Math.sqrt(u * u * u * u + v * v * v * v)) + (N((px - l.off[0]) / 45, (pz - l.off[1]) / 45, 30) - 0.5) * 0.4 < 0.88; };
 /** houses: middle, half sizes, height of the walls, kind of roof (0 grey tiles, 1 red tiles, 2 flat, 3 blue sheet), a side wing or not */
 export interface House { x: number; z: number; w: number; d: number; h: number; roof: number; wing: boolean; tone: number }
 export function housesOf(l: Leaf): House[] {
@@ -129,12 +137,12 @@ export function cropAt(l: Leaf, px: number, pz: number, autumn: boolean): [numbe
 export function treesOf(l: Leaf): [number, number, number, number][] {
   const out: [number, number, number, number][] = [], [x0, z0, x1, z1] = l.r;
   for (let e = 0; e < 4; e++) {
-    const [, , at, all] = edge(l.kind[e], l.h[e]); if (!at) continue; const up = e % 2 === 0, from = up ? z0 : x0, to = up ? z1 : x1, tag = Math.floor(l.h[e] * 4096), side = e < 2 ? 1 : -1, line = l.r[e] + side * at; void all;
-    for (let n = Math.ceil((from + 9) / 5); n * 5 + 5 < to - 6; n++) { const a = n * 5 + 2.5; if (H(Math.floor(n / 9), tag, 7) < 0.22) continue; const h = 11 + 6 * H(n, tag, 8); out.push(up ? [line, a, h, 0] : [a, line, h, 0]); }
+    const [, , at, all] = edge(l.kind[e], l.h[e]); if (!at) continue; const up = e % 2 === 0, from = up ? z0 : x0, to = up ? z1 : x1, tag = Math.floor(l.h[e] * 4096), side = e < 2 ? 1 : -1, line = l.r[e] + side * at, whole = l.off[up ? 1 : 0] / 5; void all;
+    for (let n = Math.ceil((from + 9) / 5); n * 5 + 5 < to - 6; n++) { const a = n * 5 + 2.5, m = n - whole; if (H(Math.floor(m / 9), tag, 7) < 0.22) continue; const h = 11 + 6 * H(m, tag, 8); out.push(up ? [line, a, h, 0] : [a, line, h, 0]); }
   }
   const w = x1 - x0, d = z1 - z0;
   if (l.use === 'village') { const n = Math.round(w * d / 420), pw = 13 + 3 * H(l.a, l.b, 31); for (let i = 0; i < n; i++) { const x = x0 + w * H(l.a, i, 40), z = z0 + d * H(l.b, i + l.a * 3, 41); if (!inVillage(l, x, z)) continue; const row = (z - z0) % PLOT, col = Math.floor((x - x0) / pw); if (row > 1.5 && row < 15 && col % 6 !== 5) continue; out.push([x, z, 6 + 7 * H(i, l.a, 42), 0.4 + 0.6 * H(i, l.b, 43)]); } }
-  else if (l.use === 'wood') for (let z = z0 + 14; z < z1 - 12; z += 9) for (let x = x0 + 14; x < x1 - 12; x += 9) out.push([x + 3 * H(Math.floor(x), Math.floor(z), 44), z + 3 * H(Math.floor(x), Math.floor(z), 45), 12 + 5 * H(Math.floor(z), Math.floor(x), 46), 0]);
+  else if (l.use === 'wood') for (let z = z0 + 14; z < z1 - 12; z += 9) for (let x = x0 + 14; x < x1 - 12; x += 9) { const u = Math.floor(x - l.off[0]), v = Math.floor(z - l.off[1]); out.push([x + 3 * H(u, v, 44), z + 3 * H(u, v, 45), 12 + 5 * H(v, u, 46), 0]); }
   return out;
 }
 
@@ -144,16 +152,18 @@ export const PLAIN_GLSL = /* glsl */ `
 uniform vec3 uFarSun; uniform float uAutumn, uSnowed; uniform vec4 uShadeBox;
 float H(int x, int y, uint s){ uint h = uint(x) * 0x9e3779b1u ^ uint(y) * 0x85ebca77u ^ s * 0xc2b2ae3du; h = (h ^ (h >> 15u)) * 0x2c1b3c6du; h = (h ^ (h >> 12u)) * 0x297a2d39u; h ^= h >> 15u; return float(h >> 8u) / 16777216.0; }
 float pn(vec2 p, uint s){ vec2 i = floor(p), f = p - i; f = f * f * (3.0 - 2.0 * f); ivec2 k = ivec2(i); return mix(mix(H(k.x, k.y, s), H(k.x + 1, k.y, s), f.x), mix(H(k.x, k.y + 1, s), H(k.x + 1, k.y + 1, s), f.x), f.y); }
-vec2 bend(vec2 q){ return q + vec2(140.0 * sin(q.y / 1900.0 + 0.7) + 60.0 * sin(q.y / 730.0 + 2.1 + q.x / 4100.0), 120.0 * sin(q.x / 2300.0 + 1.3) + 50.0 * sin(q.x / 810.0 + 0.4 + q.y / 3700.0)); }
-float river1(float x){ return 3700.0 + 850.0 * sin(x / 5200.0 + 0.6) + 330.0 * sin(x / 1900.0 + 2.0); }
-float river2(float x){ return -8300.0 + 900.0 * sin(x / 6100.0 + 2.2) + 260.0 * sin(x / 1500.0); }
-float motorway(float x){ return -5300.0 + 420.0 * sin(x / 6500.0 + 0.3); }
+vec2 bend(vec2 q){ return q + vec2(140.0 * sin(q.y / ${f(B[0])} + 0.7) + 60.0 * sin(q.y / ${f(B[1])} + 2.1 + q.x / ${f(B[2])}), 120.0 * sin(q.x / ${f(B[3])} + 1.3) + 50.0 * sin(q.x / ${f(B[4])} + 0.4 + q.y / ${f(B[5])})); }
+float river1(float x){ return 3700.0 + 850.0 * sin(x / ${f(R1[0])} + 0.6) + 330.0 * sin(x / ${f(R1[1])} + 2.0); }
+float river2(float x){ return -8300.0 + 900.0 * sin(x / ${f(R2[0])} + 2.2) + 260.0 * sin(x / ${f(R2[1])}); }
+float motorway(float x){ return -5300.0 + 420.0 * sin(x / ${f(MW)} + 0.3); }
 float away(float a, float l, float by){ return by * (1.0 - cos(max(a - 1400.0, 0.0) / l)); }
-float eastWest(float x){ return x < 0.0 ? ${f(S0)} + away(-x, 3100.0, 330.0) : ${f(N0)} - away(x, 2700.0, 280.0); }
-float northSouth(float z){ return -201.0 + (z < 0.0 ? away(-z, 2900.0, 300.0) : -away(z, 3300.0, 260.0)); }
+float meet(float a){ return smoothstep(80000.0, 100000.0, a); }
+float eastWest(float x){ return mix(x < 0.0 ? ${f(S0)} + away(-x, 3100.0, 330.0) : ${f(N0)} - away(x, 2700.0, 280.0), ${f(MEET)}, meet(abs(x))); }
+float northSouth(float z){ return -201.0 + (z < 0.0 ? away(-z, 2900.0, 300.0) : -away(z, 3300.0, 260.0)) * (1.0 - meet(abs(z))); }
 float farmed(vec2 q){ vec2 o = abs(q - vec2(${f((DENSE[0] + DENSE[2]) / 2)}, ${f((DENSE[1] + DENSE[3]) / 2)})) - vec2(${f((DENSE[2] - DENSE[0]) / 2)}, ${f((DENSE[3] - DENSE[1]) / 2)}); return length(max(o, 0.0)) + min(max(o.x, o.y), 0.0); }
-float rowAt(int j){ return ${f(ROW)} * (float(j) + 0.5 * (H(j, 0, 1u) - 0.5)); }
-float colAt(int i, int j){ return ${f(COL)} * (float(i) + 0.5 * (H(i, j, 2u) - 0.5)); }
+int turnOf(int n, int of){ return n - of * int(floor(float(n) / float(of) + 0.5)); }
+float rowAt(int j){ return ${f(ROW)} * (float(j) + 0.5 * (H(turnOf(j, ${ROWS}), 0, 1u) - 0.5)); }
+float colAt(int i, int j){ return ${f(COL)} * (float(i) + 0.5 * (H(turnOf(i, ${COLS}), turnOf(j, ${ROWS}), 2u) - 0.5)); }
 vec4 edgeOf(float k, float h){ // paving, water, trees, all
   if (k < 0.5) return h < 0.5 ? vec4(3.2, 0.0, 6.0, 9.5) : vec4(0.0, 8.0, 13.0, 17.0);
   if (k < 1.5) return h < 0.6 ? vec4(2.6, 0.0, 5.2, 8.5) : vec4(0.0, 2.6, 6.0, 9.0);
@@ -177,11 +187,12 @@ float inVillage(vec2 p, vec4 r){ vec2 m = (r.xy + r.zw) * 0.5, o = abs(m - vec2(
 float box(vec2 p, vec2 h, float px){ vec2 d = abs(p) - h; return 1.0 - smoothstep(-0.5 * px, 0.5 * px + 0.02, max(d.x, d.y)); }
 
 vec3 plainAt(vec2 q, vec2 dqx, vec2 dqy, out float wet, out float smoothly){
-  wet = 0.0; smoothly = 0.0; vec2 p = bend(q), fw = abs(dqx) + abs(dqy); float px = max(max(fw.x, fw.y) * 0.75, 0.004), fine = max(min(length(dqx), length(dqy)), 0.004);
-  vec2 cot = uFarSun.xz / max(uFarSun.y, 0.22); vec4 sb = uShadeBox; float drawn = 1.0 - smoothstep(sb.w * 0.8, sb.w * 0.95, max(abs(q.x - sb.x), abs(q.y - sb.z))); /* nearby the real shadows fall */
+  wet = 0.0; smoothly = 0.0; vec2 qs = q; q -= ${f(WORLD_SPAN)} * floor(q / ${f(WORLD_SPAN)} + 0.5); /* the place within the middle span */ vec2 p = bend(q), fw = abs(dqx) + abs(dqy); float px = max(max(fw.x, fw.y) * 0.75, 0.004), fine = max(min(length(dqx), length(dqy)), 0.004);
+  vec2 cot = uFarSun.xz / max(uFarSun.y, 0.22); vec4 sb = uShadeBox; float drawn = 1.0 - smoothstep(sb.w * 0.8, sb.w * 0.95, max(abs(qs.x - sb.x), abs(qs.y - sb.z))); /* nearby the real shadows fall */
   int j = int(floor(p.y / ${f(ROW)})); if (p.y < rowAt(j)) j--; else if (p.y >= rowAt(j + 1)) j++;
   int i = int(floor(p.x / ${f(COL)})); if (p.x < colAt(i, j)) i--; else if (p.x >= colAt(i + 1, j)) i++;
-  vec4 r = vec4(colAt(i, j), rowAt(j), colAt(i + 1, j), rowAt(j + 1)), kind = vec4(1.0, 0.0, 1.0, 0.0), eh = vec4(H(i, j, 5u), H(j, 0, 6u), H(i + 1, j, 5u), H(j + 1, 0, 6u)); int node = 1;
+  { ivec2 w = ivec2(turnOf(i, ${COLS}), turnOf(j, ${ROWS})); p -= vec2(ivec2(i, j) - w) * vec2(${f(COL)}, ${f(ROW)}); i = w.x; j = w.y; }
+  vec4 r = vec4(colAt(i, j), rowAt(j), colAt(i + 1, j), rowAt(j + 1)), kind = vec4(1.0, 0.0, 1.0, 0.0), eh = vec4(H(i, j, 5u), H(j, 0, 6u), H(turnOf(i + 1, ${COLS}), j, 5u), H(turnOf(j + 1, ${ROWS}), 0, 6u)); int node = 1;
   for (int l = 0; l < ${DEEP}; l++) { vec2 s = r.zw - r.xy; if (s.x * s.y < ${f(SMALL)}) break; int a = i * 32 + node; float t = 0.36 + 0.28 * H(a, j, 3u), g = H(a, j, 4u), k = l < 2 ? 2.0 : 3.0;
     if (s.x > s.y * 1.05) { float m = r.x + s.x * t; if (p.x < m) { r.z = m; kind.z = k; eh.z = g; node *= 2; } else { r.x = m; kind.x = k; eh.x = g; node = node * 2 + 1; } }
     else { float m = r.y + s.y * t; if (p.y < m) { r.w = m; kind.w = k; eh.w = g; node *= 2; } else { r.y = m; kind.y = k; eh.y = g; node = node * 2 + 1; } } }
