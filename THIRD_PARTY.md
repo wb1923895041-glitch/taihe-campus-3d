@@ -67,3 +67,7 @@ SOFTWARE.
 ## npm 依赖
 
 three.js、three-mesh-bvh、EZ-Tree、meshoptimizer 均为 MIT，许可全文随各自的 npm 包提供。
+
+## OpenStreetMap
+
+`public/realmap.js`（太和县城和全县的道路、河渠、街区、楼房轮廓）描自 openstreetmap.org 的标准地图，地图数据 © OpenStreetMap 贡献者，按 Open Database License 1.0 使用：https://www.openstreetmap.org/copyright 。`public/realmap.js` 是由它导出的衍生数据库，同样按 ODbL 1.0 提供：https://opendatacommons.org/licenses/odbl/1-0/ 。怎么描的、哪些是补的，见 `research/osm/README.md`。游戏里的大地图左下角也标了来源。

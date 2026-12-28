@@ -1,6 +1,8 @@
 import { wx, wz } from './layout';
 
-/* Where the ring road and the airfield of the game lie, a kilometre and more outside the campus. They are made up: there is nothing like it in 太和. */
+/* The airfield of the game. It is made up: there is nothing like it in 太和. Since the town and the county are those of the map
+   (realmap.ts) it lies in the fields 4 km north-west of the school, where the map shows nothing but farmland and its lanes.
+   The ring road that went round the town is gone: it was made up as well, and ran through real streets and the river. */
 export const WORLD_LIMIT = 65400; // how far from the middle one can walk, drive, land and take the helicopter: past the jet's furthest (jet.ts, ROUND.past), short of 65536 where places get too rough for the graphics card
 
 /** The world has no edge: like a globe it comes round to itself. Whoever flies this far in a straight line, metres, is back where they were.
@@ -12,20 +14,22 @@ export const FLY_CEILING = 12000;
 /** the short way round from one place to another, along x or z */
 export const shortWay = (d: number) => d - WORLD_SPAN * Math.round(d / WORLD_SPAN);
 
+/** how far the airfield was moved from where it first lay (runway at x -1050, z -950 … 650), metres */
+export const AB_DX = -2450, AB_DZ = -2500;
 export const AIRBASE = {
-  runwayX: -1050,
-  runwayZMin: -950,
-  runwayZMax: 650,
+  runwayX: -1050 + AB_DX,
+  runwayZMin: -950 + AB_DZ,
+  runwayZMax: 650 + AB_DZ,
   runwayW: 46,
   /** South threshold facing North (yaw = Math.PI -> -Z direction down 1,600m runway) */
-  jetSpawn: { x: -1050, z: 540, yaw: Math.PI },
+  jetSpawn: { x: -1050 + AB_DX, z: 540 + AB_DZ, yaw: Math.PI },
   /** Apron beside hangars for quick teleport */
-  apron: { x: -1004, z: 300 },
+  apron: { x: -1004 + AB_DX, z: 300 + AB_DZ },
   /** Solid structures (world x0, z0, x1, z1, height) */
   buildings: [
-    { x0: -985, z0: 195, x1: -935, z1: 245, h: 15, name: '1号战机机库' },
-    { x0: -985, z0: 355, x1: -935, z1: 405, h: 15, name: '2号战机机库' },
-    { x0: -974, z0: 46, x1: -946, z1: 74, h: 36, name: '太和空管塔台' },
+    { x0: -985 + AB_DX, z0: 195 + AB_DZ, x1: -935 + AB_DX, z1: 245 + AB_DZ, h: 15, name: '1号战机机库' },
+    { x0: -985 + AB_DX, z0: 355 + AB_DZ, x1: -935 + AB_DX, z1: 405 + AB_DZ, h: 15, name: '2号战机机库' },
+    { x0: -974 + AB_DX, z0: 46 + AB_DZ, x1: -946 + AB_DX, z1: 74 + AB_DZ, h: 36, name: '太和空管塔台' },
   ],
 };
 
@@ -67,26 +71,16 @@ function buildRingLoopPoints(): [number, number][] {
   return pts;
 }
 
-const RING_LOOP_PTS = buildRingLoopPoints();
+void buildRingLoopPoints;
 
-/** Road polylines (world x, z) rendered on both 3D world and radar/full map */
+/** Road polylines (world x, z) of the game's own, rendered on both 3D world and radar/full map: only the airfield's taxiway now */
 export const HIGHWAY_SEGMENTS: { pts: [number, number][]; w: number; closed?: boolean }[] = [
-  // Grand Ring Loop with sweeping 260m corners
-  { pts: RING_LOOP_PTS, w: RING_BOUNDS.width, closed: true },
-  // West Connector (extends sy=300 road past Airbase to West Ring)
-  { pts: [[wx(-460), wz(300)], [RING_BOUNDS.west, wz(300)]], w: 18 },
-  // North Connector (extends 国泰路 x=wx(14)=-201 north to North Ring)
-  { pts: [[wx(14), wz(-440)], [wx(14), RING_BOUNDS.north]], w: 22 },
-  // South Connector (extends 国泰路 south to South Ring)
-  { pts: [[wx(14), wz(900)], [wx(14), RING_BOUNDS.south]], w: 22 },
-  // East Connector (extends sy=200 east road to East Ring)
-  { pts: [[wx(760), wz(200)], [RING_BOUNDS.east, wz(200)]], w: 18 },
-  // Airbase Taxiway Connector (links West Connector smoothly onto Runway apron)
-  { pts: [[AIRBASE.runwayX + 23, wz(300)], [AIRBASE.runwayX + 54, wz(300)], [AIRBASE.runwayX + 54, 540], [AIRBASE.runwayX + 20, 540]], w: 16 },
+  { pts: [[AIRBASE.runwayX + 23, wz(300) + AB_DZ], [AIRBASE.runwayX + 54, wz(300) + AB_DZ], [AIRBASE.runwayX + 54, 540 + AB_DZ], [AIRBASE.runwayX + 20, 540 + AB_DZ]], w: 16 },
 ];
 
 export type HighwayBoost = { x: number; z: number; yaw: number; w: number; l: number; boost: number; name: string };
-export const HIGHWAY_BOOSTS: HighwayBoost[] = [
+export const HIGHWAY_BOOSTS: HighwayBoost[] = [];
+export const RING_BOOSTS: HighwayBoost[] = [
   { x: RING_BOUNDS.west, z: 320, yaw: Math.PI, w: 10, l: 16, boost: 56, name: '西环高速极速带' },
   { x: RING_BOUNDS.west, z: -560, yaw: Math.PI, w: 10, l: 16, boost: 60, name: '西环超跑冲刺带' },
   { x: -120, z: RING_BOUNDS.north, yaw: Math.PI / 2, w: 10, l: 16, boost: 62, name: '北环天际极速带' },
@@ -97,7 +91,8 @@ export const HIGHWAY_BOOSTS: HighwayBoost[] = [
   { x: -740, z: RING_BOUNDS.south, yaw: -Math.PI / 2, w: 10, l: 16, boost: 64, name: '南环冲线加速带' },
 ];
 
-export const HIGHWAY_RAMPS: { x: number; z: number; yaw: number; w: number; h: number; l: number; name: string }[] = [
+export const HIGHWAY_RAMPS: { x: number; z: number; yaw: number; w: number; h: number; l: number; name: string }[] = [];
+export const RING_RAMPS = [
   { x: RING_BOUNDS.west - 4, z: -180, yaw: Math.PI, w: 7.5, h: 4.8, l: 18, name: '西环高速大飞坡' },
   { x: 260, z: RING_BOUNDS.north - 4, yaw: Math.PI / 2, w: 7.5, h: 5.2, l: 20, name: '北环超跑飞天坡' },
   { x: RING_BOUNDS.east + 4, z: 120, yaw: 0, w: 7.5, h: 4.8, l: 18, name: '东环天际大跳台' },
@@ -106,8 +101,6 @@ export const HIGHWAY_RAMPS: { x: number; z: number; yaw: number; w: number; h: n
 
 export const WORLD_EXPANSION_SPOTS = {
   airbase: { x: AIRBASE.runwayX + 18, z: AIRBASE.jetSpawn.z - 8, name: '🛫 太和航空基地 · 1.6km 战机跑道' },
-  ringWest: { x: RING_BOUNDS.west, z: 560, name: '🛣️ 太和环城超跑高速（西环直线）' },
-  ringNorth: { x: -200, z: RING_BOUNDS.north, name: '🏎️ 太和环城超跑高速（北环极速段）' },
 };
 
 /** The rails of the ring road, metres from its middle. */
@@ -116,11 +109,12 @@ export const RAIL = RING_BOUNDS.width / 2 + 1.55;
 export function junction(x: number, z: number) { return HIGHWAY_SEGMENTS.some(({ pts: [[ax, az], [bx, bz]], w, closed }) => { if (closed) return false; const dx = bx - ax, dz = bz - az, l = Math.hypot(dx, dz), t = ((x - ax) * dx + (z - az) * dz) / l; return t > 0 && t < l + 20 && Math.abs((x - ax) * dz - (z - az) * dx) / l < w / 2 + 7; }); }
 /** where its rails stand in the way */
 export function railAt(x: number, z: number) {
+  return false; // the ring road and its rails are gone
   const { west, east, north, south, cornerR: r } = RING_BOUNDS, u = Math.abs(x - (west + east) / 2) - (east - west) / 2 + r, v = Math.abs(z - (north + south) / 2) - (south - north) / 2 + r;
   const d = Math.min(Math.max(u, v), 0) + Math.hypot(Math.max(u, 0), Math.max(v, 0)) - r; return Math.abs(Math.abs(d) - RAIL) < 0.2 && !junction(x, z);
 }
 /** Would something that big stand on a road out there, or on the airfield and the way in to it? */
 export function inTheWay(x: number, z: number, room = 45) {
-  if (x > AIRBASE.runwayX - 90 - room && x < -900 + room && z > AIRBASE.runwayZMin - 220 - room && z < AIRBASE.runwayZMax + 220 + room) return true;
+  if (x > AIRBASE.runwayX - 90 - room && x < AIRBASE.runwayX + 150 + room && z > AIRBASE.runwayZMin - 220 - room && z < AIRBASE.runwayZMax + 220 + room) return true;
   return HIGHWAY_SEGMENTS.some(({ pts, w }) => pts.some(([ax, az], i) => { const e = pts[i + 1]; if (!e) return false; const dx = e[0] - ax, dz = e[1] - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz))); return Math.hypot(ax + dx * t - x, az + dz * t - z) < w / 2 + room; }));
 }

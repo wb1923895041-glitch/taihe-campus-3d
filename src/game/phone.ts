@@ -8,6 +8,7 @@ import type { XZ } from './nav';
 import { topSpeed } from './ride';
 import { rigOf } from './rigs';
 import { WHO } from './cast';
+import { AB_DX, AB_DZ } from '../world/roadplan';
 import { STORY, STORY_CAST, STORY_CHOICES, STORY_CLUES, STORY_META } from './story';
 import { SIDES, SIDE_CHOICES, SIDE_META } from './sides';
 
@@ -71,8 +72,7 @@ export const TELEPORTS: { name: string; spot: Spot; /** too far out for the plan
   { name: '集会广场', spot: [272, 344] },
   { name: '新运动场', spot: [336, 122] },
   { name: '东大门', spot: [374, 262] },
-  { name: '机场', spot: [-806, 862], out: true },
-  { name: '环城高速', spot: [-1165, 890], out: true },
+  { name: '机场', spot: [-806 + AB_DX, 862 + AB_DZ], out: true },
 ];
 
 export const RANKS = [

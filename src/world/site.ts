@@ -4,6 +4,7 @@ import { Batch, mat4 } from '../core/batch';
 import { pavers, patch, laidSlabs, weatherFloor } from './teachmats';
 import { castYard, castFore, townYard, castLane, plainWear } from './aging';
 import { farmland } from './farmland';
+import { REAL } from './realmap';
 import { PLAIN } from './plain';
 import { std, globalUniforms } from '../core/materials';
 import { T, canvas, noiseFill, rr, seed, toTex } from '../core/textures';
@@ -116,13 +117,15 @@ export function buildSite(root: THREE.Group, season: () => string) {
     strip(b, pts, w + 5, sidewalk, 0.02, 0.18, 2.4);
   };
   road([[413, -400], [410, 60], [406, 200], [402, 262], [401, 328], [368, 352], [363, 440], [356, 520], [350, 760]], 9);
+  // beyond the surveyed tile the streets are those of the map (realtown.ts): these stop at its edge
+  const R = REAL.ready;
   road([[24, 160], [156, 160]], 6, false);
-  road([[156, -400], [156, 160]], 7, false);
-  road([[24, 409], [180, 427], [356, 445], [700, 474]], 7, false);
-  road([[406, 200], [800, 200]], 9, false);
-  road([[411, 40], [800, 40]], 9, false);
-  road([[-6, 300], [-500, 300]], 10, false);
-  road([[-6, 60], [-500, 60]], 9, false);
+  road([[156, R ? -15 : -400], [156, 160]], 7, false);
+  road([[24, 409], [180, 427], [356, 445], R ? [527, 459.4] : [700, 474]], 7, false);
+  road([[406, 200], [R ? 527 : 800, 200]], 9, false);
+  road([[411, 40], [R ? 527 : 800, 40]], 9, false);
+  road([[-6, 300], [R ? -30 : -500, 300]], 10, false);
+  road([[-6, 60], [R ? -30 : -500, 60]], 9, false);
 
   /* ------------------------ campus base ------------------------ */
   const base = toShape(CAMPUS_POLY);

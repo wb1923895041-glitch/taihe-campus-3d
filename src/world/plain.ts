@@ -1,10 +1,13 @@
 /* The lie of the land round the town, out to where the haze takes it: rivers, roads, canals, blocks of fields, villages. Nothing is stored. A place is
    worked out from its coordinates alone, once here (where houses and trees stand, what one runs into) and once in the ground's shader (PLAIN_GLSL).
    The two must stay the same line for line, which is why both draw their numbers from the same whole-number hash.
-   It is a made-up plain of the kind that lies round 太和 (flat, cut by straight canals, narrow strips of field, a village every kilometre), not a survey. */
+   It is a made-up plain of the kind that lies round 太和 (flat, cut by straight canals, narrow strips of field, a village every kilometre), not a survey.
+   Where the map of realmap.ts reaches, the map comes first: its roads, rivers and canals are laid over the plain (realtown.ts), its town is
+   drawn instead of fields, and where the county map shows built-up land a block of the plain is a village; the rest stays made up. */
 import { wx, wz } from './layout';
 import { TOWN_BLOCKS } from './city';
-import { AIRBASE, RING_BOUNDS, WORLD_SPAN, inTheWay } from './roadplan';
+import { AIRBASE, WORLD_SPAN, inTheWay } from './roadplan';
+import { REAL, REAL_GLSL } from './realmap';
 
 /** the ground is laid this far out, metres from the middle; the haze has closed long before */
 export const PLAIN = 180000;
@@ -41,7 +44,7 @@ const off = (f: (t: number) => number, along: number, across: number) => { const
 export const RIVERS: [number, number, number][] = [[68, 116, 150], [30, 58, 80]];
 export const riverAt = (x: number, z: number): [number, number] => { const a = off(river1, x, z), b = off(river2, x, z); return a < b * 1.8 ? [a, 0] : [b, 1]; };
 /** is that spot taken by a river, the highway or a main road (with their trees)? */
-export const taken = (x: number, z: number, room = 0) => { x = home(x); z = home(z); const [d, k] = riverAt(x, z); return d < RIVERS[k][2] + room || off(motorway, x, z) < 26 + room || off(eastWest, x, z) < 18 + room || off(northSouth, z, x) < 18 + room; };
+export const taken = (x: number, z: number, room = 0) => { x = home(x); z = home(z); return REAL.taken(x, z, room + 4); };
 export const mainRoads = { eastWest, northSouth, motorway, river1, river2 };
 
 const rowAt = (j: number) => ROW * (j + 0.5 * (H(round_(j, ROWS), 0, 1) - 0.5)), colAt = (i: number, j: number) => COL * (i + 0.5 * (H(round_(i, COLS), round_(j, ROWS), 2) - 0.5));
@@ -55,14 +58,14 @@ export function edge(kind: number, h: number): [number, number, number, number] 
 export type Use = 'field' | 'village' | 'wood' | 'tunnels' | 'works';
 /** a piece of land: its four sides (west, north, east, south; in the pattern's metres), what runs along each */
 export interface Leaf { key: string; a: number; b: number; r: [number, number, number, number]; kind: number[]; h: number[]; use: Use; town: boolean; /** how many metres it lies from its place within the middle span */ off: [number, number] }
-const useOf = (a: number, b: number, i: number, j: number, r: Leaf['r']): [Use, boolean] => { const near = outskirts((r[0] + r[2]) / 2, (r[1] + r[3]) / 2), town = near || H(i, j, 20) < 0.07, u = near ? H(a, b, 21) * 0.66 : H(a, b, 21); return u < (town ? 0.6 : 0.16) ? ['village', town] : u > 0.965 ? ['wood', town] : u > 0.940 ? ['tunnels', town] : u > (town ? 0.86 : 0.930) ? ['works', town] : ['field', town]; };
+const useOf = (a: number, b: number, i: number, j: number, r: Leaf['r'], off: Leaf['off']): [Use, boolean] => { const near = builtUp((r[0] + r[2]) / 2 - off[0], (r[1] + r[3]) / 2 - off[1]), town = near || H(i, j, 20) < 0.07, u = near ? H(a, b, 21) * 0.66 : H(a, b, 21); return u < (town ? 0.6 : 0.16) ? ['village', town] : u > 0.965 ? ['wood', town] : u > 0.940 ? ['tunnels', town] : u > (town ? 0.86 : 0.930) ? ['works', town] : ['field', town]; };
 
 /** all the pieces of one cell */
 function cell(i: number, j: number): Leaf[] {
   const out: Leaf[] = [], ri = i, rj = j, rows = [rowAt(j), rowAt(j + 1)], cols = [colAt(i, j), colAt(i + 1, j)]; i = round_(i, COLS); j = round_(j, ROWS); const off: Leaf['off'] = [(ri - i) * COL, (rj - j) * ROW];
   const go = (r: Leaf['r'], kind: number[], h: number[], node: number, l: number) => {
     const w = r[2] - r[0], d = r[3] - r[1], a = i * 32 + node;
-    if (l === DEEP || w * d < SMALL) { const [use, town] = useOf(a, j, i, j, r); out.push({ key: ri * 32 + node + '/' + rj, a, b: j, r, kind, h, use, town, off }); return; }
+    if (l === DEEP || w * d < SMALL) { const [use, town] = useOf(a, j, i, j, r, off); out.push({ key: ri * 32 + node + '/' + rj, a, b: j, r, kind, h, use, town, off }); return; }
     const t = 0.36 + 0.28 * H(a, j, 3), g = H(a, j, 4), k = l < 2 ? 2 : 3, v = w > d * 1.05, m = v ? r[0] + w * t : r[1] + d * t, lo = v ? 2 : 3, hi = v ? 0 : 1;
     const with_ = <T>(x: T[], n: number, y: T) => { const c = x.slice(); c[n] = y; return c; };
     go(with_(r, lo, m) as Leaf['r'], with_(kind, lo, k), with_(h, lo, g), node * 2, l + 1); go(with_(r, hi, m) as Leaf['r'], with_(kind, hi, k), with_(h, hi, g), node * 2 + 1, l + 1);
@@ -83,7 +86,7 @@ export function leavesNear(x: number, z: number, reach: number): Leaf[] {
 /* ---- inside a village: rows of plots, the house along the north side of each, its yard to the south ---- */
 export const PLOT = 25;
 /** is that place of the pattern inside the outline of the village? */
-export const inVillage = (l: Leaf, px: number, pz: number) => { const cx = (l.r[0] + l.r[2]) / 2, cz = (l.r[1] + l.r[3]) / 2, k = outskirts(cx, cz) ? 0.72 : 1, u = k * (px - cx) / ((l.r[2] - l.r[0]) / 2 - 8), v = k * (pz - cz) / ((l.r[3] - l.r[1]) / 2 - 8); return Math.sqrt(Math.sqrt(u * u * u * u + v * v * v * v)) + (N((px - l.off[0]) / 45, (pz - l.off[1]) / 45, 30) - 0.5) * 0.4 < 0.88; };
+export const inVillage = (l: Leaf, px: number, pz: number) => { const cx = (l.r[0] + l.r[2]) / 2, cz = (l.r[1] + l.r[3]) / 2, k = builtUp(cx - l.off[0], cz - l.off[1]) ? 0.72 : 1, u = k * (px - cx) / ((l.r[2] - l.r[0]) / 2 - 8), v = k * (pz - cz) / ((l.r[3] - l.r[1]) / 2 - 8); return Math.sqrt(Math.sqrt(u * u * u * u + v * v * v * v)) + (N((px - l.off[0]) / 45, (pz - l.off[1]) / 45, 30) - 0.5) * 0.4 < 0.88; };
 /** houses: middle, half sizes, height of the walls, kind of roof (0 grey tiles, 1 red tiles, 2 flat, 3 blue sheet), a side wing or not */
 export interface House { x: number; z: number; w: number; d: number; h: number; roof: number; wing: boolean; tone: number }
 export function housesOf(l: Leaf): House[] {
@@ -113,16 +116,16 @@ export function countryHouse(x: number, z: number, pad = 0): number {
 }
 const built = new Map<string, House[]>();
 /** the houses of a piece of land that really stand: not in a river, on a main road or in the town */
-export function standing(l: Leaf): House[] { let o = built.get(l.key); if (!o) { if (built.size > 400) built.clear(); built.set(l.key, o = housesOf(l).filter(p => { const [x, z] = unbend(p.x, p.z); return !taken(x, z, p.w + 4) && farmed(x, z) > 24 && !used(x, z, p.w + 6); })); } return o; }
+export function standing(l: Leaf): House[] { let o = built.get(l.key); if (!o) { if (built.size > 400) built.clear(); built.set(l.key, o = housesOf(l).filter(p => { const [x, z] = unbend(p.x, p.z); return !taken(x, z, p.w + 4) && farmed(x, z) > 24 && !used(x, z, p.w + 6) && !(REAL.ready && REAL.town.inside(home(x), home(z)) && REAL.built(home(x), home(z))) && REAL.use(home(x), home(z)) !== 5; })); } return o; }
 
 /** metres outside the streets of the town as they are modelled (city.ts); below 0 inside them */
-const DENSE = [wx(-335), wz(-435), wx(815), wz(815)];
+const DENSE = [wx(-15), wz(-15), wx(527), wz(527)]; // the surveyed tile: beyond it the town is that of the map
 export const farmed = (x: number, z: number) => { const ox = Math.abs(x - (DENSE[0] + DENSE[2]) / 2) - (DENSE[2] - DENSE[0]) / 2, oz = Math.abs(z - (DENSE[1] + DENSE[3]) / 2) - (DENSE[3] - DENSE[1]) / 2; return Math.hypot(Math.max(ox, 0), Math.max(oz, 0)) + Math.min(Math.max(ox, oz), 0); };
-/** metres outside the ring road, in the straight pattern: between the streets and the ring lie the outskirts, nearly all of it built on */
-const MID = bend((RING_BOUNDS.west + RING_BOUNDS.east) / 2, (RING_BOUNDS.north + RING_BOUNDS.south) / 2), REACH = [(RING_BOUNDS.east - RING_BOUNDS.west) / 2, (RING_BOUNDS.south - RING_BOUNDS.north) / 2];
-const outskirts = (px: number, pz: number) => Math.abs(px - MID[0]) < REACH[0] && Math.abs(pz - MID[1]) < REACH[1];
+/** does the county map show built-up land at the middle of a block of the pattern (in the middle span)? Then the block is a village, built up to its lanes.
+    One step back from the pattern to the world is near enough, and the shader takes the same step */
+const builtUp = (px: number, pz: number) => { if (!REAL.ready) return false; const [bx, bz] = bend(px, pz), x = 2 * px - bx, z = 2 * pz - bz; if (REAL.town.inside(x, z)) return false; const u = REAL.county.useAt(x, z); return u >= 1 && u <= 3; };
 /** does the ring road, the airfield or a tower of the town take that spot? */
-export const used = (x: number, z: number, room: number) => Math.abs(x) < 2000 && Math.abs(z) < 2000 && (inTheWay(x, z, room) || TOWN_BLOCKS.some(b => x > b[0] - room && x < b[2] + room && z > b[1] - room && z < b[3] + room));
+export const used = (x: number, z: number, room: number) => inTheWay(x, z, room) || REAL.house(x, z, room) > 0 || Math.abs(x) < 700 && Math.abs(z) < 700 && TOWN_BLOCKS.some(b => x > b[0] - room && x < b[2] + room && z > b[1] - room && z < b[3] + room);
 
 /** what grows at a place of the pattern in a block of fields: number of the crop as in the shader's cropOf (summer: 0 maize, 1 soya, 2 sesame, 3 greens, 4 stubble, 5 bare earth), which way the rows run */
 export function cropAt(l: Leaf, px: number, pz: number, autumn: boolean): [number, boolean] | null {
@@ -148,7 +151,8 @@ export function treesOf(l: Leaf): [number, number, number, number][] {
 
 const f = (n: number) => n.toFixed(4);
 /** the same in the shader; `vec3 plainAt(q, wet, how)`: colour of the ground (as on a photograph from the air) at a place in the world */
-export const PLAIN_GLSL = /* glsl */ `
+export const PLAIN_GLSL = /* glsl */ `${REAL_GLSL}
+uniform float uReal;
 uniform vec3 uFarSun; uniform float uAutumn, uSnowed; uniform vec4 uShadeBox;
 float H(int x, int y, uint s){ uint h = uint(x) * 0x9e3779b1u ^ uint(y) * 0x85ebca77u ^ s * 0xc2b2ae3du; h = (h ^ (h >> 15u)) * 0x2c1b3c6du; h = (h ^ (h >> 12u)) * 0x297a2d39u; h ^= h >> 15u; return float(h >> 8u) / 16777216.0; }
 float pn(vec2 p, uint s){ vec2 i = floor(p), f = p - i; f = f * f * (3.0 - 2.0 * f); ivec2 k = ivec2(i); return mix(mix(H(k.x, k.y, s), H(k.x + 1, k.y, s), f.x), mix(H(k.x, k.y + 1, s), H(k.x + 1, k.y + 1, s), f.x), f.y); }
@@ -183,7 +187,8 @@ vec3 rowOf(float d, float a, float at, int tag, float cot, float px, float half_
   vec2 s = d + cot * vec2(3.0, 14.0); float lo = min(s.x, s.y) - 2.0, hi = max(s.x, s.y) + 2.0, sh = 0.0;
   for (int i = 0; i < 2; i++) { float t = i == 0 ? at : -at; sh = max(sh, smoothstep(lo - 0.6 - px, lo + 0.6, t) * (1.0 - smoothstep(hi - 0.6, hi + 0.6 + px, t))); }
   return vec3(mix(near, band, far) * gap, 0.82 + 0.35 * clamp((d - at) * -sign(cot) / half_, -1.0, 1.0) * (1.0 - far), sh * gap * (1.0 - 0.35 * far)); }
-float inVillage(vec2 p, vec4 r){ vec2 m = (r.xy + r.zw) * 0.5, o = abs(m - vec2(${f(MID[0])}, ${f(MID[1])})), u = (o.x < ${f(REACH[0])} && o.y < ${f(REACH[1])} ? 0.72 : 1.0) * (p - m) / ((r.zw - r.xy) * 0.5 - 8.0); /* the outskirts are built up to the lanes */ u *= u; return sqrt(sqrt(dot(u, u))) + (pn(p / 45.0, 30u) - 0.5) * 0.4; }
+bool builtUp(vec2 m){ if (uReal < 0.5) return false; vec2 w = 2.0 * m - bend(m); if (inTownMap(w)) return false; int u = realUse(w); return u >= 1 && u <= 3; }
+float inVillage(vec2 p, vec4 r){ vec2 m = (r.xy + r.zw) * 0.5, u = (builtUp(m) ? 0.72 : 1.0) * (p - m) / ((r.zw - r.xy) * 0.5 - 8.0); /* the outskirts are built up to the lanes */ u *= u; return sqrt(sqrt(dot(u, u))) + (pn(p / 45.0, 30u) - 0.5) * 0.4; }
 float box(vec2 p, vec2 h, float px){ vec2 d = abs(p) - h; return 1.0 - smoothstep(-0.5 * px, 0.5 * px + 0.02, max(d.x, d.y)); }
 
 vec3 plainAt(vec2 q, vec2 dqx, vec2 dqy, out float wet, out float smoothly){
@@ -196,7 +201,7 @@ vec3 plainAt(vec2 q, vec2 dqx, vec2 dqy, out float wet, out float smoothly){
   for (int l = 0; l < ${DEEP}; l++) { vec2 s = r.zw - r.xy; if (s.x * s.y < ${f(SMALL)}) break; int a = i * 32 + node; float t = 0.36 + 0.28 * H(a, j, 3u), g = H(a, j, 4u), k = l < 2 ? 2.0 : 3.0;
     if (s.x > s.y * 1.05) { float m = r.x + s.x * t; if (p.x < m) { r.z = m; kind.z = k; eh.z = g; node *= 2; } else { r.x = m; kind.x = k; eh.x = g; node = node * 2 + 1; } }
     else { float m = r.y + s.y * t; if (p.y < m) { r.w = m; kind.w = k; eh.w = g; node *= 2; } else { r.y = m; kind.y = k; eh.y = g; node = node * 2 + 1; } } }
-  int a = i * 32 + node; vec2 size = r.zw - r.xy; vec2 mid_ = abs((r.xy + r.zw) * 0.5 - vec2(${f(MID[0])}, ${f(MID[1])})); bool near_ = mid_.x < ${f(REACH[0])} && mid_.y < ${f(REACH[1])}; float town = near_ ? 1.0 : step(H(i, j, 20u), 0.07), u = H(a, j, 21u) * (near_ ? 0.66 : 1.0); vec3 c; float shade = 1.0;
+  int a = i * 32 + node; vec2 size = r.zw - r.xy; bool near_ = builtUp((r.xy + r.zw) * 0.5); float town = near_ ? 1.0 : step(H(i, j, 20u), 0.07), u = H(a, j, 21u) * (near_ ? 0.66 : 1.0); vec3 c; float shade = 1.0;
   bool village = u < mix(0.16, 0.6, town), wood = !village && u > 0.965, tunnels = !village && !wood && u > 0.940, works = !village && !wood && !tunnels && u > mix(0.930, 0.86, town);
   float inside = village ? inVillage(p, r) : 9.0; bool homes = inside < 0.88;
   float grown = pn(q * 0.011, 50u) * 0.6 + pn(q * 0.037, 51u) * 0.4, tuft = px < 0.6 ? pn(q * 1.7, 52u) * 0.6 + pn(q * 5.3, 53u) * 0.4 : 0.5;
@@ -242,21 +247,19 @@ vec3 plainAt(vec2 q, vec2 dqx, vec2 dqy, out float wet, out float smoothly){
     if (k.x > 0.0) { float pave = (1.0 - smoothstep(k.x - 0.2, k.x + 0.2 + ph, d)) * min(1.0, 2.0 * k.x / ph); vec3 way = kind[e] > 2.5 ? mix(vec3(0.53, 0.46, 0.35), turf, 0.55 * (1.0 - smoothstep(0.25, 0.5 + ph, d))) : kind[e] > 1.5 ? vec3(0.60, 0.585, 0.55) : vec3(0.43, 0.43, 0.425); way *= 0.88 + 0.24 * pn(vec2(al * 0.05, d * 0.7), 64u); c = mix(c, way, pave * 0.95); wet *= 1.0 - pave; }
     if (k.z > 0.0 && (!homes || d < k.w)) { vec3 t = rowOf(d, al, k.z, tag, (up ? cot.x : cot.y) * side, ph, 2.6); if (al > (up ? r.y : r.x) + 6.0 && al < (up ? r.w : r.z) - 6.0) { shade = min(shade, 1.0 - 0.55 * t.z * drawn); vec3 leafy = mix(vec3(0.165, 0.255, 0.085), vec3(0.44, 0.34, 0.13), uAutumn * 0.6) * t.y; c = mix(c, leafy, t.x * mix(0.9, 0.35, 1.0 - drawn)); shade = mix(shade, 1.0, t.x * 0.8); wet *= 1.0 - t.x; } } }
   c *= shade;
-  /* main roads, the highway, rivers: laid over the pattern, in the world's own metres */
-  for (int m = 0; m < 3; m++) { bool up = m == 1; float al = up ? q.y : q.x, ac = up ? q.x : q.y, y0 = m == 0 ? eastWest(al) : m == 1 ? northSouth(al) : motorway(al); if (abs(ac - y0) > 120.0) continue; float sl = ((m == 0 ? eastWest(al + 4.0) : m == 1 ? northSouth(al + 4.0) : motorway(al + 4.0)) - y0) / 4.0, d = abs(ac - y0) / sqrt(1.0 + sl * sl), ph = max(up ? fw.x : fw.y, 0.004), wide = m == 2 ? 14.0 : 7.0, all = m == 2 ? 26.0 : 18.0;
-    c = mix(c, turf, 1.0 - smoothstep(all - 1.0, all + 1.0 + ph, d)); vec3 t = rowOf(d, al, m == 2 ? 21.0 : 11.5, 900 + m, 0.0, ph, 2.8); c = mix(c, vec3(0.16, 0.245, 0.085) * t.y, t.x * mix(0.9, 0.35, 1.0 - drawn));
-    float road = (1.0 - smoothstep(wide - 0.3, wide + 0.3 + ph, d)) * min(1.0, 2.0 * wide / ph); vec3 tar = vec3(0.335, 0.34, 0.345) * (0.9 + 0.2 * pn(vec2(al * 0.02, ac * 0.6), 65u)); float paint = ph < 1.2 ? (1.0 - smoothstep(0.08, 0.14 + ph, abs(d - wide + 0.7))) * min(1.0, 0.2 / ph) : 0.0; if (m < 2) paint = max(paint, (1.0 - smoothstep(0.08, 0.14 + ph, d)) * min(1.0, 0.2 / ph)); else { paint = max(paint, step(0.6, fract(al / 15.0)) * (1.0 - smoothstep(0.08, 0.14 + ph, abs(d - 7.6))) * min(1.0, 0.2 / ph)); tar = mix(tar, vec3(0.20, 0.29, 0.13), 1.0 - smoothstep(1.2, 1.5 + ph, d)); }
-    c = mix(c, mix(tar, vec3(0.80), paint), road); wet *= 1.0 - road; }
-  { vec2 b = vec2(${f((RING_BOUNDS.west + RING_BOUNDS.east) / 2)}, ${f((RING_BOUNDS.north + RING_BOUNDS.south) / 2)}), o = abs(q - b) - vec2(${f(REACH[0])}, ${f(REACH[1])}) + ${f(RING_BOUNDS.cornerR)}; float d = abs(length(max(o, 0.0)) + min(max(o.x, o.y), 0.0) - ${f(RING_BOUNDS.cornerR)}); /* the ring road's own strip, and the airfield: mown grass */
-    vec2 h = abs(q - vec2(${f((AIRBASE.runwayX - 100 - 890) / 2)}, ${f((AIRBASE.runwayZMin + AIRBASE.runwayZMax) / 2)})) - vec2(${f((-890 - AIRBASE.runwayX + 100) / 2)}, ${f((AIRBASE.runwayZMax - AIRBASE.runwayZMin) / 2 + 220)}); vec3 mown = mix(vec3(0.335, 0.385, 0.205), vec3(0.42, 0.42, 0.265), smoothstep(0.3, 0.7, grown)) * (0.85 + 0.3 * tuft);
-    float strip = 1.0 - smoothstep(44.0, 50.0 + px, d); c = mix(c, mown, strip); c = mix(c, vec3(0.335, 0.34, 0.345) * (0.92 + 0.16 * pn(q * 0.05, 72u)), 1.0 - smoothstep(13.7, 14.3 + px, d)); c = mix(c, mown, 1.0 - smoothstep(-2.0, 2.0 + px, max(h.x, h.y))); if (max(h.x, h.y) < 0.0) c = mix(c, vec3(0.40, 0.40, 0.395), 1.0 - smoothstep(22.5, 23.5 + px, max(abs(q.x - ${f(AIRBASE.runwayX)}), abs(q.y - ${f((AIRBASE.runwayZMin + AIRBASE.runwayZMax) / 2)}) - ${f((AIRBASE.runwayZMax - AIRBASE.runwayZMin) / 2 - 23)}))); }
-  for (int m = 0; m < 2; m++) { float y0 = m == 0 ? river1(q.x) : river2(q.x), ac = q.y - y0; vec3 b = m == 0 ? vec3(${RIVERS[0].map(f).join(', ')}) : vec3(${RIVERS[1].map(f).join(', ')}); if (abs(ac) > b.z * 1.4) continue; float sl = ((m == 0 ? river1(q.x + 4.0) : river2(q.x + 4.0)) - y0) / 4.0, d = abs(ac) / sqrt(1.0 + sl * sl), ph = max(fw.y, 0.004);
-    float road = max(1.0 - smoothstep(6.8, 7.4 + ph, abs(q.x - northSouth(q.y))), 0.0); /* the bridge */
-    float in_ = 1.0 - smoothstep(b.z - 1.0, b.z + 1.0 + ph, d); vec3 g = mix(turf, vec3(0.24, 0.32, 0.13), smoothstep(0.45, 0.6, pn(q * 0.03, 66u)));
-    float levee = b.y + (b.z - b.y) * 0.35; g *= 1.0 + 0.16 * sign(uFarSun.z * ac) * -smoothstep(4.0, 12.0, abs(d - levee)) * step(abs(d - levee), 18.0); g = mix(g, vec3(0.58, 0.56, 0.52), (1.0 - smoothstep(2.2, 2.6 + ph, abs(d - levee))) * min(1.0, 5.0 / ph));
-    float grove = smoothstep(0.52, 0.62, pn(vec2(q.x * 0.02, d * 0.05), 67u)) * smoothstep(b.x + 14.0, b.x + 20.0, d) * (1.0 - smoothstep(levee - 12.0, levee - 6.0, d)); g = mix(g, vec3(0.14, 0.215, 0.07) * (0.7 + 0.6 * pn(q * 0.3, 68u)), grove);
-    float shore = b.x + (pn(q * 0.013, 69u) - 0.5) * b.x * 0.5 + (pn(q * 0.09, 70u) - 0.5) * 7.0; g = mix(g, vec3(0.50, 0.45, 0.34), (1.0 - smoothstep(shore + 3.0, shore + 9.0, d)) * 0.75); float wa = 1.0 - smoothstep(shore - 0.5 - 0.5 * ph, shore + 0.5 + 0.5 * ph, d);
-    g = mix(g, mix(vec3(0.27, 0.285, 0.215), vec3(0.20, 0.235, 0.185), smoothstep(0.0, 30.0, shore - d)), wa); in_ *= 1.0 - road; c = mix(c, g, in_); wet = mix(wet, wa, in_); }
+  /* the airfield of the game: mown grass round its runway */
+  { vec2 h = abs(q - vec2(${f(AIRBASE.runwayX + 30)}, ${f((AIRBASE.runwayZMin + AIRBASE.runwayZMax) / 2)})) - vec2(130.0, ${f((AIRBASE.runwayZMax - AIRBASE.runwayZMin) / 2 + 220)}); vec3 mown = mix(vec3(0.335, 0.385, 0.205), vec3(0.42, 0.42, 0.265), smoothstep(0.3, 0.7, grown)) * (0.85 + 0.3 * tuft);
+    c = mix(c, mown, 1.0 - smoothstep(-2.0, 2.0 + px, max(h.x, h.y))); if (max(h.x, h.y) < 0.0) c = mix(c, vec3(0.40, 0.40, 0.395), 1.0 - smoothstep(22.5, 23.5 + px, max(abs(q.x - ${f(AIRBASE.runwayX)}), abs(q.y - ${f((AIRBASE.runwayZMin + AIRBASE.runwayZMax) / 2)}) - ${f((AIRBASE.runwayZMax - AIRBASE.runwayZMin) / 2 - 23)}))); }
+  /* the map (realmap.ts): the town's yards and streets between its houses, its parks, and all open water; roads and canals lie over it as meshes */
+  if (uReal > 0.5) { int ru = realUse(q); bool tm = inTownMap(q);
+    if (tm && ru >= 1 && ru <= 4) { float n1 = pn(q * 0.045, 73u), n2 = pn(q * 0.21, 74u);
+      vec3 yard = ru == 3 ? vec3(0.56, 0.56, 0.545) : ru == 2 ? vec3(0.60, 0.585, 0.555) : ru == 4 ? vec3(0.54, 0.50, 0.45) : vec3(0.55, 0.53, 0.495);
+      c = yard * (0.86 + 0.18 * n1) * (0.94 + 0.12 * n2); /* the trees of the yards, seen from above */ float leafy = smoothstep(0.60, 0.70, pn(q * 0.07, 75u) * 0.7 + n2 * 0.3) * (ru == 3 ? 0.4 : 1.0);
+      c = mix(c, vec3(0.16, 0.24, 0.09) * (0.75 + 0.5 * n2), leafy * 0.85); shade = 1.0; }
+    else if (ru == 5) { float n1 = pn(q * 0.06, 76u), wood = smoothstep(0.5, 0.62, n1); c = mix(turf * 1.05, vec3(0.12, 0.20, 0.07) * (0.7 + 0.6 * tuft), wood * 0.9); }
+    float rw = realWater(q); if (rw < 14.0) { float sh = rw + (pn(q * 0.05, 69u) - 0.5) * 3.0 + (pn(q * 0.3, 70u) - 0.5) * 1.2;
+      c = mix(c, vec3(0.47, 0.43, 0.33), (1.0 - smoothstep(1.0, 9.0, sh)) * 0.7); /* the bank */
+      float wa = 1.0 - smoothstep(-0.5 - 0.5 * px, 0.5 + 0.5 * px, sh); c = mix(c, mix(vec3(0.27, 0.285, 0.215), vec3(0.20, 0.235, 0.185), smoothstep(0.0, 20.0, -sh)), wa); wet = max(wet, wa); } }
   c = mix(vec3(dot(c, vec3(0.3, 0.55, 0.15))), c, 0.80 + 0.12 * smoothstep(0.4, 1.5, px)); /* the picture's own curve gives the colour back */
   c *= 0.90 + 0.20 * pn(q * 0.0011 + 5.0, 71u); return c;
 }

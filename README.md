@@ -46,6 +46,7 @@ node scripts/check-textures.mjs   # 多次加载，比对贴图是否稳定
 
 ## 真实与推测
 - 建筑位置、名称和外观依据卫星图、航拍和实拍照片整理，见 `research/README.md`。
+- 校园以外的太和县城（约 12 × 11 km 的街道、河道、街区、楼房轮廓）和全县约 59 × 44 km 的干线公路、河渠、城镇范围，描自 OpenStreetMap（© OpenStreetMap 贡献者，ODbL），见 `research/osm/README.md`。楼的高度和没画轮廓的楼是估的。
 - `flow/成图` 与 `site/images` 是 **AI 效果图**，不是实拍。
 - 楼内格局、房间用途与门牌、校服、人物长相、街上车辆，以及走廊陈设、井盖等小设施是推测的。
 

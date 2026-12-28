@@ -1,4 +1,5 @@
 import { ROOM_FILES, ahead, arrived, exists, file, later } from './core/files';
+import { REAL, realTextures } from './world/realmap';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { Renderer } from './core/renderer';
@@ -263,8 +264,11 @@ const AERIALS: Record<string, [number, number, number]> = { aerial_sw: [-130, 17
 const opening = () => { const id = location.hash.slice(1); return exists('photo_' + id) ? id : 'aerial_sw'; };
 async function build() {
   growBeside();
-  ahead('trees', 'trees_2', 'light', 'light_2', 'photo_' + opening(), 'people', 'people_2', 'physics', 'photo_westgate', ...ROOM_FILES, ...[...POIS.map(p => p.id), ...Object.keys(AERIALS)].map(id => 'photo_' + id).filter(exists)); // fetched while the campus is being put together, in the order it is needed
+  ahead('realmap', 'trees', 'trees_2', 'light', 'light_2', 'photo_' + opening(), 'people', 'people_2', 'physics', 'photo_westgate', ...ROOM_FILES, ...[...POIS.map(p => p.id), ...Object.keys(AERIALS)].map(id => 'photo_' + id).filter(exists)); // fetched while the campus is being put together, in the order it is needed
   const fill = $('#ld-fill'), label = $('#ld-step'); await loadBrush();
+  { // 太和 as the map has it (world/realmap.ts): the town and the county are built from it, so it comes first
+    label.textContent = '正在下载太和县地图…'; const t = location.protocol === 'file:' ? 0 : setInterval(() => { const k = arrived('realmap'); label.textContent = `正在下载太和县地图… ${Math.floor(k * 100)}%`; fill.style.width = `${k * 100}%`; }, 200);
+    await file('realmap').catch(e => console.warn('the map of 太和 is not available, the made-up plain stands instead', e)); clearInterval(t); if (REAL.take()) realTextures(); }
   // the browser translates shaders beside the page: those of the passes from the start, those of the campus as soon as a part of it stands
   env.setTime(+($('#time') as HTMLInputElement).value); R.photo.prepare(pictureViews(), rebuilt); beginPasses(R); paintBeside();
   for (let i = 0; i < steps.length; i++) {

@@ -19,6 +19,7 @@ video/
 _ref.jpg
 research/*
 !research/README.md
+!research/osm/
 flow/原图/
 flow/参考/*-photo.jpg
 flow/教学楼/照片*
