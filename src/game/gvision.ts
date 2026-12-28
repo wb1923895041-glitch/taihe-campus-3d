@@ -2,10 +2,10 @@
    held at negative G the view goes red. It builds up over seconds and clears again when the load comes off; it never goes fully dark,
    so the game stays playable. Tune it here. */
 export const G_VISION = {
-  /** G above which the grey starts to build, and how many seconds of 2 G beyond that bring it in fully */ greyFrom: 6.5, greyBuild: 3.2,
+  /** G above which the grey starts to build, and how many seconds of 2 G beyond that bring it in fully */ greyFrom: 7.5, greyBuild: 5,
   /** negative G beyond which the red starts to build, and its build time */ redFrom: -1.8, redBuild: 2.2,
   /** seconds for the view to clear once the load is gone */ clear: 1.6,
-  /** the darkest the view gets, 0…1 */ most: 0.82,
+  /** the darkest the view gets, 0…1 */ most: 0.45,
 };
 
 export class GVision {

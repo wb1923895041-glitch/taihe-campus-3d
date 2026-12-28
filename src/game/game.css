@@ -253,6 +253,7 @@ body.phone-open #game > :not(#g-phone) { visibility: hidden; }
 #g-pill i { width: 74px; height: 6px; border-radius: 99px; background: rgba(255, 255, 255, .2); overflow: hidden; } #g-pill u { display: block; height: 100%; background: linear-gradient(90deg, #38bdf8, #818cf8); }
 #g-event.empty, #g-pill.empty, #game.titled #g-event, .fingers #g-pill { display: none; }
 /* ---- what stands on the glass of the jet ---- */
+/* what it praises stands above the compass, not on it */ #game:has(#g-jet:not(.empty)) #g-combo { top: 10px; } #game:has(#g-jet:not(.empty)) #g-stunt { top: 46px; }
 #g-jet { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; } #g-jet.empty { display: none; }
 #g-jet svg text { paint-order: stroke; stroke: rgba(4, 20, 12, .62); stroke-width: 2.6px; stroke-linejoin: round; }
 #g-jet svg { width: min(720px, 86vw); height: min(460px, 68vh); filter: drop-shadow(0 0 5px rgba(74, 222, 128, .45)); font-family: inherit; }

@@ -82,7 +82,7 @@ export class PhotoPass extends Pass {
   light = { dir: new THREE.Vector3(0, 1, 0), sun: new THREE.Color(), sky: new THREE.Color(), horizon: new THREE.Color(), zenith: new THREE.Color(), lamps: 0, dim: 1, lift: 0.9 };
   sun: THREE.DirectionalLight | null = null;
   time = 0; frame = 0;
-  season: 'summer' | 'autumn' | 'winter' = 'summer';
+  season: 'summer' | 'autumn' | 'winter' = 'summer'; readonly round = new THREE.Vector2();
   /** where leaves have come down: ginkgo yellow, brown, willow (400 × 260 m around the campus) */
   fallen: THREE.Texture = new THREE.DataTexture(new Uint8Array(4), 1, 1);
   rim = 1; // darker picture corners
@@ -158,7 +158,7 @@ export class PhotoPass extends Pass {
         // walls and roofs of the school wear their own materials, set after photographs: the painted pictures show tiles, windows and colours that are not there. The ground keeps them
         bool town = (w.x < -181.0 && !(w.x > -190.2 && w.z > -18.0 && w.z < 33.0 && w.y < 0.2)) || w.x > 192.0 || w.z > 112.0 || (w.z < -85.0 && w.z > -172.0) || (w.z < -172.0 && (w.x < 60.0 || w.x > 192.0)), bridge = w.x > -112.0 && w.x < -52.0 && w.z > -16.0 && w.z < -4.0 && w.y < 5.0, leafy = own.a > 0.35 && own.a < 0.75;
         float aloft = town ? smoothstep(115.0, 160.0, eye.y) : 1.0; bool yard = (w.x > -13.0 && w.x < 157.0 && w.z > -4.0) || (w.x > 150.0 && w.x < 192.0 && w.z > -59.0) || (w.x > -87.0 && w.z > 62.0) || (w.x > -63.0 && w.x < 157.0 && w.z > (w.x > 46.0 && w.x < 108.6 ? -85.0 : -74.0) && w.z < -59.0); // cast concrete, as the aerial photographs show
-        if (!sky && !leafy && (aloft <= 0.0 /* pictures drawn from far off: up close they were a blur over streets and houses that have materials of their own; from high up they are what makes the town dense (aloft fades them in) */ || !town && (yard ? w.y > -0.3 : w.y > (bridge ? -0.5 : nor.y > 0.8 ? (own.g > max(own.r * 1.06, own.b * 1.25) ? 0.55 : -0.02) : 0.16)))) { gl_FragColor = vec4(0.0); fineness = vec4(0.0, 0.0, own.a, 0.0); return; }
+        if (!sky && !leafy && (max(abs(w.x), abs(w.z)) > 1300.0 /* out on the plain a picture has only its own sky to give */ || aloft <= 0.0 /* pictures drawn from far off: up close they were a blur over streets and houses that have materials of their own; from high up they are what makes the town dense (aloft fades them in) */ || !town && (yard ? w.y > -0.3 : w.y > (bridge ? -0.5 : nor.y > 0.8 ? (own.g > max(own.r * 1.06, own.b * 1.25) ? 0.55 : -0.02) : 0.16)))) { gl_FragColor = vec4(0.0); fineness = vec4(0.0, 0.0, own.a, 0.0); return; }
         vec3 sum = vec3(0.0); float tot = 0.0, best = 0.0, res = 0.0;
         for (int i = 0; i < N; i++) {
           if (have[i] <= 0.0) continue; vec4 q = vp[i] * vec4(w, 1.0); if (q.w < 0.5) continue;
@@ -190,7 +190,7 @@ export class PhotoPass extends Pass {
       { tDiffuse: { value: null }, tPaint: { value: this.paint.texture }, tDepth: { value: this.source.rt.depthTexture }, ...dayBack.uniforms });
     this.mix = raw(/* glsl */ `precision highp float; precision highp sampler2DShadow;
       uniform sampler2D tDiffuse, tPaint, tRatio, tDepth, tAO, tWide, tFine, tFolk; uniform float folkOn; uniform sampler2DShadow tNear; uniform mat4 inv, nearM, wideM, view; uniform vec3 eye, dir, sunC, skyC, horizon, zenith;
-      uniform float autumn, winter, rim, relief; uniform sampler2D tFall; uniform vec3 room; uniform mat4 fwd; uniform float plush, strength, lamps, time, frame, nearOn, nearSize; uniform int debug; varying vec2 vUv;
+      uniform float autumn, winter, rim, relief; uniform sampler2D tFall; uniform vec3 room; uniform vec2 round_; /* how far the eye has been brought round the world: the clouds stay where they were */ uniform mat4 fwd; uniform float plush, strength, lamps, time, frame, nearOn, nearSize; uniform int debug; varying vec2 vUv;
       ${CLOUD_GLSL}
       ${BOUNCE_GLSL} ${LAMP_GLSL} ${BACK_GLSL}
       ${ROOM_FILM}
@@ -204,7 +204,7 @@ export class PhotoPass extends Pass {
         vec3 c = mix(horizon, zenith, 1.0 - exp(-up * 3.2)); c += sunC * (0.05 * pow(s, 6.0) + 0.16 * pow(s, 60.0) + 2.5 * smoothstep(0.99985, 0.99995, s));
         /* the clouds lie on a layer CLOUD_BASE metres up: they slide past as the eye travels, come closer as it climbs, and are gone once it is above them; from the ground they look as before */
         float below = max(1.0 - eye.y / CLOUD_BASE, 0.0);
-        vec2 q = eye.xz * (CLOUD_SCALE / CLOUD_BASE) + r.xz * below / (up + 0.16 * below + 1e-4) * CLOUD_SCALE + time * 0.0016; float bend = 0.6 * fbm(q * 1.7), n = fbm(q + bend), n2 = fbm(q + dir.xz * 0.12 + bend);
+        vec2 q = (eye.xz + round_) * (CLOUD_SCALE / CLOUD_BASE) + r.xz * below / (up + 0.16 * below + 1e-4) * CLOUD_SCALE + time * 0.0016; float bend = 0.6 * fbm(q * 1.7), n = fbm(q + bend), n2 = fbm(q + dir.xz * 0.12 + bend);
         float cover = smoothstep(mix(0.50, 0.18, winter), mix(0.78, 0.62, winter), n) * smoothstep(0.02, 0.2, up) * smoothstep(0.0, 0.12, below) * CLOUD_AMOUNT; vec3 cl = skyC * mix(0.95, 0.55, clamp(lamps, 0.0, 1.0)) + sunC * (0.34 + 0.9 * clamp((n - n2) * 2.2 + 0.12, 0.0, 0.55));
         return mix(c, cl, cover * 0.85);
       }
@@ -278,6 +278,7 @@ export class PhotoPass extends Pass {
         vec4 p = texture2D(tPaint, vUv); vec3 base = texture2D(tDiffuse, vUv).rgb, c = recovered(base), day = c, lit; float d = texture2D(tDepth, vUv).r;
         if (strength <= 0.0) { gl_FragColor = vec4(base, 1.0); return; } // photo look off: the outdoor picture stays as rendered
         vec3 w = world(vUv), ray = normalize(w - eye);
+        if (d < 0.9999999 && ray.y < -1e-5) { /* far out the depth is told too roughly: what lies on the plain is put on the plain */ float t = (eye.y + 0.08) / -ray.y, D = length(w - eye); if (D > 1500.0 && (d > 0.99999 || abs(w.y + 0.08) < 0.3 + D * 2e-4 - ray.y * D * D * 4e-7)) w = eye + ray * t; }
         if (d >= 0.9999999) { lit = skyAt(ray); if (mist > 0.0) lit = mix(lit, fogC, misty(eye.y, max(ray.y, 0.0), 4000.0)); }
         else {
           vec2 px = 1.0 / vec2(textureSize(tDepth, 0)); float glass = step(mark, 0.35), leaf = step(mark, 0.75) - glass, dist = length(w - eye);
@@ -293,6 +294,10 @@ export class PhotoPass extends Pass {
           float fine = smoothstep(0.32, 0.62, texture2D(tFine, vUv).r); float spring = 1.0 - smoothstep(8.75, 8.95, length(w.xz - fountainAt)); spring *= step(0.30, w.y) * step(w.y, 6.0); p.a *= 1.0 - spring; { float town = max(max(step(w.x, -181.0), step(192.0, w.x)), max(step(112.0, w.z), step(w.z, -85.0) * step(-172.0, w.z))) * step(0.3, w.y); p.a *= 1.0 - town * (1.0 - smoothstep(90.0, 190.0, dist)); } /* the town is only a blur in the pictures: from nearby its own windows show */ c = mix(c, p.rgb, p.a * fine * (1.0 - leaf));
           if (spring > 0.5) { c = mix(day, c, 0.35); float wetS = smoothstep(1.35, 0.5, w.y + 0.5 * vn(vec2(atan(w.z - fountainAt.y, w.x - fountainAt.x) * 14.0, w.y * 1.5))); c *= 1.0 - 0.30 * wetS * (1.0 - winter); }
           if (w.y > -0.54 && w.y < 0.05 && w.x > -102.0 && w.x < -51.0 && w.z > -47.0 && w.z < 34.0) c *= mix(0.50, 1.0, smoothstep(-0.46, -0.34, w.y + 0.07 * vn(w.xz * 2.3))); // the stone is wet just above the water
+          if (eye.y > 160.0 && dist > 500.0 && leaf < 0.5) { // the town from the air: bare concrete in full sun was one pale sheet. Seen from afar its roofs are weathered, some of them tiled, and yards and trees fill the gaps
+            vec2 o = abs(w.xz - vec2(-3.0, 13.0)) - vec2(190.0, 100.0); float far_ = smoothstep(500.0, 1100.0, dist) * smoothstep(0.0, 40.0, max(o.x, o.y)) * (1.0 - smoothstep(2000.0, 2300.0, max(abs(w.x), abs(w.z)))); if (w.y < 1.0) far_ *= step(abs(w.x + 25.0), 580.0) * step(abs(w.z + 140.0), 640.0); 
+            float l = dot(c, vec3(0.3, 0.55, 0.15)), pale = smoothstep(0.42, 0.62, l) * far_; if (max(o.x, o.y) <= 0.0) c *= 1.0 - 0.22 * smoothstep(0.42, 0.62, l) * smoothstep(700.0, 1300.0, dist); float roof = vn(floor(w.xz / 13.0) * 7.31), mossy = vn(w.xz * 0.035);
+            c = mix(c, c * (w.y < 1.0 ? mix(vec3(0.60, 0.62, 0.52), vec3(0.42, 0.50, 0.32), smoothstep(0.45, 0.6, mossy)) : roof < 0.36 ? vec3(0.72, 0.50, 0.42) : roof < 0.6 ? vec3(0.62, 0.62, 0.63) : vec3(0.80, 0.78, 0.74)), pale); }
           // surface direction from the neighbouring depths
           vec3 xa = world(vUv + vec2(px.x, 0.0)) - w, xb = w - world(vUv - vec2(px.x, 0.0)), ya = world(vUv + vec2(0.0, px.y)) - w, yb = w - world(vUv - vec2(0.0, px.y));
           vec3 n = normalize(cross(dot(xa, xa) < dot(xb, xb) ? xa : xb, dot(ya, ya) < dot(yb, yb) ? ya : yb)); if (dot(n, ray) > 0.0) n = -n;
@@ -305,7 +310,7 @@ export class PhotoPass extends Pass {
               vec3 r1 = cross(sy, n), r2 = cross(n, sx); float det = dot(sx, r1); vec3 gr = sign(det) * (hx * r1 + hy * r2) / max(abs(det), 1e-9); float gl = length(gr); gr *= min(1.0, 0.55 / max(gl, 1e-5)); n = normalize(n - gr); } }
           vec3 gs, gb; float gk = bounce(w, flatN, leaf, gs, gb); // traced light: deep courts and eaves get less sky, shade beside sunny walls glows in their colour
           float open = mix(0.9, dot(gs, vec3(0.333)), gk), pond = step(abs(w.y + 0.57), 0.02 + dist * 0.0003) * step(0.9, n.y) * step(-100.0, w.x) * step(w.x, -53.0) * step(-45.0, w.z) * step(w.z, 32.0), snowy = 0.0, wet = 0.0;
-          if (autumn + winter < 0.5 && w.y < 0.40 && w.y > 0.02 && (leaf > 0.5 || ((flatN.y > 0.85 || w.y < 0.16) && w.z > -128.0))) { // a real lawn (the sports ground north of -128 has artificial turf): less vivid, paler and yellower in patches, darker where it stays damp
+          if (autumn + winter < 0.5 && w.y < 0.40 && w.y > 0.02 && max(abs(w.x), abs(w.z)) < 1200.0 /* crops are no lawn */ && (leaf > 0.5 || ((flatN.y > 0.85 || w.y < 0.16) && w.z > -128.0))) { // a real lawn (the sports ground north of -128 has artificial turf): less vivid, paler and yellower in patches, darker where it stays damp
             float v = leaf > 0.5 ? 1.0 : veg(c), l = dot(c, vec3(0.3, 0.55, 0.15)), a1 = vn(w.xz * 0.23 + 2.0) * 0.55 + vn(w.xz * 0.9 + 8.0) * 0.3 + vn(w.xz * 3.7) * 0.15;
             c = mix(c, l * mix(vec3(0.93, 1.09, 0.62), vec3(1.20, 1.12, 0.72), smoothstep(0.35, 0.72, a1)) * mix(0.74, 1.04, smoothstep(0.2, 0.7, a1)), 0.86 * v); }
           if (leaf > 0.5 && w.y > 0.36) { float l = dot(c, vec3(0.3, 0.55, 0.15)); c = mix(c, l * vec3(0.98, 1.10, 0.62), 0.42 * (1.0 - max(autumn, winter)) * step(c.r, c.g)); } // crowns and hedges: olive rather than emerald
@@ -321,7 +326,7 @@ export class PhotoPass extends Pass {
             if (n.y > 0.8 && w.y < 1.0 && pond < 0.5) { vec4 f = litter(w, dist, 1.0); c = mix(c, f.rgb, f.a * autumn * smoothstep(0.15, 0.5, open)); }
           }
           if (winter > 0.0 && glass < 0.5 && leaf < 0.5) {
-            float v = veg(c), l = dot(c, vec3(0.3, 0.55, 0.15)); c = mix(c, l * vec3(1.12, 1.0, 0.76), v * winter * 0.75); snowy = snowOn(w, n, open, c, dist) * winter;
+            float v = veg(c), l = dot(c, vec3(0.3, 0.55, 0.15)); c = mix(c, l * vec3(1.12, 1.0, 0.76), v * winter * 0.75); snowy = snowOn(w, n, open, c, dist) * winter; if (w.y < 0.1 && max(abs(w.x + 25.0) - 590.0, abs(w.z + 140.0) - 650.0) > 0.0) snowy *= 0.46 + 0.52 * smoothstep(0.24, 0.50, l); /* fields: thin snow, the rows, ditches and lanes show through */
             if (pond > 0.5) { float crust = vn(w.xz * 0.16 + 3.0) * 0.6 + vn(w.xz * 0.7) * 0.3 + vn(w.xz * 3.1) * 0.1; c = mix(c, vec3(0.50, 0.57, 0.60) + 0.05 * vn(w.xz * 1.9), 0.55); snowy = smoothstep(0.50, 0.66, crust) * 0.8; }
             else { wet = step(0.8, n.y) * step(w.y, 4.0) * smoothstep(0.12, 0.4, open) * (1.0 - snowy) * winter; c = mix(c, c * mix(0.60, 0.9, snowy), step(0.8, n.y) * smoothstep(0.2, 0.5, open)); } // melt water darkens what lies bare
             vec2 g1 = w.xz * 2.2, g2 = w.xz * 9.0; float soft = 1.0 / (1.0 + dist * 0.03); vec2 b2 = vec2(vn(g1 + vec2(0.3, 0.0)) - vn(g1), vn(g1 + vec2(0.0, 0.3)) - vn(g1)) + 0.45 * vec2(vn(g2 + vec2(0.3, 0.0)) - vn(g2), vn(g2 + vec2(0.0, 0.3)) - vn(g2));
@@ -377,13 +382,13 @@ export class PhotoPass extends Pass {
             } else lit = pond3(w, ray, dist, sh, alb, p.a * fine, amb);
           }
           if (winter < 0.5 && spring > 0.5 && abs(w.y - 0.45) < 0.012 + dist * 0.0003 && n.y > 0.9 && length(w.xz - fountainAt) > 3.3) lit = basin3(w, ray, dist, sh, amb);
-          float high = smoothstep(30.0, 130.0, eye.y); vec3 far = mix(horizon, skyAt(normalize(vec3(ray.x, 0.03, ray.z))), 0.4); lit = mix(lit, far, (1.0 - exp(-max(dist - mix(260.0, 110.0, winter), 0.0) * mix(0.00042 * (1.0 - 0.4 * high), 0.0011, winter) - max(dist - 60.0, 0.0) * 0.00065 * (1.0 - 0.85 * high) * (1.0 - winter))) * 0.85); // air: a plain in Anhui is never quite clear, but the haze lies low: aerial photographs of the campus are crisp
+          float high = smoothstep(30.0, 130.0, eye.y), thin = max(eye.y - w.y, 1.0) / 1400.0; thin = mix(1.0, (exp(-max(w.y, 0.0) / 1400.0) - exp(-eye.y / 1400.0)) / thin, smoothstep(150.0, 600.0, eye.y)) * mix(1.0, 0.5, smoothstep(200.0, 1000.0, eye.y)); /* the haze lies on the plain: the higher one is, the less of the way leads through it */  vec3 far = mix(horizon, skyAt(normalize(vec3(ray.x, 0.03, ray.z))), 0.4); lit = mix(lit, far, (1.0 - exp(-thin * (max(dist - mix(260.0, 110.0, winter), 0.0) * mix(0.00042 * (1.0 - 0.4 * high), 0.0011, winter) + max(dist - 60.0, 0.0) * 0.00065 * (1.0 - 0.85 * high) * (1.0 - winter)))) * mix(0.85, 1.0, smoothstep(6000.0, 40000.0, dist))); // air: a plain in Anhui is never quite clear, but the haze lies low: aerial photographs of the campus are crisp
           if (mist > 0.0) lit = mix(lit, fogC, misty(eye.y, ray.y, dist));
         }
         { /* from above the cloud layer: the same clouds, seen from on top, between the eye and the ground */
           float top = eye.y - CLOUD_BASE, hitY = d >= 0.9999999 ? -1e9 : w.y;
           if (top > 0.0 && ray.y < -0.001 && hitY < CLOUD_BASE) {
-            float t = top / -ray.y; vec2 q = (eye.xz + ray.xz * t) * (CLOUD_SCALE / CLOUD_BASE) + time * 0.0016;
+            float t = top / -ray.y; vec2 q = (eye.xz + round_ + ray.xz * t) * (CLOUD_SCALE / CLOUD_BASE) + time * 0.0016;
             float bend = 0.6 * fbm(q * 1.7), n = fbm(q + bend), n2 = fbm(q + dir.xz * 0.12 + bend);
             float cover = smoothstep(mix(0.50, 0.18, winter), mix(0.78, 0.62, winter), n) * smoothstep(0.0, 0.08, -ray.y) * smoothstep(0.0, 150.0, top) * (1.0 - smoothstep(15000.0, 40000.0, t)) * CLOUD_AMOUNT * CLOUD_SEA;
             vec3 cl = skyC * mix(0.95, 0.55, clamp(lamps, 0.0, 1.0)) + sunC * (0.34 + 0.25 * max(dir.y, 0.0) + 0.9 * clamp((n - n2) * 2.2 + 0.12, 0.0, 0.55));
@@ -399,7 +404,7 @@ export class PhotoPass extends Pass {
         if (debug == 1) lit = mix(vec3(1.0, 0.0, 0.6), p.rgb, p.a);
         gl_FragColor = vec4(mix(base, clamp(lit, 0.0, 1.0), strength), 1.0);
       }`, { tDiffuse: { value: null }, tPaint: { value: this.paint.texture }, tRatio: { value: this.ratio.texture }, tDepth: { value: this.source.rt.depthTexture }, tFine: { value: this.paint.textures[1] }, tAO: { value: null }, tWide: { value: this.wide.depthTexture }, tNear: { value: null },
-        rim: { value: 1 }, relief: { value: 1 }, plush: { value: 1 }, fwd: { value: new THREE.Matrix4() }, autumn: { value: 0 }, winter: { value: 0 }, tFall: { value: this.fallen }, room: { value: new THREE.Vector3(1, 0, 1) }, strength: { value: 1 }, debug: { value: 0 }, time: { value: 0 }, frame: { value: 0 }, nearOn: { value: 0 }, nearSize: { value: 4096 }, nearM: { value: new THREE.Matrix4() }, wideM: { value: this.wideMat }, view: { value: new THREE.Matrix4() },
+        rim: { value: 1 }, relief: { value: 1 }, plush: { value: 1 }, fwd: { value: new THREE.Matrix4() }, autumn: { value: 0 }, winter: { value: 0 }, tFall: { value: this.fallen }, room: { value: new THREE.Vector3(1, 0, 1) }, round_: { value: this.round }, strength: { value: 1 }, debug: { value: 0 }, time: { value: 0 }, frame: { value: 0 }, nearOn: { value: 0 }, nearSize: { value: 4096 }, nearM: { value: new THREE.Matrix4() }, wideM: { value: this.wideMat }, view: { value: new THREE.Matrix4() },
         dir: { value: this.light.dir }, sunC: { value: this.light.sun }, skyC: { value: this.light.sky }, horizon: { value: this.light.horizon }, zenith: { value: this.light.zenith }, lamps: { value: 0 }, inv: this.project.uniforms.inv, eye: this.project.uniforms.eye, tFolk: { value: null }, folkOn: { value: 0 }, tMirror: waterUniforms.tMirror, mirrorM: waterUniforms.mirrorM, mirrorGain: waterUniforms.mirrorGain, fountainAt: waterUniforms.fountainAt, jetsOn: waterUniforms.jetsOn, rain: waterUniforms.rain, soaked: waterUniforms.soaked, mist: waterUniforms.mist, fogC: waterUniforms.fogC, ...this.bounce.uniforms, ...lampUniforms, ...dayBack.uniforms });
   }
   private views: PhotoView[] = []; private shot!: THREE.WebGLRenderTarget; private bake: THREE.ShaderMaterial | null = null;
@@ -512,6 +517,8 @@ export class SettlePass extends Pass {
   private last = new THREE.Matrix4(); private lastP = new THREE.Matrix4(); private seen = new THREE.Matrix4(); private seeing = new THREE.Matrix4(); private lastAt = new THREE.Vector3(); still = 0; private fresh = true; private step = 0;
   constructor(private camera: THREE.PerspectiveCamera, private source: DepthRenderPass) { super(); }
   override setSize(w: number, h: number) { this.a.setSize(w, h); this.b.setSize(w, h); this.still = 0; this.fresh = true; }
+  /** the eye has been put elsewhere by so much, and all it sees with it: what was drawn still stands in the same place of the picture */
+  moved(dx: number, dz: number) { this.seeing.multiply(new THREE.Matrix4().makeTranslation(-dx, 0, -dz)); }
   /** before drawing: shift the view by part of a pixel, and remember where it was */
   begin() {
     const c = this.camera, w = this.a.width, h = this.a.height; c.updateMatrixWorld(); if (c.view) c.clearViewOffset();

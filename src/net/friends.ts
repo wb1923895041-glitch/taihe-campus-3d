@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Someone } from '../world/people';
 import type { Vehicle } from '../world/traffic';
+import { shortWay } from '../world/roadplan';
 import { isCar } from '../world/vehicles';
 import { CRAFT, nameOf, type Peer, type Snap } from './room';
 import type { Stage } from './index';
@@ -40,7 +41,7 @@ export class Friends {
     const s = this.s, w = s.w, t = performance.now(), cam = w.camera, W = innerWidth, H = innerHeight; this.frame++;
     for (const f of this.all.values()) {
       // on an uneven line he is shown a little later, so that the next picture is mostly there in time; the way there and back is slow and not seen
-      f.lag += THREE.MathUtils.clamp(THREE.MathUtils.clamp(f.peer.late + 140, LAG, 1100) - f.lag, -60 * dt, 400 * dt); const was = f.now, raw = on ? at(f.peer.snaps, t + f.peer.off - f.lag) : null, n = raw && { ...raw };
+      f.lag += THREE.MathUtils.clamp(THREE.MathUtils.clamp(f.peer.late + 140, LAG, 1100) - f.lag, -60 * dt, 400 * dt); const was = f.now, raw = on ? at(f.peer.snaps, t + f.peer.off - f.lag) : null, n = raw && { ...raw }; if (n) { n.x = s.pos.x + shortWay(n.x - s.pos.x); n.z = s.pos.z + shortWay(n.z - s.pos.z); }
       if (n && was && was.mode === n.mode) { const d = Math.hypot(n.x - f.at.x + f.slip.x, n.z - f.at.z + f.slip.z); if (d > 40) f.slip.set(0, 0, 0); else if (d > Math.abs(n.v) * dt * 2.5 + 0.3) f.slip.set(f.at.x - n.x, 0, f.at.z - n.z); } else f.slip.set(0, 0, 0);
       f.slip.multiplyScalar(Math.exp(-dt * 5)); if (n) { n.x += f.slip.x; n.z += f.slip.z; } f.now = n; if (!n) { this.list(f, false); this.park(f, null); if (f.heli) f.heli.visible = false; f.tag.hidden = true; continue; }
       f.at.set(n.x, n.y, n.z); f.v = n.v; const m = f.man; if (m.body !== n.body) { m.body = n.body; m.was = undefined; m.fade = 0; } m.leap = undefined; m.stray = 0; m.tip = undefined;
