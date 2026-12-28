@@ -17,7 +17,7 @@ export class Roar {
     if ((this.wait -= dt) <= 0) { this.wait = 0.25; const near = this.traffic.all.filter(v => v !== own && v.lane && Math.abs(v.pos.x - at.x) < 55 && Math.abs(v.pos.z - at.z) < 55).sort((a, b) => a.pos.distanceToSquared(at) - b.pos.distanceToSquared(at)).slice(0, 4);
       for (const q of this.list) if (q.v && !near.includes(q.v)) { q.v = null; q.out.gain.setTargetAtTime(0, t, 0.08); } for (const v of near) if (!this.list.some(q => q.v === v)) { const q = this.list.find(q => !q.v); if (q) q.v = v; } }
     for (const q of this.list) {
-      const v = q.v; if (!v) continue; const p = this.p.copy(v.pos), dx = p.x - at.x, dz = p.z - at.z, d = Math.hypot(dx, dz, 1.5), car = isCar(v.kind), s = Math.abs(v.v), away = (dx * Math.sin(v.yaw) + dz * Math.cos(v.yaw)) / d * s, pitch = 1 - away / 90;
+      const v = q.v; if (!v) continue; const p = this.p.copy(v.pos), dx = p.x - at.x, dz = p.z - at.z, d = Math.hypot(dx, dz, 1.5), car = isCar(v.kind), s = Math.abs(v.v), away = (dx * Math.sin(v.yaw) + dz * Math.cos(v.yaw)) / d * s, pitch = 1 - away / 90; if (!Number.isFinite(d + pitch)) continue;
       p.applyMatrix4(cam.matrixWorldInverse); q.pan.pan.setTargetAtTime(THREE.MathUtils.clamp(p.x / d, -0.85, 0.85), t, 0.06); q.out.gain.setTargetAtTime(on ? Math.min(1, 16 / (d * d * 0.5 + 12)) * (inside ? 0.25 : 1) : 0, t, 0.08);
       q.hum.frequency.setTargetAtTime((car ? 42 + s * 4.2 : 170 + s * 38) * pitch, t, 0.08); q.humG.gain.setTargetAtTime(car ? 0.17 : 0.025, t, 0.1); q.tyre.frequency.setTargetAtTime((420 + s * 55) * pitch, t, 0.08); q.tyreG.gain.setTargetAtTime(Math.min(0.5, s * (car ? 0.038 : 0.012)), t, 0.1);
     }

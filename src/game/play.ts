@@ -1084,7 +1084,7 @@ export class Play {
     if (Math.max(Math.abs(this.pos.x), Math.abs(this.pos.z)) > 455) { if (this.stars) { this.hunt.over(); this.thrills?.clear(); this.toast('出了县城，保安不追了', 3); } return; } // their map ends there
     const quick = !!r && here && !this.job?.open && Math.abs(r.v) > LIMIT;
     if (quick) { if (!this.stars && h.score < 1 && !this.pardon && this.toastT <= 0) this.toast('校内限速 23 公里，松开 Shift 就不会引来保安', 2.5); this.addWanted(dt * 4, '校内超速，保安正在赶来！', 2); } else if (!this.stars) h.score = Math.max(0, h.score - dt * 3);
-    const me: Runner = { pos: this.pos, floorY: this.air && !r ? Math.max(this.floorY, this.hero.pos.y) : this.floorY, speed: this.speed, indoors: inside, crowd: this.crowd, onCampus: here, ride: r }, peak = h.peak;
+    const me: Runner = { pos: this.pos, floorY: this.air && !r ? Math.max(this.floorY, this.hero.pos.y) : this.floorY, speed: this.speed, indoors: inside, crowd: this.crowd, onCampus: here, watched: !!this.stars && !!this.thrills?.chase.sees(this.pos.x, this.pos.z), ride: r }, peak = h.peak;
     for (const e of h.update(dt, me, this.w.camera)) {
       if (e.k === 'lost') this.toast('他们跟丢了！躲好，别进黄圈里的视线', 3);
       if (e.k === 'found') { this.noise.bump(6); this.toast('又被看见了，快跑！', 2.4); }
@@ -1116,7 +1116,7 @@ export class Play {
   /** something to aim with in his hand: the camera looks past him instead of over his shoulder, or he would stand before what he aims at */
   private get armed() { const g = this.gadgets?.active; return !this.ride && (this.wind > 0.1 || this.sky.show.active || g === 'cannon' || g === 'bouncy' || g === 'paint' || g === 'firework'); }
   private steer(dt: number) {
-    const cam = this.w.camera, r = this.ride, first = !this.away, inside = !r && !!this.w.levels.where(this.pos.x, this.floorY + 0.1, this.pos.z), calm = this.steady; this.idleLook += dt; if (this.sky.on) { this.look = this.sky.camera(dt, this.look, this.tilt, this.idleLook, this.away, this.keys.has('AltLeft') || this.keys.has('AltRight')); return; }
+    const cam = this.w.camera, r = this.ride, first = !this.away, inside = !r && !!this.w.levels.where(this.pos.x, this.floorY + 0.1, this.pos.z), calm = this.steady; this.idleLook += dt; if (!Number.isFinite(this.look + this.tilt)) { this.look = this.yaw + Math.PI; this.tilt = -0.1; this.swing = 0; } if (this.sky.on) { this.look = this.sky.camera(dt, this.look, this.tilt, this.idleLook, this.away, this.keys.has('AltLeft') || this.keys.has('AltRight')); return; }
     if (r && this.idleLook <= dt) this.hold = Math.abs(turnTo(this.look, r.body.yaw + Math.PI)) > 0.6 ? 1.8 : 0.7; // a real look aside is left alone for longer than a nudge of the mouse
     const behind = !!r && this.idleLook > this.hold && Math.abs(r.v) > 0.8; if (!behind) this.swing = 0;
     if (r && first && !behind && this.seat === r) this.look += turnTo(this.nose, r.body.yaw); // whoever looks out of the side window goes round with the car
@@ -1352,7 +1352,7 @@ export class Play {
       stand: (x, z, yaw) => { off(); const [a, b] = w.levels.nearestFree(x, w.levels.ground(x, z, 3), z, 0.35); place(a, w.levels.ground(a, b, 3), b); this.yaw = yaw; this.look = yaw + Math.PI; },
       board: (kind, x, z, yaw, color) => { off(); const v = this.loan ??= w.traffic.park(kind, x, z, yaw, color), c = new THREE.Color(color).convertLinearToSRGB(); v.paint.set(c.r, c.g, c.b, 0.72); lay(v, x, z, yaw); }, right: (x, z, yaw) => { const v = this.ride?.body; if (!v) return; off(); lay(v, x, z, yaw); },
       unboard: () => { this.applyUpgrades(); }, dress: body => { const b = body ?? this.saved.who; if (this.hero.body === b) return; const h = w.people.make(b, { pose: 'idle', clip: this.hero.clip, size: SIZE, glasses: false, tint: 0.5 }, 77); h.pos.copy(this.hero.pos); h.yaw = this.yaw; if (w.people.hero === this.hero) w.people.hero = h; this.hero = h; },
-      pose: c => { this.stance = c; }, chopper: jet => jet ? this.sky.jet.twin() : this.sky.flight.twin(), mouse: free => { if (free) { this.locked = false; if (document.pointerLockElement) document.exitPointerLock(); } else void (w.dom.requestPointerLock?.() as unknown as Promise<void> | undefined)?.catch?.(() => {}); },
+      pose: c => { this.stance = c; }, craft: () => this.sky.jet.type, chopper: jet => jet ? this.sky.jet.twin(jet) : this.sky.flight.twin(), mouse: free => { if (free) { this.locked = false; if (document.pointerLockElement) document.exitPointerLock(); } else void (w.dom.requestPointerLock?.() as unknown as Promise<void> | undefined)?.catch?.(() => {}); },
     };
   }
 

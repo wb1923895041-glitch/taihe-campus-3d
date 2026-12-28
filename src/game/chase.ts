@@ -7,6 +7,8 @@ import type { People } from '../world/people';
 import type { Traffic, Vehicle } from '../world/traffic';
 import { carSpec } from '../world/vehicles';
 import type { Noises } from './fx';
+import type { Levels } from '../core/levels';
+import { Field } from './field';
 import type { Marks } from './marks';
 import { GROUP, type Physics } from './physics';
 
@@ -36,6 +38,11 @@ type Interceptor = {
   stuckT: number;
   flank: number;
   sirenT: number;
+  /** out where the ground under it is not laid (see physics.ts): it is carried along the ground by hand */ carried: boolean;
+  /** s for which it has not got on; s for which it backs out */ wedged: number; back: number;
+  /** where it was a while ago, to see whether it gets anywhere */ mark: THREE.Vector3; markT: number;
+  /** where it steers for, and s until it looks again */ way: [number, number] | null; lookT: number;
+  /** the chase is over: s for which it has been driving off */ gone: number;
 };
 
 const SPAWN_PTS: [number, number][] = [
@@ -63,6 +70,8 @@ export class ChaseFleet {
   private barMat!: THREE.ShaderMaterial;
   private frameMat!: THREE.ShaderMaterial;
   private active = false;
+  /** the way to him for something as wide as a car, one reckoning for all of them */ private field: Field; private at: [number, number] = [1e9, 0]; private due = 0;
+  private frustum = new THREE.Frustum(); private pm = new THREE.Matrix4(); private ball = new THREE.Sphere(new THREE.Vector3(), 3);
 
   constructor(
     private live: LivePass,
@@ -72,7 +81,9 @@ export class ChaseFleet {
     private traffic: Traffic,
     private marks: Marks,
     private noise: Noises,
+    levels: Levels,
   ) {
+    this.field = new Field(grid, levels, 1.15);
     this.buildMaterials();
     this.buildSprayBays();
     this.group.visible = false;
@@ -350,40 +361,53 @@ export class ChaseFleet {
     return hit;
   }
 
-  clearInterceptors() {
-    for (const ic of this.interceptors) {
-      this.ph.world.removeRigidBody(ic.body);
-      this.group.remove(ic.bar);
-      ic.v.pos.set(0, -100, 950);
-      ic.v.v = 0;
-      ic.v.flags &= ~1;
-      const idx = this.traffic.all.indexOf(ic.v);
-      if (idx >= 0) this.traffic.all.splice(idx, 1);
-    }
-    this.interceptors.length = 0;
+  private dismiss(ic: Interceptor) {
+    this.ph.world.removeRigidBody(ic.body);
+    this.group.remove(ic.bar);
+    ic.v.pos.set(0, -100, 950);
+    ic.v.v = 0;
+    ic.v.flags &= ~1;
+    const idx = this.traffic.all.indexOf(ic.v);
+    if (idx >= 0) this.traffic.all.splice(idx, 1);
+    this.interceptors.splice(this.interceptors.indexOf(ic), 1);
+  }
+  clearInterceptors() { for (const ic of [...this.interceptors]) this.dismiss(ic); this.at = [1e9, 0]; }
+  /** which way to set off from there */
+  private towards(x: number, z: number, px: number, pz: number) { const [a, b] = this.ahead(x, z, 6) ?? [px, pz]; return Math.atan2(a - x, b - z); }
+  /** the place some metres on along the way to him; `off`: away from him */
+  private ahead(x: number, z: number, m: number, off = false): [number, number] | null { let a = x, b = z, got = false; for (let i = 0; i < m / 3; i++) { const n = this.field.next(a, b, off); if (!n) break; [a, b] = n; got = true; } return got ? [a, b] : null; }
+
+  private shown(x: number, z: number, cam: THREE.Camera | null) { if (!cam) return false; this.frustum.setFromProjectionMatrix(this.pm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)); this.ball.center.set(x, 1, z); return this.frustum.intersectsSphere(this.ball); }
+  private wall(x: number, z: number) { return this.grid.blocked(x, z); }
+  /** in plain sight of each other, nothing tall between them */
+  private clear(ax: number, az: number, bx: number, bz: number) { const n = Math.ceil(Math.hypot(bx - ax, bz - az) / 0.4); for (let i = 1; i < n; i++) if (this.grid.tall(ax + (bx - ax) * i / n, az + (bz - az) * i / n)) return false; return true; }
+  /** does one of them see him? */
+  sees(px: number, pz: number) { return this.interceptors.some(ic => !ic.gone && Math.hypot(ic.v.pos.x - px, ic.v.pos.z - pz) < 42 && this.clear(ic.v.pos.x, ic.v.pos.z, px, pz)); }
+  /** where one can come from: a road, or any other place a car can get to him from, out of his sight */
+  private place(px: number, pz: number, cam: THREE.Camera | null): [number, number] | null {
+    const apart = (x: number, z: number) => !this.interceptors.some(ic => Math.hypot(ic.v.pos.x - x, ic.v.pos.z - z) < 14) && !this.traffic.all.some(v => Math.abs(v.pos.x - x) < 6 && Math.abs(v.pos.z - z) < 6);
+    const hid = (x: number, z: number) => !this.shown(x, z, cam) || !this.clear(px, pz, x, z);
+    let best: [number, number] | null = null, bd = Infinity;
+    for (const [sx, sy] of SPAWN_PTS) { const x = wx(sx), z = wz(sy), d = this.field.far(x, z); if (d > 38 && d < 150 && d < bd && apart(x, z) && (hid(x, z) || d > 90)) { bd = d; best = [x, z]; } }
+    return best ?? this.field.spot(42, 85, (x, z) => apart(x, z) && hid(x, z)) ?? this.field.spot(42, 140, (x, z) => apart(x, z) && hid(x, z));
   }
 
+  /** the farthest place along the way that it can drive straight at: wide roads are driven fast, corners slowly */
+  private straight(x: number, z: number, off: boolean): [number, number] | null {
+    let a = x, b = z, best: [number, number] | null = null; const free = (u: number, v: number) => { const d = Math.hypot(u - x, v - z) || 1, ox = (v - z) / d, oz = -(u - x) / d; for (let k = 1; k < d; k += 0.8) for (const s of [-1.05, 0, 1.05]) if (this.wall(x + (u - x) * k / d + ox * s, z + (v - z) * k / d + oz * s)) return false; return true; };
+    for (let i = 0; i < 12; i++) { const n = this.field.next(a, b, off); if (!n) break; [a, b] = n; if (best && !free(a, b)) break; best = [a, b]; } return best;
+  }
+  private set(ic: Interceptor, x: number, z: number, yaw: number) {
+    ic.body.setTranslation({ x, y: Math.max(0.04, this.ph.floor(x, z)) + 0.05, z }, true); ic.body.setLinvel({ x: 0, y: 0, z: 0 }, true); ic.body.setAngvel({ x: 0, y: 0, z: 0 }, true); ic.body.setRotation(_q.setFromAxisAngle(_up, yaw), true); ic.mark.set(x, 0, z); ic.wedged = ic.back = ic.markT = 0;
+  }
   private spawnOne(px: number, pz: number, cam: THREE.Camera | null) {
-    let best: [number, number] | null = null;
-    let bestScore = Infinity;
-    const look = cam ? cam.getWorldDirection(new THREE.Vector3()) : null;
-    for (const [sx, sy] of SPAWN_PTS) {
-      const x = wx(sx), z = wz(sy);
-      const d = Math.hypot(x - px, z - pz);
-      if (d < 34 || d > 170) continue;
-      if (this.interceptors.some(ic => Math.hypot(ic.v.pos.x - x, ic.v.pos.z - z) < 16)) continue;
-      // Prefer spawning slightly behind or around a corner
-      const behind = look && (look.x * (x - px) + look.z * (z - pz)) < 0 ? 0.65 : 1.0;
-      const sc = d * behind;
-      if (sc < bestScore) { bestScore = sc; best = [x, z]; }
-    }
-    if (!best) return;
+    const best = this.place(px, pz, cam); if (!best) return;
     const [x, z] = best;
-    const yaw = Math.atan2(px - x, pz - z);
+    const yaw = this.towards(x, z, px, pz);
     const y = Math.max(0.04, this.ph.floor(x, z));
     // Tactical dark navy/white patrol SUV (kind 1)
     const v = this.traffic.park(1, x, z, yaw, '#12243f');
-    v.flags |= 1 | 4; // engine on + high beams
+    v.flags |= 1 | 4; v.astray = true; // engine on + high beams; the traffic drives round it
     const c = carSpec(1);
     const E = this.ph.E;
     const body = this.ph.world.createRigidBody(
@@ -408,7 +432,7 @@ export class ChaseFleet {
     bar.rotation.y = yaw;
     this.group.add(bar);
     const flank = (this.interceptors.length % 2 === 0 ? 1 : -1) * (2.6 + Math.random() * 1.4);
-    this.interceptors.push({ v, body, bar, spinT: 0, stuckT: 0, flank, sirenT: Math.random() * 2 });
+    this.interceptors.push({ v, body, bar, spinT: 0, stuckT: 0, flank, sirenT: Math.random() * 2, carried: false, wedged: 0, back: 0, mark: new THREE.Vector3(x, 0, z), markT: 0, way: null, lookT: 0, gone: 0 });
   }
 
   private pedestrianAhead(x: number, z: number, sx: number, sz: number): boolean {
@@ -460,21 +484,16 @@ export class ChaseFleet {
 
     // 2. Maintain target interceptor count for 2★..5★
     const want = stars >= 5 ? 4 : stars === 4 ? 3 : stars === 3 ? 2 : stars === 2 ? 1 : 0;
-    if (want === 0) {
-      if (this.interceptors.length > 0) this.clearInterceptors();
-      return out;
-    }
+    if (want === 0 && !this.interceptors.length) return out;
+    this.due -= dt;
+    if (want && this.due <= 0 && Math.hypot(px - this.at[0], pz - this.at[1]) > 2) { this.due = 0.6; this.at = [px, pz]; this.field.to(px, pz); }
     this.spawnCd -= dt;
-    if (this.interceptors.length < want && this.spawnCd <= 0) {
-      this.spawnOne(px, pz, cam);
+    const on = this.interceptors.filter(ic => !ic.gone);
+    if (on.length < want && this.spawnCd <= 0) {
+      const back = this.interceptors.find(ic => ic.gone); if (back) { back.gone = 0; back.bar.children[1].visible = true; } else this.spawnOne(px, pz, cam);
       this.spawnCd = 1.6;
-    } else if (this.interceptors.length > want) {
-      const far = this.interceptors.pop()!;
-      this.ph.world.removeRigidBody(far.body);
-      this.group.remove(far.bar);
-      const idx = this.traffic.all.indexOf(far.v);
-      if (idx >= 0) this.traffic.all.splice(idx, 1);
-    }
+    } else if (on.length > want) { const q = on[on.length - 1]; q.gone = dt; q.bar.children[1].visible = false; } // lights off, it drives away
+    for (const ic of [...this.interceptors]) if (ic.gone && (ic.gone += dt) > 1.5) { const p = ic.v.pos, d = Math.hypot(p.x - px, p.z - pz); if (d > 75 || (d > 14 && !this.shown(p.x, p.z, cam)) || (ic.gone > 20 && d > 30)) this.dismiss(ic); }
 
     // 3. Step interceptor AI & sync visuals
     let closest = 999;
@@ -490,23 +509,14 @@ export class ChaseFleet {
       const fwdSpd = lv.x * sx + lv.z * sz;
       const dx = px - p.x, dz = pz - p.z;
       const dist = Math.hypot(dx, dz);
-      closest = Math.min(closest, dist);
+      if (!ic.gone) closest = Math.min(closest, dist);
 
-      // Respawn closer if way too far behind
-      if (dist > 195) {
-        const sp = SPAWN_PTS.find(([ax, ay]) => {
-          const d = Math.hypot(wx(ax) - px, wz(ay) - pz);
-          return d > 42 && d < 120;
-        });
-        if (sp) {
-          const nx = wx(sp[0]), nz = wz(sp[1]), ny = Math.max(0.05, this.ph.floor(nx, nz));
-          ic.body.setTranslation({ x: nx, y: ny + 0.05, z: nz }, true);
-          ic.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
-          ic.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
-          ic.body.setRotation(_q.setFromAxisAngle(_up, Math.atan2(px - nx, pz - nz)), true);
-        }
-        continue;
-      }
+      // far behind, or shut in somewhere: it comes from elsewhere, where he does not see it
+      if (!ic.gone && (ic.markT += dt) > 5) { ic.markT = 0; const still = Math.hypot(p.x - ic.mark.x, p.z - ic.mark.z) < 4 && dist > 12; ic.mark.set(p.x, 0, p.z); if (still || dist > 130 || p.y < -4) { const to = this.place(px, pz, cam); if (to && (dist > 60 || !this.shown(p.x, p.z, cam) || !this.clear(px, pz, p.x, p.z))) this.set(ic, to[0], to[1], this.towards(to[0], to[1], px, pz)); } }
+      // the ground is only solid round him; farther out it is carried over it by hand
+      const floor = this.ph.floor(p.x, p.z), solid = this.ph.laid(p.x, p.z);
+      if (solid === ic.carried) { ic.carried = !solid; ic.body.setGravityScale(solid ? 1 : 0, true); if (solid) ic.body.setTranslation({ x: p.x, y: Math.max(p.y, floor + 0.04), z: p.z }, true); }
+      if (!solid || p.y < floor - 1) { p.y = floor + 0.03; ic.body.setTranslation({ x: p.x, y: p.y, z: p.z }, true); ic.body.setLinvel({ x: lv.x, y: 0, z: lv.z }, true); lv.y = 0; }
 
       // Upright stabilizing torque so cars recover after big crashes
       const upright = 1 - 2 * (rot.x * rot.x + rot.z * rot.z);
@@ -526,28 +536,28 @@ export class ChaseFleet {
       if (ic.spinT > 0) {
         ic.spinT -= dt;
         if (Math.random() < dt * 16) this.marks.puff(0, p.x, p.y + 0.2, p.z, 2, 1.4, 0.38, 0.6);
-      } else if (upright > 0.72 && p.y < this.ph.floor(p.x, p.z) + 0.9) {
-        // Lead target with flanking offset so multiple patrol SUVs box the player in
-        const leadT = Math.min(1.1, dist / 24);
-        const tx = px + pvx * leadT + (dist < 22 ? Math.cos(yaw) * ic.flank : 0);
-        const tz = pz + pvz * leadT - (dist < 22 ? Math.sin(yaw) * ic.flank : 0);
+      } else if (upright > 0.72 && p.y < floor + 0.9) {
+        // close by and in sight straight at him, a little beside him so that several box him in; otherwise along the way a car can take
+        const leadT = Math.min(1.1, dist / 24), open = dist < 26 && this.clear(p.x, p.z, px, pz) && !ic.gone;
+        let tx = px + pvx * leadT + (dist < 22 ? Math.cos(yaw) * ic.flank : 0), tz = pz + pvz * leadT - (dist < 22 ? Math.sin(yaw) * ic.flank : 0), ease = 1;
+        if (!open) { if ((ic.lookT -= dt) <= 0) { ic.lookT = 0.12; ic.way = this.straight(p.x, p.z, ic.gone > 0); } const w = ic.way; if (w) { [tx, tz] = w; ease = THREE.MathUtils.clamp(Math.hypot(w[0] - p.x, w[1] - p.z) / 24, 0.3, 1); } }
         let wantYaw = Math.atan2(tx - p.x, tz - p.z);
 
-        // Simple 2-ray obstacle avoidance against blocked campus walls
-        const probe = 6.5;
-        if (this.grid.blocked(p.x + sx * probe, p.z + sz * probe)) {
-          const leftClear = !this.grid.blocked(p.x + Math.sin(yaw + 0.65) * probe, p.z + Math.cos(yaw + 0.65) * probe);
-          const rightClear = !this.grid.blocked(p.x + Math.sin(yaw - 0.65) * probe, p.z + Math.cos(yaw - 0.65) * probe);
-          if (leftClear && !rightClear) wantYaw = yaw + 0.9;
-          else if (rightClear && !leftClear) wantYaw = yaw - 0.9;
-          else wantYaw = yaw + (ic.flank > 0 ? 1.1 : -1.1);
+        // a wall right ahead all the same: round it
+        const half = carSpec(1).L / 2, probe = half + 1.2 + Math.max(0, fwdSpd) * 0.25, hit = this.wall(p.x + sx * probe, p.z + sz * probe);
+        if (hit && Math.abs(normAng(wantYaw - yaw)) < 0.5) {
+          const l = !this.wall(p.x + Math.sin(yaw + 0.65) * probe, p.z + Math.cos(yaw + 0.65) * probe), r = !this.wall(p.x + Math.sin(yaw - 0.65) * probe, p.z + Math.cos(yaw - 0.65) * probe);
+          wantYaw = yaw + (l && !r ? 0.9 : r && !l ? -0.9 : ic.flank > 0 ? 1.1 : -1.1);
         }
 
         const err = normAng(wantYaw - yaw);
         const ped = this.pedestrianAhead(p.x, p.z, sx, sz);
-        const targetSpd = ped ? 0 : dist < 7 ? Math.max(4, Math.abs(playerSpeed) * 0.95) : maxSpd * Math.max(0.35, Math.cos(err));
-        const accel = ped ? -22 : targetSpd > fwdSpd ? 13.5 : -10;
-        const nextFwd = Math.max(-4, fwdSpd + accel * dt);
+        let targetSpd = ped ? 0 : dist < 7 && !ic.gone ? Math.max(dist < 5.2 ? 0 : 4, Math.abs(playerSpeed) * 0.95) : (ic.gone ? 9 : maxSpd * ease) * Math.max(0.22, Math.cos(err)); if (hit) targetSpd = Math.min(targetSpd, 5);
+        // it does not get on although it wants to: back a little, the wheel the other way
+        ic.wedged = targetSpd > 2 && Math.abs(fwdSpd) < 0.7 ? ic.wedged + dt : Math.max(0, ic.wedged - dt * 2); if (ic.wedged > 0.9) { ic.wedged = 0; ic.back = 1.3; } ic.back = Math.max(0, ic.back - dt); const backing = ic.back > 0 && !ped; if (backing) targetSpd = -3.5;
+        const accel = ped ? -22 : backing ? -9 : targetSpd > fwdSpd ? 13.5 : -10;
+        let nextFwd = backing ? Math.max(targetSpd, fwdSpd + accel * dt) : targetSpd > fwdSpd ? Math.min(targetSpd, fwdSpd + accel * dt) : Math.max(targetSpd, fwdSpd + accel * dt);
+        if (ic.carried && nextFwd !== 0) { const e = Math.sign(nextFwd) * (half + Math.abs(nextFwd) * dt + 0.15); if (this.wall(p.x + sx * e, p.z + sz * e)) nextFwd = 0; }
 
         // Damp lateral velocity for crisp cornering grip
         const lat = lv.x * sz - lv.z * sx;
@@ -560,14 +570,14 @@ export class ChaseFleet {
         }, true);
         ic.body.setAngvel({
           x: 0,
-          y: THREE.MathUtils.clamp(err * 3.8, -2.8, 2.8) * (Math.abs(nextFwd) > 0.6 ? 1 : 0.25),
+          y: THREE.MathUtils.clamp((backing ? -err : err) * 3.8, -2.8, 2.8) * THREE.MathUtils.clamp(Math.abs(nextFwd) / 3, 0.15, 1),
           z: 0,
         }, true);
         ic.v.brake = ped || accel < -2 ? 1 : 0;
       }
 
       // Check pinning/ramming against slow player
-      if (dist < 4.9 && Math.abs(playerSpeed) < 2.6 && py < p.y + 2.2) out.pinned = true;
+      if (!ic.gone && dist < 4.9 && Math.abs(playerSpeed) < 2.6 && py < p.y + 2.2) out.pinned = true;
 
       // Sync Traffic instanced vehicle & roof lightbar
       ic.v.pos.set(p.x, p.y, p.z);

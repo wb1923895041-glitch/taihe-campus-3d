@@ -31,7 +31,7 @@ export class Thrills {
   private padCd = 0; private on = false; private lull = false; private held = 0;
   constructor(private h: Host) {
     const { w, phys, marks, noise, sandbox, gadgets } = h;
-    this.chase = new ChaseFleet(w.live, phys, w.grid, w.people, w.traffic, marks, noise); this.chaos = new ChaosSystem(w.live, phys, marks, noise);
+    this.chase = new ChaseFleet(w.live, phys, w.grid, w.people, w.traffic, marks, noise, w.levels); this.chaos = new ChaosSystem(w.live, phys, marks, noise);
     this.hook = new GrappleSystem(w.live, phys, w.grid, w.roofs, marks, noise); this.drops = new WorldEvents(w.live, phys, w.people, marks, noise);
     gadgets.extraBodies = () => [...this.chase.getBodies(), ...this.chaos.getBodies()]; gadgets.onBlast = (x, y, z, r) => { this.chaos.igniteNear(x, y, z, r, false); };
     gadgets.onHook = (mode, origin, dir) => { if (mode === 'zip') return this.zip(origin, dir); if (this.lull) return { ok: false, note: '做任务时用不了牵引索' }; return this.hook.fireTether(origin, dir, [...[...phys.loose.values()].map(l => l.body), ...this.chase.getBodies(), ...sandbox.getBodies()]); };

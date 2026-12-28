@@ -1,3 +1,4 @@
+import { WORLD_LIMIT } from '../world/roadplan';
 import { Mqtt, type Relay } from './mqtt';
 
 /* A room for up to eight friends. All messages go through a relay (an MQTT broker), never from player to player, so nobody in the room learns another
@@ -13,7 +14,9 @@ export const NAMES = FIRST.length * SECOND.length, nameOf = (n: number) => { con
 export function codeOf(s: string): string | null { const m = /#?room=([\w-]+)/i.exec(s), c = (m ? m[1] : s).toUpperCase().replace(/[\s-]/g, ''); return c.length === LENGTH && c[0] in RELAYS && [...c.slice(1)].every(l => LETTERS.includes(l)) ? c : null; }
 const pick = (n: number) => { const out: number[] = [], b = new Uint8Array(1); while (out.length < n) { crypto.getRandomValues(b); if (b[0] < 248) out.push(b[0] % 31); } return out; };
 
-/** one moment of a player. mode 0 on foot, 1 riding, 2 helicopter (sub 1: the jet), 3 in the air; sub: number of the motion or kind of the vehicle */
+/** the aircraft by number; 0 is the helicopter */
+export const CRAFT = ['', 'th20', 'j10', 'y20'];
+/** one moment of a player. mode 0 on foot, 1 riding, 2 helicopter (sub 1 and up: a jet, see CRAFT), 3 in the air; sub: number of the motion or kind of the vehicle */
 export type Snap = { t: number; x: number; y: number; z: number; yaw: number; v: number; mode: number; sub: number; body: number; pitch: number; roll: number; steer: number; flags: number; paint: [number, number, number]; /** metres along a race */ way: number };
 /** what is told once a second and whenever it changes: name, host, points, busy, seconds of the finish, found, the game under way */
 export type Info = { n: number; h: number; s: number; b: number; f: number; c: number; /** the game he is really in */ r: number; g: Round | null };
@@ -29,12 +32,12 @@ function roundOf(o: any): Round | null {
 const STATE = 1, INFO = 2, WORD = 3, BYE = 4, GONE = 5, SIZE = 46;
 function write(s: Snap): Uint8Array {
   const d = new DataView(new ArrayBuffer(SIZE)), a = (v: number) => Math.round(Math.atan2(Math.sin(v), Math.cos(v)) * 10000); let i = 0; const f = (v: number) => { d.setFloat32(i, v); i += 4; }, h = (v: number) => { d.setInt16(i, Math.max(-32768, Math.min(32767, v))); i += 2; }, b = (v: number) => { d.setUint8(i++, Math.max(0, Math.min(255, Math.round(v)))); };
-  d.setFloat64(i, s.t); i += 8; f(s.x); f(s.y); f(s.z); f(s.way); h(a(s.yaw)); h(Math.round(s.v * 100)); h(a(s.pitch)); h(a(s.roll)); h(a(s.steer)); b(s.mode); b(s.sub); b(s.body); b(s.flags); for (const c of s.paint) b(c * 255); return new Uint8Array(d.buffer, 0, i);
+  d.setFloat64(i, s.t); i += 8; f(s.x); f(s.y); f(s.z); f(s.way); h(a(s.yaw)); h(Math.max(-32767, Math.min(32767, Math.round(s.v * 100)))); h(a(s.pitch)); h(a(s.roll)); h(a(s.steer)); b(s.mode); b(s.sub); b(s.body); b(s.flags); for (const c of s.paint) b(c * 255); return new Uint8Array(d.buffer, 0, i);
 }
 function read(b: Uint8Array): Snap | null {
   if (b.length < 41) return null; const d = new DataView(b.buffer, b.byteOffset, b.length); let i = 0; const f = () => { const v = d.getFloat32(i); i += 4; return v; }, h = () => { const v = d.getInt16(i); i += 2; return v; }, u = () => d.getUint8(i++), t = d.getFloat64(i); i = 8;
   const x = f(), y = f(), z = f(), way = f(), yaw = h() / 10000, v = h() / 100, pitch = h() / 10000, roll = h() / 10000, steer = h() / 10000, mode = u(), sub = u(), body = u(), flags = u(), paint: [number, number, number] = [u() / 255, u() / 255, u() / 255];
-  if (![t, x, y, z, way].every(Number.isFinite) || Math.abs(x) > 2300 || Math.abs(z) > 2300 || y < -60 || y > 4600 || mode > 3 || body > 7) return null; return { t, x, y, z, way, yaw, v, pitch, roll, steer, mode, sub, body, flags, paint };
+  if (![t, x, y, z, way].every(Number.isFinite) || Math.abs(x) > WORLD_LIMIT + 300 || Math.abs(z) > WORLD_LIMIT + 300 || y < -60 || y > 4600 || mode > 3 || body > 7) return null; return { t, x, y, z, way, yaw, v, pitch, roll, steer, mode, sub, body, flags, paint };
 }
 
 export type Status = 'off' | 'joining' | 'on' | 'lost' | 'full' | 'failed';
