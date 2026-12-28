@@ -296,7 +296,7 @@ export class PhotoPass extends Pass {
           if (w.y > -0.54 && w.y < 0.05 && w.x > -102.0 && w.x < -51.0 && w.z > -47.0 && w.z < 34.0) c *= mix(0.50, 1.0, smoothstep(-0.46, -0.34, w.y + 0.07 * vn(w.xz * 2.3))); // the stone is wet just above the water
           if (eye.y > 160.0 && dist > 500.0 && leaf < 0.5) { // the town from the air: bare concrete in full sun was one pale sheet. Seen from afar its roofs are weathered, some of them tiled, and yards and trees fill the gaps
             vec2 o = abs(w.xz - vec2(-3.0, 13.0)) - vec2(190.0, 100.0); float far_ = smoothstep(500.0, 1100.0, dist) * smoothstep(0.0, 40.0, max(o.x, o.y)) * (1.0 - smoothstep(2000.0, 2300.0, max(abs(w.x), abs(w.z)))); if (w.y < 1.0) far_ *= step(abs(w.x + 25.0), 580.0) * step(abs(w.z + 140.0), 640.0); 
-            float l = dot(c, vec3(0.3, 0.55, 0.15)), pale = smoothstep(0.42, 0.62, l) * far_, roof = vn(floor(w.xz / 13.0) * 7.31), mossy = vn(w.xz * 0.035);
+            float l = dot(c, vec3(0.3, 0.55, 0.15)), pale = smoothstep(0.42, 0.62, l) * far_; if (max(o.x, o.y) <= 0.0) c *= 1.0 - 0.22 * smoothstep(0.42, 0.62, l) * smoothstep(700.0, 1300.0, dist); float roof = vn(floor(w.xz / 13.0) * 7.31), mossy = vn(w.xz * 0.035);
             c = mix(c, c * (w.y < 1.0 ? mix(vec3(0.60, 0.62, 0.52), vec3(0.42, 0.50, 0.32), smoothstep(0.45, 0.6, mossy)) : roof < 0.36 ? vec3(0.72, 0.50, 0.42) : roof < 0.6 ? vec3(0.62, 0.62, 0.63) : vec3(0.80, 0.78, 0.74)), pale); }
           // surface direction from the neighbouring depths
           vec3 xa = world(vUv + vec2(px.x, 0.0)) - w, xb = w - world(vUv - vec2(px.x, 0.0)), ya = world(vUv + vec2(0.0, px.y)) - w, yb = w - world(vUv - vec2(0.0, px.y));

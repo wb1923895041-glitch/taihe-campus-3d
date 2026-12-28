@@ -246,7 +246,7 @@ vec3 plainAt(vec2 q, vec2 dqx, vec2 dqy, out float wet, out float smoothly){
     float grove = smoothstep(0.52, 0.62, pn(vec2(q.x * 0.02, d * 0.05), 67u)) * smoothstep(b.x + 14.0, b.x + 20.0, d) * (1.0 - smoothstep(levee - 12.0, levee - 6.0, d)); g = mix(g, vec3(0.14, 0.215, 0.07) * (0.7 + 0.6 * pn(q * 0.3, 68u)), grove);
     float shore = b.x + (pn(q * 0.013, 69u) - 0.5) * b.x * 0.5 + (pn(q * 0.09, 70u) - 0.5) * 7.0; g = mix(g, vec3(0.50, 0.45, 0.34), (1.0 - smoothstep(shore + 3.0, shore + 9.0, d)) * 0.75); float wa = 1.0 - smoothstep(shore - 0.5 - 0.5 * ph, shore + 0.5 + 0.5 * ph, d);
     g = mix(g, mix(vec3(0.27, 0.285, 0.215), vec3(0.20, 0.235, 0.185), smoothstep(0.0, 30.0, shore - d)), wa); in_ *= 1.0 - road; c = mix(c, g, in_); wet = mix(wet, wa, in_); }
-  c = mix(vec3(dot(c, vec3(0.3, 0.55, 0.15))), c, 0.80); /* the picture's own curve gives the colour back */
+  c = mix(vec3(dot(c, vec3(0.3, 0.55, 0.15))), c, 0.80 + 0.12 * smoothstep(0.4, 1.5, px)); /* the picture's own curve gives the colour back */
   c *= 0.90 + 0.20 * pn(q * 0.0011 + 5.0, 71u); return c;
 }
 `;
