@@ -83,6 +83,10 @@ function plant(kind: 'tall' | 'low', blades: number) {
   const P: number[] = [], N: number[] = [], C: number[] = [], tri = (a: number[], b: number[], c: number[], ka: number, kb: number, kc: number, n: number[]) => { P.push(...a, ...b, ...c); for (let i = 0; i < 3; i++) N.push(...n); for (const k of [ka, kb, kc]) C.push(k, k, k); };
   for (let i = 0; i < blades; i++) { const t = blades < 2 ? 0.5 : i / (blades - 1), a = i * (kind === 'tall' ? 2.75 : 2.4) + 0.4, c = Math.cos(a), s = Math.sin(a), y0 = kind === 'tall' ? 0.12 + 0.62 * t : 0.05 + 0.45 * t, len = kind === 'tall' ? 0.42 * (1 - 0.35 * Math.abs(t - 0.4)) : 0.42, up = kind === 'tall' ? 0.30 : 0.34, w = kind === 'tall' ? 0.042 : 0.17;
     const at = (r: number, y: number, side: number) => [c * r - s * side, y, s * r + c * side], n = [c * 0.45, 0.85, s * 0.45], dark = 0.55 + 0.45 * t, a0 = at(0.0, y0, 0), m0 = at(len * 0.45, y0 + up, w), m1 = at(len * 0.45, y0 + up, -w), e = at(len, y0 + up * (kind === 'tall' ? 0.55 : 0.85), 0); tri(a0, m0, m1, dark * 0.7, dark, dark, n); tri(m1, m0, e, dark, dark, dark * 1.12, n); }
+  if (kind === 'low') { P.length = N.length = C.length = 0; // a small bush: stalks from the foot, three pointed leaves, folded along the middle, at the end of each
+    for (let i = 0; i < blades; i++) { const t = (i + 0.5) / blades, a = i * 2.4 + 0.3, out = 0.10 + 0.30 * Math.sqrt(1 - t * 0.8), y = 0.30 + 0.62 * t, sx = Math.cos(a) * out, sz = Math.sin(a) * out, dark = 0.50 + 0.50 * t;
+      for (let k = -1; k < 2; k++) { const b = a + k * 1.15, c = Math.cos(b), s = Math.sin(b), len = k ? 0.17 : 0.21, w = 0.062, at = (r: number, h: number, side: number) => [sx + c * r - s * side, y + h, sz + s * r + c * side], foot = at(0, 0, 0), tip = at(len, -0.05, 0), l = at(len * 0.42, 0.035, w), r = at(len * 0.42, 0.035, -w);
+        tri(foot, l, tip, dark * 0.75, dark, dark * 1.08, [c * 0.3 - s * 0.35, 0.88, s * 0.3 + c * 0.35]); tri(foot, tip, r, dark * 0.75, dark * 1.08, dark, [c * 0.3 + s * 0.35, 0.88, s * 0.3 - c * 0.35]); } } }
   if (kind === 'tall') for (const [x, z] of [[1, 0], [0, 1]]) { const k = 0.016; tri([-k * x, 0, -k * z], [k * x, 0, k * z], [0, 1, 0], 0.5, 0.5, 0.95, [0.3, 0.8, 0.3]); tri([-0.03 * x, 0.98, -0.03 * z], [0.03 * x, 0.98, 0.03 * z], [0, 1.13, 0], 1.2, 1.2, 1.3, [0, 1, 0]); }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); return g;
 }
@@ -92,7 +96,7 @@ const TILE = 16, STANDS = 88;
 
 /** The crops as plants, for whoever walks, drives or lands in the fields: tiles of rows round the eye, only when it is near the ground. */
 class Rows {
-  readonly group = new THREE.Group(); private tiles = new Map<string, THREE.InstancedMesh[]>(); private shapes = { tall: plant('tall', 6), low: plant('low', 5) }; private mat = plainStd({ roughness: 0.9, vertexColors: true, side: THREE.DoubleSide }); private autumn = false;
+  readonly group = new THREE.Group(); private tiles = new Map<string, THREE.InstancedMesh[]>(); private shapes = { tall: plant('tall', 6), low: plant('low', 7), /** further off, where a leaf is a point of the picture */ far: plant('low', 3) }; private mat = plainStd({ roughness: 0.9, vertexColors: true, side: THREE.DoubleSide }); private autumn = false;
   constructor() { const m = this.mat, prev = m.onBeforeCompile; this.group.name = 'crops'; m.name = 'leaf_crop'; m.onBeforeCompile = (sh, r) => { prev.call(m, sh, r);
       sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
         { vec3 root = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz; float gone = smoothstep(${(STANDS - 22).toFixed(1)}, ${(STANDS - 4).toFixed(1)}, distance(root, cameraPosition)); transformed *= 1.0 - gone; }`);
@@ -105,6 +109,7 @@ class Rows {
     if (autumn !== this.autumn) { this.autumn = autumn; for (const t of this.tiles.values()) this.drop(t); this.tiles.clear(); changed = true; }
     const want: [string, number, number, number][] = []; if (on) for (let j = Math.floor((pz - STANDS) / TILE); j <= (pz + STANDS) / TILE; j++) for (let i = Math.floor((px - STANDS) / TILE); i <= (px + STANDS) / TILE; i++) { const d = Math.hypot((i + 0.5) * TILE - px, (j + 0.5) * TILE - pz); if (d < STANDS + 8) want.push([i + '/' + j, i, j, d]); }
     const keep = new Set(want.map(w => w[0])); for (const [k, t] of this.tiles) if (!keep.has(k)) { this.drop(t); this.tiles.delete(k); changed = true; }
+    for (const [k, , , d] of want) for (const m of this.tiles.get(k) ?? []) if (m.geometry !== this.shapes.tall) { const g = d < 34 ? this.shapes.low : this.shapes.far; if (m.geometry !== g) { m.geometry = g; changed = true; } }
     let left = all ? 1e9 : 3; for (const [k, i, j] of want.sort((a, b) => a[3] - b[3])) { if (this.tiles.has(k)) continue; if (!left--) break; this.tiles.set(k, this.sow(i, j, near)); changed = true; } return changed;
   }
   private drop(t: THREE.InstancedMesh[]) { for (const m of t) { this.group.remove(m); m.dispose(); } }
