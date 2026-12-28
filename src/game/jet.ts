@@ -7,6 +7,10 @@ import {
   DRY_DETENT,
   FlightModel,
   MouseAimInstructor,
+  AIRCRAFT,
+  TH20,
+  aircraftId,
+  useAircraft,
   type ApproachGuidance,
 } from './flight_fdm';
 export { DRY_DETENT };
@@ -14,6 +18,7 @@ import type { Noises } from './fx';
 import type { Marks } from './marks';
 import { sampleWind3D } from './flight';
 import { AIRBASE, WORLD_LIMIT, airbaseAt } from '../world/roadplan';
+import { buildJ10, buildY20, type Built } from './planes';
 
 /* Supersonic Stealth Fighter Jet ("太和苍穹号 · TH-20"):
    - Powered by a true 240 Hz 6-DOF Quaternion Flight Dynamics Model & Fly-By-Wire
@@ -38,7 +43,8 @@ const _aimSteer = { pitch: 0, roll: 0, yaw: 0 };
 export const MACH_1_MS = 340.3;
 export const JET_VR_MS = 64;
 export const JET_MAX_ALT = 4500;
-const GEAR_REST_CLEARANCE = 1.50;
+/** centre of the aircraft above the ground on its wheels: 1.5 m for the TH-20, more for the transport */
+const restHeight = () => TH20.restHeight;
 const FIXED_SUBSTEP = 1 / 240;
 /** Turning back at the edge of the world. A jet closing on the wall starts to turn once the wall is nearer than the room a `gPlan` G turn
     would need (but at least `bandMin` and at most `bandMax` metres); it turns toward the middle only as hard as it needs to (times `margin`),
@@ -111,7 +117,7 @@ export const JET_RINGS: { x: number; z: number; alt: number; yaw: number; name: 
 ];
 
 /** Create a freshly initialized 6-DOF JetState parked on Runway 36 facing North (-Z) */
-export function createJetState(x = AIRBASE.jetSpawn.x, y = GEAR_REST_CLEARANCE + 0.06, z = AIRBASE.jetSpawn.z, yaw = AIRBASE.jetSpawn.yaw): JetState {
+export function createJetState(x = AIRBASE.jetSpawn.x, y = restHeight() + 0.06, z = AIRBASE.jetSpawn.z, yaw = AIRBASE.jetSpawn.yaw): JetState {
   const fdm = new FlightModel();
   const instructor = new MouseAimInstructor();
   // Legacy yaw=Math.PI means nose facing North (-Z), which is identity quaternion in -Z forward body frame
@@ -161,7 +167,13 @@ export function createJetState(x = AIRBASE.jetSpawn.x, y = GEAR_REST_CLEARANCE +
 /** Pure deterministic 240Hz 6-DOF supersonic aerodynamics & FBW integrator (headless-testable) */
 /* Points on the airframe that touch what the jet runs into (body frame, forward -z): nose, tail, wingtips, fin tops, canopy, belly,
    intake lips. Before, one point under the middle was asked how high the ground was, so a wing went through a wall untouched. */
-const PROBES = [[0, 0, -9.4], [0, 0.3, 6.3], [6.4, 0, 3.4], [-6.4, 0, 3.4], [2.5, 2.9, 4.9], [-2.5, 2.9, 4.9], [0, 1.3, -3.6], [0, -0.7, 0], [1.9, -0.3, -2.6], [-1.9, -0.3, -2.6], [3.6, 0, 0.4], [-3.6, 0, 0.4]].map(([x, y, z]) => new THREE.Vector3(x, y, z));
+const PROBES_TH20 = [[0, 0, -9.4], [0, 0.3, 6.3], [6.4, 0, 3.4], [-6.4, 0, 3.4], [2.5, 2.9, 4.9], [-2.5, 2.9, 4.9], [0, 1.3, -3.6], [0, -0.7, 0], [1.9, -0.3, -2.6], [-1.9, -0.3, -2.6], [3.6, 0, 0.4], [-3.6, 0, 0.4]].map(([x, y, z]) => new THREE.Vector3(x, y, z));
+const v3 = (l: number[][]) => l.map(([x, y, z]) => new THREE.Vector3(x, y, z));
+const PROBES: Record<string, THREE.Vector3[]> = {
+  th20: PROBES_TH20,
+  j10: v3([[0, 0, -9.5], [0, 0.2, 7.4], [4.9, -0.08, 5.6], [-4.9, -0.08, 5.6], [0, 4.3, 6.6], [0, 1.1, -4.5], [0, -1.45, -2.5], [2.5, 0.35, -2.3], [-2.5, 0.35, -2.3]]),
+  y20: v3([[0, -0.5, -23.2], [0, 2.4, 24], [25, 1.75, 8], [-25, 1.75, 8], [0, 11.2, 22.5], [9, 11.2, 24], [-9, 11.2, 24], [0, -3.0, 0], [0, -2.8, -14], [7.6, -0.4, -1.5], [-7.6, -0.4, -1.5], [13.6, 0, 1.5], [-13.6, 0, 1.5], [0, 1.6, -20]]),
+};
 const _p = new THREE.Vector3(), _was = new THREE.Vector3(), _n = new THREE.Vector3(), _vt = new THREE.Vector3();
 export const IMPACT = { bounce: 0.2, slide: 0.85, scrape: 0.55, hard: 40 };
 /** Is this point inside something solid? Returns the outward normal in _n, or false. */
@@ -185,8 +197,8 @@ function collide(st: JetState, floorAt: (x: number, z: number) => number) {
   const fdm = st.fdm, back = fdm.velocity.clone().multiplyScalar(-1 / 60);
   for (let pass = 0; pass < 3; pass++) {
     let hit = false;
-    for (const q of PROBES) {
-      if (st.gearDown && q.y < -0.5 && fdm.onGround) continue; // on the wheels the belly is the ground's business
+    for (const q of PROBES[aircraftId] ?? PROBES_TH20) {
+      if (st.gearDown && q.y < -0.5 * TH20.restHeight / 1.5 && fdm.onGround) continue; // on the wheels the belly is the ground's business
       _p.copy(q).applyQuaternion(fdm.quaternion).add(fdm.position); _was.copy(_p).add(back);
       if (!inside(_p, _was, floorAt, st.lastFloor)) continue;
       const n = _n.clone(); let k = 0; // out, a quarter metre at a time
@@ -377,7 +389,7 @@ export function stepJet(
   st.alphaDeg = (fdm.alpha * 180) / Math.PI;
   st.betaDeg = (fdm.beta * 180) / Math.PI;
   st.vsiMs = fdm.velocity.y;
-  st.agl = Math.max(0, fdm.position.y - floorAt(fdm.position.x, fdm.position.z) - GEAR_REST_CLEARANCE);
+  st.agl = Math.max(0, fdm.position.y - floorAt(fdm.position.x, fdm.position.z) - restHeight());
   st.gLoad = fdm.loadFactor;
   st.peakG = fdm.peakLoadFactor;
   st.grounded = fdm.onGround;
@@ -397,10 +409,10 @@ export function stepJet(
 
 /* ---- Aerospace Procedural Lofting & Airfoil Builders ---- */
 
-type Station = { z: number; hw: number; topH: number; botH: number; chineY: number; spineFlat?: number };
+export type Station = { z: number; hw: number; topH: number; botH: number; chineY: number; spineFlat?: number };
 
 /** Multi-station chined stealth fuselage loft (diamond/hex chined profile with sharp radar-deflecting edges) */
-function buildStealthFuselage(stations: Station[], segs = 24): THREE.BufferGeometry {
+export function buildStealthFuselage(stations: Station[], segs = 24): THREE.BufferGeometry {
   const pos: number[] = [];
   const uvs: number[] = [];
   const idx: number[] = [];
@@ -444,7 +456,7 @@ function buildStealthFuselage(stations: Station[], segs = 24): THREE.BufferGeome
 }
 
 /** True symmetrical NACA-0008 supersonic airfoil lofted wing/fin/canard (left or right side) */
-function buildAirfoilSurface(
+export function buildAirfoilSurface(
   rootX: number, tipX: number,
   rootLeadZ: number, rootTrailZ: number,
   tipLeadZ: number, tipTrailZ: number,
@@ -508,7 +520,7 @@ function buildAirfoilSurface(
 }
 
 /** Smooth lofted teardrop bubble canopy glass */
-function buildBubbleCanopy(): THREE.BufferGeometry {
+export function buildBubbleCanopy(): THREE.BufferGeometry {
   const stations: [number, number, number, number][] = [
     // [z, halfWidth, baseY, peakY]
     [5.65, 0.02, 0.52, 0.54],
@@ -559,7 +571,7 @@ function makeNozzleHeatTexture(): THREE.CanvasTexture | null {
 }
 
 /** 1024px high-res procedural 5th-gen stealth RAM panel-line, rivet & livery skin texture */
-function makeStealthSkinTexture(): THREE.CanvasTexture | null {
+export function makeStealthSkinTexture(): THREE.CanvasTexture | null {
   if (typeof document === 'undefined') return null;
   const W = 1024, H = 1024;
   const c = document.createElement('canvas');
@@ -619,7 +631,12 @@ export class FighterJet {
   readonly jet = new THREE.Group();
   /** Rotated 180° around Y so sculpted +Z-nose geometry aligns with -Z-forward 6-DOF body frame */
   private airframe = new THREE.Group();
-  readonly state: JetState;
+  state: JetState;
+  /** which aircraft: th20, j10 or y20 (see AIRCRAFT in flight_fdm.ts) */
+  type = 'th20';
+  private nozzle!: (x: number, parent?: THREE.Object3D, y?: number, z?: number, size?: number) => THREE.Group;
+  private hullMat!: THREE.Material;
+  private others: Record<string, Built> = {};
 
   private paintUniform = { value: new THREE.Color('#3b4758') };
   private flameU = { uReheat: { value: 0 }, uCore: { value: 0 }, uLen: { value: 1 } };
@@ -649,7 +666,7 @@ export class FighterJet {
   ) {
     this.state = createJetState(
       AIRBASE.jetSpawn.x,
-      this.floorAt(AIRBASE.jetSpawn.x, AIRBASE.jetSpawn.z) + GEAR_REST_CLEARANCE,
+      this.floorAt(AIRBASE.jetSpawn.x, AIRBASE.jetSpawn.z) + restHeight(),
       AIRBASE.jetSpawn.z,
       AIRBASE.jetSpawn.yaw,
     );
@@ -673,6 +690,21 @@ export class FighterJet {
     this.paintUniform.value.copy(c);
   }
 
+  /** Change the aircraft. Only on the ground and standing: it is set back on the runway as the new type, with its own wheels. */
+  setType(id: string): boolean {
+    if (!AIRCRAFT[id] || (!this.state.grounded && this.type !== id)) return false;
+    useAircraft(id); this.type = id;
+    if (id !== 'th20' && !this.others[id]) {
+      const mat = (c: string, o = {}) => this.pbrMat(c, o), built = id === 'j10' ? buildJ10(this.hullMat, mat, (x, p, y, z, k) => this.nozzle(x, p, y, z, k)) : buildY20(mat);
+      built.group.rotation.y = Math.PI; this.jet.add(built.group); this.others[id] = built;
+    }
+    this.airframe.visible = id === 'th20'; for (const [k, b] of Object.entries(this.others)) b.group.visible = k === id;
+    const mode = this.state.controlMode; this.state = createJetState(AIRBASE.jetSpawn.x, this.floorAt(AIRBASE.jetSpawn.x, AIRBASE.jetSpawn.z) + restHeight(), AIRBASE.jetSpawn.z, AIRBASE.jetSpawn.yaw); this.state.controlMode = mode;
+    this.resetRunway(); return true;
+  }
+  /** where the pilot's eye is (body frame) and how far behind the chase camera sits */
+  get view() { return this.type === 'y20' ? { eye: [0, 1.55, -19.8], tall: 9, reach: 62 } : this.type === 'j10' ? { eye: [0, 1.0, -4.6], tall: 3.0, reach: 19 } : { eye: [0, 1.12, -3.55], tall: 3.2, reach: 20 }; }
+
   /** Switch between War Thunder Mouse-Aim Instructor and Direct 6-DOF Stick mode */
   toggleControlMode(): 'mouse' | 'stick' {
     this.state.controlMode = this.state.controlMode === 'mouse' ? 'stick' : 'mouse';
@@ -695,7 +727,7 @@ export class FighterJet {
   }
 
   resetRunway() {
-    const y = this.floorAt(AIRBASE.jetSpawn.x, AIRBASE.jetSpawn.z) + GEAR_REST_CLEARANCE;
+    const y = this.floorAt(AIRBASE.jetSpawn.x, AIRBASE.jetSpawn.z) + restHeight();
     const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), AIRBASE.jetSpawn.yaw - Math.PI);
     this.state.fdm.reset(new THREE.Vector3(AIRBASE.jetSpawn.x, y, AIRBASE.jetSpawn.z), q, 0, 0, true);
     this.state.instructor.syncTo(q);
@@ -711,7 +743,7 @@ export class FighterJet {
   }
 
   summon(x: number, z: number, yaw: number) {
-    const y = this.floorAt(x, z) + GEAR_REST_CLEARANCE;
+    const y = this.floorAt(x, z) + restHeight();
     const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw - Math.PI);
     this.state.fdm.reset(new THREE.Vector3(x, y, z), q, 0, 0, true);
     this.state.instructor.syncTo(q);
@@ -1000,9 +1032,9 @@ export class FighterJet {
     /** an open tube along -z from z0, length len, radius r0 → r1; vUv.y runs 0..1 down its length */
     const tube = (r0: number, r1: number, len: number, segs = 28, rows = 24) => new THREE.CylinderGeometry(r1, r0, len, segs, rows, true).rotateX(-Math.PI / 2).translate(0, 0, -len / 2);
 
-    const makeVectorNozzle = (x: number) => {
+    const makeVectorNozzle = (x: number, parent: THREE.Object3D = this.airframe, y = 0.02, z = -5.55, size = 1) => {
       const nGrp = new THREE.Group();
-      nGrp.position.set(x, 0.02, -5.55);
+      nGrp.position.set(x, y, z); nGrp.scale.setScalar(size);
       // outer flaps: the nacelle runs into a narrowing ring, then the diverging petals open slightly to the exit
       nGrp.add(new THREE.Mesh(turned([[0.72, 0.62], [0.71, 0.2], [0.66, -0.15], [0.60, -0.55], [0.58, -0.78], [0.545, -0.80]]), nozzleMat));
       // inside: the throat, then the liner back to the turbine, glowing with the heat
@@ -1017,11 +1049,12 @@ export class FighterJet {
       const core = new THREE.Group(); core.add(new THREE.Mesh(tube(0.30, 0.04, 4.2, 20, 64), coreMat)); fGrp.add(core); // its length follows the nozzle, not the throttle
       core.userData.core = true;
       nGrp.add(fGrp);
-      this.airframe.add(nGrp);
+      parent.add(nGrp);
       return fGrp;
     };
     this.flameL = makeVectorNozzle(-0.76);
     this.flameR = makeVectorNozzle(0.76);
+    this.nozzle = makeVectorNozzle; this.hullMat = hull;
 
     // 7. Dorsal Articulated Stealth Airbrake Panel + Retractable Tricycle Landing Gear (oleo chrome pistons, drag braces & steering)
     this.airbrakePivot.position.set(0, 0.92, -0.65);
@@ -1153,8 +1186,10 @@ export class FighterJet {
     const breathe = 1 + 0.035 * Math.sin(this.animT * 13.0) + 0.02 * Math.sin(this.animT * 29.0);
     const fLen = (0.25 + 0.85 * reheat + 0.15 * reheat * reheat) * breathe, fRad = 0.85 + 0.25 * reheat;
     this.flameU.uReheat.value = reheat; this.flameU.uCore.value = core;
-    this.flameL.visible = this.flameR.visible = showFlame && reheat > 0.02;
-    for (const f of [this.flameL, this.flameR]) { f.scale.set(fRad, fRad, fLen); for (const c of f.children) if (c.userData.core) c.scale.set(1, 1, 1 / Math.max(fLen, 0.05) * (0.75 + 0.35 * reheat)); }
+    const flames = this.type === 'th20' ? [this.flameL, this.flameR] : this.others[this.type]?.flames ?? [];
+    for (const f of flames) f.visible = showFlame && reheat > 0.02;
+    if (this.type !== 'th20') for (const w of this.others[this.type]?.wheels ?? []) w.visible = fdm.gear.legs > 0.5;
+    for (const f of flames) { f.scale.set(fRad, fRad, fLen); for (const c of f.children) if (c.userData.core) c.scale.set(1, 1, 1 / Math.max(fLen, 0.05) * (0.75 + 0.35 * reheat)); }
 
     // Supersonic Prandtl-Glauert vapor shock cone animation
     if (this.shockT > 0) {
@@ -1184,7 +1219,7 @@ export class FighterJet {
       this.noise.sonicBoom();
     }
     if (s.touchdown && this.marks) {
-      this.marks.puff(0, s.pos.x, s.pos.y - GEAR_REST_CLEARANCE + 0.15, s.pos.z, 18, 4.8, 0.5, 1.3);
+      this.marks.puff(0, s.pos.x, s.pos.y - restHeight() + 0.15, s.pos.z, 18, 4.8, 0.5, 1.3);
       this.noise.bump(5);
     }
 

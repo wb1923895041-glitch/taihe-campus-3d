@@ -5,6 +5,7 @@ import { PatrolChopper } from './chopper';
 import { Beacon } from './fx';
 import { Festival } from './festival';
 import { FighterJet, IMPACT, JET_RINGS } from './jet';
+import { AIRCRAFT } from './flight_fdm';
 import { Flight, HELIPAD, SKY_RINGS, stepSkydive, type SkyMode } from './flight';
 import type { Noises } from './fx';
 import { jetHud } from './jethud';
@@ -76,7 +77,7 @@ export class Sky {
   press() { if (!this.mode) return; const to = this.mode === 'freefall' && this.high > 24 ? 'wingsuit' : this.mode === 'chute' && this.high > 24 ? 'wingsuit' : 'chute'; if (to !== this.mode) this.deploy(to); }
   private deploy(to: 'wingsuit' | 'chute') { this.mode = to; this.h.noise.chute(); this.h.toast(to === 'chute' ? '降落伞打开了，<b>W</b> 快一点，<b>S</b> 慢一点' : '滑翔翼：<b>W</b> 俯冲攒速度，<b>S</b> 拉起来把速度换成高度。贴着楼顶飞能得分', 3.6); }
   /** into the jet, which waits at the end of the runway */
-  boardJet() { const s = this.jet.state; this.jetting = true; this.mode = null; this.yaw = s.yaw; this.y = s.pos.y; this.arm = 12; this.jet.syncMouseAim(); this.eyeYaw = s.instructor.yaw; this.eyePitch = s.instructor.pitch; this.h.pos.copy(s.pos); this.h.noise.ping(); this.h.toast('鼠标指哪飞哪　<b>W S</b> 或滚轮 油门　<b>Shift</b> 加力　过 240 km/h 抬起鼠标起飞　<b>G</b> 起落架　<b>H</b> 换键盘操纵　<b>F</b> 跳伞', 11); }
+  boardJet() { const s = this.jet.state; this.jetting = true; this.mode = null; this.yaw = s.yaw; this.y = s.pos.y; this.arm = 12; this.jet.syncMouseAim(); this.eyeYaw = s.instructor.yaw; this.eyePitch = s.instructor.pitch; this.h.pos.copy(s.pos); this.h.noise.ping(); this.h.toast('鼠标指哪飞哪　<b>W S</b> 或滚轮 油门　<b>Shift</b> 加力　过 240 km/h 抬起鼠标起飞　<b>G</b> 起落架　<b>H</b> 换键盘操纵　<b>F</b> 跳伞　<b>J</b> 换飞机', 11); }
   private leaveJet() {
     const st = this.jet.state; if (st.agl > 1 && st.agl < 14) { this.h.toast('再飞高一点才能跳伞，或者落到跑道上停稳', 2.6); return; }
     if (st.agl <= 1) { if (Math.abs(st.speed) > 4) { this.h.toast('按 <b>S</b> 刹车，停稳再下', 2.2); return; } const at = this.beside(st.pos.x + Math.sin(st.yaw) * 5 + Math.cos(st.yaw) * 9.5, st.pos.z + Math.cos(st.yaw) * 5 - Math.sin(st.yaw) * 9.5, 9); if (!at) { this.h.toast('这里站不住人，换个地方停', 2.6); return; } this.jetting = false; this.h.noise.jetEngine(0); this.h.noise.wind(0); this.h.land(at[0], at[1], st.yaw); return; }
@@ -135,8 +136,8 @@ export class Sky {
 
   /** behind the jet. The horizon stays level, except in the cockpit and, for whoever has the calm view off, when it is flown by the keys */
   private chase(dt: number, look: number, tilt: number, away: number, free: boolean): number {
-    const h = this.h, cam = h.w.camera, st = this.jet.state, e = this._e; let q = this.eyeQ, tall = 3.2, reach = away === 2 ? 28 : 20; this.jet.inside(!away);
-    if (!away) { cam.position.set(0, 1.12, -3.55).applyQuaternion(st.quaternion).add(st.pos); cam.quaternion.copy(st.quaternion); look = st.yaw + Math.PI; }
+    const h = this.h, cam = h.w.camera, st = this.jet.state, e = this._e; const v = this.jet.view; let q = this.eyeQ, tall = v.tall, reach = away === 2 ? v.reach * 1.4 : v.reach; this.jet.inside(!away);
+    if (!away) { cam.position.set(v.eye[0], v.eye[1], v.eye[2]).applyQuaternion(st.quaternion).add(st.pos); cam.quaternion.copy(st.quaternion); look = st.yaw + Math.PI; }
     else {
       const mouse = st.controlMode === 'mouse', k = 1 - Math.exp(-dt * 8.5);
       if (free) q.setFromEuler(e.set(tilt, look, 0, 'YXZ'));
@@ -151,6 +152,12 @@ export class Sky {
     if (Math.abs(cam.fov - 62) > 0.05) { cam.fov += (62 - cam.fov) * (1 - Math.exp(-dt * 5)); cam.updateProjectionMatrix(); } cam.updateMatrixWorld(); h.w.people.hero = null; return look;
   } private _e = new THREE.Euler();
 
+  /** the next aircraft, on the ground only: TH-20, J-10 class, Y-20 class */
+  cycleAircraft() {
+    if (!this.jetting) return; const order = ['th20', 'j10', 'y20'], next = order[(order.indexOf(this.jet.type) + 1) % order.length], st = this.jet.state;
+    if (!st.grounded || Math.abs(st.speed) > 3) { this.h.toast('停稳在地面上才能换飞机', 1.8); return; }
+    if (this.jet.setType(next)) { const a = AIRCRAFT[next]; this.h.noise.ping(); this.h.toast(`换成 <b>${a.name}</b>:${a.note}(按 J 再换)`, 3.2); }
+  }
   /** on the glass of the jet */ hud() { return this.jetting ? jetHud(this.jet.state, `${this.jet.ringsHit.size} / ${JET_RINGS.length}`, this.h.w.camera) : ''; }
   /** the card at the lower right */
   card(): string {

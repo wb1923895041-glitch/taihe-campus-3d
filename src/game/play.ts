@@ -1397,7 +1397,7 @@ export class Play {
       if (e.code === 'KeyH' && this.ride) { this.noise.horn(this.ride.car, this.ride.body.kind === 6); this.w.traffic.honk(this.ride.body.pos.x, this.ride.body.pos.z, this.ride.body.yaw); this.life.honk(); }
       if (e.code === 'KeyL' && this.ride) { this.ride.body.flags ^= 4; this.noise.ping(); this.toast(this.ride.body.flags & 4 ? '💡 车灯：远光已开启' : '💡 车灯：自动模式', 1.8); }
       if (e.code === 'KeyG' && this.ride) { this.ride.repair(); this.noise.repair(); this.wreck?.marks.puff(2, this.pos.x, this.pos.y + 1, this.pos.z, 16, 3.5, 0.02, 0.5); this.toast('🔧 车辆已修复，氮气补充！', 2); }
-      if (this.sky.jetting) { if (e.code === 'KeyH') this.sky.hands(); if (e.code === 'KeyG') this.sky.gear(); }
+      if (this.sky.jetting) { if (e.code === 'KeyH') this.sky.hands(); if (e.code === 'KeyG') this.sky.gear(); if (e.code === 'KeyJ') this.sky.cycleAircraft(); }
       if (e.code === 'KeyC' && this.ride?.car) { this.noise.cycleRadio(); this.noise.ping(); this.toast(`📻 车载电台：<b>${this.noise.radioName}</b>`, 2.4); }
       if (e.code === 'KeyC' && !this.ride && !this.sky.on && this.thrills) { const { origin, dir } = this.aimOriginDir(), q = this.thrills.zip(origin, dir); if (q.note) this.toast(q.note, 2); }
       if (e.code === 'KeyY' && !PLAIN) { if (this.ride instanceof Drive) { if (this.ride.car && !this.trial.on && !this.net.busy && this.ride.bounce()) { this.noise.bump(5); this.awardStunt('🦘 弹跳！', '悬挂把车顶了起来', 1, false); } } else if (!this.sky.on && !this.air && this.speed > 3.6 && this.slideT <= 0 && !this.indoors()) { this.slideT = 0.75; const k = 7.2 / this.speed; this.vx *= k; this.vz *= k; this.noise.bump(2); } }
