@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { Batch, mat4 } from '../core/batch';
 import { pavers, patch, laidSlabs, weatherFloor } from './teachmats';
 import { castYard, castFore, townYard, castLane } from './aging';
-import { farmland } from './farmland';
+import { buildVillages, farmland } from './farmland';
 import { std, globalUniforms } from '../core/materials';
 import { T } from '../core/textures';
 import { CAMPUS_POLY, OX, OY, wx, wz, WEST_LAWN, WEST_TRIANGLE } from './layout';
@@ -90,6 +90,7 @@ export function buildSite(root: THREE.Group, season: () => string) {
   { const p = gg.attributes.position, u = gg.attributes.uv; for (let i = 0; i < p.count; i++) u.setXY(i, p.getX(i) / 4, p.getZ(i) / 4); }
   const cityGround = new THREE.Mesh(gg, cg);
   cityGround.position.y = -0.08; cityGround.receiveShadow = true; root.add(cityGround);
+  root.add(buildVillages().group); // the houses and trees of the villages in the fields round the town
 
   /* ------------------------ streets ------------------------ */
   // 国泰路: wide N–S arterial with planted median

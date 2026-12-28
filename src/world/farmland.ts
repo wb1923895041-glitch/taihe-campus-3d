@@ -1,7 +1,21 @@
 /* The country round the town. Beyond the ring road the ground was the town's concrete for kilometres on end; from the air it read as one
    grey slab. Now it is the plain of northern Anhui: wheat in long strips inside square blocks of lanes and poplars, a village here and there
    among its trees. Worked out in the shader from where the ground lies, so nothing repeats and nothing is downloaded. */
+import * as THREE from 'three';
+import { std } from '../core/materials';
+
 type Patch = (sh: any) => void;
+/** how far a point lies outside the town (the ring road with some room), in metres; less than 0 inside */
+export const pastTown = (x: number, z: number) => { const ox = Math.abs(x + 80) - 1110, oz = Math.abs(z + 50) - 1010; return Math.hypot(Math.max(ox, 0), Math.max(oz, 0)) + Math.min(Math.max(ox, oz), 0) - 300; };
+
+/* Where the villages lie: the same every time, never in the town, never one on top of another */
+const VILLAGES: { x: number; z: number; r: number }[] = [];
+{ let k = 20261228; const rnd = () => ((k = Math.imul(k ^ (k >>> 15), 0x2c1b3c6d) + 0x6d2b79f5 | 0) >>> 0) / 4294967296;
+  for (let tries = 0; VILLAGES.length < 72 && tries < 4000; tries++) {
+    const x = (rnd() * 2 - 1) * 8000, z = (rnd() * 2 - 1) * 8000, r = 70 + 120 * rnd() ** 1.5;
+    if (pastTown(x, z) < r + 150 || VILLAGES.some(v => Math.hypot(v.x - x, v.z - z) < v.r + r + 450)) continue;
+    VILLAGES.push({ x, z, r });
+  } }
 const FARM = /* glsl */ `
       { vec2 q = vSnowP.xz; float px = max(fwidth(q.x), fwidth(q.y));
         /* how far outside the ring road: inside it the town's concrete stays */
@@ -22,12 +36,10 @@ const FARM = /* glsl */ `
           vec2 eb = min(bp, 640.0 - bp); float eg = min(eb.x, eb.y);
           float lane = 1.0 - smoothstep(2.5, 3.0 + 1.5 * px, abs(eg - 6.0)); float trees = (1.0 - smoothstep(4.0, 5.0 + 1.5 * px, abs(eg - 13.0))) * smoothstep(0.30, 0.55, snowNoise(q * 0.18 + 3.0));
           crop = mix(crop, vec3(0.15, 0.22, 0.09) * (0.8 + 0.4 * snowNoise(q * 0.6)), trees * 0.9); crop = mix(crop, vec3(0.58, 0.54, 0.47), lane);
-          /* villages: roofs of grey tile and red brick among dense trees */
-          float vil = smoothstep(0.76, 0.80, snowNoise(q * 0.004 + 4.0) * 0.75 + snowNoise(q * 0.018) * 0.25);
-          if (vil > 0.0) { vec3 v = vec3(0.14, 0.21, 0.09) * (0.75 + 0.5 * snowNoise(q * 0.25)); vec2 c = floor(q / 17.0), f = abs(fract(q / 17.0) * 17.0 - 8.5 - (vec2(snowHash(c + 3.0), snowHash(c + 9.0)) - 0.5) * 4.0); float r = snowHash(c + 31.0);
-            vec3 roof = r < 0.35 ? vec3(0.44, 0.44, 0.45) : r < 0.55 ? vec3(0.52, 0.34, 0.27) : vec3(0.62, 0.62, 0.60);
-            float house = step(0.35, snowHash(c + 7.0)) * (1.0 - smoothstep(4.0, 4.5 + px, f.x)) * (1.0 - smoothstep(6.0, 6.5 + px, f.y));
-            v = mix(mix(v, vec3(0.40, 0.37, 0.32), 0.5 * (1.0 - smoothstep(6.5, 7.5, max(f.x, f.y))) * step(0.35, snowHash(c + 7.0))), roof, house); crop = mix(crop, v, vil); }
+          /* villages (placed in villageList below, where their houses and trees stand): bare yards and lanes, tree shade */
+          float vd = 9.0; for (int i = 0; i < VILLAGES; i++) { vec3 c = uVillages[i]; vd = min(vd, length(q - c.xy) / c.z); }
+          float vil = 1.0 - smoothstep(0.80, 1.05, vd + (snowNoise(q * 0.03) - 0.5) * 0.25);
+          if (vil > 0.0) { vec3 v = mix(vec3(0.46, 0.42, 0.35), vec3(0.20, 0.26, 0.13), smoothstep(0.35, 0.65, snowNoise(q * 0.06 + 5.0))) * (0.85 + 0.3 * snowNoise(q * 0.4)); crop = mix(crop, v, vil); }
           crop *= 0.88 + 0.24 * snowNoise(q * 0.0016 + 2.0);
           diffuseColor.rgb = mix(diffuseColor.rgb, pow(crop, vec3(2.2)), farm);
         }
@@ -35,5 +47,48 @@ const FARM = /* glsl */ `
 `;
 /** after the town's concrete has been laid and before the snow falls on it */
 export const farmland: Patch = (sh) => {
-  sh.fragmentShader = sh.fragmentShader.replace('float snowAmt = snowCover();', FARM + '\n        float snowAmt = snowCover();');
+  sh.uniforms.uVillages = { value: VILLAGES.map(v => new THREE.Vector3(v.x, v.z, v.r)) };
+  sh.fragmentShader = sh.fragmentShader.replace('void main() {', `#define VILLAGES ${VILLAGES.length}\nuniform vec3 uVillages[VILLAGES];\nvoid main() {`)
+    .replace('float snowAmt = snowCover();', FARM + '\n        float snowAmt = snowCover();');
 };
+
+/** The houses and the trees of the villages: low brick houses with ridged roofs facing south, as they are built on the plain,
+    and the trees that stand thick among them. Three draw calls for all of them; they cast no shadow, being kilometres away. */
+export function buildVillages() {
+  let k = 777; const rnd = () => ((k = Math.imul(k ^ (k >>> 15), 0x2c1b3c6d) + 0x6d2b79f5 | 0) >>> 0) / 4294967296;
+  const homes: THREE.Matrix4[] = [], walls: THREE.Color[] = [], roofs: THREE.Color[] = [], trees: THREE.Matrix4[] = [], leaves: THREE.Color[] = [];
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
+  for (const v of VILLAGES) {
+    const turn = (rnd() - 0.5) * 0.25, rows = Math.ceil(v.r * 2 / 26);
+    for (let i = 0; i < rows; i++) for (let j = 0; j < rows; j++) {
+      const lx = (i - (rows - 1) / 2) * 26 + (rnd() - 0.5) * 6, lz = (j - (rows - 1) / 2) * 22 + (rnd() - 0.5) * 5;
+      const x = v.x + lx * Math.cos(turn) - lz * Math.sin(turn), z = v.z + lx * Math.sin(turn) + lz * Math.cos(turn);
+      if (Math.hypot(lx, lz) > v.r * (0.75 + 0.3 * rnd()) || rnd() < 0.18) continue;
+      const w = 11 + 7 * rnd(), d = 6.5 + 2 * rnd(), h = 3.2 + (rnd() < 0.25 ? 3 : 0); // a few have a second storey
+      homes.push(new THREE.Matrix4().compose(new THREE.Vector3(x, 0, z), q.setFromAxisAngle(up, turn + (rnd() < 0.08 ? Math.PI / 2 : 0)), new THREE.Vector3(w, h, d)));
+      const g = rnd(); walls.push(new THREE.Color().setRGB(g < 0.5 ? 0.80 : g < 0.8 ? 0.62 : 0.55, g < 0.5 ? 0.78 : g < 0.8 ? 0.50 : 0.53, g < 0.5 ? 0.74 : g < 0.8 ? 0.42 : 0.50, THREE.SRGBColorSpace));
+      const t = rnd(); roofs.push(new THREE.Color().setRGB(t < 0.6 ? 0.36 : 0.52, t < 0.6 ? 0.37 : 0.30, t < 0.6 ? 0.39 : 0.24, THREE.SRGBColorSpace));
+    }
+    const n = Math.round(v.r * v.r / 160);
+    for (let i = 0; i < n; i++) {
+      const a = rnd() * Math.PI * 2, r = v.r * Math.sqrt(rnd()) * 1.08, s = 3 + 3 * rnd(), tall = 6 + 8 * rnd();
+      trees.push(new THREE.Matrix4().compose(new THREE.Vector3(v.x + Math.cos(a) * r, tall * 0.55, v.z + Math.sin(a) * r), q.setFromAxisAngle(up, rnd() * 6), new THREE.Vector3(s, tall * 0.5, s)));
+      const l = 0.8 + 0.4 * rnd(); leaves.push(new THREE.Color().setRGB(0.20 * l, 0.30 * l, 0.12 * l, THREE.SRGBColorSpace));
+    }
+  }
+  const body = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
+  const roof = new THREE.BufferGeometry(); { const r = 0.62, o = 0.04; // a ridge along the long side, eaves a little over the walls
+    const P = [[-0.5 - o, 1, -0.5 - o], [0.5 + o, 1, -0.5 - o], [0.5 + o, 1 + r, 0], [-0.5 - o, 1 + r, 0], [-0.5 - o, 1, 0.5 + o], [0.5 + o, 1, 0.5 + o]];
+    const tri = [0, 2, 1, 0, 3, 2, 4, 5, 2, 4, 2, 3, 0, 4, 3, 1, 2, 5];
+    roof.setAttribute('position', new THREE.Float32BufferAttribute(tri.flatMap(i => P[i]), 3)); roof.computeVertexNormals(); }
+  const crown = new THREE.IcosahedronGeometry(1, 0);
+  const g = new THREE.Group(); g.name = 'villages';
+  const put = (geo: THREE.BufferGeometry, mat: THREE.Material, ms: THREE.Matrix4[], cs: THREE.Color[]) => {
+    const im = new THREE.InstancedMesh(geo, mat, ms.length); ms.forEach((x, i) => { im.setMatrixAt(i, x); im.setColorAt(i, cs[i]); });
+    im.castShadow = false; im.receiveShadow = true; im.computeBoundingSphere(); g.add(im); };
+  put(body, std({ roughness: 0.92 }), homes, walls);
+  put(roof, std({ roughness: 0.8, side: THREE.DoubleSide }), homes, roofs);
+  put(crown, std({ roughness: 0.95, flatShading: true }), trees, leaves);
+  void m;
+  return { group: g, houses: homes.length, trees: trees.length };
+}
