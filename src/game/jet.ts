@@ -43,7 +43,7 @@ const FIXED_SUBSTEP = 1 / 240;
 /** Turning back at the edge of the world. A jet closing on the wall starts to turn once the wall is nearer than the room a `gPlan` G turn
     would need (but at least `bandMin` and at most `bandMax` metres); it turns toward the middle only as hard as it needs to (times `margin`),
     between `gMin` and `gMax` G, with the aim led by `lead` because the jet lags behind it, but never more than `ahead` (radians) off where the jet goes; it keeps turning until it heads within `release` (radians) of the middle. */
-export const EDGE_TURN = { gPlan: 4, bandMin: 500, bandMax: 1400, margin: 1.3, gMin: 2.5, gMax: 8.5, lead: 1.3, release: 0.5, ahead: 0.5 };
+export const EDGE_TURN = { gPlan: 4, bandMin: 500, bandMax: 2400, margin: 1.3, gMin: 2.5, gMax: 8.5, lead: 1.3, release: 0.5, ahead: 0.5 };
 let _edgeTurning = false;
 
 export type JetInput = {
@@ -217,7 +217,7 @@ export function stepJet(
   const manualStick = piloted && (Math.abs(inp.pitch) > 0.04 || Math.abs(inp.roll) > 0.04);
   const manualYaw = piloted && Math.abs(inp.yaw) > 0.04;
 
-  // Airspace soft-turnback near 4.4km perimeter so jet banks smoothly back over the world
+  // Airspace soft-turnback near the 8.4 km perimeter so jet banks smoothly back over the world
   const maxBound = WORLD_LIMIT - 80;
   // The nearest wall of the world, how fast the jet closes on it, and how far it still is
   const wallX = Math.abs(fdm.position.x) > Math.abs(fdm.position.z), wallSign = Math.sign(wallX ? fdm.position.x : fdm.position.z) || 1;
