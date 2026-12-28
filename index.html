@@ -76,6 +76,20 @@
   <div id="tags"></div>
   <p id="note" class="ui hidden">个人作品，非学校官方 · 校园布局按卫星图和实景影像整理，表面质感为 AI 效果图，不是实拍 · 拖动环视，滚轮缩放，右键平移</p>
 
+  <script>
+    /* Before the campus: a browser without WebGL (or with it switched off) would otherwise stay on the first line of the loader for good */
+    (function () {
+      var say = function (t) { var e = document.getElementById('ld-step'); if (e) { e.textContent = t; e.style.color = '#c0392b'; } };
+      var c = document.createElement('canvas'), gl = null;
+      try { gl = c.getContext('webgl2') || c.getContext('webgl'); } catch (e) {}
+      if (!gl) say('这个浏览器打不开三维画面（WebGL 不可用）。请换用最新的 Chrome、Edge 或 Safari，并在设置里打开“硬件加速”。');
+      window.addEventListener('error', function (e) {
+        var l = document.getElementById('loader'); if (!l || l.style.display === 'none' || l.classList.contains('done') || !gl) return;
+        var s = document.getElementById('ld-step'), was = s && s.textContent; // a slip that the loading gets over leaves no trace
+        setTimeout(function () { if (s && s.textContent === was && !l.classList.contains('done')) say('加载失败：' + (e.message || '未知错误') + '。请刷新页面重试。'); }, 4000);
+      });
+    })();
+  </script>
   <script type="module" src="./src/main.ts"></script>
 </body>
 </html>
