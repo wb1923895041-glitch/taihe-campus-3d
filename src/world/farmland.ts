@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { std } from '../core/materials';
 import { leafSun } from './trees';
-import { H, type Leaf, PLAIN_GLSL, bend, cropAt, farmed, leavesNear, standing, taken, treesOf, unbend } from './plain';
+import { H, type Leaf, PLAIN_GLSL, bend, cropAt, farmed, leavesNear, standing, taken, treesOf, unbend, used as spoken } from './plain';
 
 type Patch = (sh: any) => void;
 /** shared by the ground and what stands on it */
@@ -15,7 +15,7 @@ export const plainUniforms = { uFarSun: { value: leafSun.value }, uAutumn: { val
 export const farmland: Patch = (sh) => {
   Object.assign(sh.uniforms, plainUniforms);
   sh.fragmentShader = sh.fragmentShader.replace('void main() {', PLAIN_GLSL + '\nvoid main() {\n  float farm = 0.0, farWet = 0.0;')
-    .replace('float snowAmt = snowCover();', /* glsl */ `{ vec2 q = vSnowP.xz, dx = dFdx(q), dy = dFdy(q); farm = smoothstep(0.0, 26.0, farmed(q) + (snowNoise(q * 0.03) - 0.5) * 22.0);
+    .replace('float snowAmt = snowCover();', /* glsl */ `{ vec2 q = vSnowP.xz, dx = dFdx(q), dy = dFdy(q); farm = smoothstep(0.0, 14.0, farmed(q) + (snowNoise(q * 0.03) - 0.5) * 22.0);
           if (farm > 0.0) { float still_; vec3 far_ = plainAt(q, dx, dy, farWet, still_); diffuseColor.rgb = mix(diffuseColor.rgb, pow(far_, vec3(2.2)), farm); farWet *= farm; } }
         float snowAmt = snowCover() * (1.0 - farWet * 0.85);`)
     .replace('#include <fog_fragment>', 'vec3 clear_ = gl_FragColor.rgb;\n#include <fog_fragment>\ngl_FragColor.rgb = mix(gl_FragColor.rgb, clear_, farm);') // the relighting lays the haze over it
@@ -73,9 +73,9 @@ function foliage(): THREE.MeshStandardMaterial {
 }
 const plainStd = (p: THREE.MeshStandardMaterialParameters) => { const m = std(p); m.fog = false; return m; };
 
-/** how far houses stand, and how far trees: near ones of many lumps, those further off of one */
-const HOMES = 4200, TREES = 2600, FINE = 620, PER_FRAME = 3;
-type Up = { leaf: Leaf; homes: THREE.InstancedMesh[]; fine: THREE.InstancedMesh[] | null; plain: THREE.InstancedMesh[] | null; mid: THREE.Vector3; reach: number };
+/** how far houses stand, and trees: near ones of many lumps, those further off of one, the furthest of a few faces */
+const HOMES = 4200, TREES = [480, 1150, 2600], PER_FRAME = 3;
+type Up = { leaf: Leaf; homes: THREE.InstancedMesh[]; trees: (THREE.InstancedMesh[] | null)[] };
 const srgb = (r: number, g: number, b: number, k = 1) => new THREE.Color().setRGB(Math.min(1, r * k), Math.min(1, g * k), Math.min(1, b * k), THREE.SRGBColorSpace);
 
 /** One plant of a row, a metre high: blades that rise and bend over (maize, sesame), or a low bush of leaves (soya, greens). */
@@ -87,7 +87,7 @@ function plant(kind: 'tall' | 'low', blades: number) {
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); return g;
 }
 /** height, step along the row, between the rows, colour */
-const CROPS: [number, number, number, [number, number, number]][] = [[1.45, 0.42, 0.65, [0.27, 0.385, 0.135]], [0.55, 0.40, 0.45, [0.335, 0.44, 0.17]], [0.70, 0.30, 0.45, [0.42, 0.48, 0.235]], [0.32, 0.45, 0.45, [0.25, 0.40, 0.205]]];
+const CROPS: [number, number, number, [number, number, number]][] = [[1.45, 0.42, 0.65, [0.36, 0.455, 0.195]], [0.55, 0.40, 0.45, [0.42, 0.50, 0.235]], [0.70, 0.30, 0.45, [0.50, 0.54, 0.29]], [0.32, 0.45, 0.45, [0.33, 0.46, 0.25]]];
 const TILE = 16, STANDS = 88;
 
 /** The crops as plants, for whoever walks, drives or lands in the fields: tiles of rows round the eye, only when it is near the ground. */
@@ -97,7 +97,7 @@ class Rows {
       sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
         { vec3 root = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz; float gone = smoothstep(${(STANDS - 22).toFixed(1)}, ${(STANDS - 4).toFixed(1)}, distance(root, cameraPosition)); transformed *= 1.0 - gone; }`);
       sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\nif (length(vViewPosition) < 1.6) discard; // blades right before the lens would hide the player')
-        .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize(vNormal); nonPerturbedNormal = normal;').replace('#include <dithering_fragment>', '#include <dithering_fragment>\ngl_FragColor.a = 0.40 + 0.25 * clamp(vColor.g * 1.6, 0.0, 1.0); // leaves, for the relighting'); };
+        .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize(vNormal); nonPerturbedNormal = normal;').replace('#include <dithering_fragment>', '#include <dithering_fragment>\ngl_FragColor.a = 0.56 + 0.13 * clamp(vColor.g * 1.6, 0.0, 1.0); // leaves, for the relighting'); };
     const key = m.customProgramCacheKey.bind(m); m.customProgramCacheKey = () => key() + '|crop'; }
   /** true when plants have come or gone */
   update(eye: THREE.Vector3, near: Leaf[], all: boolean): boolean {
@@ -124,7 +124,7 @@ class Rows {
 export class Country {
   readonly group = new THREE.Group(); private rows = new Rows(); private up = new Map<string, Up>(); private near: Leaf[] = []; private at = new THREE.Vector3(1e9, 0, 0);
   private body = [houseBody(1), houseBody(2), houseBody(4)]; private roof = gable(0.30, 0.05); private low = gable(0.12, 0.02); private lid = slab(); private arch = tunnel();
-  private crowns = { fine: [crown(5, true, 1), crown(6, false, 1)], plain: [crown(1, true, 1), crown(1, false, 1)] };
+  private crowns = [[crown(5, true, 1), crown(6, false, 1)], [crown(1, true, 1), crown(1, false, 1)], [crown(1, true, 0), crown(1, false, 0)]];
   private wall = plainStd({ roughness: 0.92, vertexColors: true }); private tile = plainStd({ roughness: 0.82, side: THREE.DoubleSide }); private film = plainStd({ roughness: 0.4, side: THREE.DoubleSide }); private leaf = foliage();
   /** something has gone up or come down since it was last looked at */ changed = false;
   constructor() { this.group.name = 'country'; this.group.add(this.rows.group); }
@@ -133,19 +133,18 @@ export class Country {
   update(eye: THREE.Vector3, all = false) {
     const high = Math.max(0, eye.y - 900); // from high up they are finer than a picture point: the ground shows them well enough
     if (all || Math.hypot(eye.x - this.at.x, eye.z - this.at.z) > 120 || Math.abs(eye.y - this.at.y) > 200) {
-      this.at.copy(eye); const [px, pz] = bend(eye.x, eye.z), reach = high > 3000 ? 0 : Math.min(HOMES, 500 + 60 * Math.max(0, eye.y) + 10 * Math.max(0, farmed(eye.x, eye.z) + 400)); /* from between the houses of the town none of it is seen */ this.near = reach && farmed(eye.x, eye.z) > -reach ? leavesNear(eye.x, eye.z, reach) : [];
+      this.at.copy(eye); const [px, pz] = bend(eye.x, eye.z), reach = high > 3000 ? 0 : Math.min(HOMES, 200 + 60 * Math.max(0, eye.y) + 10 * Math.max(0, farmed(eye.x, eye.z) + 330)); /* from between the houses of the town none of it is seen */ this.near = reach && farmed(eye.x, eye.z) > -reach ? leavesNear(eye.x, eye.z, reach) : [];
       const gap = (l: Leaf) => Math.hypot(Math.max(l.r[0] - px, 0, px - l.r[2]), Math.max(l.r[1] - pz, 0, pz - l.r[3])), d = new Map(this.near.map(l => [l, gap(l)])); this.near.sort((a, b) => d.get(a)! - d.get(b)!);
-      const keep = new Set(this.near.map(l => l.key)); for (const [k, u] of this.up) if (!keep.has(k)) { this.drop(u); this.up.delete(k); }
+      const keep = new Set(this.near.map(l => l.key)); for (const [k, u] of this.up) if (!keep.has(k)) { this.drop([...u.homes, ...u.trees.flatMap(t => t ?? [])]); this.up.delete(k); this.changed = true; }
     }
     if (this.rows.update(eye, this.near, all)) this.changed = true;
     let left = all ? 1e9 : PER_FRAME; const [px, pz] = bend(eye.x, eye.z);
     for (const l of this.near) { const d = Math.hypot(Math.max(l.r[0] - px, 0, px - l.r[2]), Math.max(l.r[1] - pz, 0, pz - l.r[3]), high * 0.6 + Math.min(eye.y, 900) * 0.5); let u = this.up.get(l.key);
-      if (!u) { if (!left) continue; left--; this.up.set(l.key, u = { leaf: l, homes: this.homes(l), fine: null, plain: null, mid: new THREE.Vector3(), reach: 0 }); }
-      const fine = d < FINE * (u.fine?.[0]?.visible ? 1.12 : 1), plain = !fine && d < TREES;
-      if (fine && !u.fine && left > 0) { left--; u.fine = this.trees(l, 'fine'); } if ((plain || fine && !u.fine) && !u.plain && left > 0) { left--; u.plain = this.trees(l, 'plain'); }
-      u.fine?.forEach(m => m.visible = fine); u.plain?.forEach(m => m.visible = plain || fine && !u!.fine); if (d > FINE * 2 && u.fine) { this.drop({ ...u, homes: [], plain: null }); u.fine = null; } }
+      if (!u) { if (!left) continue; left--; this.up.set(l.key, u = { leaf: l, homes: this.homes(l), trees: [null, null, null] }); }
+      const T = u.trees, k = TREES.findIndex((r, i) => d < r * (T[i]?.[0]?.visible ? 1.08 : 1)); if (k >= 0 && !T[k] && left > 0) { left--; T[k] = this.trees(l, k); }
+      const shown = k < 0 ? -1 : T[k] ? k : T.findIndex(t => t); T.forEach((t, i) => { if (!t) return; for (const m of t) if (m.visible !== (i === shown)) { m.visible = i === shown; this.changed = true; } if (i < 2 && d > TREES[i] * 1.8 + 200) { this.drop(t); T[i] = null; } }); }
   }
-  private drop(u: Up) { for (const m of [...u.homes, ...u.fine ?? [], ...u.plain ?? []]) { this.group.remove(m); m.dispose(); } }
+  private drop(list: THREE.InstancedMesh[]) { for (const m of list) { this.group.remove(m); m.dispose(); } }
   private put(geo: THREE.BufferGeometry, mat: THREE.Material, ms: THREE.Matrix4[], cs: THREE.Color[]) {
     if (!ms.length) return []; const im = new THREE.InstancedMesh(geo, mat, ms.length); ms.forEach((m, i) => { im.setMatrixAt(i, m); im.setColorAt(i, cs[i]); }); im.castShadow = true; im.receiveShadow = false; /* the relighting puts the shadows in */ im.computeBoundingSphere(); im.matrixAutoUpdate = false; this.group.add(im); this.changed = true; return [im]; }
   /** which way north lies there: the pattern is bent, and what stands on it is turned with it */
@@ -165,14 +164,14 @@ export class Country {
   }
   private tunnels(l: Leaf) { // the same rows as in the shader
     const w = l.r[2] - l.r[0], d = l.r[3] - l.r[1], turned = (w > d) !== (H(l.a, l.b, 10) < 0.18), wide = turned ? d : w, long = turned ? w : d, ms: THREE.Matrix4[] = [], cs: THREE.Color[] = [], q = new THREE.Quaternion(), yaw = this.turn((l.r[0] + l.r[2]) / 2, (l.r[1] + l.r[3]) / 2).yaw + (turned ? Math.PI / 2 : 0); q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
-    for (let k = 1; (k + 1) * 10 < wide - 8; k++) for (let m = 0; (m + 1) * 62 < long - 12; m++) { if (H(l.a * 131 + k, m + l.b * 57, 18) <= 0.12) continue; const a = (k + 0.5) * 10, b = m * 62 + 32.5, [x, z] = unbend(l.r[0] + (turned ? b : a), l.r[1] + (turned ? a : b)); if (taken(x, z, 30) || farmed(x, z) < 60) continue;
+    for (let k = 1; (k + 1) * 10 < wide - 8; k++) for (let m = 0; (m + 1) * 62 < long - 12; m++) { if (H(l.a * 131 + k, m + l.b * 57, 18) <= 0.12) continue; const a = (k + 0.5) * 10, b = m * 62 + 32.5, [x, z] = unbend(l.r[0] + (turned ? b : a), l.r[1] + (turned ? a : b)); if (taken(x, z, 30) || farmed(x, z) < 60 || spoken(x, z, 30)) continue;
       ms.push(new THREE.Matrix4().compose(new THREE.Vector3(x, 0, z), q, new THREE.Vector3(7.6, 2.7, 58))); cs.push(srgb(0.70, 0.73, 0.72, 0.9 + 0.14 * H(l.a * 131 + k, l.b, 17))); }
     return this.put(this.arch, this.film, ms, cs);
   }
-  private trees(l: Leaf, how: 'fine' | 'plain') {
+  private trees(l: Leaf, how: number) {
     const ms: THREE.Matrix4[][] = [[], []], cs: THREE.Color[][] = [[], []], q = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0);
-    for (const [px, pz, h, round] of treesOf(l)) { const [x, z] = unbend(px, pz); if (farmed(x, z) < 30 || taken(x, z, 2)) continue; const n = round > 0 ? 1 : 0, r = H(Math.round(px * 3), Math.round(pz * 3), 82), wide = n ? h * (0.9 + 0.5 * round) : h * (1.0 + 0.35 * r);
-      ms[n].push(new THREE.Matrix4().compose(new THREE.Vector3(x, -0.1, z), q.setFromAxisAngle(Y, r * 6.28), new THREE.Vector3(wide, h, wide))); cs[n].push(srgb(0.225, 0.325, 0.115, 0.82 + 0.4 * H(Math.round(px), Math.round(pz), 83))); }
+    for (const [px, pz, h, round] of treesOf(l)) { const [x, z] = unbend(px, pz); if (farmed(x, z) < 12 || taken(x, z, 2) || spoken(x, z, 5)) continue; const n = round > 0 ? 1 : 0, r = H(Math.round(px * 3), Math.round(pz * 3), 82), wide = n ? h * (0.9 + 0.5 * round) : h * (1.0 + 0.35 * r);
+      ms[n].push(new THREE.Matrix4().compose(new THREE.Vector3(x, -0.1, z), q.setFromAxisAngle(Y, r * 6.28), new THREE.Vector3(wide, h, wide))); cs[n].push(srgb(0.255, 0.335, 0.140, 0.82 + 0.4 * H(Math.round(px), Math.round(pz), 83))); }
     return ms.flatMap((m, i) => this.put(this.crowns[how][i], this.leaf, m, cs[i]));
   }
 }

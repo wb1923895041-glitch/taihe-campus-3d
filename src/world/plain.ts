@@ -2,7 +2,9 @@
    worked out from its coordinates alone, once here (where houses and trees stand, what one runs into) and once in the ground's shader (PLAIN_GLSL).
    The two must stay the same line for line, which is why both draw their numbers from the same whole-number hash.
    It is a made-up plain of the kind that lies round 太和 (flat, cut by straight canals, narrow strips of field, a village every kilometre), not a survey. */
-import { wz } from './layout';
+import { wx, wz } from './layout';
+import { TOWN_BLOCKS } from './city';
+import { AIRBASE, RING_BOUNDS, inTheWay } from './roadplan';
 
 /** the ground is laid this far out, metres from the middle; the haze has closed long before */
 export const PLAIN = 90000;
@@ -45,14 +47,14 @@ export function edge(kind: number, h: number): [number, number, number, number] 
 export type Use = 'field' | 'village' | 'wood' | 'tunnels' | 'works';
 /** a piece of land: its four sides (west, north, east, south; in the pattern's metres), what runs along each */
 export interface Leaf { key: string; a: number; b: number; r: [number, number, number, number]; kind: number[]; h: number[]; use: Use; town: boolean }
-const useOf = (a: number, b: number, i: number, j: number): [Use, boolean] => { const town = H(i, j, 20) < 0.07, u = H(a, b, 21); return u < (town ? 0.6 : 0.16) ? ['village', town] : u > 0.965 ? ['wood', town] : u > 0.940 ? ['tunnels', town] : u > (town ? 0.86 : 0.930) ? ['works', town] : ['field', town]; };
+const useOf = (a: number, b: number, i: number, j: number, r: Leaf['r']): [Use, boolean] => { const near = outskirts((r[0] + r[2]) / 2, (r[1] + r[3]) / 2), town = near || H(i, j, 20) < 0.07, u = near ? H(a, b, 21) * 0.66 : H(a, b, 21); return u < (town ? 0.6 : 0.16) ? ['village', town] : u > 0.965 ? ['wood', town] : u > 0.940 ? ['tunnels', town] : u > (town ? 0.86 : 0.930) ? ['works', town] : ['field', town]; };
 
 /** all the pieces of one cell */
 function cell(i: number, j: number): Leaf[] {
   const out: Leaf[] = [], [use0] = [useOf];
   const go = (r: Leaf['r'], kind: number[], h: number[], node: number, l: number) => {
     const w = r[2] - r[0], d = r[3] - r[1], a = i * 32 + node;
-    if (l === DEEP || w * d < SMALL) { const [use, town] = use0(a, j, i, j); out.push({ key: a + '/' + j, a, b: j, r, kind, h, use, town }); return; }
+    if (l === DEEP || w * d < SMALL) { const [use, town] = use0(a, j, i, j, r); out.push({ key: a + '/' + j, a, b: j, r, kind, h, use, town }); return; }
     const t = 0.36 + 0.28 * H(a, j, 3), g = H(a, j, 4), k = l < 2 ? 2 : 3, v = w > d * 1.05, m = v ? r[0] + w * t : r[1] + d * t, lo = v ? 2 : 3, hi = v ? 0 : 1;
     const with_ = <T>(x: T[], n: number, y: T) => { const c = x.slice(); c[n] = y; return c; };
     go(with_(r, lo, m) as Leaf['r'], with_(kind, lo, k), with_(h, lo, g), node * 2, l + 1); go(with_(r, hi, m) as Leaf['r'], with_(kind, hi, k), with_(h, hi, g), node * 2 + 1, l + 1);
@@ -73,7 +75,7 @@ export function leavesNear(x: number, z: number, reach: number): Leaf[] {
 /* ---- inside a village: rows of plots, the house along the north side of each, its yard to the south ---- */
 export const PLOT = 25;
 /** is that place of the pattern inside the outline of the village? */
-export const inVillage = (l: Leaf, px: number, pz: number) => { const cx = (l.r[0] + l.r[2]) / 2, cz = (l.r[1] + l.r[3]) / 2, u = (px - cx) / ((l.r[2] - l.r[0]) / 2 - 8), v = (pz - cz) / ((l.r[3] - l.r[1]) / 2 - 8); return Math.sqrt(Math.sqrt(u * u * u * u + v * v * v * v)) + (N(px / 45, pz / 45, 30) - 0.5) * 0.4 < 0.88; };
+export const inVillage = (l: Leaf, px: number, pz: number) => { const cx = (l.r[0] + l.r[2]) / 2, cz = (l.r[1] + l.r[3]) / 2, k = outskirts(cx, cz) ? 0.72 : 1, u = k * (px - cx) / ((l.r[2] - l.r[0]) / 2 - 8), v = k * (pz - cz) / ((l.r[3] - l.r[1]) / 2 - 8); return Math.sqrt(Math.sqrt(u * u * u * u + v * v * v * v)) + (N(px / 45, pz / 45, 30) - 0.5) * 0.4 < 0.88; };
 /** houses: middle, half sizes, height of the walls, kind of roof (0 grey tiles, 1 red tiles, 2 flat, 3 blue sheet), a side wing or not */
 export interface House { x: number; z: number; w: number; d: number; h: number; roof: number; wing: boolean; tone: number }
 export function housesOf(l: Leaf): House[] {
@@ -93,7 +95,7 @@ export function housesOf(l: Leaf): House[] {
 }
 /** the height of the country house at a place in the world, 0 where there is none */
 export function countryHouse(x: number, z: number, pad = 0): number {
-  if (Math.max(Math.abs(x), Math.abs(z)) < 1100) return 0; // the town
+  if (farmed(x, z) < 0) return 0; // the town
   const [px, pz] = bend(x, z); let h = 0;
   for (const l of leavesNear(x, z, 1)) if (l.use === 'village' || l.use === 'works') for (const o of standing(l)) {
     if (Math.abs(px - o.x) < o.w + pad && Math.abs(pz - o.z) < o.d + pad) h = Math.max(h, o.h + (o.roof === 2 ? 0.6 : 1.6));
@@ -103,11 +105,16 @@ export function countryHouse(x: number, z: number, pad = 0): number {
 }
 const built = new Map<string, House[]>();
 /** the houses of a piece of land that really stand: not in a river, on a main road or in the town */
-export function standing(l: Leaf): House[] { let o = built.get(l.key); if (!o) { if (built.size > 400) built.clear(); built.set(l.key, o = housesOf(l).filter(p => { const [x, z] = unbend(p.x, p.z); return !taken(x, z, p.w + 4) && farmed(x, z) > 60; })); } return o; }
+export function standing(l: Leaf): House[] { let o = built.get(l.key); if (!o) { if (built.size > 400) built.clear(); built.set(l.key, o = housesOf(l).filter(p => { const [x, z] = unbend(p.x, p.z); return !taken(x, z, p.w + 4) && farmed(x, z) > 24 && !used(x, z, p.w + 6); })); } return o; }
 
-/** metres into the farmland: below 0 the ground still belongs to the town and its ring road */
-export const farmed = (x: number, z: number) => { const ox = Math.abs(x + 80) - 1110, oz = Math.abs(z + 50) - 1010; return Math.hypot(Math.max(ox, 0), Math.max(oz, 0)) + Math.min(Math.max(ox, oz), 0) - TOWN_ROOM; };
-export const TOWN_ROOM = 225;
+/** metres outside the streets of the town as they are modelled (city.ts); below 0 inside them */
+const DENSE = [wx(-335), wz(-435), wx(815), wz(815)];
+export const farmed = (x: number, z: number) => { const ox = Math.abs(x - (DENSE[0] + DENSE[2]) / 2) - (DENSE[2] - DENSE[0]) / 2, oz = Math.abs(z - (DENSE[1] + DENSE[3]) / 2) - (DENSE[3] - DENSE[1]) / 2; return Math.hypot(Math.max(ox, 0), Math.max(oz, 0)) + Math.min(Math.max(ox, oz), 0); };
+/** metres outside the ring road, in the straight pattern: between the streets and the ring lie the outskirts, nearly all of it built on */
+const MID = bend((RING_BOUNDS.west + RING_BOUNDS.east) / 2, (RING_BOUNDS.north + RING_BOUNDS.south) / 2), REACH = [(RING_BOUNDS.east - RING_BOUNDS.west) / 2, (RING_BOUNDS.south - RING_BOUNDS.north) / 2];
+const outskirts = (px: number, pz: number) => Math.abs(px - MID[0]) < REACH[0] && Math.abs(pz - MID[1]) < REACH[1];
+/** does the ring road, the airfield or a tower of the town take that spot? */
+export const used = (x: number, z: number, room: number) => Math.abs(x) < 2000 && Math.abs(z) < 2000 && (inTheWay(x, z, room) || TOWN_BLOCKS.some(b => x > b[0] - room && x < b[2] + room && z > b[1] - room && z < b[3] + room));
 
 /** what grows at a place of the pattern in a block of fields: number of the crop as in the shader's cropOf (summer: 0 maize, 1 soya, 2 sesame, 3 greens, 4 stubble, 5 bare earth), which way the rows run */
 export function cropAt(l: Leaf, px: number, pz: number, autumn: boolean): [number, boolean] | null {
@@ -144,7 +151,7 @@ float motorway(float x){ return -5300.0 + 420.0 * sin(x / 6500.0 + 0.3); }
 float away(float a, float l, float by){ return by * (1.0 - cos(max(a - 1400.0, 0.0) / l)); }
 float eastWest(float x){ return x < 0.0 ? ${f(S0)} + away(-x, 3100.0, 330.0) : ${f(N0)} - away(x, 2700.0, 280.0); }
 float northSouth(float z){ return -201.0 + (z < 0.0 ? away(-z, 2900.0, 300.0) : -away(z, 3300.0, 260.0)); }
-float farmed(vec2 q){ vec2 o = abs(q - vec2(-80.0, -50.0)) - vec2(1110.0, 1010.0); return length(max(o, 0.0)) + min(max(o.x, o.y), 0.0) - ${f(TOWN_ROOM)}; }
+float farmed(vec2 q){ vec2 o = abs(q - vec2(${f((DENSE[0] + DENSE[2]) / 2)}, ${f((DENSE[1] + DENSE[3]) / 2)})) - vec2(${f((DENSE[2] - DENSE[0]) / 2)}, ${f((DENSE[3] - DENSE[1]) / 2)}); return length(max(o, 0.0)) + min(max(o.x, o.y), 0.0); }
 float rowAt(int j){ return ${f(ROW)} * (float(j) + 0.5 * (H(j, 0, 1u) - 0.5)); }
 float colAt(int i, int j){ return ${f(COL)} * (float(i) + 0.5 * (H(i, j, 2u) - 0.5)); }
 vec4 edgeOf(float k, float h){ // paving, water, trees, all
@@ -154,7 +161,7 @@ vec4 edgeOf(float k, float h){ // paving, water, trees, all
   return vec4(1.3, 0.0, h < 0.25 ? 3.6 : 0.0, h < 0.25 ? 6.0 : 2.6); }
 /* what grows on a strip: colour and height. Summer: maize, soya, sesame and peanuts, greens, stubble, bare earth. Autumn: most of it cut, wheat coming up. Winter: wheat */
 vec4 cropOf(float t){
-  vec4 maize = vec4(0.225, 0.325, 0.125, 2.2), soya = vec4(0.315, 0.415, 0.165, 0.7), nuts = vec4(0.400, 0.455, 0.225, 0.4), greens = vec4(0.235, 0.375, 0.195, 0.4), stubble = vec4(0.640, 0.560, 0.370, 0.1), earth = vec4(0.500, 0.420, 0.320, 0.0);
+  vec4 maize = vec4(0.245, 0.312, 0.150, 2.2), soya = vec4(0.322, 0.385, 0.190, 0.7), nuts = vec4(0.390, 0.420, 0.240, 0.4), greens = vec4(0.255, 0.350, 0.205, 0.4), stubble = vec4(0.530, 0.465, 0.325, 0.1), earth = vec4(0.410, 0.345, 0.265, 0.0);
   vec4 c = t < 0.50 ? maize : t < 0.75 ? soya : t < 0.85 ? nuts : t < 0.91 ? greens : t < 0.945 ? stubble : earth;
   if (uAutumn > 0.5) c = t < 0.20 ? vec4(0.560, 0.470, 0.290, 2.0) : t < 0.55 ? vec4(0.475, 0.395, 0.295, 0.0) : t < 0.80 ? vec4(0.400, 0.440, 0.240, 0.1) : t < 0.90 ? stubble : greens;
   if (uSnowed > 0.0) c = mix(c, t < 0.82 ? vec4(0.300, 0.400, 0.190, 0.1) : t < 0.9 ? greens : earth, min(uSnowed * 4.0, 1.0));
@@ -166,7 +173,7 @@ vec3 rowOf(float d, float a, float at, int tag, float cot, float px, float half_
   vec2 s = d + cot * vec2(3.0, 14.0); float lo = min(s.x, s.y) - 2.0, hi = max(s.x, s.y) + 2.0, sh = 0.0;
   for (int i = 0; i < 2; i++) { float t = i == 0 ? at : -at; sh = max(sh, smoothstep(lo - 0.6 - px, lo + 0.6, t) * (1.0 - smoothstep(hi - 0.6, hi + 0.6 + px, t))); }
   return vec3(mix(near, band, far) * gap, 0.82 + 0.35 * clamp((d - at) * -sign(cot) / half_, -1.0, 1.0) * (1.0 - far), sh * gap * (1.0 - 0.35 * far)); }
-float inVillage(vec2 p, vec4 r){ vec2 u = (p - (r.xy + r.zw) * 0.5) / ((r.zw - r.xy) * 0.5 - 8.0); u *= u; return sqrt(sqrt(dot(u, u))) + (pn(p / 45.0, 30u) - 0.5) * 0.4; }
+float inVillage(vec2 p, vec4 r){ vec2 m = (r.xy + r.zw) * 0.5, o = abs(m - vec2(${f(MID[0])}, ${f(MID[1])})), u = (o.x < ${f(REACH[0])} && o.y < ${f(REACH[1])} ? 0.72 : 1.0) * (p - m) / ((r.zw - r.xy) * 0.5 - 8.0); /* the outskirts are built up to the lanes */ u *= u; return sqrt(sqrt(dot(u, u))) + (pn(p / 45.0, 30u) - 0.5) * 0.4; }
 float box(vec2 p, vec2 h, float px){ vec2 d = abs(p) - h; return 1.0 - smoothstep(-0.5 * px, 0.5 * px + 0.02, max(d.x, d.y)); }
 
 vec3 plainAt(vec2 q, vec2 dqx, vec2 dqy, out float wet, out float smoothly){
@@ -178,7 +185,7 @@ vec3 plainAt(vec2 q, vec2 dqx, vec2 dqy, out float wet, out float smoothly){
   for (int l = 0; l < ${DEEP}; l++) { vec2 s = r.zw - r.xy; if (s.x * s.y < ${f(SMALL)}) break; int a = i * 32 + node; float t = 0.36 + 0.28 * H(a, j, 3u), g = H(a, j, 4u), k = l < 2 ? 2.0 : 3.0;
     if (s.x > s.y * 1.05) { float m = r.x + s.x * t; if (p.x < m) { r.z = m; kind.z = k; eh.z = g; node *= 2; } else { r.x = m; kind.x = k; eh.x = g; node = node * 2 + 1; } }
     else { float m = r.y + s.y * t; if (p.y < m) { r.w = m; kind.w = k; eh.w = g; node *= 2; } else { r.y = m; kind.y = k; eh.y = g; node = node * 2 + 1; } } }
-  int a = i * 32 + node; vec2 size = r.zw - r.xy; float town = step(H(i, j, 20u), 0.07), u = H(a, j, 21u); vec3 c; float shade = 1.0;
+  int a = i * 32 + node; vec2 size = r.zw - r.xy; vec2 mid_ = abs((r.xy + r.zw) * 0.5 - vec2(${f(MID[0])}, ${f(MID[1])})); bool near_ = mid_.x < ${f(REACH[0])} && mid_.y < ${f(REACH[1])}; float town = near_ ? 1.0 : step(H(i, j, 20u), 0.07), u = H(a, j, 21u) * (near_ ? 0.66 : 1.0); vec3 c; float shade = 1.0;
   bool village = u < mix(0.16, 0.6, town), wood = !village && u > 0.965, tunnels = !village && !wood && u > 0.940, works = !village && !wood && !tunnels && u > mix(0.930, 0.86, town);
   float inside = village ? inVillage(p, r) : 9.0; bool homes = inside < 0.88;
   float grown = pn(q * 0.011, 50u) * 0.6 + pn(q * 0.037, 51u) * 0.4, tuft = px < 0.6 ? pn(q * 1.7, 52u) * 0.6 + pn(q * 5.3, 53u) * 0.4 : 0.5;
@@ -188,7 +195,7 @@ vec3 plainAt(vec2 q, vec2 dqx, vec2 dqy, out float wet, out float smoothly){
     bool turned = (size.x > size.y) != (H(a, j, 10u) < 0.18); vec2 s = turned ? p.yx - r.yx : p - r.xy, fs = turned ? fw.yx : fw; float w = tunnels ? 10.0 : 6.5 + 10.0 * H(a, j, 8u) * H(a, j, 11u) * 1.6;
     float n = s.x / w; int k = int(floor(n)); float at = (n - float(k)) * w, pw = max(fs.x, 0.004), main_ = H(a, j, 9u), group = 2.0 + floor(5.0 * H(a, j, 12u));
     int key = a * 131 + k, gk = a * 131 + 7000 + int(floor(n / group)); float own = H(key, j, 13u) < 0.22 ? H(key, j, 14u) : H(gk, j, 15u) < 0.66 ? main_ : H(gk, j, 16u);
-    vec4 crop = cropOf(own); vec3 mean = mix(cropOf(main_).rgb, vec3(0.31, 0.385, 0.175), 0.42 * (1.0 - 0.8 * max(uAutumn, min(uSnowed * 4.0, 1.0))));
+    vec4 crop = cropOf(own); vec3 mean = mix(cropOf(main_).rgb, vec3(0.305, 0.360, 0.190), 0.42 * (1.0 - 0.8 * max(uAutumn, min(uSnowed * 4.0, 1.0))));
     float tone = H(key, j, 17u), along = pn(vec2(s.x * 0.11 + 3.0, s.y * 0.021) + float(k & 63) * 1.7, 54u);
     c = crop.rgb * (0.86 + 0.26 * tone) * (0.86 + 0.28 * along);  { vec2 z = mat2(0.8, 0.6, -0.6, 0.8) * p; float patch_ = pn(z * 0.021 + 31.0, 56u) * 0.5 + pn(z * 0.057, 56u) * 0.3 + pn(z * 0.16, 56u) * 0.2; c *= 0.86 + 0.28 * patch_; c = mix(c, c * vec3(1.16, 1.04, 0.82), smoothstep(0.58, 0.72, patch_) * 0.7); }
     if (pw < 0.5 && crop.w > 0.05) { float gap = crop.w > 1.0 ? 0.65 : 0.45, rows = 0.5 + 0.5 * cos(at / gap * 6.2832), on = 1.0 - smoothstep(0.12, 0.34, pw / gap); c = mix(c, c * mix(0.62, 1.16, rows), on * 0.75); c = mix(c, vec3(0.40, 0.335, 0.25), on * 0.30 * (1.0 - rows) * (1.0 - smoothstep(1.0, 2.0, crop.w))); }
@@ -200,7 +207,7 @@ vec3 plainAt(vec2 q, vec2 dqx, vec2 dqy, out float wet, out float smoothly){
     if (tunnels) { float len = 62.0, m = s.y / len, bay = (m - floor(m)) * len, bow = (at - 5.0) / 3.8; if (abs(bow) < 1.0 && bay > 3.0 && s.y < (turned ? size.x : size.y) - 12.0 && H(key, int(floor(m)) + j * 57, 18u) > 0.12) { vec2 ax = turned ? vec2(0.0, 1.0) : vec2(1.0, 0.0); float up = sqrt(1.0 - bow * bow * 0.8), li = dot(uFarSun, normalize(vec3(ax.x * bow * 0.9, up, ax.y * bow * 0.9))); c = vec3(0.70, 0.73, 0.72) * clamp(0.55 + 0.6 * li, 0.4, 1.15) * (0.9 + 0.14 * tone) * (1.0 - 0.10 * step(0.82, fract(bay / 2.0)) * (1.0 - smoothstep(0.3, 1.0, fs.y))); } else c = vec3(0.45, 0.42, 0.31) * (0.85 + 0.3 * tuft); mean = vec3(0.62, 0.64, 0.60); }
     { vec3 some = mix(cropOf(H(gk, j, 15u) < 0.66 ? main_ : H(gk, j, 16u)).rgb, mean, 0.35) * (0.90 + 0.18 * H(gk, j, 17u)); c = mix(c, some * (0.93 + 0.14 * along), smoothstep(0.45, 1.5, pw / w)); c = mix(c, mean, smoothstep(0.6, 2.0, pw / (w * group))); }
   } else if (homes) {
-    vec2 s = p - r.xy; float w = 13.0 + 3.0 * H(a, j, 31u); vec3 green = vec3(0.155, 0.235, 0.085) * (0.8 + 0.4 * pn(p * 0.35, 57u)), yard = mix(vec3(0.53, 0.50, 0.44), vec3(0.43, 0.37, 0.28), smoothstep(0.3, 0.7, pn(p * 0.10, 58u))) * (0.88 + 0.24 * tuft);
+    vec2 s = p - r.xy; float w = 13.0 + 3.0 * H(a, j, 31u); vec3 green = vec3(0.205, 0.255, 0.125) * (0.8 + 0.4 * pn(p * 0.35, 57u)), yard = mix(vec3(0.53, 0.50, 0.44), vec3(0.43, 0.37, 0.28), smoothstep(0.3, 0.7, pn(p * 0.10, 58u))) * (0.88 + 0.24 * tuft);
     c = mix(yard, green, smoothstep(0.50, 0.60, pn(p * 0.13, 59u) + 0.10 * smoothstep(0.6, 0.88, inside)) * 0.9);
     float lane = max(1.0 - smoothstep(1.3, 1.6 + px, abs(mod(s.y, ${f(PLOT)}) - 23.6)), step(4.5, mod(floor(s.x / w), 6.0)) * (1.0 - smoothstep(1.8, 2.2 + px, abs(fract(s.x / w) - 0.5) * w))); c = mix(c, vec3(0.56, 0.545, 0.51), lane * 0.85);
     for (int m = 0; m < 2; m++) { /* first the shadow a house throws, looked up where the sun comes from, then the house itself */
@@ -220,7 +227,7 @@ vec3 plainAt(vec2 q, vec2 dqx, vec2 dqy, out float wet, out float smoothly){
   /* what runs along the four sides */
   for (int e = 0; e < 4; e++) { bool up = e == 0 || e == 2; float side = e < 2 ? 1.0 : -1.0, d = ((up ? p.x : p.y) - r[e]) * side, al = up ? p.y : p.x, ph = max(up ? fw.x : fw.y, 0.004); if (d > 56.0 + 2.0 * ph) continue; vec4 k = edgeOf(kind[e], eh[e]); int tag = int(floor(eh[e] * 4096.0));
     c = mix(c, turf, 1.0 - smoothstep(k.w - 0.4 - 0.5 * ph, k.w + 0.3 + 0.5 * ph, d));
-    if (k.y > 0.0) { float bank = 1.0 - smoothstep(k.y, k.y + 2.0 + ph, d + (pn(q * 0.2, 62u) - 0.5) * 1.6); c = mix(c, vec3(0.37, 0.33, 0.24), bank * 0.7); float wa = 1.0 - smoothstep(k.y - 0.5 * ph, k.y + 0.5 * ph, d + (pn(q * 0.11, 63u) - 0.5) * 1.5); c = mix(c, vec3(0.20, 0.235, 0.175), wa); wet = max(wet, wa); }
+    if (k.y > 0.0) { float bank = 1.0 - smoothstep(k.y, k.y + 2.0 + ph, d + (pn(q * 0.2, 62u) - 0.5) * 1.6); c = mix(c, vec3(0.37, 0.33, 0.24), bank * 0.7); float wa = 1.0 - smoothstep(k.y - 0.5 * ph, k.y + 0.5 * ph, d + (pn(q * 0.11, 63u) - 0.5) * 1.5); c = mix(c, vec3(0.245, 0.275, 0.225), wa); /* too narrow to mirror more than its own banks and trees */ }
     if (k.x > 0.0) { float pave = (1.0 - smoothstep(k.x - 0.2, k.x + 0.2 + ph, d)) * min(1.0, 2.0 * k.x / ph); vec3 way = kind[e] > 2.5 ? mix(vec3(0.53, 0.46, 0.35), turf, 0.55 * (1.0 - smoothstep(0.25, 0.5 + ph, d))) : kind[e] > 1.5 ? vec3(0.60, 0.585, 0.55) : vec3(0.43, 0.43, 0.425); way *= 0.88 + 0.24 * pn(vec2(al * 0.05, d * 0.7), 64u); c = mix(c, way, pave * 0.95); wet *= 1.0 - pave; }
     if (k.z > 0.0 && (!homes || d < k.w)) { vec3 t = rowOf(d, al, k.z, tag, (up ? cot.x : cot.y) * side, ph, 2.6); if (al > (up ? r.y : r.x) + 6.0 && al < (up ? r.w : r.z) - 6.0) { shade = min(shade, 1.0 - 0.55 * t.z * drawn); vec3 leafy = mix(vec3(0.165, 0.255, 0.085), vec3(0.44, 0.34, 0.13), uAutumn * 0.6) * t.y; c = mix(c, leafy, t.x * mix(0.9, 0.35, 1.0 - drawn)); shade = mix(shade, 1.0, t.x * 0.8); wet *= 1.0 - t.x; } } }
   c *= shade;
@@ -229,6 +236,9 @@ vec3 plainAt(vec2 q, vec2 dqx, vec2 dqy, out float wet, out float smoothly){
     c = mix(c, turf, 1.0 - smoothstep(all - 1.0, all + 1.0 + ph, d)); vec3 t = rowOf(d, al, m == 2 ? 21.0 : 11.5, 900 + m, 0.0, ph, 2.8); c = mix(c, vec3(0.16, 0.245, 0.085) * t.y, t.x * mix(0.9, 0.35, 1.0 - drawn));
     float road = (1.0 - smoothstep(wide - 0.3, wide + 0.3 + ph, d)) * min(1.0, 2.0 * wide / ph); vec3 tar = vec3(0.335, 0.34, 0.345) * (0.9 + 0.2 * pn(vec2(al * 0.02, ac * 0.6), 65u)); float paint = ph < 1.2 ? (1.0 - smoothstep(0.08, 0.14 + ph, abs(d - wide + 0.7))) * min(1.0, 0.2 / ph) : 0.0; if (m < 2) paint = max(paint, (1.0 - smoothstep(0.08, 0.14 + ph, d)) * min(1.0, 0.2 / ph)); else { paint = max(paint, step(0.6, fract(al / 15.0)) * (1.0 - smoothstep(0.08, 0.14 + ph, abs(d - 7.6))) * min(1.0, 0.2 / ph)); tar = mix(tar, vec3(0.20, 0.29, 0.13), 1.0 - smoothstep(1.2, 1.5 + ph, d)); }
     c = mix(c, mix(tar, vec3(0.80), paint), road); wet *= 1.0 - road; }
+  { vec2 b = vec2(${f((RING_BOUNDS.west + RING_BOUNDS.east) / 2)}, ${f((RING_BOUNDS.north + RING_BOUNDS.south) / 2)}), o = abs(q - b) - vec2(${f(REACH[0])}, ${f(REACH[1])}) + ${f(RING_BOUNDS.cornerR)}; float d = abs(length(max(o, 0.0)) + min(max(o.x, o.y), 0.0) - ${f(RING_BOUNDS.cornerR)}); /* the ring road's own strip, and the airfield: mown grass */
+    vec2 h = abs(q - vec2(${f((AIRBASE.runwayX - 100 - 890) / 2)}, ${f((AIRBASE.runwayZMin + AIRBASE.runwayZMax) / 2)})) - vec2(${f((-890 - AIRBASE.runwayX + 100) / 2)}, ${f((AIRBASE.runwayZMax - AIRBASE.runwayZMin) / 2 + 220)}); vec3 mown = mix(vec3(0.335, 0.385, 0.205), vec3(0.42, 0.42, 0.265), smoothstep(0.3, 0.7, grown)) * (0.85 + 0.3 * tuft);
+    float strip = 1.0 - smoothstep(44.0, 50.0 + px, d); c = mix(c, mown, strip); c = mix(c, vec3(0.335, 0.34, 0.345) * (0.92 + 0.16 * pn(q * 0.05, 72u)), 1.0 - smoothstep(13.7, 14.3 + px, d)); c = mix(c, mown, 1.0 - smoothstep(-2.0, 2.0 + px, max(h.x, h.y))); if (max(h.x, h.y) < 0.0) c = mix(c, vec3(0.40, 0.40, 0.395), 1.0 - smoothstep(22.5, 23.5 + px, max(abs(q.x - ${f(AIRBASE.runwayX)}), abs(q.y - ${f((AIRBASE.runwayZMin + AIRBASE.runwayZMax) / 2)}) - ${f((AIRBASE.runwayZMax - AIRBASE.runwayZMin) / 2 - 23)}))); }
   for (int m = 0; m < 2; m++) { float y0 = m == 0 ? river1(q.x) : river2(q.x), ac = q.y - y0; vec3 b = m == 0 ? vec3(${RIVERS[0].map(f).join(', ')}) : vec3(${RIVERS[1].map(f).join(', ')}); if (abs(ac) > b.z * 1.4) continue; float sl = ((m == 0 ? river1(q.x + 4.0) : river2(q.x + 4.0)) - y0) / 4.0, d = abs(ac) / sqrt(1.0 + sl * sl), ph = max(fw.y, 0.004);
     float road = max(1.0 - smoothstep(6.8, 7.4 + ph, abs(q.x - northSouth(q.y))), 0.0); /* the bridge */
     float in_ = 1.0 - smoothstep(b.z - 1.0, b.z + 1.0 + ph, d); vec3 g = mix(turf, vec3(0.24, 0.32, 0.13), smoothstep(0.45, 0.6, pn(q * 0.03, 66u)));
