@@ -4,8 +4,9 @@ import { wx, wz } from './layout';
 export const WORLD_LIMIT = 4200; // the plain goes on to 8.5 km; the jet turns back well before the ground runs out
 
 /** The world has no edge: like a globe it comes round to itself. Whoever flies this far in a straight line, metres, is back where they were.
-    A whole number of the pattern's cells in plain.ts (136 rows of 1500, 120 columns of 1700). */
-export const WORLD_SPAN = 204000;
+    A whole number of the pattern's cells in plain.ts (85 rows of 1500, 75 columns of 1700), and half of it below 65536: past that the
+    graphics card knows a place only to the nearest 8 mm, and whoever stands on the ground sees it (stripes on the soil, a face through the hair). */
+export const WORLD_SPAN = 127500;
 /** how high the jet may climb, metres */
 export const FLY_CEILING = 12000;
 /** the short way round from one place to another, along x or z */
