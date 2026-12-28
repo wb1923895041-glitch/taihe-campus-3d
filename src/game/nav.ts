@@ -26,8 +26,11 @@ export class Nav {
       for (let t = 0; t <= n; t++) for (let b = -h; b <= h; b++) for (let a = -h; a <= h; a++) { const i = this.cell(ax + (bx - ax) * t / n + a, az + (bz - az) * t / n + b); if (i >= 0) this.road[i] = 1; }
     }
   }
-  /** room for a body (28 cm to every side) */
-  private fits(x: number, z: number) { if (this.also(x, z)) return false; for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const u = x + a * 0.28, v = z + b * 0.28; if (this.grid.blocked(u, v) && deck(u, v) === null) return false; } return true; }
+  /** room for a body (24 cm to every side). Every square of the walking grid it touches is looked at: a low wall is only one of them thick */
+  private fits(x: number, z: number) {
+    if (this.also(x, z)) return false; const q = 0.25, a = Math.floor((x - 0.24) / q), b = Math.floor((x + 0.24) / q), c = Math.floor((z - 0.24) / q), d = Math.floor((z + 0.24) / q);
+    for (let j = c; j <= d; j++) for (let i = a; i <= b; i++) { const u = (i + 0.5) * q, v = (j + 0.5) * q; if (this.grid.blocked(u, v) && deck(u, v) === null) return false; } return true;
+  }
   /** nothing stands on the straight line between two points */
   private straight(ax: number, az: number, bx: number, bz: number) { const n = Math.ceil(Math.hypot(bx - ax, bz - az) / 0.25); for (let i = 0; i <= n; i++) if (!this.fits(ax + (bx - ax) * i / (n || 1), az + (bz - az) * i / (n || 1))) return false; return true; }
   /** metres to the nearest thing in the way, for each cell; worked out when somebody first drives */
