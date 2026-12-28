@@ -21,6 +21,8 @@ export const AIRBASE = {
 };
 
 export const RING_BOUNDS = { west: -1380, east: 1220, north: -1250, south: 1150, width: 28, cornerR: 260 };
+/** how far a point lies outside the town (the ring road with some room), in metres; less than 0 inside. Beyond it lie the fields (farmland.ts) */
+export const pastTown = (x: number, z: number) => { const ox = Math.abs(x + 80) - 1110, oz = Math.abs(z + 50) - 1010; return Math.hypot(Math.max(ox, 0), Math.max(oz, 0)) + Math.min(Math.max(ox, oz), 0) - 300; };
 
 /** Generate smooth filleted rounded-rectangle loop points (R = 260m sweeping corners) */
 function buildRingLoopPoints(): [number, number][] {
