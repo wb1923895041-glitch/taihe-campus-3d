@@ -161,7 +161,8 @@ export class Drive extends Ride {
   private read(dt: number) {
     const b = this.body, t = this.rigid.translation(), r = this.rigid.rotation(), u = this.rigid.linvel(), was = b.yaw; _q.set(r.x, r.y, r.z, r.w);
     const up = _v.set(0, 1, 0).applyQuaternion(_q).y; this.over = up < 0.5 && !this.airborne && !this.looping ? this.over + dt : 0;
-    if (this.over > 1.2 || t.y < WET || !Number.isFinite(t.x)) { if (t.y < WET) this.sunk = true; const at = Number.isFinite(t.x) && t.y > WET ? t : this.ashore(), y = this.ph.floor(at.x, at.z); this.rigid.setTranslation({ x: at.x, y: y + TIP + 0.1, z: at.z }, true); this.rigid.setRotation(_q.setFromEuler(_e.set(0, was, 0)), true); this.halt(); this.over = 0; return; } // set back on its wheels
+    const sound = Number.isFinite(t.x + t.y + t.z + r.x + r.y + r.z + r.w + u.x + u.y + u.z); if (!sound) this.angle = this.lean = 0;
+    if (this.over > 1.2 || t.y < WET || !sound) { if (t.y < WET) this.sunk = true; const at = sound && t.y > WET ? t : this.ashore(), y = this.ph.floor(at.x, at.z); this.rigid.setTranslation({ x: at.x, y: y + TIP + 0.1, z: at.z }, true); this.rigid.setRotation(_q.setFromEuler(_e.set(0, was, 0)), true); this.halt(); this.over = 0; return; } // set back on its wheels
     _e.setFromQuaternion(_q, 'YXZ'); if (up < 0 && Math.cos(_e.y - was) < 0) _e.set(Math.PI - _e.x, _e.y + Math.PI, _e.z + Math.PI); /* the same pose told without turning about: looping the loop it still goes the same way */ b.yaw = Math.atan2(Math.sin(_e.y), Math.cos(_e.y)); const pitch = Math.atan2(Math.sin(_e.x), Math.cos(_e.x)), roll = Math.atan2(Math.sin(_e.z), Math.cos(_e.z)), s = Math.sin(b.yaw), c = Math.cos(b.yaw); this.v = u.x * s + u.z * c; if (this.calm && Math.abs(this.v) < 0.05) this.v = 0;
     // where the four tyres touch gives the plane it stands on; the body sways on its springs above that
     let grounded = 0;

@@ -90,14 +90,15 @@ export class Grid {
     }
   }
   /** Adds every mesh under `root`; things that can be knocked over are left to `piece`. `fill(mesh)` forces whole-footprint blocking (e.g. water). */
-  add(root: THREE.Object3D, yMin: number, yMax: number, fill?: (m: THREE.Mesh) => boolean, skip?: (m: THREE.Mesh) => boolean) {
+  add(root: THREE.Object3D, yMin: number, yMax: number, fill?: (m: THREE.Mesh) => boolean, skip?: (m: THREE.Mesh) => boolean) { const run = this.adding(root, yMin, yMax, fill, skip); while (!run.next().done); }
+  /** the same with places to stop at, for doing it a little at a time */
+  *adding(root: THREE.Object3D, yMin: number, yMax: number, fill?: (m: THREE.Mesh) => boolean, skip?: (m: THREE.Mesh) => boolean): Generator<void> {
     const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), mtx = new THREE.Matrix4();
     const bx0 = this.x0, bz0 = this.z0, bx1 = this.x0 + this.w * this.cell, bz1 = this.z0 + this.h * this.cell;
     root.updateMatrixWorld(true);
-    root.traverseVisible(o => {
-      const m = o as THREE.Mesh;
-      if (!m.isMesh || (skip && skip(m))) return;
-      const g = m.geometry; const p = g.attributes.position as THREE.BufferAttribute; if (!p) return;
+    const all: THREE.Mesh[] = []; root.traverseVisible(o => { const m = o as THREE.Mesh; if (m.isMesh && !(skip && skip(m))) all.push(m); });
+    for (const m of all) {
+      const g = m.geometry; const p = g.attributes.position as THREE.BufferAttribute; if (!p) continue; yield;
       const inst = (m as unknown as THREE.InstancedMesh).isInstancedMesh ? (m as unknown as THREE.InstancedMesh) : null;
       if (!g.boundingBox) g.computeBoundingBox();
       const full = fill?.(m) ?? false;
@@ -111,6 +112,7 @@ export class Grid {
         if (!full && (bb.max.y < yMin || bb.min.y > yMax)) continue;
         const high = full ? null : heights(p, mtx);
         for (let t = 0; t < n; t += 3) {
+          if (t % 30000 === 29997) yield;
           if (loose) { while (next < loose.length && loose[next][1] <= t) next++; if (next < loose.length && t >= loose[next][0]) { t = loose[next][1] - 3; continue; } }
           const ia = index ? index.getX(t) : t, ib = index ? index.getX(t + 1) : t + 1, ic = index ? index.getX(t + 2) : t + 2;
           if (high) { const ha = high(ia), hb = high(ib), hc = high(ic); if ((ha < yMin && hb < yMin && hc < yMin) || (ha > yMax && hb > yMax && hc > yMax)) continue; }
@@ -119,7 +121,7 @@ export class Grid {
           this.solid(a, b, c, yMin, yMax);
         }
       }
-    });
+    }
   }
   /** Nearest free cell centre to (x, z), searching outward. */
   nearestFree(x: number, z: number, r = 0.3): [number, number] {

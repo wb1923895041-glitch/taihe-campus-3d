@@ -158,9 +158,9 @@ export const TH20 = {
 type Spec = typeof TH20;
 const BASE: Spec = JSON.parse(JSON.stringify(TH20));
 export const AIRCRAFT: Record<string, { name: string; note: string; spec: Partial<Spec> }> = {
-  th20: { name: 'TH-20 隐身战机', note: '双发,带加力,可超音速巡航', spec: {} },
+  th20: { name: 'TH-20 隐身战机', note: '双发，带加力，可超音速巡航', spec: {} },
   j10: {
-    name: '歼-10C 级单发战机', note: '单发三角翼加鸭翼:轻,转得快,海平面约 1.2 马赫',
+    name: '歼-10C 级单发战机', note: '单发三角翼加鸭翼：轻，转得快，海平面约 1.2 马赫',
     spec: {
       wingArea: 33.1, wingSpan: 9.75, meanChord: 4.0, basicMass: 9800, internalFuel: 4500,
       clMax: 1.62, alphaClMax: (30 * Math.PI) / 180, cd0Subsonic: 0.021, cd0Transonic: 0.040, cd0Supersonic: 0.033, kSubsonic: 0.22, kSupersonic: 0.46,
@@ -175,7 +175,7 @@ export const AIRCRAFT: Record<string, { name: string; note: string; spec: Partia
     },
   },
   y20: {
-    name: '运-20 级大型运输机', note: '四发,无加力:起飞要跑很远,最快约 900 km/h,只能平缓转弯',
+    name: '运-20 级大型运输机', note: '四发，无加力：起飞要跑很远，最快约 900 km/h，只能平缓转弯',
     spec: {
       restHeight: 3.35, gearFloor: 3.0, bellyFloor: 2.2, contactHeight: 7.0,
       wingArea: 330, wingSpan: 50, meanChord: 7.2, basicMass: 125000, internalFuel: 45000,

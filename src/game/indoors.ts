@@ -3,25 +3,26 @@ import type { XZ } from './nav';
 
 /* The way to a room, through doors, corridors and up the stairs. It is looked for once, outwards from the room, as far as the nearest
    door to the open; whoever stands elsewhere in the house makes the search go on until it reaches him. */
-const S = 0.3, BODY = 0.22;
+const BODY = 0.22;
 type Node = { x: number; z: number; y: number; to: Node | null };
 export class Indoors {
   private known = new Map<string, Node>(); private queue: Node[] = []; private n = 0;
   /** the open ground in front of the door the way leads through */
   door: XZ | null = null;
-  constructor(private levels: Levels, private goal: { x: number; z: number; y: number }) { this.add(goal.x, goal.z, goal.y, null); while (!this.door && this.grow()); }
-  private key(x: number, z: number, y: number) { return `${Math.round((x - this.goal.x) / S)},${Math.round((z - this.goal.z) / S)},${Math.round(y / 1.2)}`; }
+  /** s: metres from spot to spot; between desks it takes a finer net */
+  constructor(private levels: Levels, private goal: { x: number; z: number; y: number }, private s = 0.3) { this.add(goal.x, goal.z, goal.y, null); while (!this.door && this.grow()); }
+  private key(x: number, z: number, y: number) { const S = this.s; return `${Math.round((x - this.goal.x) / S)},${Math.round((z - this.goal.z) / S)},${Math.round(y / 1.2)}`; }
   private add(x: number, z: number, y: number, to: Node | null) { const k = this.key(x, z, y); if (this.known.has(k)) return; const n = { x, z, y, to }; this.known.set(k, n); this.queue.push(n); }
   /** one more spot; false when the whole house has been seen */
   private grow(): boolean {
-    const a = this.queue[this.n++], L = this.levels; if (!a || this.n > 60000) return false;
+    const a = this.queue[this.n++], L = this.levels, S = this.s; if (!a || this.n > 60000) return false;
     if (a.y < 0.1 && L.open(a.x, a.y, a.z) === 'out' && L.ground(a.x, a.z, a.y) < 0.02) { this.door ??= [a.x, a.z]; return true; } // outdoors it is the business of the other map
     for (const [dx, dz] of [[S, 0], [-S, 0], [0, S], [0, -S]]) { const x = a.x + dx, z = a.z + dz; if (L.free(x, a.y, z, BODY)) this.add(x, z, L.ground(x, z, a.y), a); }
     return true;
   }
   /** the nearest known spot, one that can be walked to straight on if there is any: not the flight of stairs behind the handrail */
   private at(x: number, z: number, y: number): Node | null {
-    let any: Node | null = null;
+    const S = this.s; let any: Node | null = null;
     for (let r = 0; r < 4; r++) for (let b = -r; b <= r; b++) for (let a = -r; a <= r; a++) { if (Math.max(Math.abs(a), Math.abs(b)) !== r) continue; const n = this.known.get(this.key(x + a * S, z + b * S, y)); if (!n || Math.abs(n.y - y) >= 0.7) continue; if (this.straight(x, z, y, n)) return n; any ??= n; } return any;
   }
   private straight(x: number, z: number, y: number, n: Node) { const L = this.levels, k = Math.ceil(Math.hypot(n.x - x, n.z - z) / 0.1); for (let i = 1; i <= k; i++) { const u = x + (n.x - x) * i / k, v = z + (n.z - z) * i / k; if (!L.free(u, y, v, BODY - 0.02)) return false; y = L.ground(u, v, y); } return true; }

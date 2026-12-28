@@ -16,7 +16,7 @@ import type { Talk } from './talk';
 export type Kit = {
   cast: Cast; bubbles: Bubbles; talk: Talk; rivals: Rivals; things: Things; traffic: Traffic; people: People; levels: Levels;
   me: () => { x: number; z: number; y: number; ride: Ride | null; campus: boolean; speed: number };
-  route: (a: XZ, b: XZ, ride: boolean) => number; pin: (to: XZ | null) => void; pay: (n: number, what: string, kind: 'fares' | 'helped' | 'races') => void; toast: (t: string, s?: number) => void; fail: () => void; ping: () => void;
+  route: (a: XZ, b: XZ, ride: boolean, within?: number) => number; pin: (to: XZ | null) => void; pay: (n: number, what: string, kind: 'fares' | 'helped' | 'races') => void; toast: (t: string, s?: number) => void; fail: () => void; ping: () => void;
   put: (x: number, z: number) => XZ; hold: (on: boolean) => void;
 };
 type Event = { /** where it is, for the map and the light */ at: () => XZ | null; task: string; /** what E does now */ ask: string; press?: () => void; /** true: over */ run: (dt: number) => boolean; end: () => void; begun: boolean };
@@ -43,7 +43,7 @@ export class Events {
   try(id: 'fare' | 'dash' | 'food' | 'paper' | 'ask') { this.clear(); this.now = this[id](); this.age = 0; return !!this.now; }
 
   /** a place on foot not far off, reached without a long way round */
-  private spot(a: number, b: number): XZ | null { const me = this.k.me(); for (let i = 0; i < 8; i++) { const t = Math.random() * 6.283, d = a + Math.random() * (b - a), p = this.k.put(me.x + Math.sin(t) * d, me.z + Math.cos(t) * d), q = dist(p, me.x, me.z); if (q > a * 0.7 && q < b * 1.3 && this.k.people.ground(...p) < 0.6 && this.k.route([me.x, me.z], p, false) < q * 1.7 + 6) return p; } return null; }
+  private spot(a: number, b: number): XZ | null { const me = this.k.me(); for (let i = 0; i < 8; i++) { const t = Math.random() * 6.283, d = a + Math.random() * (b - a), p = this.k.put(me.x + Math.sin(t) * d, me.z + Math.cos(t) * d), q = dist(p, me.x, me.z); if (q > a * 0.7 && q < b * 1.3 && this.k.people.ground(...p) < 0.6 && this.k.route([me.x, me.z], p, false, q * 1.7 + 6) < q * 1.7 + 6) return p; } return null; }
 
   private fare(): Event | null {
     const k = this.k, me = k.me(), near = STOPS.filter(s => { const d = dist(at(s.car), me.x, me.z); return d > 30 && d < 260; }); if (!near.length) return null; const from = pick(near), to = pick(STOPS.filter(s => Math.hypot(s.car[0] - from.car[0], s.car[1] - from.car[1]) > 130)), car = at(from.car), goal = at(to.car), foot = k.put(...at(from.foot));

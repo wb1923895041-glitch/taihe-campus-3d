@@ -287,6 +287,15 @@ export class Traffic {
   park(kind: Kind, x: number, z: number, yaw: number, color?: string) { const v = this.make(kind, { pos: new THREE.Vector3(x, 0.03, z), yaw }); if (color) { const c = new THREE.Color(color).convertLinearToSRGB(); v.paint.set(c.r, c.g, c.b, kind === 5 ? 0.72 : 0.22); } return v; }
   private body(): Kind { const r = this.rnd(); return r < 0.50 ? 0 : r < 0.84 ? 1 : r < 0.96 ? 2 : 5; }
 
+  /** would it touch another vehicle of the traffic, moved over that far from the middle of its lane? */
+  private beside(c: Vehicle, to: number) {
+    const fx = Math.sin(c.yaw), fz = Math.cos(c.yaw), by = to - (c.dodge ?? 0), half = (v: Vehicle) => isCar(v.kind) ? carSpec(v.kind).W / 2 : 0.35;
+    for (const l of this.lanes) for (const o of l.list) {
+      if (o === c || (l === c.lane && Math.abs(by) < 0.02)) continue; const dx = o.pos.x - c.pos.x, dz = o.pos.z - c.pos.z; if (Math.abs(dx) > 26 || Math.abs(dz) > 26) continue;
+      const along = dx * fx + dz * fz, side = dx * fz - dz * fx, near = o.half + c.half, room = half(o) + half(c) + 0.2; // dodge > 0 goes to the side where `side` is negative
+      if (along > near + 1 + Math.max(0, c.v - o.v) || along < -near - 1 - Math.max(0, o.v - c.v) * 1.5) continue; if (Math.abs(side + by) < room && Math.abs(side + by) < Math.abs(side) + 0.01) return true;
+    } return false;
+  }
   /** nearby traffic hears a horn and nudges aside or slows down */
   honk(x: number, z: number, yaw: number) {
     const sx = Math.sin(yaw), sz = Math.cos(yaw);
@@ -294,7 +303,7 @@ export class Traffic {
       const dx = c.pos.x - x, dz = c.pos.z - z, d = Math.hypot(dx, dz); if (d > 26) continue;
       const along = dx * sx + dz * sz; if (along < -2) continue;
       const side = dx * sz - dz * sx;
-      c.dodge = THREE.MathUtils.clamp((c.dodge ?? 0) + (side >= 0 ? 1.15 : -1.15), -1.55, 1.55);
+      c.dodge = THREE.MathUtils.clamp((c.dodge ?? 0) + (side >= 0 ? -1.15 : 1.15) * (Math.cos(c.yaw - yaw) < 0 ? -1 : 1), -1.55, 1.55); // out of his way
       c.brake = Math.max(c.brake, 0.8);
     }
   }
@@ -335,15 +344,17 @@ export class Traffic {
     for (const l of this.lanes) {
       const n = l.list.length; l.list.sort((a, b) => a.at - b.at);
       for (let i = 0; i < n; i++) {
-        const c = l.list[i], f = l.list[(i + 1) % n], car = isCar(c.kind); let gap = f.at - c.at - f.half - c.half, dv = c.v - f.v, wantDodge = 0; if (i === n - 1) gap += l.total;
+        const c = l.list[i], f = l.list[(i + 1) % n], car = isCar(c.kind); let gap = f.at - c.at - f.half - c.half, dv = c.v - f.v, round: [number, number] | null = null; const now = c.dodge ?? 0, past = (side: number, need: number) => { const a = now + need - side, b = now - need - side; if (!round || Math.max(Math.abs(round[0]), Math.abs(round[1])) < Math.max(Math.abs(a), Math.abs(b))) round = [a, b]; }; // how far over it has to be to get past, to either side if (i === n - 1) gap += l.total;
         if (walker && walker.y < 4) { const dx = walker.x - c.pos.x, dz = walker.z - c.pos.z, fx = Math.sin(c.yaw), fz = Math.cos(c.yaw), t = ride ? ride.body.yaw - c.yaw : 0, co = Math.abs(Math.cos(t)), si = Math.abs(Math.sin(t)), long = ride ? ride.half * co + ride.wide * si : 0, broad = ride ? ride.half * si + ride.wide * co : 0,
           along = dx * fx + dz * fz, ahead = along - c.half - 1 - long, sideSigned = dx * fz - dz * fx, side = Math.abs(sideSigned);
           if (along > 0 && ahead < 40 && side < (!car ? 0.9 : ride ? 1.35 : 1.6) + broad) {
             if (ahead < gap) { gap = Math.max(ahead, 0.3); dv = c.v; }
-            if (ahead < 22 && ride) wantDodge = sideSigned > 0 ? -1.4 : 1.4; // smoothly steer laterally around stopped player car
-          } }
-        for (const v of strays) { const dx = v.pos.x - c.pos.x, dz = v.pos.z - c.pos.z, fx = Math.sin(c.yaw), fz = Math.cos(c.yaw), along = dx * fx + dz * fz, ahead = along - c.half - v.half - 0.6, sideSigned = dx * fz - dz * fx; if (along > 0 && ahead < 40 && Math.abs(sideSigned) < (!car ? 0.4 : 1.0) + (!isCar(v.kind) ? 0.6 : 1.1)) { if (ahead < gap) { gap = Math.max(ahead, 0.3); dv = c.v; } if (ahead < 26) wantDodge = sideSigned > 0 ? -1.45 : 1.45; if (ahead < 6 && c.v < 0.2) v.holds = (v.holds ?? 0) + dt; } } // knocked into the road
-        c.dodge = (c.dodge ?? 0) + (wantDodge - (c.dodge ?? 0)) * (1 - Math.exp(-dt * (wantDodge ? 2.4 : 1.1)));
+          }
+          if (ride && along > -c.half - long && ahead < 22 && side < (!car ? 1.2 : 1.7) + broad) past(sideSigned, (!car ? 1.0 : 1.45) + broad); }
+        for (const v of strays) { const dx = v.pos.x - c.pos.x, dz = v.pos.z - c.pos.z, fx = Math.sin(c.yaw), fz = Math.cos(c.yaw), along = dx * fx + dz * fz, ahead = along - c.half - v.half - 0.6, sideSigned = dx * fz - dz * fx; if (along > 0 && ahead < 40 && Math.abs(sideSigned) < (!car ? 0.4 : 1.0) + (!isCar(v.kind) ? 0.6 : 1.1)) { if (ahead < gap) { gap = Math.max(ahead, 0.3); dv = c.v; } if (ahead < 6 && c.v < 0.2) v.holds = (v.holds ?? 0) + dt; } const wide = (!car ? 0.4 : 1.0) + (!isCar(v.kind) ? 0.6 : 1.1); if (along > -c.half - v.half && ahead < 26 && Math.abs(sideSigned) < wide + 0.35) past(sideSigned, wide + 0.1); } // knocked into the road
+        let wantDodge = 0; if (round) { const to = (round as [number, number]).filter(d => Math.abs(d) < 2.9).sort((a, b) => Math.abs(a - now) - Math.abs(b - now)).find(d => !this.beside(c, d)); wantDodge = to ?? now; } // the nearer way round, but not into whoever rides or drives beside it
+        else if (Math.abs(now) > 0.02 && this.beside(c, 0)) wantDodge = now;
+        c.dodge = now + (wantDodge - now) * (1 - Math.exp(-dt * (round ? 2.4 : 1.1)));
         const want = (!car ? 1.6 : 2.6) + Math.max(0, c.v * 1.35 + c.v * dv / 3.9), a = THREE.MathUtils.clamp(1.3 * (1 - (c.v / c.want) ** 4 - (want / Math.max(gap, 0.2)) ** 2), -6, 1.3);
         c.v = Math.max(0, c.v + a * dt); c.brake += ((a < -0.7 ? 1 : 0) - c.brake) * Math.min(1, dt * 8); c.at += c.v * dt; c.roll += c.v * dt; if (c.at > l.total) c.at -= l.total;
         c.yaw = this.on(l, c.at, c.pos); const lat = c.off + (c.dodge ?? 0); c.pos.x -= Math.cos(c.yaw) * lat; c.pos.z += Math.sin(c.yaw) * lat; c.pos.y = 0.012;

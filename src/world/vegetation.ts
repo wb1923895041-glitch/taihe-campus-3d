@@ -325,7 +325,7 @@ export function campusTreePlacements(avoid: Rect[], shore: { x: number; y: numbe
   // (drone film 2025: along the west and south banks they are young and hang only some 7 m high, those by the park stand closer and reach 10 m)
   shore.forEach((p, i) => { const x = p.x + O.ox, y = p.y + O.oy, north = x >= 112 && y < 305; if (i % 5 !== 2) { const s = rr(0.9, 1.2); addW('willow', p.x, p.y, s * (north ? 0.92 : x > 146 ? 0.65 : 0.52)); } else if (north || x < 112) addW('willow', p.x, p.y, north ? 0.9 : 0.5); });
   // park between 综合楼 and the fountain: dense camphor canopy with cedars, palms and osmanthus
-  scatter(['camphor', 'camphor', 'cedar', 'osmanthus'], 150, 274, 199, 290, 34);
+  { const n = P.length; scatter(['camphor', 'camphor', 'cedar', 'osmanthus'], 150, 274, 199, 290, 34); for (const p of P.slice(n)) if (p.x + O.ox > 181) p.s *= p.sp === 'osmanthus' ? 0.75 : 0.5; } // near the way they stay low: the photograph looks over them at the third storey
   scatter(['camphor', 'cedar', 'osmanthus', 'palm'], 160, 288, 194, 308, 18);
   scatter(['camphor', 'osmanthus', 'ginkgo'], 108, 278, 148, 284, 9);
   // garden between the west drive and the lake: cedars, cloud pines, osmanthus; palms round the flower bed

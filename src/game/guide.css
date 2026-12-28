@@ -1,0 +1,6 @@
+/* the mark over the place to go to (guide.ts) */
+#g-mark { position: absolute; left: 0; top: 0; width: 0; height: 0; pointer-events: none; will-change: transform; }
+#g-mark[hidden] { display: none; }
+#g-mark i { position: absolute; left: -11px; top: -22px; width: 22px; height: 22px; background: #ffcf3f; clip-path: polygon(50% 4%, 94% 88%, 50% 66%, 6% 88%); filter: drop-shadow(0 1px 2px #000); }
+#g-mark span { position: absolute; left: 0; bottom: 28px; transform: translateX(-50%); white-space: nowrap; padding: 2px 9px 3px; border-radius: 99px; background: rgba(8, 11, 18, .72); color: #ffe08a; font-size: 14px; font-weight: 600; }
+#g-mark.out i { top: -11px; } #g-mark.out span { bottom: 16px; }

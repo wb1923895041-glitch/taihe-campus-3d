@@ -1,15 +1,16 @@
 import * as THREE from 'three';
 import type { Someone } from '../world/people';
 import type { Vehicle } from '../world/traffic';
+import { shortWay } from '../world/roadplan';
 import { isCar } from '../world/vehicles';
-import { nameOf, type Peer, type Snap } from './room';
+import { CRAFT, nameOf, type Peer, type Snap } from './room';
 import type { Stage } from './index';
 
 /* The friends as this player sees them: figures and vehicles of the game's own kind, a fifth of a second in the past, so that there is nearly always a next
    picture to go on to. They take their place in people.list and traffic.all, which is why everybody walks and drives round them and nobody can be run over. */
 export const CLIPS = ['idle', 'walk', 'run', 'idle2', 'talk', 'listen'], LAG = 220;
 const turn = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos(b - a)), mix = (a: number, b: number, k: number) => a + (b - a) * k;
-export type Friend = { peer: Peer; man: Someone; listed: boolean; car: Vehicle | null; heli: THREE.Object3D | null; /** which: 0 the helicopter, 1 the jet */ craft: number; tag: HTMLElement; word: string; until: number; at: THREE.Vector3; now: Snap | null; v: number; /** ms he is shown in the past */ lag: number; /** what is left of a jump, worked off bit by bit */ slip: THREE.Vector3 };
+export type Friend = { peer: Peer; man: Someone; listed: boolean; car: Vehicle | null; heli: THREE.Object3D | null; /** which, see CRAFT */ craft: number; tag: HTMLElement; word: string; until: number; at: THREE.Vector3; now: Snap | null; v: number; /** ms he is shown in the past */ lag: number; /** what is left of a jump, worked off bit by bit */ slip: THREE.Vector3 };
 
 /** where he was at that moment (his clock); goes on a little past the last picture */
 export function at(l: Snap[], t: number): Snap | null {
@@ -40,7 +41,7 @@ export class Friends {
     const s = this.s, w = s.w, t = performance.now(), cam = w.camera, W = innerWidth, H = innerHeight; this.frame++;
     for (const f of this.all.values()) {
       // on an uneven line he is shown a little later, so that the next picture is mostly there in time; the way there and back is slow and not seen
-      f.lag += THREE.MathUtils.clamp(THREE.MathUtils.clamp(f.peer.late + 140, LAG, 1100) - f.lag, -60 * dt, 400 * dt); const was = f.now, raw = on ? at(f.peer.snaps, t + f.peer.off - f.lag) : null, n = raw && { ...raw };
+      f.lag += THREE.MathUtils.clamp(THREE.MathUtils.clamp(f.peer.late + 140, LAG, 1100) - f.lag, -60 * dt, 400 * dt); const was = f.now, raw = on ? at(f.peer.snaps, t + f.peer.off - f.lag) : null, n = raw && { ...raw }; if (n) { n.x = s.pos.x + shortWay(n.x - s.pos.x); n.z = s.pos.z + shortWay(n.z - s.pos.z); }
       if (n && was && was.mode === n.mode) { const d = Math.hypot(n.x - f.at.x + f.slip.x, n.z - f.at.z + f.slip.z); if (d > 40) f.slip.set(0, 0, 0); else if (d > Math.abs(n.v) * dt * 2.5 + 0.3) f.slip.set(f.at.x - n.x, 0, f.at.z - n.z); } else f.slip.set(0, 0, 0);
       f.slip.multiplyScalar(Math.exp(-dt * 5)); if (n) { n.x += f.slip.x; n.z += f.slip.z; } f.now = n; if (!n) { this.list(f, false); this.park(f, null); if (f.heli) f.heli.visible = false; f.tag.hidden = true; continue; }
       f.at.set(n.x, n.y, n.z); f.v = n.v; const m = f.man; if (m.body !== n.body) { m.body = n.body; m.was = undefined; m.fade = 0; } m.leap = undefined; m.stray = 0; m.tip = undefined;
@@ -51,7 +52,7 @@ export class Friends {
       else if (n.mode === 3) { m.clip = CLIPS[n.sub] ?? 'run'; m.phase = 0.3; m.tip = { x: n.pitch, y: n.roll }; }
       else { const clip = CLIPS[n.sub] ?? 'idle', q = (w.people as any).bodies[m.body]?.clips[clip]; if (m.clip !== clip) { m.clip = clip; m.phase = 0; } if (q) m.phase = (m.phase + (n.sub === 1 || n.sub === 2 ? Math.abs(n.v) * dt / (q.speed * m.size * q.len) : dt / q.len)) % 1; }
       this.list(f, seen);
-      if (n.mode === 2) { if (f.heli && f.craft !== n.sub) { w.live.scene.remove(f.heli); f.heli = null; } f.craft = n.sub; f.heli ??= s.chopper(n.sub === 1); if (f.heli) { if (!f.heli.parent) w.live.scene.add(f.heli); f.heli.visible = true; f.heli.position.set(n.x, n.y, n.z); f.heli.rotation.set(n.pitch, n.yaw, n.roll, 'YXZ'); for (const r of (f.heli.userData.rotors ?? []) as THREE.Object3D[]) r.rotation.y += dt * 26; } } else if (f.heli) f.heli.visible = false;
+      if (n.mode === 2) { if (f.heli && f.craft !== n.sub) { w.live.scene.remove(f.heli); f.heli = null; } f.craft = n.sub; f.heli ??= s.chopper(CRAFT[n.sub] || undefined); if (f.heli) { if (!f.heli.parent) w.live.scene.add(f.heli); f.heli.visible = true; f.heli.position.set(n.x, n.y, n.z); f.heli.rotation.set(n.pitch, n.yaw, n.roll, 'YXZ'); for (const r of (f.heli.userData.rotors ?? []) as THREE.Object3D[]) r.rotation.y += dt * 26; } } else if (f.heli) f.heli.visible = false;
       // the name over his head
       const top = this.p.set(n.x, n.y + (n.mode === 2 ? 3.4 : c && isCar(c.kind) ? (c.kind === 6 ? 3.4 : 2) : 1.95), n.z), d = top.distanceTo(cam.position), say = t < f.until, show = (!hidden || known(f.peer.id)) && d < 160; let vis = false;
       if (show) { this.q.copy(top).project(cam); vis = this.q.z < 1 && Math.abs(this.q.x) < 1.05 && Math.abs(this.q.y) < 1.05; }

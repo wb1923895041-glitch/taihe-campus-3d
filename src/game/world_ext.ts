@@ -1,7 +1,9 @@
 import * as THREE from 'three';
+import { pack } from '../core/pack';
 import { LIVE_LIGHT, type LivePass } from '../core/live';
 import { T } from '../core/textures';
 import { TOWN_BLOCKS } from '../world/city';
+import { countryHouse } from '../world/plain';
 import { AIRBASE, airbaseAt, HIGHWAY_BOOSTS, HIGHWAY_RAMPS, HIGHWAY_SEGMENTS, RAIL, RING_BOUNDS, WORLD_LIMIT, junction, railAt } from '../world/roadplan';
 import type { Physics } from './physics';
 
@@ -350,6 +352,7 @@ export class WorldExpansion {
     this.buildHighways();
     this.buildAirbase();
     this.buildHighwayFeatures();
+    pack(this.group, [this.radarDish, this.windsock]);
     this.group.visible = false;
     live.scene.add(this.group);
   }
@@ -359,7 +362,7 @@ export class WorldExpansion {
   }
 
   /** height of the house that stands there, 0 on open ground */
-  private house(x: number, z: number, pad = 0) { let h = 0; for (const n of this.cells.get(Math.floor(x / SIDE) * 1000 + Math.floor(z / SIDE)) ?? []) { const b = TOWN_BLOCKS[n]; if (x > b[0] - pad && x < b[2] + pad && z > b[1] - pad && z < b[3] + pad) h = Math.max(h, b[4]); } return h; }
+  private house(x: number, z: number, pad = 0) { let h = 0; for (const n of this.cells.get(Math.floor(x / SIDE) * 1000 + Math.floor(z / SIDE)) ?? []) { const b = TOWN_BLOCKS[n]; if (x > b[0] - pad && x < b[2] + pad && z > b[1] - pad && z < b[3] + pad) h = Math.max(h, b[4]); } return h || countryHouse(x, z, pad); }
   /** what one runs into beyond the edge of the walking grid */
   isBlocked(x: number, z: number): boolean {
     if (Math.abs(x) > WORLD_LIMIT || Math.abs(z) > WORLD_LIMIT || this.house(x, z, 0.3) || railAt(x, z)) return true;
