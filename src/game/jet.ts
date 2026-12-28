@@ -13,7 +13,7 @@ export { DRY_DETENT };
 import type { Noises } from './fx';
 import type { Marks } from './marks';
 import { sampleWind3D } from './flight';
-import { AIRBASE, WORLD_LIMIT } from '../world/roadplan';
+import { AIRBASE, WORLD_LIMIT, airbaseAt } from '../world/roadplan';
 
 /* Supersonic Stealth Fighter Jet ("太和苍穹号 · TH-20"):
    - Powered by a true 240 Hz 6-DOF Quaternion Flight Dynamics Model & Fly-By-Wire
@@ -85,6 +85,8 @@ export type JetState = {
   gearPos: number;
   justBrokeMach: boolean;
   wallHit: number;
+  /** height of the ground under the jet when last it stood on something it could stand on: a wall it runs into is not ground */
+  lastFloor: number;
   touchdown: boolean;
   pitchCmd: number;
   rollCmd: number;
@@ -144,6 +146,7 @@ export function createJetState(x = AIRBASE.jetSpawn.x, y = GEAR_REST_CLEARANCE +
     gearPos: 1,
     justBrokeMach: false,
     wallHit: 0,
+    lastFloor: 0.05,
     touchdown: false,
     pitchCmd: 0,
     rollCmd: 0,
@@ -156,6 +159,51 @@ export function createJetState(x = AIRBASE.jetSpawn.x, y = GEAR_REST_CLEARANCE +
 }
 
 /** Pure deterministic 240Hz 6-DOF supersonic aerodynamics & FBW integrator (headless-testable) */
+/* Points on the airframe that touch what the jet runs into (body frame, forward -z): nose, tail, wingtips, fin tops, canopy, belly,
+   intake lips. Before, one point under the middle was asked how high the ground was, so a wing went through a wall untouched. */
+const PROBES = [[0, 0, -9.4], [0, 0.3, 6.3], [6.4, 0, 3.4], [-6.4, 0, 3.4], [2.5, 2.9, 4.9], [-2.5, 2.9, 4.9], [0, 1.3, -3.6], [0, -0.7, 0], [1.9, -0.3, -2.6], [-1.9, -0.3, -2.6], [3.6, 0, 0.4], [-3.6, 0, 0.4]].map(([x, y, z]) => new THREE.Vector3(x, y, z));
+const _p = new THREE.Vector3(), _was = new THREE.Vector3(), _n = new THREE.Vector3(), _vt = new THREE.Vector3();
+export const IMPACT = { bounce: 0.2, slide: 0.85, scrape: 0.55, hard: 40 };
+/** Is this point inside something solid? Returns the outward normal in _n, or false. */
+function inside(p: THREE.Vector3, was: THREE.Vector3, floorAt: (x: number, z: number) => number, ground: number): boolean {
+  const a = airbaseAt(p.x, p.z);
+  if (a?.roofFrom !== undefined && p.y > a.roofFrom && p.y < a.top + 2) { _n.set(0, was.y < a.roofFrom ? -1 : 1, 0); return true; } // the hangar's roof, from below or above
+  const h = floorAt(p.x, p.z); if (h <= p.y || h < ground + 0.6) return false;
+  if (was.y >= h - 0.3) { _n.set(0, 1, 0); return true; } // came down on a roof
+  // the wall it went through: going back along x alone, or along z alone, gets it out (a wall can be thinner than the jet is long,
+  // so the lower ground beside it is no guide: that is often the far side)
+  const free = (x: number, z: number) => floorAt(x, z) <= p.y || floorAt(x, z) < ground + 0.6;
+  const dx = was.x - p.x, dz = was.z - p.z, outX = free(was.x, p.z), outZ = free(p.x, was.z);
+  if (outX && (!outZ || Math.abs(dx) >= Math.abs(dz))) _n.set(Math.sign(dx) || 1, 0, 0);
+  else if (outZ) _n.set(0, 0, Math.sign(dz) || 1);
+  else { _n.set(dx, 0, dz); if (_n.lengthSq() < 1e-8) _n.set(0, 1, 0); _n.normalize(); }
+  return true;
+}
+/** Keeps the airframe out of buildings: pushed back out the way it went in, its speed into the wall taken away (a little bounces back),
+    its speed along it rubbed down. A hard hit is a crash: it stops there. Never thrown upward. */
+function collide(st: JetState, floorAt: (x: number, z: number) => number) {
+  const fdm = st.fdm, back = fdm.velocity.clone().multiplyScalar(-1 / 60);
+  for (let pass = 0; pass < 3; pass++) {
+    let hit = false;
+    for (const q of PROBES) {
+      if (st.gearDown && q.y < -0.5 && fdm.onGround) continue; // on the wheels the belly is the ground's business
+      _p.copy(q).applyQuaternion(fdm.quaternion).add(fdm.position); _was.copy(_p).add(back);
+      if (!inside(_p, _was, floorAt, st.lastFloor)) continue;
+      const n = _n.clone(); let k = 0; // out, a quarter metre at a time
+      do { fdm.position.addScaledVector(n, 0.25); _p.addScaledVector(n, 0.25); } while (++k < 48 && inside(_p, _was, floorAt, st.lastFloor));
+      const vn = fdm.velocity.dot(n);
+      if (vn < 0) {
+        const impact = -vn; st.wallHit = Math.max(st.wallHit, impact);
+        _vt.copy(fdm.velocity).addScaledVector(n, -vn).multiplyScalar(impact > IMPACT.hard ? 0.08 : impact > 8 ? IMPACT.scrape : IMPACT.slide);
+        fdm.velocity.copy(_vt).addScaledVector(n, impact > IMPACT.hard ? 0 : impact * IMPACT.bounce);
+        if (impact > 8) fdm.angularVelocity.multiplyScalar(0.3);
+      }
+      hit = true; break;
+    }
+    if (!hit) break;
+  }
+}
+
 export function stepJet(
   st: JetState,
   dt: number,
@@ -290,8 +338,11 @@ export function stepJet(
   const steps = Math.max(1, Math.min(16, Math.ceil(frameDt / FIXED_SUBSTEP)));
   const subDt = frameDt / steps;
   let maxTouchdownSink = 0;
+  /* What the wheels and the belly may stand on. A building higher than the jet is a wall, not ground: given as ground, the belly
+     floor lifted the jet onto its roof in one frame, which is how running into a house threw it into the air. */
+  const ground = (x: number, z: number) => { const h = floorAt(x, z); return h > fdm.position.y - 0.9 && h > st.lastFloor + 0.6 ? st.lastFloor : h; };
   for (let i = 0; i < steps; i++) {
-    fdm.step(subDt, floorAt, wind > 0.02 ? _gust : undefined);
+    fdm.step(subDt, ground, wind > 0.02 ? _gust : undefined);
     if (fdm.wheels.touchdownSink > maxTouchdownSink) maxTouchdownSink = fdm.wheels.touchdownSink;
   }
 
@@ -300,18 +351,8 @@ export function stepJet(
     fdm.position.y = JET_MAX_ALT;
     if (fdm.velocity.y > 0) fdm.velocity.y *= 0.85;
   }
-  const roofAt = Math.max(
-    floorAt(fdm.position.x, fdm.position.z),
-    floorAt(fdm.position.x + 4, fdm.position.z),
-    floorAt(fdm.position.x - 4, fdm.position.z),
-    floorAt(fdm.position.x, fdm.position.z + 4),
-    floorAt(fdm.position.x, fdm.position.z - 4),
-  );
-  if (!fdm.onGround && roofAt > fdm.position.y + 1.2) {
-    st.wallHit = fdm.airspeed * 0.35;
-    fdm.position.y = roofAt + 2.4;
-    if (fdm.velocity.y < 14) fdm.velocity.y = 14;
-  }
+  collide(st, floorAt);
+  st.lastFloor = ground(fdm.position.x, fdm.position.z);
   fdm.position.x = THREE.MathUtils.clamp(fdm.position.x, -maxBound, maxBound);
   fdm.position.z = THREE.MathUtils.clamp(fdm.position.z, -maxBound, maxBound);
 
@@ -504,6 +545,19 @@ function buildBubbleCanopy(): THREE.BufferGeometry {
   return g;
 }
 
+/** The nozzle's metal after many hours of burner: straw and blue heat tint towards the exit, dark soot at the very edge, and the lines
+    between the sixteen flaps and their seals. u goes round, v along the profile (front to back). */
+function makeNozzleHeatTexture(): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null;
+  const W = 256, H = 64, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d')!;
+  const v = g.createLinearGradient(0, 0, 0, H);
+  v.addColorStop(0, '#9aa0a8'); v.addColorStop(0.35, '#a39a86'); v.addColorStop(0.55, '#b59a6a'); v.addColorStop(0.72, '#6f6aa0'); v.addColorStop(0.86, '#4d5a86'); v.addColorStop(1, '#2a2a2e');
+  g.fillStyle = v; g.fillRect(0, 0, W, H);
+  for (let i = 0; i < 16; i++) { const x = (i / 16) * W; g.fillStyle = 'rgba(10,10,14,0.55)'; g.fillRect(x, H * 0.3, 2, H * 0.7); g.fillStyle = 'rgba(255,255,255,0.06)'; g.fillRect(x + 3, H * 0.3, W / 16 - 6, H * 0.7); }
+  for (let i = 0; i < 400; i++) { g.fillStyle = `rgba(20,18,16,${Math.random() * 0.12})`; g.fillRect(Math.random() * W, H * 0.5 + Math.random() * H * 0.5, 1 + Math.random() * 3, 1); }
+  return toTex(c, { srgb: true, wrap: true, aniso: 4 });
+}
+
 /** 1024px high-res procedural 5th-gen stealth RAM panel-line, rivet & livery skin texture */
 function makeStealthSkinTexture(): THREE.CanvasTexture | null {
   if (typeof document === 'undefined') return null;
@@ -530,50 +584,32 @@ function makeStealthSkinTexture(): THREE.CanvasTexture | null {
     g.fillRect(x, y, w, h);
   }
 
-  // Crisp sawtooth radar-absorbent access hatches & recessed panel lines
-  g.strokeStyle = 'rgba(15,23,42,0.34)';
-  g.lineWidth = 2;
-  for (let y = 64; y < H; y += 128) {
-    g.beginPath();
-    for (let x = 0; x <= W; x += 32) {
-      const jy = (x % 64 === 0 ? -8 : 8);
-      if (x === 0) g.moveTo(x, y + jy); else g.lineTo(x, y + jy);
-    }
-    g.stroke();
+  /* Panel lines: panels of many sizes, as the airframe is cut, each edge a fine dark line with a lighter lip beside it; the access
+     doors of stealth aircraft have sawtooth edges, some here do. Rivets only along a few seams. Seeded, so the jet is the same each time. */
+  let k = 9; const rnd = () => ((k = Math.imul(k ^ (k >>> 15), 0x2c1b3c6d) + 0x6d2b79f5 | 0) >>> 0) / 4294967296;
+  const seam = (x0: number, y0: number, x1: number, y1: number, saw = false) => {
+    g.beginPath(); g.moveTo(x0, y0); const n = saw ? Math.max(2, Math.floor(Math.hypot(x1 - x0, y1 - y0) / 18)) : 1;
+    for (let i = 1; i <= n; i++) { const t = i / n, off = saw && i < n ? (i % 2 ? 6 : -6) : 0; g.lineTo(x0 + (x1 - x0) * t + (y1 !== y0 ? off : 0), y0 + (y1 - y0) * t + (x1 !== x0 ? off : 0)); }
+    g.strokeStyle = 'rgba(12,18,28,0.30)'; g.lineWidth = 1.5; g.stroke(); g.strokeStyle = 'rgba(255,255,255,0.07)'; g.lineWidth = 1; g.translate(1.5, 1.5); g.stroke(); g.translate(-1.5, -1.5);
+  };
+  for (let i = 0; i < 70; i++) {
+    const w = 40 + rnd() * 220, h = 30 + rnd() * 160, x = rnd() * (W - w), y = rnd() * (H - h), saw = rnd() < 0.3;
+    g.fillStyle = rnd() < 0.5 ? `rgba(255,255,255,${0.02 + rnd() * 0.04})` : `rgba(15,23,42,${0.02 + rnd() * 0.05})`; g.fillRect(x, y, w, h);
+    seam(x, y, x + w, y, saw); seam(x + w, y, x + w, y + h, saw); seam(x + w, y + h, x, y + h, saw); seam(x, y + h, x, y, saw);
+    if (rnd() < 0.25) { g.fillStyle = 'rgba(15,23,42,0.22)'; for (let r = x + 6; r < x + w - 4; r += 11) { g.fillRect(r, y + 4, 1.5, 1.5); g.fillRect(r, y + h - 6, 1.5, 1.5); } }
   }
-  for (let x = 96; x < W; x += 128) {
-    g.beginPath(); g.moveTo(x, 0); g.lineTo(x, H); g.stroke();
-  }
+  // long frames and stringers that run the length of the fuselage
+  for (let x = 60; x < W; x += 150 + rnd() * 120) seam(x, 0, x, H);
 
-  // Fine rivets along panel edges
-  g.fillStyle = 'rgba(15,23,42,0.28)';
-  for (let y = 72; y < H; y += 128) {
-    for (let x = 16; x < W; x += 28) {
-      g.fillRect(x, y, 2, 2);
-      g.fillRect(x, y + 14, 2, 2);
-    }
-  }
-
-  // Subtle airflow oil & weathering streaks
-  for (let i = 0; i < 90; i++) {
-    const x = (i * 113) % W, y = (i * 197) % H;
-    const grd = g.createLinearGradient(x, y, x, y + 90);
-    grd.addColorStop(0, 'rgba(15,23,42,0.14)');
+  // soot and wear: faint streaks running aft, darker toward the engines
+  for (let i = 0; i < 140; i++) {
+    const x = rnd() * W, y = rnd() * H, len = 40 + rnd() * 140;
+    const grd = g.createLinearGradient(x, y, x, y + len);
+    grd.addColorStop(0, `rgba(15,23,42,${0.05 + rnd() * 0.08})`);
     grd.addColorStop(1, 'rgba(15,23,42,0)');
     g.fillStyle = grd;
-    g.fillRect(x, y, 3, 90);
+    g.fillRect(x, y, 1 + rnd() * 3, len);
   }
-
-  // Subtle Taihe crimson/gold tactical stencil stripes & serial
-  g.fillStyle = 'rgba(220,38,38,0.65)';
-  g.fillRect(48, 420, 140, 12);
-  g.fillStyle = 'rgba(250,204,21,0.75)';
-  g.fillRect(48, 436, 140, 6);
-  g.fillStyle = 'rgba(248,250,252,0.72)';
-  g.font = 'bold 26px monospace';
-  g.fillText('TH-20', 54, 412);
-  g.font = 'bold 14px monospace';
-  g.fillText('NO STEP  //  DANGER JET INTAKE', 580, 412);
 
   return toTex(c, { srgb: true, wrap: true, aniso: 8 });
 }
@@ -586,6 +622,7 @@ export class FighterJet {
   readonly state: JetState;
 
   private paintUniform = { value: new THREE.Color('#3b4758') };
+  private flameU = { uReheat: { value: 0 }, uCore: { value: 0 }, uLen: { value: 1 } };
   private flameL!: THREE.Group;
   private flameR!: THREE.Group;
   private canardL = new THREE.Group();
@@ -764,10 +801,10 @@ export class FighterJet {
     const radomeMat = this.pbrMat('#222832', { metal: 0.28, rough: 0.48 });
     const darkTi = this.pbrMat('#181f29', { metal: 0.85, rough: 0.26 });
     const chrome = this.pbrMat('#cbd5e1', { metal: 0.94, rough: 0.14 });
-    const accentRed = this.pbrMat('#c81e24', { metal: 0.38, rough: 0.32, emissive: 0.05 });
-    const accentGold = this.pbrMat('#eab308', { metal: 0.78, rough: 0.24, emissive: 0.08 });
+    const accentRed = this.pbrMat('#4b535d', { metal: 0.45, rough: 0.5 }); // low-visibility: the darker grey of the edge coatings, not the red of a toy
+    const accentGold = this.pbrMat('#2e343c', { metal: 0.5, rough: 0.55 });
     const tireMat = this.pbrMat('#111419', { metal: 0.05, rough: 0.88 });
-    const glassGold = this.pbrMat('#d9a441', { metal: 0.92, rough: 0.08, alpha: 0.46, emissive: 0.08, doubleSide: true });
+    const glassGold = this.pbrMat('#9c8456', { metal: 0.9, rough: 0.06, alpha: 0.42, doubleSide: true }); // the faint gold of the coated canopy
     const hudGreen = this.pbrMat('#4ade80', { metal: 0.1, rough: 0.1, alpha: 0.62, emissive: 2.2, doubleSide: true });
 
     // 1. 14-Station Lofted Chined 5th-Gen Stealth Fuselage (Length 15.0m: z = +9.4 .. -5.6)
@@ -866,7 +903,7 @@ export class FighterJet {
 
       // Wingtip formation LED lights (Red port / Green starboard; +x in 180°-rotated airframe is Port)
       const navLight = new THREE.Mesh(
-        new THREE.BoxGeometry(0.18, 0.12, 0.95),
+        new THREE.BoxGeometry(0.07, 0.05, 0.22), // a small lamp in the tip, as on the real thing
         this.pbrMat(side > 0 ? '#ef4444' : '#22c55e', { metal: 0.1, rough: 0.2, emissive: 2.6 }),
       );
       navLight.position.set(side * 6.46, -0.05, -3.45);
@@ -922,64 +959,64 @@ export class FighterJet {
       this.airframe.add(ventral);
     }
 
-    // 6. Twin 12-Petal Serrated Titanium Sawtooth Exhaust Nozzles + Volumetric Mach Shock-Diamond Plumes
-    const flameMat = new THREE.ShaderMaterial({
-      uniforms: { ...this.live.uniforms },
+    // 6. Twin convergent-divergent nozzles and their afterburner flames
+    /* The flame is light, not a thing: every layer is added over what lies behind it and fades where one looks at it edge-on, so it
+       reads as a glowing gas with depth rather than as a shell. Inside, the core: white-hot at the nozzle, with the bright knots of the
+       standing shocks (Mach diamonds) spaced along it by the nozzle's width. Round it, the plume: blue-violet at the root where the
+       fuel burns clean, orange further out, flickering. With dry thrust only the liner of the nozzle glows dull red. */
+    const F = this.flameU;
+    const glow = (body: string) => new THREE.ShaderMaterial({
+      uniforms: { ...this.live.uniforms, ...F },
       vertexShader: VERT,
-      fragmentShader: `${LIVE_LIGHT} varying vec3 vL; varying vec2 vUv;
+      fragmentShader: `${LIVE_LIGHT} varying vec3 vN, vW, vL; varying vec2 vUv; uniform float uReheat, uCore, uLen;
+        float fh(float x){ return fract(sin(x * 91.7) * 43758.5); } float fn(float x){ float i = floor(x), f = fract(x); return mix(fh(i), fh(i + 1.0), f * f * (3.0 - 2.0 * f)); }
         void main(){
           float g = hidden(0.04); if (g <= 0.01) discard;
-          float t = clamp((vL.y + 2.8) / 5.6, 0.0, 1.0);
-          float diamonds = pow(0.5 + 0.5 * sin(vL.y * 7.5 - time * 64.0), 2.2);
-          vec3 rootC = vec3(0.55, 0.85, 1.9);
-          vec3 tailC = vec3(1.7, 0.55, 0.12);
-          vec3 col = mix(rootC, tailC, smoothstep(0.1, 0.7, t)) * (0.55 + 0.6 * diamonds);
-          float edge = smoothstep(0.0, 0.08, t) * pow(1.0 - t, 1.3); // gone well before the tip
-          edge *= 0.75 * g; gl_FragColor = vec4(film(col * 0.8) * edge, edge * 0.5); // light added over what is behind it
+          vec3 v = normalize(eye - vW), n = normalize(vN); float face = pow(abs(dot(n, v)), 1.4); // edge-on: thin gas, little light
+          float t = vUv.y; vec3 col; float a;
+          ${body}
+          a *= g * face; gl_FragColor = vec4(film(col) * a, 0.0);
         }`,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-      ...BLEND,
+      side: THREE.DoubleSide, depthWrite: false, ...BLEND, // alpha 0: purely added
     });
-    const coreMat = this.pbrMat('#e0f2fe', { metal: 0.1, rough: 0.1, alpha: 0.32, emissive: 1.5 });
-    const burnRingMat = this.pbrMat('#fb923c', { metal: 0.2, rough: 0.2, emissive: 2.8 });
+    const plumeMat = glow(/* glsl */ `
+          float fl = 0.75 + 0.5 * fn(t * 9.0 - time * 31.0) * fn(t * 4.0 - time * 17.0 + 3.0); // turbulence travelling aft
+          vec3 root = vec3(0.45, 0.55, 1.6), mid = vec3(1.5, 0.62, 0.32), tail = vec3(1.1, 0.30, 0.08);
+          col = mix(mix(root, mid, smoothstep(0.05, 0.35, t)), tail, smoothstep(0.35, 0.9, t)) * fl;
+          a = smoothstep(0.0, 0.06, t) * pow(1.0 - t, 1.7) * (0.25 + 0.75 * uReheat) * 0.55;`);
+    const coreMat = glow(/* glsl */ `
+          float k = t * 5.5, d = fract(k), knot = exp(-pow((d - 0.5) * 5.0, 2.0)) * pow(1.0 - t, 1.2); // a shock knot about every nozzle width
+          col = mix(vec3(1.6, 1.5, 1.9), vec3(1.9, 1.2, 0.55), smoothstep(0.0, 0.6, t)) * (0.35 + 1.6 * knot);
+          a = smoothstep(0.0, 0.04, t) * pow(1.0 - t, 0.8) * uReheat * (0.85 + 0.15 * sin(time * 97.0 + t * 30.0));`);
+    const linerMat = glow(/* glsl */ `
+          float deep = smoothstep(0.0, 1.0, t); // t: 0 at the exit, 1 at the turbine
+          col = mix(vec3(1.4, 0.32, 0.06), vec3(1.9, 1.25, 0.6), uReheat) * (0.6 + 0.4 * deep);
+          a = (0.10 * uCore + 1.1 * uReheat) * (0.4 + 0.6 * deep);`);
+    const heatTex = makeNozzleHeatTexture();
+    const nozzleMat = this.pbrMat('#3a3f46', { metal: 0.82, rough: 0.42, map: heatTex });
+    /** a profile turned round the axis, nose of the jet towards +z; pts: [radius, z] from front to back. Lathe faces outward for a profile
+        whose z rises, so the outer one is given reversed (it faces out) and the inner one as it is turned faces in */
+    const turned = (pts: [number, number][], segs = 32) => new THREE.LatheGeometry([...pts].reverse().map(([r, z]) => new THREE.Vector2(r, z)), segs).rotateX(Math.PI / 2);
+    /** an open tube along -z from z0, length len, radius r0 → r1; vUv.y runs 0..1 down its length */
+    const tube = (r0: number, r1: number, len: number, segs = 28, rows = 24) => new THREE.CylinderGeometry(r1, r0, len, segs, rows, true).rotateX(-Math.PI / 2).translate(0, 0, -len / 2);
 
     const makeVectorNozzle = (x: number) => {
       const nGrp = new THREE.Group();
       nGrp.position.set(x, 0.02, -5.55);
+      // outer flaps: the nacelle runs into a narrowing ring, then the diverging petals open slightly to the exit
+      nGrp.add(new THREE.Mesh(turned([[0.72, 0.62], [0.71, 0.2], [0.66, -0.15], [0.60, -0.55], [0.58, -0.78], [0.545, -0.80]]), nozzleMat));
+      // inside: the throat, then the liner back to the turbine, glowing with the heat
+      nGrp.add(new THREE.Mesh(turned([[0.545, -0.80], [0.50, -0.45], [0.44, -0.05], [0.46, 0.45]]), this.pbrMat('#1b1d21', { metal: 0.6, rough: 0.6 })));
+      const liner = new THREE.Mesh(tube(0.43, 0.52, 1.2, 28, 2).translate(0, 0, 0.45), linerMat); liner.geometry.attributes.uv.array.forEach((_, i, arr: any) => { if (i % 2) arr[i] = 1 - arr[i]; });
+      nGrp.add(liner);
+      const face = new THREE.Mesh(new THREE.CircleGeometry(0.46, 24), this.pbrMat('#0c0d10', { metal: 0.5, rough: 0.7, emissive: 0 })); face.position.z = 0.42; face.rotation.y = Math.PI; nGrp.add(face); // the turbine, dark behind the glow
 
-      const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.64, 0.72, 0.75, 16).rotateX(Math.PI / 2), darkTi);
-      collar.position.z = 0.25;
-      nGrp.add(collar);
-
-      // 12 overlapping sawtooth titanium exhaust petals
-      const petalGeo = new THREE.BoxGeometry(0.24, 0.05, 0.92);
-      for (let i = 0; i < 12; i++) {
-        const ang = (i / 12) * Math.PI * 2;
-        const p = new THREE.Mesh(petalGeo, i % 2 === 0 ? darkTi : chrome);
-        p.position.set(Math.cos(ang) * 0.56, Math.sin(ang) * 0.56, -0.35);
-        p.rotation.z = ang + Math.PI / 2;
-        p.rotation.x = 0.14; // tapered converging nozzle iris
-        nGrp.add(p);
-      }
-
-      // Glowing internal turbine flameholder ring
-      const holder = new THREE.Mesh(new THREE.TorusGeometry(0.38, 0.06, 8, 18), burnRingMat);
-      holder.position.z = -0.25;
-      nGrp.add(holder);
-
-      // Volumetric afterburner plume group (outer plasma cone + inner shock-diamond core)
-      const fGrp = new THREE.Group();
-      fGrp.position.z = -0.65;
-      const rootCone = new THREE.Mesh(new THREE.ConeGeometry(0.54, 5.6, 16, 1, true), flameMat);
-      rootCone.rotation.x = -Math.PI / 2;
-      rootCone.position.z = -2.8;
-      const innerCone = new THREE.Mesh(new THREE.ConeGeometry(0.26, 2.8, 12), coreMat);
-      innerCone.rotation.x = -Math.PI / 2;
-      innerCone.position.z = -1.4;
-      fGrp.add(rootCone, innerCone);
+      const fGrp = new THREE.Group(); fGrp.position.z = -0.78;
+      fGrp.add(new THREE.Mesh(tube(0.50, 0.20, 7.0, 28, 40), plumeMat));
+      fGrp.add(new THREE.Mesh(tube(0.34, 0.10, 6.6, 20, 48), plumeMat));
+      const core = new THREE.Group(); core.add(new THREE.Mesh(tube(0.30, 0.04, 4.2, 20, 64), coreMat)); fGrp.add(core); // its length follows the nozzle, not the throttle
+      core.userData.core = true;
       nGrp.add(fGrp);
-
       this.airframe.add(nGrp);
       return fGrp;
     };
@@ -1112,14 +1149,12 @@ export class FighterJet {
     const core = fdm.engines.core;
     const reheat = fdm.engines.reheat;
     const showFlame = (piloted || core > 0.25) && (core > 0.18 || reheat > 0.02);
-    const pulse = Math.sin(this.animT * 62) * (0.08 + reheat * 0.14);
-    const fLen = reheat > 0.02 ? 0.65 + reheat * 0.95 + pulse : 0.16 + core * 0.36;
-    const fRad = 0.62 + reheat * 0.48;
-    this.flameL.visible = this.flameR.visible = showFlame;
-    if (showFlame) {
-      this.flameL.scale.set(fRad, fRad, fLen);
-      this.flameR.scale.set(fRad, fRad, fLen);
-    }
+    // the plume grows with the reheat and stretches at full burner; it breathes a little, never by the frame
+    const breathe = 1 + 0.035 * Math.sin(this.animT * 13.0) + 0.02 * Math.sin(this.animT * 29.0);
+    const fLen = (0.25 + 0.85 * reheat + 0.15 * reheat * reheat) * breathe, fRad = 0.85 + 0.25 * reheat;
+    this.flameU.uReheat.value = reheat; this.flameU.uCore.value = core;
+    this.flameL.visible = this.flameR.visible = showFlame && reheat > 0.02;
+    for (const f of [this.flameL, this.flameR]) { f.scale.set(fRad, fRad, fLen); for (const c of f.children) if (c.userData.core) c.scale.set(1, 1, 1 / Math.max(fLen, 0.05) * (0.75 + 0.35 * reheat)); }
 
     // Supersonic Prandtl-Glauert vapor shock cone animation
     if (this.shockT > 0) {
