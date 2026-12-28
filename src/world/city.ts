@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { Batch, crate, mat4 } from '../core/batch';
-import { patch } from './teachmats';
+import { patch, weatherFloor } from './teachmats';
 import { oldFelt, fadedSheet, agedGlaze } from './aging';
 import { std, globalUniforms } from '../core/materials';
 import { seed, rand, rr, pick, T } from '../core/textures';
@@ -9,6 +9,8 @@ import { tower, bmats, building, hipRoof, towerDetail } from './buildings';
 import { CAMPUS_POLY, wx, wz } from './layout';
 import { StreetFronts } from './shops';
 import { inTheWay, pastTown } from './roadplan';
+import { buildRealTown, realRoad } from './realtown';
+import { REAL } from './realmap';
 
 /**
  * Surrounding 太和县城, traced from the satellite mosaic: high-rise compounds to the
@@ -61,6 +63,9 @@ function inPoly(x: number, y: number, poly: [number, number][]) {
   }
   return c;
 }
+
+/** survey metres outside the tile drawn by hand from the satellite picture (and the row along 国泰路 facing the school) */
+const outside = (sx: number, sy: number) => sx < -30 || sx > 527 || sy < -15 || sy > 527;
 
 export function buildCity(root: THREE.Group) {
   const near = new Batch(), far = new Batch();
@@ -154,7 +159,9 @@ export function buildCity(root: THREE.Group) {
     const [sx0, sy0, sx1, sy1] = bx;
     const x = wx((sx0 + sx1) / 2), z = wz((sy0 + sy1) / 2), w = sx1 - sx0, d = sy1 - sy0;
     const H = floors * (style === 'shop' ? 4 : 3);
-    const ghost = style === 'ghost', target = ghost ? new Batch() : Math.hypot(x, z) > 560 ? far : near; // a ghost only draws its random numbers, so that the rest of the town stays as it was
+    // beyond the surveyed tile the town is the one of the map (realtown.ts); these only draw their numbers, so that the houses inside stay as they were
+    const beyond = REAL.ready && outside((sx0 + sx1) / 2, (sy0 + sy1) / 2);
+    const ghost = style === 'ghost' || beyond, target = ghost ? new Batch() : Math.hypot(x, z) > 560 ? far : near; // a ghost only draws its random numbers, so that the rest of the town stays as it was
     const body = new THREE.BoxGeometry(w, H, d), uv = body.attributes.uv, nor = body.attributes.normal; for (let i = 0; i < uv.count; i++) { const len = Math.abs(nor.getX(i)) > 0.5 ? d : w; uv.setXY(i, uv.getX(i) * len, len); }
     target.add(body, style === 'dorm' ? PAL[8] : pick(TOWN), mat4(x, H / 2, z));
     if (!ghost) TOWN_BLOCKS.push([x - w / 2, z - d / 2, x + w / 2, z + d / 2, H]);
@@ -221,7 +228,7 @@ export function buildCity(root: THREE.Group) {
     }
   }
   // towers on the outskirts, with windows like the rest since one flies past them; only where the town still is: beyond the ring road lie the fields (farmland.ts)
-  for (let i = 0; i < 180; i++) {
+  for (let i = 0; i < (REAL.ready ? 0 : 180); i++) {
     const a = rand() * Math.PI * 2, r = rr(1100, 1900);
     const w = rr(20, 50), h = rr(20, 90);
     const deep = rr(15, 30), turned = rand() * 3, x = Math.cos(a) * r, z = Math.sin(a) * r; if (inTheWay(x, z) || pastTown(x, z) > -60) continue; // the airfield and the ring road of the game, see world_ext.ts
@@ -237,6 +244,7 @@ export function buildCity(root: THREE.Group) {
       fronts.face(wx(fx), wz(fy), Math.atan2(nx, ny), len, floors, st[2]);
     }
   }
+  buildRealTown(root, { walls: TOWN, ledge, top: silTop, roofs: { grey: roofs.grey, red: roofs.red, blue: roofs.blue }, road: realRoad(T, patch, weatherFloor) });
   const nearG = near.build('city-near'), farG = far.build('city-far');
   farG.traverse(o => { (o as THREE.Mesh).castShadow = false; });
   root.add(nearG, farG);
@@ -247,6 +255,7 @@ export function buildCity(root: THREE.Group) {
     const sx = -190 + own() * 830, sy = -170 + own() * 830, s = 0.42 + own() * 0.42, r = 0.9 + s; if (Math.hypot(sx - 215, sy - 330) > 430) continue;
     if (hit([sx - r, sy - r, sx + r, sy + r], 0) || green.some(t => Math.hypot(t.x - wx(sx), t.z - wz(sy)) < 4.5)) continue;
     // a yard has a wall of a house near it; open ground stays open
+    if (REAL.ready && outside(sx, sy)) continue;
     if (!placed.some(p => sx > p[0] - 14 && sx < p[2] + 14 && sy > p[1] - 14 && sy < p[3] + 14)) continue;
     green.push({ sp: 'camphor', x: wx(sx), z: wz(sy), s, yard: true });
   }

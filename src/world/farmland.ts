@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { std } from '../core/materials';
 import { leafSun } from './trees';
+import { REAL, realUniforms } from './realmap';
 import { H, type Leaf, PLAIN_GLSL, bend, cropAt, farmed, leavesNear, standing, taken, treesOf, unbend, used as spoken } from './plain';
 
 type Patch = (sh: any) => void;
@@ -13,7 +14,7 @@ export const plainUniforms = { uFarSun: { value: leafSun.value }, uAutumn: { val
 
 /** after the town's concrete has been laid and before the snow falls on it */
 export const farmland: Patch = (sh) => {
-  Object.assign(sh.uniforms, plainUniforms);
+  Object.assign(sh.uniforms, plainUniforms, realUniforms);
   sh.fragmentShader = sh.fragmentShader.replace('void main() {', PLAIN_GLSL + '\nvoid main() {\n  float farm = 0.0, farWet = 0.0, farBare = 0.0;')
     .replace('float snowAmt = snowCover();', /* glsl */ `{ vec2 q = vSnowP.xz, dx = dFdx(q), dy = dFdy(q); farm = smoothstep(0.0, 14.0, farmed(q) + (snowNoise(q * 0.03) - 0.5) * 22.0);
           if (farm > 0.0) { float still_; vec3 far_ = plainAt(q, dx, dy, farWet, still_); diffuseColor.rgb = mix(diffuseColor.rgb, pow(far_, vec3(2.2)), farm); farWet *= farm; farBare = farm * (0.10 + 0.62 * (1.0 - smoothstep(0.20, 0.44, dot(far_, vec3(0.3, 0.55, 0.15))))); } }
@@ -120,7 +121,7 @@ class Rows {
         for (let u = Math.ceil((turned ? z0 : x0) / gap); u * gap < (turned ? z0 : x0) + TILE; u++) { const across = u * gap; // one look along each row tells whether this crop is there at all
           for (let v = Math.ceil((turned ? x0 : z0) / step); v * step < (turned ? x0 : z0) + TILE; v++) { const r = H(u, v, 90), along = (v + r * 0.6) * step, px = turned ? along : across + (r - 0.5) * 0.08, pz = turned ? across + (r - 0.5) * 0.08 : along; if (px < l.r[0] || px >= l.r[2] || pz < l.r[1] || pz >= l.r[3]) continue;
             const w = cropAt(l, px, pz, this.autumn); if (!w || w[0] !== c) { v += 3; continue; } if (r > 0.95) continue;
-            const s = (px - x0) / TILE, t = (pz - z0) / TILE, x = ox + (ax - ox) * s + (bx - ox) * t, z = oz + (az - oz) * s + (bz - oz) * t, h = high * (0.82 + 0.36 * H(v, u, 91)), wide = kind === 'tall' ? 0.95 : h * 1.25; if (taken(x, z, 1) || farmed(x, z) < 14) continue;
+            const s = (px - x0) / TILE, t = (pz - z0) / TILE, x = ox + (ax - ox) * s + (bx - ox) * t, z = oz + (az - oz) * s + (bz - oz) * t, h = high * (0.82 + 0.36 * H(v, u, 91)), wide = kind === 'tall' ? 0.95 : h * 1.25; if (taken(x, z, 1) || farmed(x, z) < 14 || REAL.built(x, z)) continue;
             out[kind][0].push(new THREE.Matrix4().compose(new THREE.Vector3(x, -0.08, z), q.setFromAxisAngle(Y, r * 6.28), new THREE.Vector3(wide, h, wide))); out[kind][1].push(this.autumn && c === 0 ? srgb(0.56, 0.46, 0.27, 0.8 + 0.4 * r) : srgb(...col, 0.86 + 0.3 * r)); } } } }
     return (['tall', 'low'] as const).flatMap(k => { const [ms, cs] = out[k]; if (!ms.length) return []; const im = new THREE.InstancedMesh(this.shapes[k], this.mat, ms.length); ms.forEach((m, n) => { im.setMatrixAt(n, m); im.setColorAt(n, cs[n]); }); im.receiveShadow = false; im.castShadow = false; im.computeBoundingSphere(); im.matrixAutoUpdate = false; this.group.add(im); return [im]; });
   }
@@ -178,7 +179,7 @@ export class Country {
   }
   private trees(l: Leaf, how: number) {
     const ms: THREE.Matrix4[][] = [[], []], cs: THREE.Color[][] = [[], []], q = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0);
-    for (const [px, pz, h, round] of treesOf(l)) { const [x, z] = unbend(px, pz); if (farmed(x, z) < 12 || taken(x, z, 2) || spoken(x, z, 5)) continue; const n = round > 0 ? 1 : 0, ax = px - l.off[0], az = pz - l.off[1], r = H(Math.round(ax * 3), Math.round(az * 3), 82), wide = n ? h * (0.9 + 0.5 * round) : h * (1.0 + 0.35 * r);
+    for (const [px, pz, h, round] of treesOf(l)) { const [x, z] = unbend(px, pz); if (farmed(x, z) < 12 || taken(x, z, 2) || spoken(x, z, 5) || REAL.built(x, z)) continue; const n = round > 0 ? 1 : 0, ax = px - l.off[0], az = pz - l.off[1], r = H(Math.round(ax * 3), Math.round(az * 3), 82), wide = n ? h * (0.9 + 0.5 * round) : h * (1.0 + 0.35 * r);
       ms[n].push(new THREE.Matrix4().compose(new THREE.Vector3(x, -0.1, z), q.setFromAxisAngle(Y, r * 6.28), new THREE.Vector3(wide, h, wide))); cs[n].push(srgb(0.255, 0.335, 0.140, 0.82 + 0.4 * H(Math.round(ax), Math.round(az), 83))); }
     return ms.flatMap((m, i) => this.put(this.crowns[how][i], this.leaf, m, cs[i]));
   }

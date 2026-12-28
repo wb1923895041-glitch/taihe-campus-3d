@@ -4,7 +4,8 @@ import { LIVE_LIGHT, type LivePass } from '../core/live';
 import { T } from '../core/textures';
 import { TOWN_BLOCKS } from '../world/city';
 import { countryHouse } from '../world/plain';
-import { AIRBASE, airbaseAt, HIGHWAY_BOOSTS, HIGHWAY_RAMPS, HIGHWAY_SEGMENTS, RAIL, RING_BOUNDS, WORLD_LIMIT, junction, railAt } from '../world/roadplan';
+import { REAL } from '../world/realmap';
+import { AB_DX, AB_DZ, AIRBASE, airbaseAt, HIGHWAY_BOOSTS, HIGHWAY_RAMPS, HIGHWAY_SEGMENTS, RAIL, RING_BOUNDS, WORLD_LIMIT, junction, railAt } from '../world/roadplan';
 import type { Physics } from './physics';
 
 /* Project GTA Expansion — Museum-Grade Edition:
@@ -362,7 +363,7 @@ export class WorldExpansion {
   }
 
   /** height of the house that stands there, 0 on open ground */
-  private house(x: number, z: number, pad = 0) { let h = 0; for (const n of this.cells.get(Math.floor(x / SIDE) * 1000 + Math.floor(z / SIDE)) ?? []) { const b = TOWN_BLOCKS[n]; if (x > b[0] - pad && x < b[2] + pad && z > b[1] - pad && z < b[3] + pad) h = Math.max(h, b[4]); } return h || countryHouse(x, z, pad); }
+  private house(x: number, z: number, pad = 0) { let h = 0; for (const n of this.cells.get(Math.floor(x / SIDE) * 1000 + Math.floor(z / SIDE)) ?? []) { const b = TOWN_BLOCKS[n]; if (x > b[0] - pad && x < b[2] + pad && z > b[1] - pad && z < b[3] + pad) h = Math.max(h, b[4]); } return h || REAL.house(x, z, pad) || countryHouse(x, z, pad); }
   /** what one runs into beyond the edge of the walking grid */
   isBlocked(x: number, z: number): boolean {
     if (Math.abs(x) > WORLD_LIMIT || Math.abs(z) > WORLD_LIMIT || this.house(x, z, 0.3) || railAt(x, z)) return true;
@@ -612,16 +613,7 @@ export class WorldExpansion {
     }
 
     // 6. Authentic Chinese Expressway Steel Truss Overhead Gantries with High-Res Green Signboards
-    const gantries: { x: number; z: number; yaw: number; code: string; title: string; sub: string }[] = [
-      { x: RING_BOUNDS.west, z: 620, yaw: 0, code: 'G36', title: '太和航空基地 1km', sub: 'TAIHE AIRBASE  ·  RUNWAY 36/18' },
-      { x: RING_BOUNDS.west, z: -260, yaw: 0, code: 'G36', title: '北环超跑极速段', sub: 'NORTH RING EXPRESSWAY  ·  NO LIMIT' },
-      { x: -160, z: RING_BOUNDS.north, yaw: Math.PI / 2, code: 'G36', title: '太和中学主校区', sub: 'TAIHE CAMPUS  ·  GUOTAI RD EXIT' },
-      { x: 540, z: RING_BOUNDS.north, yaw: Math.PI / 2, code: 'G36', title: '东环天际高速', sub: 'EAST RING LOOP  ·  MEGA RAMP AHEAD' },
-      { x: RING_BOUNDS.east, z: -200, yaw: Math.PI, code: 'G36', title: '东校区 / 湖滨大道', sub: 'EAST CAMPUS CONNECTOR  ·  2km' },
-      { x: RING_BOUNDS.east, z: 500, yaw: Math.PI, code: 'G36', title: '南环极速冲刺线', sub: 'SOUTH RING STRAIGHT  ·  BOOST PAD' },
-      { x: 180, z: RING_BOUNDS.south, yaw: -Math.PI / 2, code: 'G36', title: '南门 / 国泰路出口', sub: 'SOUTH GATE  ·  PAY N SPRAY' },
-      { x: -580, z: RING_BOUNDS.south, yaw: -Math.PI / 2, code: 'G36', title: '西环 / 战机起降区', sub: 'WEST RING  ·  TH-20 FIGHTER BASE' },
-    ];
+    const gantries: { x: number; z: number; yaw: number; code: string; title: string; sub: string }[] = []; // they stood over the ring road, which is gone (roadplan.ts)
     const trussSteel = this.pbrMat('#cbd5e1', { metal: 0.78, rough: 0.32 });
     const darkBase = this.pbrMat('#334155', { metal: 0.4, rough: 0.65 });
     const span = RING_BOUNDS.width + 4.4;
@@ -704,20 +696,20 @@ export class WorldExpansion {
 
     // 2. Military Concrete Apron east of runway + Taxiway Yellow Guidelines & Hold-Short Bars
     const apron = new THREE.Mesh(new THREE.PlaneGeometry(114, 510).rotateX(-Math.PI / 2), concrete);
-    apron.position.set(rx + rw * 0.5 + 57, 0.042, 260);
+    apron.position.set(rx + rw * 0.5 + 57, 0.042, 260 + AB_DZ);
     this.group.add(apron);
 
     // Yellow taxiway guideline from hangar apron out to south threshold
     const taxiLinePts: [number, number][] = [
-      [rx + rw * 0.5 + 32, 220],
-      [rx + rw * 0.5 + 32, 540],
-      [rx + rw * 0.5 + 4, 540],
+      [rx + rw * 0.5 + 32, 220 + AB_DZ],
+      [rx + rw * 0.5 + 32, 540 + AB_DZ],
+      [rx + rw * 0.5 + 4, 540 + AB_DZ],
     ];
     this.group.add(new THREE.Mesh(buildRibbonGeo(taxiLinePts, -0.22, 0.22, 0.062, 1, 8), yellowPaint));
     // Hold-short double yellow bars at runway entry
     for (const dx of [0, 0.9]) {
       const hs = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.02, 14), yellowPaint);
-      hs.position.set(rx + rw * 0.5 + 4 + dx, 0.064, 540);
+      hs.position.set(rx + rw * 0.5 + 4 + dx, 0.064, 540 + AB_DZ);
       this.group.add(hs);
     }
 
@@ -831,12 +823,12 @@ export class WorldExpansion {
 
     // 7. Twin Detailed Corrugated-Steel Arched Fighter Hangars (Half-Open Blast Doors + Lit Interior + Ribs + Signage)
     const hangarSpecs = [
-      { z: 220, label: '太和航空基地 · TH-AFB 01号战机机库' },
-      { z: 380, label: '太和航空基地 · TH-AFB 02号战机机库' },
+      { z: 220 + AB_DZ, label: '太和航空基地 · TH-AFB 01号战机机库' },
+      { z: 380 + AB_DZ, label: '太和航空基地 · TH-AFB 02号战机机库' },
     ];
     for (const hs of hangarSpecs) {
       const hGrp = new THREE.Group();
-      hGrp.position.set(-960, 0, hs.z);
+      hGrp.position.set(-960 + AB_DX, 0, hs.z);
 
       // Concrete foundation plinth
       const plinth = new THREE.Mesh(new THREE.BoxGeometry(50.8, 0.15, 48.8), bldgConcrete); // flush with the apron, so a jet rolls in
@@ -909,7 +901,7 @@ export class WorldExpansion {
 
     // 8. Sculpted 36m Air Traffic Control Tower (Cantilevered Catwalk + Angled Glass Cab + Antennas + Radar)
     const atc = new THREE.Group();
-    atc.position.set(-960, 0, 60);
+    atc.position.set(-960 + AB_DX, 0, 60 + AB_DZ);
 
     // Architectural concrete base podium + fluted tower shaft
     const podium = new THREE.Mesh(new THREE.BoxGeometry(16, 4.5, 16), bldgConcrete);
@@ -974,7 +966,7 @@ export class WorldExpansion {
     atc.add(podium, shaft, catwalk, railRing, consoleDesk, radarScreen, glassCab, roofCap, roofTrim, mast);
 
     // Rotating lattice surveillance radar dish + pulsing red aviation beacon
-    this.radarDish.position.set(-960, 37.5, 60);
+    this.radarDish.position.set(-960 + AB_DX, 37.5, 60 + AB_DZ);
     const dishFrame = new THREE.Mesh(new THREE.BoxGeometry(7.6, 1.75, 0.35), yellowPaint);
     const dishBack = new THREE.Mesh(new THREE.BoxGeometry(6.8, 1.1, 0.55), darkSteel);
     dishBack.position.z = -0.35;
@@ -985,10 +977,10 @@ export class WorldExpansion {
 
     // 9. Animated Red-and-White Striped Aviation Windsock beside South Apron
     const sockMast = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.18, 9.5, 8), whitePaint);
-    sockMast.position.set(rx + rw * 0.5 + 16, 4.75, 455);
+    sockMast.position.set(rx + rw * 0.5 + 16, 4.75, 455 + AB_DZ);
     this.group.add(sockMast);
 
-    this.windsock.position.set(rx + rw * 0.5 + 16, 9.2, 455);
+    this.windsock.position.set(rx + rw * 0.5 + 16, 9.2, 455 + AB_DZ);
     const sockRed = this.pbrMat('#ef4444', { rough: 0.6, doubleSide: true });
     const sockWht = this.pbrMat('#f8fafc', { rough: 0.6, doubleSide: true });
     for (let s = 0; s < 5; s++) {

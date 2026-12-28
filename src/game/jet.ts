@@ -115,14 +115,14 @@ export type JetState = {
 
 /** 8 High-Altitude Supersonic Airshow Sky Rings spanning the 4.4km open world */
 export const JET_RINGS: { x: number; z: number; alt: number; yaw: number; name: string }[] = [
-  { x: AIRBASE.runwayX, z: -280, alt: 48, yaw: 0, name: '跑道离地爬升环' },
-  { x: AIRBASE.runwayX, z: -980, alt: 110, yaw: 0, name: '北空域超音速环' },
-  { x: -420, z: -1250, alt: 155, yaw: Math.PI / 2, name: '北环高速天际环' },
+  { x: AIRBASE.runwayX, z: AIRBASE.runwayZMax - 930, alt: 48, yaw: 0, name: '跑道离地爬升环' },
+  { x: AIRBASE.runwayX, z: AIRBASE.runwayZMin - 30, alt: 110, yaw: 0, name: '北空域超音速环' },
+  { x: -420, z: -1250, alt: 155, yaw: Math.PI / 2, name: '城北天际环' },
   { x: 640, z: -1250, alt: 185, yaw: Math.PI / 2, name: '东北云端突破环' },
-  { x: 1220, z: -220, alt: 140, yaw: 0, name: '东环高速俯冲环' },
+  { x: 1220, z: -220, alt: 140, yaw: 0, name: '城东俯冲环' },
   { x: 100, z: 0, alt: 95, yaw: Math.PI / 2, name: '太和中学低空通场环' },
-  { x: 240, z: 1150, alt: 165, yaw: Math.PI / 2, name: '南环极速回旋环' },
-  { x: -1050, z: 980, alt: 78, yaw: 0, name: '36号跑道五边进近环' },
+  { x: 240, z: 1150, alt: 165, yaw: Math.PI / 2, name: '城南回旋环' },
+  { x: AIRBASE.runwayX, z: AIRBASE.runwayZMax + 330, alt: 78, yaw: 0, name: '36号跑道五边进近环' },
 ];
 
 /** Create a freshly initialized 6-DOF JetState parked on Runway 36 facing North (-Z) */
