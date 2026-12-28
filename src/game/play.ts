@@ -12,6 +12,7 @@ import type { People, Someone } from '../world/people';
 import type { Traffic, Vehicle } from '../world/traffic';
 import { carSpec, isCar } from '../world/vehicles';
 import { Beacon, Noises, RADIO_NAMES, ScanWave, Things } from './fx';
+import { Guide } from './guide';
 import { WHO } from './cast';
 import { STORY_CAST, STORY_CHOICES } from './story';
 import { SIDE_CHOICES } from './sides';
@@ -133,7 +134,7 @@ export class Play {
   private skyLive = '';
   /** friends in the same campus, see src/net */ readonly net: Together; private stance: string | null = null; private loan: Vehicle | null = null;
   private free = new Map<string, XZ>(); private mapOpen = false; private saved: Saved; private homes: { v: Vehicle; x: number; z: number; yaw: number }[] = []; private next: Mission | null = null;
-  private again: Mission | null = null; /** slipping out is taken up again at the last place he got to */ private from: Mark | null = null; /** where the present step of a chapter began */ private mark: Mark | null = null; private rack: THREE.Mesh | null = null; /** the way in, to find the way out again */ private came: Indoors | null = null; private againT = 0; private ready: XZ | null = null; private toastT = 0; private bigT = 0; private frame = 0; private running = false;
+  private again: Mission | null = null; /** slipping out is taken up again at the last place he got to */ private from: Mark | null = null; /** where the present step of a chapter began */ private mark: Mark | null = null; private rack: THREE.Mesh | null = null; private againT = 0; private ready: XZ | null = null; private toastT = 0; private bigT = 0; private frame = 0; private running = false;
   private filmDof = false; private scanWave!: ScanWave; private scanT = 0; private scanTags!: HTMLElement; private impactEl!: HTMLElement; private impactT = 0;
 
   constructor(private w: World) {
@@ -175,7 +176,7 @@ export class Play {
       this.sandbox.onMore = pieces => { if (this.job?.steps[this.step]?.do === 'wreck') { this.missionProg += pieces; this.say(); } };
     }
     this.ghost = new Ghost(w.live, w.traffic);
-    this.ui = this.build(); this.scanTags = this.$('#d-scan'); this.impactEl = this.$('#c-impact'); this.pops = new Pops(this.ui, w.camera); this.gvision = new GVision(this.ui);
+    this.ui = this.build(); this.scanTags = this.$('#d-scan'); this.impactEl = this.$('#c-impact'); this.pops = new Pops(this.ui, w.camera); this.pointer = new Guide(this.ui, w.live); this.gvision = new GVision(this.ui);
     if (this.sandbox) this.tally = new Tally(this.sandbox, this.pops, this.noise, n => { const pay = Math.min(40, n); this.saved.credit += pay; this.save(); this.noise.ring(); this.toast(`一口气推倒 <b>${n}</b> 块，新纪录！学分 +${pay}`, 3.5); }); this.net = new Together(this.stage());
     this.land = new WorldExpansion(w.live, this.phys); this.trip = new Hop(this.ui, this.noise); this.trial = new Trials(w.live, this.ui, this.noise);
     this.sky = new Sky({ w, noise: this.noise, marks: this.wreck?.marks ?? null, pos: this.pos, hero: () => this.hero, toast: (t, q) => this.toast(t, q), round: (to, dt) => this.steady ? this.round(to, dt) : to * (1 - Math.exp(-dt * 2.8)), steady: () => this.steady,
@@ -297,7 +298,7 @@ export class Play {
     if (this.ride) this.leaveRide(this.ride);
     this.setPhotoMode(false); this.setPhone(false); this.setSlowMo(false, true); this.timeScale = 1; this.cancel(); this.hunt.drop(); this.asked = null; this.$('#g-held').hidden = true; this.landed.off(); this.flying = null; this.on = false;
     this.toys?.show(false); this.wreck?.tidy(); this.wreck?.show(false); this.sandbox?.tidy(); this.sandbox?.show(false); this.thrills?.show(false); this.arena?.show(false); this.pops.clear(); this.ruin = null; this.gadgets?.clear(); this.gadgets?.show(false); this.fair?.show(false); this.life.show(false); this.sky.open(false); this.land.show(false); this.w.grid.outer = null;
-    this.w.people.hero = null; this.w.people.keep.r = 0; this.w.live.cinema = 0; if (this.filmDof) { this.w.focus.enabled = false; this.filmDof = false; } this.scanWave.off(); this.scanT = 0; this.scanTags.innerHTML = ''; this.ui.classList.remove('scan'); this.impactT = 0; this.impactEl.classList.remove('on'); this.beacon.off(); this.starts.forEach(b => b.off()); this.showMap(false); this.menu(false); this.setWheel(false);
+    this.w.people.hero = null; this.w.people.keep.r = 0; this.w.live.cinema = 0; if (this.filmDof) { this.w.focus.enabled = false; this.filmDof = false; } this.scanWave.off(); this.scanT = 0; this.scanTags.innerHTML = ''; this.ui.classList.remove('scan'); this.impactT = 0; this.impactEl.classList.remove('on'); this.beacon.off(); this.pointer.off(); this.starts.forEach(b => b.off()); this.showMap(false); this.menu(false); this.setWheel(false);
     this.gvision.update(99, 1, false); this.ui.hidden = true; document.body.classList.remove('playing', 'slowmo'); this.noise.stop(); if (document.pointerLockElement) document.exitPointerLock();
   }
   private save() { this.saved.top = this.score(); try { localStorage.setItem(KEY, JSON.stringify(this.saved)); } catch { /* private window */ } }
@@ -522,7 +523,7 @@ export class Play {
     const [d, a] = best[0] < 9 ? best : [1, 0], k = Math.max(0.75, d - 0.24); this.rack = this.things.rack(x + Math.sin(a) * k, y, z + Math.cos(a) * k, a + Math.PI);
   }
   private aim(i: number) {
-    this.step = i; this.missionProg = 0; const rack = this.rack; this.rack = null; this.things.clear(); if (rack && i > 0) this.rack = this.things.rack(rack.position.x, rack.position.y, rack.position.z, rack.rotation.y); this.left = []; this.goal = null; this.came = this.inner ?? this.came; this.inner = null; this.beacon.off(); const s = this.job!.steps[i]; if (!s) return this.finish(); if (!matchesWhen(this.saved.plot, s.when)) return this.aim(i + 1);
+    this.step = i; this.missionProg = 0; const rack = this.rack; this.rack = null; this.things.clear(); if (rack && i > 0) this.rack = this.things.rack(rack.position.x, rack.position.y, rack.position.z, rack.rotation.y); this.left = []; this.goal = null; this.inner = null; this.houses.clear(); this.beacon.off(); const s = this.job!.steps[i]; if (!s) return this.finish(); if (!matchesWhen(this.saved.plot, s.when)) return this.aim(i + 1);
     if (this.job!.tale && s.do !== 'escape' && s.do !== 'choose' && s.do !== 'clue' && this.floorY > -0.5) { const b = this.ride?.body; this.mark = { step: i, time: this.time, at: [this.pos.x, this.pos.z], y: this.floorY, look: this.look, ride: b ? { v: b, x: b.pos.x, z: b.pos.z, yaw: b.yaw } : undefined }; }
     if (s.do === 'rest') { this.patrol.end(); return this.aim(i + 1); }
     if (s.do === 'fact') { this.fact(s.title, s.text); return this.aim(i + 1); }
@@ -542,9 +543,9 @@ export class Play {
     this.route(); this.say();
   }
   private say() {
-    const s = this.job?.steps[this.step], t = this.target(), up = this.inner && this.goal ? this.goal.y - this.floorY : 0, stairs = Math.abs(up) > 1.6 && this.indoors(), d = t && !stairs ? Math.hypot(t[0] - this.pos.x, t[1] - this.pos.z) : 0, far = d > 6 ? `　<small>${Math.round(d)} 米</small>` : ''; if (!this.job) { this.put('#g-task', this.sky.jetting ? '' : this.life.task || (this.next ? `下一件：${this.next.name}${far}` : '')); return; }
+    const s = this.job?.steps[this.step], t = this.target(), up = this.inner && this.goal ? this.goal.y - this.floorY : 0, stairs = Math.abs(up) > 1.6 && this.within && this.indoors(), d = t && !stairs ? Math.hypot(t[0] - this.pos.x, t[1] - this.pos.z) : 0, far = d > 6 ? `　<small>${Math.round(d)} 米</small>` : ''; if (!this.job) { this.put('#g-task', this.sky.jetting ? '' : this.life.task || (this.next ? `下一件：${this.next.name}${far}` : '')); return; }
     const body = !s || s.do === 'fact' || s.do === 'clue' || s.do === 'rest' ? ''
-      : stairs && s.do === 'room' ? `${s.say}　<b>沿黄线${up > 0 ? '上' : '下'}楼</b>`
+      : stairs && s.do === 'room' ? `${s.say}　<b>沿地上的箭头${up > 0 ? '上' : '下'}楼</b>`
       : s.do === 'go' && this.veil > 0 ? `线索：${s.riddle}　<b>${this.warm < 28 ? '很近了' : this.warm < 65 ? '有点近' : '还远'}${this.colder > 0.4 ? '，走远了' : this.colder < -0.4 ? '，方向对了' : ''}</b>`
       : s.do === 'collect' && s.names ? `${s.say}　${s.at.length - this.left.length} / ${s.at.length}　最近的是 <b>${this.left.find(c => t && c.x === t[0] && c.z === t[1])?.name ?? ''}</b>${far}`
       : s.do === 'collect' ? `${s.say}　${s.at.length - this.left.length} / ${s.at.length}`
@@ -552,6 +553,8 @@ export class Play {
       : s.do === 'rings' && !this.sky.on ? '回到直升机上（按 F）' : s.do === 'wreck' || s.do === 'rings' ? `${s.say}${d > 18 ? far : ''}${s.do === 'rings' && this.goal && Math.abs(this.goal.y - this.pos.y) > 5 ? `　<b>${this.goal.y > this.pos.y ? '再升高' : '再降低'} ${Math.round(Math.abs(this.goal.y - this.pos.y) / 5) * 5} 米</b>` : ''}　<b>${Math.min(s.count, this.missionProg)} / ${s.count}</b>`
       : s.do === 'escape' && this.job.id === 'drill' && this.stars ? `${s.say}　<b>再撑 ${Math.max(0, Math.ceil(this.holdOut() - this.hunt.time))} 秒也行</b>`
       : this.life.now ? this.life.now + far
+      : this.leaving && !(s.do === 'go' && this.veil > 0) ? `${s.say}　<small>沿地上的箭头先出楼</small>`
+      : s.do === 'room' && this.inner?.door && !this.within ? `${s.say}　<small>楼门在 ${Math.round(Math.hypot(this.inner.door[0] - this.pos.x, this.inner.door[1] - this.pos.z))} 米外的黄圈</small>`
       : (this.fingers ? s.say.replace('按 F', '点“上车”') : s.say) + far;
     this.put('#g-task', body);
   }
@@ -620,18 +623,31 @@ export class Play {
   cancel() { this.ghost.stop(); this.shift.end(); this.veil = 0; if (this.job?.trial) { this.w.traffic.open(); this.trial.quit(); this.sky.flight.setCourse(null); this.sky.aimAt(null); } if (this.job) { this.life.quit(); this.calmer(); } this.job = this.next = this.again = null; this.goal = this.pin = null; this.inner = this.ready = null; this.way = []; this.running = false; this.missionProg = 0; this.things.clear(); this.left = []; this.beacon.off(); this.put('#g-task', ''); this.patrol.end(); if (this.hunt.kept) { this.hunt.kept = false; this.hunt.over(); } if (this.on) this.marks(); }
   private target(): XZ | null { if (this.goal && this.veil > 0) return null; if (this.goal) return [this.goal.x, this.goal.z]; if (this.left.length) { const c = this.left.reduce((a, b) => Math.hypot(a.x - this.pos.x, a.z - this.pos.z) < Math.hypot(b.x - this.pos.x, b.z - this.pos.z) ? a : b); return [c.x, c.z]; } return this.pin; }
   /** in the house of the room one is sent to, or on the steps of its door */
-  private inside() { return !!this.inner && (this.indoors() || (!this.ride && this.inner.knows(this.pos.x, this.pos.z, this.floorY))); }
+  private inside() { return !!this.inner && !this.ride && (this.inner.knows(this.pos.x, this.pos.z, this.floorY) || (this.indoors() && this.joined(this.goal!))); }
+  /** can that spot be reached from here without going outdoors? Two wings may share a corridor, another house does not */
+  private joined(g: { x: number; z: number; y: number }) {
+    const a = this.w.levels.where(this.pos.x, this.floorY + 0.1, this.pos.z)?.plan, b = this.w.levels.where(g.x, g.y + 0.1, g.z)?.plan; if (!a || !b) return false; if (a === b) return true; if (!this.inner) return false;
+    let k = this.houses.get(a); if (k === undefined) this.houses.set(a, k = !!this.inner.way(this.pos.x, this.pos.z, this.floorY)); return k;
+  }
+  private houses = new Map<unknown, boolean>(); /** the way out of the house he is in, when he has to go elsewhere */ private leaving = false;
+  private wayOut(): XZ[] | null {
+    const out = new Indoors(this.w.levels, { x: this.pos.x, z: this.pos.z, y: this.floorY }), l = out.door && out.way(out.door[0], out.door[1], 0); return l && l.length > 1 ? l.reverse() : null;
+  }
   private indoors() { return !this.ride && !this.sky?.on && !!this.w.levels.where(this.pos.x, this.floorY + 0.1, this.pos.z); }
   private route() {
-    const t = this.inner?.door ?? this.target(); this.wayAt = 0; if (this.inner && this.inside()) { this.way = this.inner.way(this.pos.x, this.pos.z, this.floorY) ?? []; return; }
-    if (t && !this.inner && this.came?.door && this.indoors()) { const l = [...(this.came.way(this.came.door[0], this.came.door[1], 0) ?? [])].reverse(); if (l.length > 1) { this.way = l; return; } }
+    const t = this.inner?.door ?? this.target(); this.wayAt = 0; this.leaving = false; if (this.inner && this.inside()) { this.way = this.inner.way(this.pos.x, this.pos.z, this.floorY) ?? []; return; }
+    if (t && this.indoors() && !(this.goal && !this.inner && this.joined(this.goal))) { const l = this.wayOut(); if (l) { this.way = l; this.leaving = true; return; } }
     this.way = t ? this.nav.route(this.pos.x, this.pos.z, t[0], t[1], !!this.ride, this.ride?.car ? this.ride.wide : 0) : [];
     if (this.inner?.door && t && !this.ride) this.way.push(...(this.inner.way(t[0], t[1], 0) ?? []).slice(1, 12)); // on through the door, not only up to it
   }
   /** what has been walked already goes from the line; far off it a new one is looked for */
   private follow(dt: number) {
-    if (this.inner && (this.innerAt += dt) > 0.4) { this.innerAt = 0; const was = this.within; this.within = this.inside(); if (this.within || was) { this.route(); return; } } if (this.way.length < 2) return; let k = 0, bd = 1e9; for (let i = 0; i < Math.min(this.way.length, 60); i++) { const d = Math.hypot(this.way[i][0] - this.pos.x, this.way[i][1] - this.pos.z); if (d < bd) { bd = d; k = i; } } if (k) this.way.splice(0, k);
-    this.wayAt += dt; if (bd > 14 && this.wayAt > 1.5 && this.floorY < 1) this.route(); if (this.pin && !this.job && Math.hypot(this.pin[0] - this.pos.x, this.pin[1] - this.pos.z) < 5) { if (!this.next) this.toast('到了', 2); this.pin = this.next = null; this.way = []; }
+    this.wayAt += dt;
+    if (this.inner && (this.innerAt += dt) > 0.4) { this.innerAt = 0; const was = this.within; this.within = this.inside(); if (this.within || was) { this.route(); return; } }
+    const t = this.target(); // down the steps before the door it goes on by the paths; into a house he has no business in, and out again
+    if (t && this.wayAt > 0.5 && !this.ride) { if (this.leaving ? !this.indoors() && this.floorY < 0.1 : !this.within && this.wayAt > 3 && this.indoors() && !(this.goal && this.joined(this.goal))) { this.route(); return; } }
+    if (this.way.length < 2) return; let k = 0, bd = 1e9; for (let i = 0; i < Math.min(this.way.length, 60); i++) { const d = Math.hypot(this.way[i][0] - this.pos.x, this.way[i][1] - this.pos.z); if (d < bd) { bd = d; k = i; } } if (k) this.way.splice(0, k);
+    if (this.wayAt > 1.5 && (this.leaving ? bd > 2.5 : bd > 14 && this.floorY < 1)) this.route(); if (this.pin && !this.job && Math.hypot(this.pin[0] - this.pos.x, this.pin[1] - this.pos.z) < 5) { if (!this.next) this.toast('到了', 2); this.pin = this.next = null; this.way = []; }
   }
 
   /* ---- 1-5 star campus security chase ---- */
@@ -1181,7 +1197,7 @@ export class Play {
   /* ---- screen ---- */
   private put(sel: string, html: string) { if (this.text.get(sel) === html) return; this.text.set(sel, html); const e = this.$(sel); e.innerHTML = html; e.classList.toggle('empty', !html); }
   private toast(html: string, sec = 3) { if (this.phone.open) { this.phone.say(html); return; } this.put('#g-toast', html); this.toastT = sec; }
-  private title(a: string, b: string) { this.$('#g-big b').textContent = a; this.$('#g-big span').textContent = b; this.$('#g-big').classList.add('on'); this.ui.classList.add('titled'); this.bigT = Math.max(4.6, 2 + b.length * 0.13); }
+  private title(a: string, b: string) { this.$('#g-big b').textContent = a; (this.$('#g-big b') as HTMLElement).style.fontSize = a.length > 11 ? `min(6vw, ${(68 / a.length / 1.12).toFixed(2)}vw)` : ''; /* a long name stays clear of the clock */ this.$('#g-big span').textContent = b; this.$('#g-big').classList.add('on'); this.ui.classList.add('titled'); this.bigT = Math.max(4.6, 2 + b.length * 0.13); }
   private fact(a: string, b: string) { this.$('#g-fact b').textContent = a; this.$('#g-fact span').textContent = b; const f = this.$('#g-fact'); f.classList.add('on'); clearTimeout(+(f.dataset.t ?? 0)); f.dataset.t = String(setTimeout(() => f.classList.remove('on'), 11000)); }
   private where(): string {
     const w = this.w.levels.where(this.pos.x, this.floorY + 0.1, this.pos.z); if (w) return `${w.plan.hull.name}　${FLOORS[w.cell.f]}楼${w.cell.name || w.cell.board ? '　' + (w.cell.name || w.cell.board) : ''}`;
@@ -1207,7 +1223,18 @@ export class Play {
     { const q = this.shift.other; if (q) out.push({ x: q[0], z: q[1], kind: 'rival' }); }
     return out;
   }
+  private pointer!: Guide;
+  /** the mark over the place to go to, the ring at the door of its house and the arrows on the floor */
+  private showWay(dt: number) {
+    const t = this.target(), sky = this.sky.on; if (!t || this.life.film || this.photoMode || this.mapOpen || this.phone.open || this.paused || this.trip.on || (sky && this.job?.steps[this.step]?.do !== 'go')) { this.pointer.off(); return; }
+    const s = this.job?.steps[this.step], inn = this.inner, within = !!inn && this.inside(), leaving = this.leaving, door = inn && !within && !leaving ? inn.door : null, g = this.goal, y = g?.y ?? this.w.people.ground(t[0], t[1]);
+    let long = 0; if (within || leaving) for (let i = 1; i < this.way.length; i++) long += Math.hypot(this.way[i][0] - this.way[i - 1][0], this.way[i][1] - this.way[i - 1][1]);
+    const x = door ? door[0] : t[0], z = door ? door[1] : t[1], other = (within && Math.abs(y - this.floorY) > 1.6) || leaving; // on another floor the arrows lead, a mark behind the ceiling would mislead
+    this.pointer.update(dt, this.w.camera, { at: other || this.marked() ? null : { x, y: (door ? this.w.people.ground(x, z) : y) + (this.ride || sky ? 3.4 : 2.7), z }, name: door ? '从这里进楼' : '', far: within ? long : Math.hypot(x - this.pos.x, z - this.pos.z), door,
+      way: !this.ride && !sky && (within || leaving || (!!door && Math.hypot(door[0] - this.pos.x, door[1] - this.pos.z) < 14)) && s?.do !== 'flee' ? this.way : null, me: this.pos, floor: (a, b, h) => { const k = this.w.levels.ground(a, b, h); return k < 0.05 ? this.w.people.ground(a, b, 0.4) : k; } });
+  }
   private draw(dt: number) {
+    this.showWay(dt);
     this.gvision.update(dt, this.sky.jetting ? this.sky.jet.state.gLoad : 1, this.sky.jetting && !this.sky.jet.state.grounded);
     if (this.toastT > 0 && (this.toastT -= dt) <= 0) this.put('#g-toast', '');
     if (this.bigT > 0 && (this.bigT -= dt) <= 0) { this.$('#g-big').classList.remove('on'); this.ui.classList.remove('titled'); }
