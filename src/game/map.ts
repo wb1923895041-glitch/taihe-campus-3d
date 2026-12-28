@@ -3,6 +3,7 @@ import { LAKE } from '../world/lake';
 import { CAMPUS_POLY, POIS, TRACK, wx, wz } from '../world/layout';
 import { ROADS, type XZ } from './nav';
 import { SIGHT } from './patrol';
+import { farmed, leavesNear, mainRoads, unbend } from '../world/plain';
 import { AIRBASE, HIGHWAY_SEGMENTS, RING_BOUNDS } from '../world/roadplan';
 
 /* The round-the-corner map and the big one (M). Drawn once from the real outlines of the model, then only turned and moved. */
@@ -54,6 +55,20 @@ export class CityMap {
   private line(g: CanvasRenderingContext2D, way: XZ[], at: (x: number, z: number) => XZ, w: number) { if (way.length < 2) return; g.beginPath(); way.forEach(([x, z], i) => { const p = at(x, z); i ? g.lineTo(...p) : g.moveTo(...p); }); g.lineCap = g.lineJoin = 'round'; g.lineWidth = w; g.strokeStyle = '#ffcf3f'; g.stroke(); }
   private arrow(g: CanvasRenderingContext2D, x: number, y: number, a: number, r: number) { g.save(); g.translate(x, y); g.rotate(a); g.beginPath(); g.moveTo(0, -r); g.lineTo(r * 0.72, r * 0.8); g.lineTo(0, r * 0.4); g.lineTo(-r * 0.72, r * 0.8); g.closePath(); g.fillStyle = '#fff'; g.fill(); g.lineWidth = 1.5; g.strokeStyle = '#12161f'; g.stroke(); g.restore(); }
 
+  /** the plain outside the ring road: fields, villages, woods, rivers and main roads within `reach` metres. Looked up anew only when one has come a good way */
+  private land = { x: 1e9, z: 0, reach: 0, plots: [] as [XZ[], string][] };
+  private country(g: CanvasRenderingContext2D, at: (x: number, z: number) => XZ, x: number, z: number, reach: number, k: number) {
+    if (farmed(x, z) < -reach) return; const L = this.land; reach = Math.ceil(reach / 1500) * 1500; if (L.reach !== reach || Math.hypot(L.x - x, L.z - z) > 700) { L.x = x; L.z = z; L.reach = reach;
+      L.plots = leavesNear(x, z, reach + 700).filter(l => l.use === 'village' || l.use === 'works' || l.use === 'wood' && reach < 9000).flatMap(l => { const [a, b, c, d] = l.r, m = unbend((a + c) / 2, (b + d) / 2); if (farmed(...m) < 120) return []; const i = l.use === 'village' ? 12 : 4, p = [[a + i, b + i], [c - i, b + i], [c - i, d - i], [a + i, d - i]].map(([u, v]) => unbend(u, v)); return [[p, l.use === 'village' ? '#9a9185' : l.use === 'works' ? '#6f8299' : '#35492f'] as [XZ[], string]]; }); }
+    const path = (p: XZ[], shut = false) => { g.beginPath(); p.forEach(([a, b], i) => { const q = at(a, b); i ? g.lineTo(...q) : g.moveTo(...q); }); if (shut) g.closePath(); }, R = reach + 700; g.save(); g.lineJoin = g.lineCap = 'round';
+    g.beginPath(); for (const [a, b] of [[x - R, z - R], [x + R, z - R], [x + R, z + R], [x - R, z + R]]) g.lineTo(...at(a, b)); g.closePath(); const o = 14, { west: w, east: e, north: n, south: s } = RING_BOUNDS; for (const [a, b, first] of [[w - o, n + 260, 1], [w - o, s - 260, 0], [w + 260, s + o, 0], [e - 260, s + o, 0], [e + o, s - 260, 0], [e + o, n + 260, 0], [e - 260, n - o, 0], [w + 260, n - o, 0]]) first ? g.moveTo(...at(a, b)) : g.lineTo(...at(a, b)); g.closePath(); g.fillStyle = '#4c5b3e'; g.fill('evenodd');
+    for (const [p, ink] of L.plots) { path(p, true); g.fillStyle = ink; g.fill(); }
+    const run = (f: (t: number) => number, up: boolean, from: number, to: number, ink: string, wide: number, least: number) => { const p: XZ[] = [], step = Math.max(60, R / 40); for (let t = from; t < to + step; t += step) { const u = Math.min(t, to); p.push(up ? [f(u), u] : [u, f(u)]); } path(p); g.strokeStyle = ink; g.lineWidth = Math.max(least, wide * k); g.stroke(); };
+    run(mainRoads.river1, false, x - R, x + R, '#3f7f9e', 136, 2.5); run(mainRoads.river2, false, x - R, x + R, '#3f7f9e', 60, 1.5); run(mainRoads.motorway, false, x - R, x + R, '#c9a14a', 28, 1.6);
+    for (const [f, up, a, b] of [[mainRoads.eastWest, false, w, e], [mainRoads.northSouth, true, n, s]] as const) { const c = up ? z : x; if (c - R < a) run(f, up, c - R, a, '#8b9098', 14, 1.3); if (c + R > b) run(f, up, b, c + R, '#8b9098', 14, 1.3); }
+    g.restore();
+  }
+
   /** the ring road and the runway beyond the edge of the drawing */
   private roads(g: CanvasRenderingContext2D, at: (x: number, z: number) => XZ, k: number) {
     g.save(); g.lineJoin = 'round'; for (const [ink, thin] of [['#79828d', 1], ['#d9b84a', 0.08]] as const) { g.strokeStyle = ink; for (const s of [...HIGHWAY_SEGMENTS, ...TOWN_ROADS]) { g.beginPath(); s.pts.forEach(([x, z], i) => { const p = at(x, z); i ? g.lineTo(...p) : g.moveTo(...p); }); g.lineWidth = Math.max(thin < 1 ? 0.6 : 2, s.w * k * thin); g.stroke(); } }
@@ -65,6 +80,7 @@ export class CityMap {
     const dpr = Math.min(2, devicePixelRatio), w = c.clientWidth, h = c.clientHeight; if (!w) return; if (c.width !== Math.round(w * dpr)) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); }
     const g = c.getContext('2d')!, cx = w / 2, cy = h * 0.62, s = Math.sin(look), k = Math.cos(look), at = (X: number, Z: number): XZ => { const dx = (X - x) * scale, dz = (Z - z) * scale; return [cx + dx * k - dz * s, cy + dx * s + dz * k]; };
     g.setTransform(dpr, 0, 0, dpr, 0, 0); g.fillStyle = '#3b4149'; g.fillRect(0, 0, w, h);
+    this.country(g, at, x, z, Math.hypot(w, h) * 0.75 / scale, scale);
     g.save(); g.translate(cx, cy); g.rotate(look); g.scale(scale / K, scale / K); g.drawImage(this.base, -px(x), -px(z)); g.restore(); this.roads(g, at, scale);
     this.line(g, way, at, 4.5);
     for (const b of blips) this.sight(g, b, at);
@@ -75,12 +91,12 @@ export class CityMap {
 
   private view = { x: 0, z: 0, k: 1, w: 1, h: 1 };
   big(c: HTMLCanvasElement, x: number, z: number, heading: number, way: XZ[], blips: Blip[]) {
-    const dpr = Math.min(2, devicePixelRatio), w = c.clientWidth, h = c.clientHeight; c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); const g = c.getContext('2d')!, afar = Math.max(Math.abs(x), Math.abs(z)) > HALF - 40, /* out there the whole of it, else only the school */ v = this.view = afar ? { x: -80, z: -50, k: Math.min(w / 2900, h / 2650), w, h } : { x: 5, z: -95, k: Math.min(w / 470, h / 480), w, h }, at = (X: number, Z: number): XZ => [w / 2 + (X - v.x) * v.k, h / 2 + (Z - v.z) * v.k];
-    g.setTransform(dpr, 0, 0, dpr, 0, 0); g.fillStyle = '#3b4149'; g.fillRect(0, 0, w, h); const [ox, oy] = at(-HALF, -HALF); g.imageSmoothingQuality = 'high'; g.drawImage(this.base, ox, oy, HALF * 2 * v.k, HALF * 2 * v.k); this.roads(g, at, v.k);
+    const dpr = Math.min(2, devicePixelRatio), w = c.clientWidth, h = c.clientHeight; c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); const g = c.getContext('2d')!, afar = Math.max(Math.abs(x), Math.abs(z)) > HALF - 40, /* out there the whole of it, else only the school */ far = farmed(x, z) > 400, /* out on the plain: the town and oneself with the land between and round them */ v = this.view = far ? { x: (x - 80) / 2, z: (z - 50) / 2, k: Math.min(w, h) / (Math.max(Math.abs(x), Math.abs(z)) * 1.25 + 5200), w, h } : afar ? { x: -80, z: -50, k: Math.min(w / 2900, h / 2650), w, h } : { x: 5, z: -95, k: Math.min(w / 470, h / 480), w, h }, at = (X: number, Z: number): XZ => [w / 2 + (X - v.x) * v.k, h / 2 + (Z - v.z) * v.k];
+    g.setTransform(dpr, 0, 0, dpr, 0, 0); g.fillStyle = '#3b4149'; g.fillRect(0, 0, w, h); if (afar) this.country(g, at, v.x, v.z, Math.hypot(w, h) / 2 / v.k, v.k); const [ox, oy] = at(-HALF, -HALF); g.imageSmoothingQuality = 'high'; g.drawImage(this.base, ox, oy, HALF * 2 * v.k, HALF * 2 * v.k); this.roads(g, at, v.k);
     this.line(g, way, at, 5); const size = Math.min(w, h) < 560 ? 12 : 14; g.font = `600 ${size}px "Microsoft YaHei", sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
     // names keep clear of each other, of the marks and of the button: above the place, else below, beside, or a little further off
     const taken: number[][] = [...[...c.parentElement!.children].filter(e => e !== c).map(e => { const b = e.getBoundingClientRect(), o = c.getBoundingClientRect(); return [b.left - o.left, b.top - o.top, b.right - o.left, b.bottom - o.top]; }), ...[...blips.filter(b => b.kind === 'start' || b.kind === 'goal' || b.kind === 'pin'), { x, z }].map(b => { const [a, c] = at(b.x, b.z); return [a - 6, c - 6, a + 6, c + 6]; })];
-    if (afar) for (const [a, b, name] of [[AIRBASE.runwayX, -150, '机场跑道'], [-60, RING_BOUNDS.north, '环城高速（北）'], [RING_BOUNDS.east, -100, '环城高速（东）'], [-80, RING_BOUNDS.south, '环城高速（南）'], [RING_BOUNDS.west, 700, '环城高速（西）'], [0, -40, '太和中学']] as [number, number, string][]) { const [X, Y] = at(a, b); g.lineWidth = 4; g.strokeStyle = 'rgba(16,24,40,.85)'; g.strokeText(name, X, Y); g.fillStyle = '#fff'; g.fillText(name, X, Y); }
+    if (afar) for (const [a, b, name] of far ? [[0, -40, '太和县城']] as [number, number, string][] : [[AIRBASE.runwayX, -150, '机场跑道'], [-60, RING_BOUNDS.north, '环城高速（北）'], [RING_BOUNDS.east, -100, '环城高速（东）'], [-80, RING_BOUNDS.south, '环城高速（南）'], [RING_BOUNDS.west, 700, '环城高速（西）'], [0, -40, '太和中学']] as [number, number, string][]) { const [X, Y] = at(a, b); g.lineWidth = 4; g.strokeStyle = 'rgba(16,24,40,.85)'; g.strokeText(name, X, Y); g.fillStyle = '#fff'; g.fillText(name, X, Y); }
     if (!afar) for (const p of POIS) if (p.label) {
       const [a, b] = at(p.label[0], p.label[2]), W = g.measureText(p.name).width / 2 + 3, H = size / 2 + 3; let best: number[] | null = null, least = 1e9;
       for (const [i, [dx, dy]] of [[0, -14], [0, 14], [W + 6, 0], [-W - 6, 0], [W * 0.6, -14], [-W * 0.6, -14], [W * 0.6, 14], [-W * 0.6, 14], [0, -22], [0, 22]].entries()) {

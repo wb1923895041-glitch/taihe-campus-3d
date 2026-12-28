@@ -3,7 +3,8 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { Batch, mat4 } from '../core/batch';
 import { pavers, patch, laidSlabs, weatherFloor } from './teachmats';
 import { castYard, castFore, townYard, castLane } from './aging';
-import { buildVillages, farmland } from './farmland';
+import { farmland } from './farmland';
+import { PLAIN } from './plain';
 import { std, globalUniforms } from '../core/materials';
 import { T } from '../core/textures';
 import { CAMPUS_POLY, OX, OY, wx, wz, WEST_LAWN, WEST_TRIANGLE } from './layout';
@@ -80,17 +81,21 @@ export function buildSite(root: THREE.Group, season: () => string) {
   const lawnMat = std({ map: g0.map, normalMap: g0.normal, roughness: 0.95, envMapIntensity: 0.4 });
   const soil = std({ color: 0x5a4a38, roughness: 1 });
 
+  // the plain beyond: squares of a kilometre out to where one can fly, larger ones from there to the haze. In one piece it would be placed too roughly for the furrows drawn on it
+  const country = () => { const out: THREE.BufferGeometry[] = [], sheet = (h: number, hole: number, step: number) => { const n = Math.round(2 * h / step), P: number[] = [], U: number[] = [], N: number[] = [], I: number[] = []; for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) { P.push(i * step - h, 0, j * step - h); U.push(0, 0); N.push(0, 1, 0); }
+      for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const x = (i + 0.5) * step - h, z = (j + 0.5) * step - h; if (Math.max(Math.abs(x), Math.abs(z)) < hole) continue; const a = j * (n + 1) + i, b = a + n + 1; I.push(a, b, a + 1, a + 1, b, b + 1); }
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); g.setIndex(I); out.push(g); };
+    sheet(30000, 3000, 1000); sheet(PLAIN, 30000, 10000); return out; };
   // city ground
   const cg = patch(patch(std({ map: T.concrete().map, color: 0x9c968a, roughness: 0.95 }), 'towncast', townYard), 'farmland', farmland); // lanes and yards between the houses: the same cast concrete, not a picture
   (cg.map as THREE.Texture) = (cg.map as THREE.Texture).clone(); (cg.map as THREE.Texture).repeat.set(1, 1); (cg.map as THREE.Texture).needsUpdate = true;
   // five frames, one inside the other: triangles 3 km long, all ending at the lake, are placed so roughly that the ground now and then came through the paving 11 cm above it
   const frame = (x: number, z: number, h: number) => [[x - h, -z - h], [x + h, -z - h], [x + h, -z + h], [x - h, -z + h]].map(([a, c]) => new THREE.Vector2(a, c));
-  const frames = [frame(0, 0, 8500), frame(0, 0, 3000), frame(0, 0, 1500), frame(0, 0, 700), frame(0, 0, 220), frame(-76, -6, 64)];
-  const gg = mergeGeometries(frames.map((f, i) => { const q = new THREE.Shape(f); q.holes.push(i + 1 < frames.length ? new THREE.Path(frames[i + 1]) : lakeHole()); return new THREE.ShapeGeometry(q, 4).rotateX(-Math.PI / 2); }));
+  const frames = [frame(0, 0, 3000), frame(0, 0, 1500), frame(0, 0, 700), frame(0, 0, 220), frame(-76, -6, 64)];
+  const gg = mergeGeometries(frames.map((f, i): THREE.BufferGeometry => { const q = new THREE.Shape(f); q.holes.push(i + 1 < frames.length ? new THREE.Path(frames[i + 1]) : lakeHole()); return new THREE.ShapeGeometry(q, 4).rotateX(-Math.PI / 2); }).concat(country()));
   { const p = gg.attributes.position, u = gg.attributes.uv; for (let i = 0; i < p.count; i++) u.setXY(i, p.getX(i) / 4, p.getZ(i) / 4); }
   const cityGround = new THREE.Mesh(gg, cg);
   cityGround.position.y = -0.08; cityGround.receiveShadow = true; root.add(cityGround);
-  root.add(buildVillages().group); // the houses and trees of the villages in the fields round the town
 
   /* ------------------------ streets ------------------------ */
   // 国泰路: wide N–S arterial with planted median

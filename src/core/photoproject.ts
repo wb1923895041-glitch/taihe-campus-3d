@@ -278,6 +278,7 @@ export class PhotoPass extends Pass {
         vec4 p = texture2D(tPaint, vUv); vec3 base = texture2D(tDiffuse, vUv).rgb, c = recovered(base), day = c, lit; float d = texture2D(tDepth, vUv).r;
         if (strength <= 0.0) { gl_FragColor = vec4(base, 1.0); return; } // photo look off: the outdoor picture stays as rendered
         vec3 w = world(vUv), ray = normalize(w - eye);
+        if (d < 0.9999999 && ray.y < -1e-5) { /* far out the depth is told too roughly: what lies on the plain is put on the plain */ float t = (eye.y + 0.08) / -ray.y; if (t > 1500.0 && (d > 0.99999 || abs(w.y + 0.08) < 2.0 + t * 0.002)) w = eye + ray * t; }
         if (d >= 0.9999999) { lit = skyAt(ray); if (mist > 0.0) lit = mix(lit, fogC, misty(eye.y, max(ray.y, 0.0), 4000.0)); }
         else {
           vec2 px = 1.0 / vec2(textureSize(tDepth, 0)); float glass = step(mark, 0.35), leaf = step(mark, 0.75) - glass, dist = length(w - eye);
@@ -377,7 +378,7 @@ export class PhotoPass extends Pass {
             } else lit = pond3(w, ray, dist, sh, alb, p.a * fine, amb);
           }
           if (winter < 0.5 && spring > 0.5 && abs(w.y - 0.45) < 0.012 + dist * 0.0003 && n.y > 0.9 && length(w.xz - fountainAt) > 3.3) lit = basin3(w, ray, dist, sh, amb);
-          float high = smoothstep(30.0, 130.0, eye.y); vec3 far = mix(horizon, skyAt(normalize(vec3(ray.x, 0.03, ray.z))), 0.4); lit = mix(lit, far, (1.0 - exp(-max(dist - mix(260.0, 110.0, winter), 0.0) * mix(0.00042 * (1.0 - 0.4 * high), 0.0011, winter) - max(dist - 60.0, 0.0) * 0.00065 * (1.0 - 0.85 * high) * (1.0 - winter))) * 0.85); // air: a plain in Anhui is never quite clear, but the haze lies low: aerial photographs of the campus are crisp
+          float high = smoothstep(30.0, 130.0, eye.y), thin = max(eye.y - w.y, 1.0) / 1400.0; thin = mix(1.0, (exp(-max(w.y, 0.0) / 1400.0) - exp(-eye.y / 1400.0)) / thin, smoothstep(150.0, 600.0, eye.y)); /* the haze lies on the plain: the higher one is, the less of the way leads through it */  vec3 far = mix(horizon, skyAt(normalize(vec3(ray.x, 0.03, ray.z))), 0.4); lit = mix(lit, far, (1.0 - exp(-thin * (max(dist - mix(260.0, 110.0, winter), 0.0) * mix(0.00042 * (1.0 - 0.4 * high), 0.0011, winter) + max(dist - 60.0, 0.0) * 0.00065 * (1.0 - 0.85 * high) * (1.0 - winter)))) * mix(0.85, 1.0, smoothstep(6000.0, 40000.0, dist))); // air: a plain in Anhui is never quite clear, but the haze lies low: aerial photographs of the campus are crisp
           if (mist > 0.0) lit = mix(lit, fogC, misty(eye.y, ray.y, dist));
         }
         { /* from above the cloud layer: the same clouds, seen from on top, between the eye and the ground */

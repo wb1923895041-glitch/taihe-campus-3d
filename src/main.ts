@@ -14,6 +14,7 @@ import { loadBrush } from './core/textures';
 import { buildProps, buildGlowPools } from './world/props';
 import { buildWestGate } from './world/westgate';
 import { Trees, growBeside, leafSun, leafSnow } from './world/trees';
+import { Country, plainUniforms } from './world/farmland';
 import { pictureBlocks, rebuilt } from './world/fittings';
 import { GhostTrees, campusTreePlacements, cityTreePlacements, windUniform, Season, type Placement } from './world/vegetation';
 import { POIS, POI, OX, OY } from './world/layout';
@@ -58,7 +59,7 @@ const $ = <T extends HTMLElement>(s: string) => document.querySelector(s) as T;
 const app = $('#app');
 
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(42, app.clientWidth / app.clientHeight, 0.5, 12000);
+const camera = new THREE.PerspectiveCamera(42, app.clientWidth / app.clientHeight, 0.5, 180000);
 camera.position.set(-112, 150, 158);
 const R = new Renderer(app, scene, camera);
 setMaxAnisotropy(R.renderer.capabilities.getMaxAnisotropy());
@@ -79,7 +80,7 @@ env.onChange.push(() => {
 R.photo.sun = env.sun;
 let wideDue = 0;
 const fogLook = () => (waterUniforms.fogC.value as THREE.Color).copy(R.photo.light.horizon).lerp(R.photo.light.sky, 0.45);
-const paintLight = () => { const l = R.photo.light, p = env.painted; l.dir.copy(p.dir); leafSun.value.copy(p.dir); l.sun.copy(p.sun); l.sky.copy(p.sky); l.horizon.copy(p.horizon); l.zenith.copy(p.zenith); l.lamps = p.lamps; fogLook(); l.dim = p.dim; };
+const country = new Country(); const paintLight = () => { const l = R.photo.light, p = env.painted; l.dir.copy(p.dir); leafSun.value.copy(p.dir); l.sun.copy(p.sun); l.sky.copy(p.sky); l.horizon.copy(p.horizon); l.zenith.copy(p.zenith); l.lamps = p.lamps; fogLook(); l.dim = p.dim; };
 env.onChange.push(() => { paintLight(); R.photo.light.lift = R.renderer.toneMappingExposure; R.flakes.bright = THREE.MathUtils.lerp(1, 0.4, env.night); R.photo.bounce.setHour(env.hour); wideDue = performance.now() + 150; });
 const bakeWide = () => { wideDue = 0; R.photo.bakeShadows(R.renderer, scene, enter ? [env.sky, enter.group] : [env.sky]); R.settle.still = 0; };
 
@@ -99,7 +100,7 @@ controls.screenSpacePanning = false;
 controls.zoomToCursor = true;
 
 const world = new THREE.Group();
-scene.add(world);
+scene.add(world, country.group);
 
 /* ------------------------------ walking & interiors ------------------------------ */
 const walker = new Walker(camera, R.renderer.domElement);
@@ -332,7 +333,7 @@ function setPhotoLook(on: boolean) {
 /* ------------------------------ season ------------------------------ */
 function applySeason(s: Season) {
   const p = photoLook; // the relit pictures turn their own surfaces to autumn or snow; only the leaves on the trees change here
-  season = s; env.season = R.photo.season = s;
+  season = s; env.season = R.photo.season = s; plainUniforms.uAutumn.value = s === 'autumn' ? 1 : 0; plainUniforms.uSnowed.value = s === 'winter' ? 1 : 0;
   trees?.setSeason(s); leafSnow.value = s === 'winter' ? 1 : 0;
   if (site) {
     const g = T.grass(p ? 'summer' : s);
@@ -555,6 +556,7 @@ function frame(now = 0) {
   updateTags();
   if (trees) trees.update(camera, !R.plain, drawing ? env.sun : null);
   if (drawing) near.update(camera.position, mode === 'walk');
+  if (drawing) { country.update(camera.position); if (country.changed) { country.changed = false; R.settle.still = 0; } const c = env.sun.shadow.camera as THREE.OrthographicCamera, at = env.sun.target.position; plainUniforms.uShadeBox.value.set(at.x, 0, at.z, c.right); } env.follow(camera.position);
   if (site) site.grass.update(camera.position), props?.hedge.update(camera.position);
   { // time stands still in photo mode, but whoever comes into view as the camera flies about is still shown
     people.update(simDt, held, camera); const guest = play?.on ? play.pos : mode === 'walk' ? camera.position : null; naiwa.update(simDt, camera, guest); family.update(simDt, camera, guest);
