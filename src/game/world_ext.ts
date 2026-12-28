@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { pack } from '../core/pack';
 import { LIVE_LIGHT, type LivePass } from '../core/live';
 import { T } from '../core/textures';
 import { TOWN_BLOCKS } from '../world/city';
@@ -350,6 +351,7 @@ export class WorldExpansion {
     this.buildHighways();
     this.buildAirbase();
     this.buildHighwayFeatures();
+    pack(this.group, [this.radarDish, this.windsock]);
     this.group.visible = false;
     live.scene.add(this.group);
   }
