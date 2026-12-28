@@ -13,7 +13,7 @@ export { DRY_DETENT };
 import type { Noises } from './fx';
 import type { Marks } from './marks';
 import { sampleWind3D } from './flight';
-import { AIRBASE, WORLD_LIMIT } from '../world/roadplan';
+import { AIRBASE, WORLD_LIMIT, airbaseAt } from '../world/roadplan';
 
 /* Supersonic Stealth Fighter Jet ("太和苍穹号 · TH-20"):
    - Powered by a true 240 Hz 6-DOF Quaternion Flight Dynamics Model & Fly-By-Wire
@@ -85,6 +85,8 @@ export type JetState = {
   gearPos: number;
   justBrokeMach: boolean;
   wallHit: number;
+  /** height of the ground under the jet when last it stood on something it could stand on: a wall it runs into is not ground */
+  lastFloor: number;
   touchdown: boolean;
   pitchCmd: number;
   rollCmd: number;
@@ -144,6 +146,7 @@ export function createJetState(x = AIRBASE.jetSpawn.x, y = GEAR_REST_CLEARANCE +
     gearPos: 1,
     justBrokeMach: false,
     wallHit: 0,
+    lastFloor: 0.05,
     touchdown: false,
     pitchCmd: 0,
     rollCmd: 0,
@@ -156,6 +159,51 @@ export function createJetState(x = AIRBASE.jetSpawn.x, y = GEAR_REST_CLEARANCE +
 }
 
 /** Pure deterministic 240Hz 6-DOF supersonic aerodynamics & FBW integrator (headless-testable) */
+/* Points on the airframe that touch what the jet runs into (body frame, forward -z): nose, tail, wingtips, fin tops, canopy, belly,
+   intake lips. Before, one point under the middle was asked how high the ground was, so a wing went through a wall untouched. */
+const PROBES = [[0, 0, -9.4], [0, 0.3, 6.3], [6.4, 0, 3.4], [-6.4, 0, 3.4], [2.5, 2.9, 4.9], [-2.5, 2.9, 4.9], [0, 1.3, -3.6], [0, -0.7, 0], [1.9, -0.3, -2.6], [-1.9, -0.3, -2.6], [3.6, 0, 0.4], [-3.6, 0, 0.4]].map(([x, y, z]) => new THREE.Vector3(x, y, z));
+const _p = new THREE.Vector3(), _was = new THREE.Vector3(), _n = new THREE.Vector3(), _vt = new THREE.Vector3();
+export const IMPACT = { bounce: 0.2, slide: 0.85, scrape: 0.55, hard: 40 };
+/** Is this point inside something solid? Returns the outward normal in _n, or false. */
+function inside(p: THREE.Vector3, was: THREE.Vector3, floorAt: (x: number, z: number) => number, ground: number): boolean {
+  const a = airbaseAt(p.x, p.z);
+  if (a?.roofFrom !== undefined && p.y > a.roofFrom && p.y < a.top + 2) { _n.set(0, was.y < a.roofFrom ? -1 : 1, 0); return true; } // the hangar's roof, from below or above
+  const h = floorAt(p.x, p.z); if (h <= p.y || h < ground + 0.6) return false;
+  if (was.y >= h - 0.3) { _n.set(0, 1, 0); return true; } // came down on a roof
+  // the wall it went through: going back along x alone, or along z alone, gets it out (a wall can be thinner than the jet is long,
+  // so the lower ground beside it is no guide: that is often the far side)
+  const free = (x: number, z: number) => floorAt(x, z) <= p.y || floorAt(x, z) < ground + 0.6;
+  const dx = was.x - p.x, dz = was.z - p.z, outX = free(was.x, p.z), outZ = free(p.x, was.z);
+  if (outX && (!outZ || Math.abs(dx) >= Math.abs(dz))) _n.set(Math.sign(dx) || 1, 0, 0);
+  else if (outZ) _n.set(0, 0, Math.sign(dz) || 1);
+  else { _n.set(dx, 0, dz); if (_n.lengthSq() < 1e-8) _n.set(0, 1, 0); _n.normalize(); }
+  return true;
+}
+/** Keeps the airframe out of buildings: pushed back out the way it went in, its speed into the wall taken away (a little bounces back),
+    its speed along it rubbed down. A hard hit is a crash: it stops there. Never thrown upward. */
+function collide(st: JetState, floorAt: (x: number, z: number) => number) {
+  const fdm = st.fdm, back = fdm.velocity.clone().multiplyScalar(-1 / 60);
+  for (let pass = 0; pass < 3; pass++) {
+    let hit = false;
+    for (const q of PROBES) {
+      if (st.gearDown && q.y < -0.5 && fdm.onGround) continue; // on the wheels the belly is the ground's business
+      _p.copy(q).applyQuaternion(fdm.quaternion).add(fdm.position); _was.copy(_p).add(back);
+      if (!inside(_p, _was, floorAt, st.lastFloor)) continue;
+      const n = _n.clone(); let k = 0; // out, a quarter metre at a time
+      do { fdm.position.addScaledVector(n, 0.25); _p.addScaledVector(n, 0.25); } while (++k < 48 && inside(_p, _was, floorAt, st.lastFloor));
+      const vn = fdm.velocity.dot(n);
+      if (vn < 0) {
+        const impact = -vn; st.wallHit = Math.max(st.wallHit, impact);
+        _vt.copy(fdm.velocity).addScaledVector(n, -vn).multiplyScalar(impact > IMPACT.hard ? 0.08 : impact > 8 ? IMPACT.scrape : IMPACT.slide);
+        fdm.velocity.copy(_vt).addScaledVector(n, impact > IMPACT.hard ? 0 : impact * IMPACT.bounce);
+        if (impact > 8) fdm.angularVelocity.multiplyScalar(0.3);
+      }
+      hit = true; break;
+    }
+    if (!hit) break;
+  }
+}
+
 export function stepJet(
   st: JetState,
   dt: number,
@@ -290,8 +338,11 @@ export function stepJet(
   const steps = Math.max(1, Math.min(16, Math.ceil(frameDt / FIXED_SUBSTEP)));
   const subDt = frameDt / steps;
   let maxTouchdownSink = 0;
+  /* What the wheels and the belly may stand on. A building higher than the jet is a wall, not ground: given as ground, the belly
+     floor lifted the jet onto its roof in one frame, which is how running into a house threw it into the air. */
+  const ground = (x: number, z: number) => { const h = floorAt(x, z); return h > fdm.position.y - 0.9 && h > st.lastFloor + 0.6 ? st.lastFloor : h; };
   for (let i = 0; i < steps; i++) {
-    fdm.step(subDt, floorAt, wind > 0.02 ? _gust : undefined);
+    fdm.step(subDt, ground, wind > 0.02 ? _gust : undefined);
     if (fdm.wheels.touchdownSink > maxTouchdownSink) maxTouchdownSink = fdm.wheels.touchdownSink;
   }
 
@@ -300,18 +351,8 @@ export function stepJet(
     fdm.position.y = JET_MAX_ALT;
     if (fdm.velocity.y > 0) fdm.velocity.y *= 0.85;
   }
-  const roofAt = Math.max(
-    floorAt(fdm.position.x, fdm.position.z),
-    floorAt(fdm.position.x + 4, fdm.position.z),
-    floorAt(fdm.position.x - 4, fdm.position.z),
-    floorAt(fdm.position.x, fdm.position.z + 4),
-    floorAt(fdm.position.x, fdm.position.z - 4),
-  );
-  if (!fdm.onGround && roofAt > fdm.position.y + 1.2) {
-    st.wallHit = fdm.airspeed * 0.35;
-    fdm.position.y = roofAt + 2.4;
-    if (fdm.velocity.y < 14) fdm.velocity.y = 14;
-  }
+  collide(st, floorAt);
+  st.lastFloor = ground(fdm.position.x, fdm.position.z);
   fdm.position.x = THREE.MathUtils.clamp(fdm.position.x, -maxBound, maxBound);
   fdm.position.z = THREE.MathUtils.clamp(fdm.position.z, -maxBound, maxBound);
 

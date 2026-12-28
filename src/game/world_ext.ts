@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { LIVE_LIGHT, type LivePass } from '../core/live';
 import { T } from '../core/textures';
 import { TOWN_BLOCKS } from '../world/city';
-import { AIRBASE, HIGHWAY_BOOSTS, HIGHWAY_RAMPS, HIGHWAY_SEGMENTS, RAIL, RING_BOUNDS, WORLD_LIMIT, junction, railAt } from '../world/roadplan';
+import { AIRBASE, airbaseAt, HIGHWAY_BOOSTS, HIGHWAY_RAMPS, HIGHWAY_SEGMENTS, RAIL, RING_BOUNDS, WORLD_LIMIT, junction, railAt } from '../world/roadplan';
 import type { Physics } from './physics';
 
 /* Project GTA Expansion — Museum-Grade Edition:
@@ -363,13 +363,13 @@ export class WorldExpansion {
   /** what one runs into beyond the edge of the walking grid */
   isBlocked(x: number, z: number): boolean {
     if (Math.abs(x) > WORLD_LIMIT || Math.abs(z) > WORLD_LIMIT || this.house(x, z, 0.3) || railAt(x, z)) return true;
-    for (const b of AIRBASE.buildings) if (x >= b.x0 - 0.3 && x <= b.x1 + 0.3 && z >= b.z0 - 0.3 && z <= b.z1 + 0.3) return true;
+    for (const [dx, dz] of [[0, 0], [0.3, 0], [-0.3, 0], [0, 0.3], [0, -0.3]]) { const a = airbaseAt(x + dx, z + dz); if (a && a.floor > 1) return true; } // the hangars can be walked into by their door
     return this.posts.some(p => Math.abs(p[0] - x) < 0.7 && Math.abs(p[1] - z) < 0.7);
   }
   /** roofs beyond the reach of roofs.ts */
   heightAt(x: number, z: number): number {
     if (Math.abs(x) < 511 && Math.abs(z) < 511) return 0; let h = this.house(x, z);
-    for (const b of AIRBASE.buildings) if (x >= b.x0 && x <= b.x1 && z >= b.z0 && z <= b.z1) h = Math.max(h, b.h);
+    const a = airbaseAt(x, z); if (a) h = Math.max(h, a.floor); // inside a hangar: its floor, not its roof
     return h;
   }
 
@@ -836,8 +836,8 @@ export class WorldExpansion {
       hGrp.position.set(-960, 0, hs.z);
 
       // Concrete foundation plinth
-      const plinth = new THREE.Mesh(new THREE.BoxGeometry(50.8, 1.0, 48.8), bldgConcrete);
-      plinth.position.y = 0.5;
+      const plinth = new THREE.Mesh(new THREE.BoxGeometry(50.8, 0.15, 48.8), bldgConcrete); // flush with the apron, so a jet rolls in
+      plinth.position.y = 0.075;
 
       // Side & rear corrugated walls (leaving front west face open for sliding blast doors + glowing bay)
       const backWall = new THREE.Mesh(new THREE.BoxGeometry(1.2, 10.6, 48), corrugWall);
