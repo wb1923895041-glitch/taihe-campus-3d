@@ -47,8 +47,8 @@ const restHeight = () => TH20.restHeight;
 const FIXED_SUBSTEP = 1 / 240;
 /** The world comes round to itself (WORLD_SPAN), so past half a span a place has a name closer to the campus. The jet takes that name above
     `high` metres, where nothing stands up from the ground yet and the two look the same; staying low it takes it once it is `past` metres
-    beyond, which keeps every coordinate small enough to be exact to a centimetre. */
-export const ROUND = { high: 4000, past: 30000 };
+    beyond, which keeps every coordinate below 65536, see WORLD_SPAN. */
+export const ROUND = { high: 4000, past: 1500 };
 /** Back to the airport at once: so far south of the runway, so high, so fast (m/s), and the throttle that keeps each aircraft at that speed on the way down */
 export const APPROACH = { out: 5200, high: 330, speed: 85, lever: { th20: 0.28, j10: 0.4, y20: 0.12 } as Record<string, number> };
 
