@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { LIVE_LIGHT, type LivePass } from '../core/live';
 import type { Roofs } from '../core/roofs';
 import { wx, wz } from '../world/layout';
+import { WORLD_LIMIT, airbaseAt } from '../world/roadplan';
 import type { Noises } from './fx';
 import type { Marks } from './marks';
 
@@ -128,18 +129,13 @@ export function stepChopper(
   }
 
   // 3D Horizontal Building Wall Collision & Elastic Deflection (prevents clipping through tall buildings!)
-  const nx = THREE.MathUtils.clamp(st.pos.x + st.vel.x * h, -2160, 2160);
-  const nz = THREE.MathUtils.clamp(st.pos.z + st.vel.z * h, -2160, 2160);
+  const nx = THREE.MathUtils.clamp(st.pos.x + st.vel.x * h, -EDGE, EDGE); // the edge of the world, which was 2.2 km and is 4.2 now
+  const nz = THREE.MathUtils.clamp(st.pos.z + st.vel.z * h, -EDGE, EDGE);
   const ny = Math.min(145, st.pos.y + st.vel.y * h);
-  const rad = 2.6;
+  // the rotor reaches 4.6 m from the mast: points round its disc as well as round the cabin, so a blade tip does not pass through a wall
   const blockedAt = (x: number, z: number, y: number) => {
-    const wallY = Math.max(
-      floorAt(x, z),
-      floorAt(x + rad, z),
-      floorAt(x - rad, z),
-      floorAt(x, z + rad),
-      floorAt(x, z - rad),
-    );
+    let wallY = floorAt(x, z);
+    for (const [r, n] of RIM) for (let i = 0; i < n; i++) { const a = (i / n) * Math.PI * 2; wallY = Math.max(wallY, floorAt(x + Math.cos(a) * r, z + Math.sin(a) * r)); }
     return wallY > y + 0.85;
   };
 
@@ -157,6 +153,9 @@ export function stepChopper(
   }
   st.pos.y = ny;
   if (st.pos.y >= 145 && st.vel.y > 0) st.vel.y = 0;
+  { const a = airbaseAt(st.pos.x, st.pos.z), top = st.pos.y + 3.1; // inside a hangar its roof is over the rotor, outside it the roof is under the skids
+    if (a?.roofFrom !== undefined) { if (top > a.roofFrom && st.pos.y < a.roofFrom) { st.pos.y = a.roofFrom - 3.1; if (st.vel.y > 0) { st.wallHit = Math.max(st.wallHit, st.vel.y); st.vel.y = 0; } }
+      else if (st.pos.y >= a.roofFrom && st.pos.y < a.top + 2.5 && st.vel.y <= 0) { st.pos.y = a.top + 2.5; st.vel.y = 0; st.landed = true; } } }
 
   const groundY = floorAt(st.pos.x, st.pos.z);
   st.agl = Math.max(0, st.pos.y - groundY);
@@ -221,10 +220,11 @@ export function stepSkydive(
     vel.z += _gust.z * h;
   }
   pos.addScaledVector(vel, h);
-  pos.x = THREE.MathUtils.clamp(pos.x, -2160, 2160);
-  pos.z = THREE.MathUtils.clamp(pos.z, -2160, 2160);
+  pos.x = THREE.MathUtils.clamp(pos.x, -EDGE, EDGE);
+  pos.z = THREE.MathUtils.clamp(pos.z, -EDGE, EDGE);
 }
 
+const EDGE = WORLD_LIMIT - 40, RIM: [number, number][] = [[2.3, 4], [4.6, 8]];
 const VERT = /* glsl */ `varying vec3 vN, vW, vL; varying vec2 vUv; void main(){ vL = position; vUv = uv; mat4 M = modelMatrix; vN = mat3(M) * normal; vec4 w = M * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`;
 const BLEND = { transparent: true, toneMapped: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor } as const;
 
