@@ -569,6 +569,7 @@ export class Play {
     if (this.veil > 0 && this.goal && s.do === 'go') this.seek(dt, s);
     if (m.limit && this.time > (this.shift.limit || m.limit)) { this.noise.fail(); if (m.id === 'bell') this.noise.bell(); const t = this.target(), d = t && !this.inner ? Math.round(Math.hypot(t[0] - this.pos.x, t[1] - this.pos.z)) : 0; this.failed(m.rival ? '王老师先到了' : '时间到', d > 3 && d < 60 && this.step === m.steps.length - 1 ? `只差 ${d} 米！可以马上重来` : `“${m.name}”没有完成，可以马上重来`); return; }
     if (s.do === 'ride') { if (this.ride && this.matchRide(s.what, this.ride.body.kind)) { if (m.medals) { this.running = true; this.time = 0; } this.aim(this.step + 1); } else if (this.ride && this.toastT <= 0) this.toast(s.what === 'sport' ? '这一件要开跑车' : s.what === 'bus' ? '这一件要开校园巴士' : s.what === 'car' ? '这一件要开车' : '这一件要骑电动车', 2); return; }
+    if (s.do === 'talk' && this.sky.on && !this.life.film) { if (this.toastT <= 0 && this.goal && Math.hypot(this.goal.x - this.pos.x, this.goal.z - this.pos.z) < 8) this.toast(this.sky.flying ? '先降落，按 F 下来再说' : '先落地', 2); return; }
     if (owns(s)) { if (this.life.step(s, dt) && this.job === m) { this.noise.ping(); this.aim(this.step + 1); } return; }
     if (s.do === 'collect' && this.ride && !s.names) { if (this.left.some(c => Math.hypot(c.x - this.pos.x, c.z - this.pos.z) < 3) && this.toastT <= 0) this.toast('下车（按 F）才捡得到', 1.6); return; }
     if (s.do === 'collect') { for (const c of [...this.left]) if (this.blown(c, dt)) continue; else if (Math.hypot(c.x - this.pos.x, c.z - this.pos.z) < (s.r ?? 1.3)) { this.shift.next(); if (c.name) this.brought(c.name, s.rush ?? 0); this.things.take(c.mesh); this.left.splice(this.left.indexOf(c), 1); this.noise.ping(); this.route(); this.say(); } if (!this.left.length) this.aim(this.step + 1); return; }
@@ -636,7 +637,8 @@ export class Play {
   }
   private houses = new Map<unknown, boolean>(); /** the way out of the house he is in, when he has to go elsewhere */ private leaving = false;
   private wayOut(): XZ[] | null {
-    for (const net of [0.3, 0.12]) { const out = new Indoors(this.w.levels, { x: this.pos.x, z: this.pos.z, y: this.floorY }, net), l = out.door && out.way(out.door[0], out.door[1], 0); if (l && l.length > 1) return l.reverse(); } return null;
+    const [x, z] = this.w.levels.nearestFree(this.pos.x, this.floorY, this.pos.z, 0.25); // shoulder to the wall he has no room to every side
+    for (const net of [0.3, 0.12]) { const out = new Indoors(this.w.levels, { x, z, y: this.floorY }, net), l = out.door && out.way(out.door[0], out.door[1], 0); if (l && l.length > 1) return l.reverse(); } return null;
   }
   private indoors() { return !this.ride && !this.sky?.on && !!this.w.levels.where(this.pos.x, this.floorY + 0.1, this.pos.z); }
   /** on the porch or the steps of a house: the map of the grounds ends below them */
