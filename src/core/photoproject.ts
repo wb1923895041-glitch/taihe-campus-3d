@@ -326,7 +326,7 @@ export class PhotoPass extends Pass {
             if (n.y > 0.8 && w.y < 1.0 && pond < 0.5) { vec4 f = litter(w, dist, 1.0); c = mix(c, f.rgb, f.a * autumn * smoothstep(0.15, 0.5, open)); }
           }
           if (winter > 0.0 && glass < 0.5 && leaf < 0.5) {
-            float v = veg(c), l = dot(c, vec3(0.3, 0.55, 0.15)); c = mix(c, l * vec3(1.12, 1.0, 0.76), v * winter * 0.75); snowy = snowOn(w, n, open, c, dist) * winter;
+            float v = veg(c), l = dot(c, vec3(0.3, 0.55, 0.15)); c = mix(c, l * vec3(1.12, 1.0, 0.76), v * winter * 0.75); snowy = snowOn(w, n, open, c, dist) * winter; if (w.y < 0.1 && max(abs(w.x + 25.0) - 590.0, abs(w.z + 140.0) - 650.0) > 0.0) snowy *= 0.34 + 0.62 * smoothstep(0.24, 0.50, l); /* fields: thin snow, the rows, ditches and lanes show through */
             if (pond > 0.5) { float crust = vn(w.xz * 0.16 + 3.0) * 0.6 + vn(w.xz * 0.7) * 0.3 + vn(w.xz * 3.1) * 0.1; c = mix(c, vec3(0.50, 0.57, 0.60) + 0.05 * vn(w.xz * 1.9), 0.55); snowy = smoothstep(0.50, 0.66, crust) * 0.8; }
             else { wet = step(0.8, n.y) * step(w.y, 4.0) * smoothstep(0.12, 0.4, open) * (1.0 - snowy) * winter; c = mix(c, c * mix(0.60, 0.9, snowy), step(0.8, n.y) * smoothstep(0.2, 0.5, open)); } // melt water darkens what lies bare
             vec2 g1 = w.xz * 2.2, g2 = w.xz * 9.0; float soft = 1.0 / (1.0 + dist * 0.03); vec2 b2 = vec2(vn(g1 + vec2(0.3, 0.0)) - vn(g1), vn(g1 + vec2(0.0, 0.3)) - vn(g1)) + 0.45 * vec2(vn(g2 + vec2(0.3, 0.0)) - vn(g2), vn(g2 + vec2(0.0, 0.3)) - vn(g2));
