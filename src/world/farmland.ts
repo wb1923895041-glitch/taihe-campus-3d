@@ -14,10 +14,10 @@ export const plainUniforms = { uFarSun: { value: leafSun.value }, uAutumn: { val
 /** after the town's concrete has been laid and before the snow falls on it */
 export const farmland: Patch = (sh) => {
   Object.assign(sh.uniforms, plainUniforms);
-  sh.fragmentShader = sh.fragmentShader.replace('void main() {', PLAIN_GLSL + '\nvoid main() {\n  float farm = 0.0, farWet = 0.0;')
+  sh.fragmentShader = sh.fragmentShader.replace('void main() {', PLAIN_GLSL + '\nvoid main() {\n  float farm = 0.0, farWet = 0.0, farBare = 0.0;')
     .replace('float snowAmt = snowCover();', /* glsl */ `{ vec2 q = vSnowP.xz, dx = dFdx(q), dy = dFdy(q); farm = smoothstep(0.0, 14.0, farmed(q) + (snowNoise(q * 0.03) - 0.5) * 22.0);
-          if (farm > 0.0) { float still_; vec3 far_ = plainAt(q, dx, dy, farWet, still_); diffuseColor.rgb = mix(diffuseColor.rgb, pow(far_, vec3(2.2)), farm); farWet *= farm; } }
-        float snowAmt = snowCover() * (1.0 - farWet * 0.85);`)
+          if (farm > 0.0) { float still_; vec3 far_ = plainAt(q, dx, dy, farWet, still_); diffuseColor.rgb = mix(diffuseColor.rgb, pow(far_, vec3(2.2)), farm); farWet *= farm; farBare = farm * (0.10 + 0.62 * (1.0 - smoothstep(0.20, 0.44, dot(far_, vec3(0.3, 0.55, 0.15))))); } }
+        float snowAmt = snowCover() * (1.0 - max(farWet * 0.85, farBare)); // green wheat, ditches and hedgerows show through where the wind has been`)
     .replace('#include <fog_fragment>', 'vec3 clear_ = gl_FragColor.rgb;\n#include <fog_fragment>\ngl_FragColor.rgb = mix(gl_FragColor.rgb, clear_, farm);') // the relighting lays the haze over it
     .replace('#include <dithering_fragment>', '#include <dithering_fragment>\nif (farWet > 0.5) gl_FragColor.a = 0.25; // water: the relighting mirrors the sky in it, as in a pane');
 };
@@ -87,7 +87,7 @@ function plant(kind: 'tall' | 'low', blades: number) {
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); return g;
 }
 /** height, step along the row, between the rows, colour */
-const CROPS: [number, number, number, [number, number, number]][] = [[1.45, 0.42, 0.65, [0.36, 0.455, 0.195]], [0.55, 0.40, 0.45, [0.42, 0.50, 0.235]], [0.70, 0.30, 0.45, [0.50, 0.54, 0.29]], [0.32, 0.45, 0.45, [0.33, 0.46, 0.25]]];
+const CROPS: [number, number, number, [number, number, number]][] = [[1.45, 0.42, 0.65, [0.354, 0.428, 0.225]], [0.55, 0.40, 0.45, [0.412, 0.474, 0.267]], [0.70, 0.30, 0.45, [0.486, 0.517, 0.322]], [0.32, 0.45, 0.45, [0.331, 0.432, 0.269]]];
 const TILE = 16, STANDS = 88;
 
 /** The crops as plants, for whoever walks, drives or lands in the fields: tiles of rows round the eye, only when it is near the ground. */
@@ -97,7 +97,7 @@ class Rows {
       sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
         { vec3 root = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz; float gone = smoothstep(${(STANDS - 22).toFixed(1)}, ${(STANDS - 4).toFixed(1)}, distance(root, cameraPosition)); transformed *= 1.0 - gone; }`);
       sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\nif (length(vViewPosition) < 1.6) discard; // blades right before the lens would hide the player')
-        .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize(vNormal); nonPerturbedNormal = normal;').replace('#include <dithering_fragment>', '#include <dithering_fragment>\ngl_FragColor.a = 0.56 + 0.13 * clamp(vColor.g * 1.6, 0.0, 1.0); // leaves, for the relighting'); };
+        .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize(vNormal); nonPerturbedNormal = normal;').replace('#include <dithering_fragment>', '#include <dithering_fragment>\ngl_FragColor.a = 0.50 + 0.12 * clamp(vColor.g * 1.6, 0.0, 1.0); // leaves, for the relighting'); };
     const key = m.customProgramCacheKey.bind(m); m.customProgramCacheKey = () => key() + '|crop'; }
   /** true when plants have come or gone */
   update(eye: THREE.Vector3, near: Leaf[], all: boolean): boolean {

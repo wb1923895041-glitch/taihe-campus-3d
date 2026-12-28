@@ -161,7 +161,7 @@ vec4 edgeOf(float k, float h){ // paving, water, trees, all
   return vec4(1.3, 0.0, h < 0.25 ? 3.6 : 0.0, h < 0.25 ? 6.0 : 2.6); }
 /* what grows on a strip: colour and height. Summer: maize, soya, sesame and peanuts, greens, stubble, bare earth. Autumn: most of it cut, wheat coming up. Winter: wheat */
 vec4 cropOf(float t){
-  vec4 maize = vec4(0.245, 0.312, 0.150, 2.2), soya = vec4(0.322, 0.385, 0.190, 0.7), nuts = vec4(0.390, 0.420, 0.240, 0.4), greens = vec4(0.255, 0.350, 0.205, 0.4), stubble = vec4(0.530, 0.465, 0.325, 0.1), earth = vec4(0.410, 0.345, 0.265, 0.0);
+  vec4 maize = vec4(0.245, 0.312, 0.150, 2.2), soya = vec4(0.322, 0.385, 0.190, 0.7), nuts = vec4(0.390, 0.420, 0.240, 0.4), greens = vec4(0.255, 0.350, 0.205, 0.4), stubble = vec4(0.530, 0.465, 0.325, 0.1), earth = vec4(0.365, 0.312, 0.245, 0.0);
   vec4 c = t < 0.50 ? maize : t < 0.75 ? soya : t < 0.85 ? nuts : t < 0.91 ? greens : t < 0.945 ? stubble : earth;
   if (uAutumn > 0.5) c = t < 0.20 ? vec4(0.560, 0.470, 0.290, 2.0) : t < 0.55 ? vec4(0.475, 0.395, 0.295, 0.0) : t < 0.80 ? vec4(0.400, 0.440, 0.240, 0.1) : t < 0.90 ? stubble : greens;
   if (uSnowed > 0.0) c = mix(c, t < 0.82 ? vec4(0.300, 0.400, 0.190, 0.1) : t < 0.9 ? greens : earth, min(uSnowed * 4.0, 1.0));
@@ -198,9 +198,9 @@ vec3 plainAt(vec2 q, vec2 dqx, vec2 dqy, out float wet, out float smoothly){
     vec4 crop = cropOf(own); vec3 mean = mix(cropOf(main_).rgb, vec3(0.305, 0.360, 0.190), 0.42 * (1.0 - 0.8 * max(uAutumn, min(uSnowed * 4.0, 1.0))));
     float tone = H(key, j, 17u), along = pn(vec2(s.x * 0.11 + 3.0, s.y * 0.021) + float(k & 63) * 1.7, 54u);
     c = crop.rgb * (0.86 + 0.26 * tone) * (0.86 + 0.28 * along);  { vec2 z = mat2(0.8, 0.6, -0.6, 0.8) * p; float patch_ = pn(z * 0.021 + 31.0, 56u) * 0.5 + pn(z * 0.057, 56u) * 0.3 + pn(z * 0.16, 56u) * 0.2; c *= 0.86 + 0.28 * patch_; c = mix(c, c * vec3(1.16, 1.04, 0.82), smoothstep(0.58, 0.72, patch_) * 0.7); }
-    if (pw < 0.5 && crop.w > 0.05) { float gap = crop.w > 1.0 ? 0.65 : 0.45, rows = 0.5 + 0.5 * cos(at / gap * 6.2832), on = 1.0 - smoothstep(0.12, 0.34, pw / gap); c = mix(c, c * mix(0.62, 1.16, rows), on * 0.75); c = mix(c, vec3(0.40, 0.335, 0.25), on * 0.30 * (1.0 - rows) * (1.0 - smoothstep(1.0, 2.0, crop.w))); }
+    if (pw < 0.5 && crop.w > 0.05) { float gap = crop.w > 1.0 ? 0.65 : 0.45, rows = 0.5 + 0.5 * cos(at / gap * 6.2832), on = 1.0 - smoothstep(0.12, 0.34, pw / gap); c = mix(c, c * mix(0.62, 1.16, rows), on * 0.75); c = mix(c, vec3(0.40, 0.335, 0.25), on * (1.0 - rows) * (crop.w > 1.0 ? 0.55 * (1.0 - smoothstep(0.03, 0.10, pw)) : 0.34)); }
     c *= mix(1.0, 0.66 + 0.68 * tuft, (1.0 - smoothstep(0.15, 0.6, px)) * min(0.35 + crop.w * 0.4, 1.0));
-    if (crop.w < 0.15 && uSnowed <= 0.0) c *= 0.93 + 0.14 * step(0.5, fract(at / 2.2)) * (1.0 - smoothstep(0.5, 1.6, pw)); /* the plough's way up and down */
+    if (crop.w < 0.15 && uSnowed <= 0.0) c *= 1.0 + 0.045 * sin(at * 2.856) * (1.0 - smoothstep(0.5, 1.6, pw)); /* the plough's way up and down */
     float side = at < w * 0.5 ? -1.0 : 1.0, rim = min(at, w - at), next = 0.0; { int nk = a * 131 + k + int(side), ng = a * 131 + 7000 + int(floor((n + side) / group)); float o2 = H(nk, j, 13u) < 0.22 ? H(nk, j, 14u) : H(ng, j, 15u) < 0.66 ? main_ : H(ng, j, 16u); next = cropOf(o2).w; }
     float cs = (turned ? cot.y : cot.x) * side; if (cs > 0.0 && next > crop.w + 0.3) c *= 1.0 - 0.42 * (1.0 - smoothstep(0.0, 0.3 + pw, rim - (next - crop.w) * cs)); /* the shadow of the taller strip beside it */
     float balk = (1.0 - smoothstep(0.16, 0.30 + pw, rim)) * min(1.0, 0.5 / pw); c = mix(c, turf * 0.92, balk * 0.62);
@@ -246,6 +246,7 @@ vec3 plainAt(vec2 q, vec2 dqx, vec2 dqy, out float wet, out float smoothly){
     float grove = smoothstep(0.52, 0.62, pn(vec2(q.x * 0.02, d * 0.05), 67u)) * smoothstep(b.x + 14.0, b.x + 20.0, d) * (1.0 - smoothstep(levee - 12.0, levee - 6.0, d)); g = mix(g, vec3(0.14, 0.215, 0.07) * (0.7 + 0.6 * pn(q * 0.3, 68u)), grove);
     float shore = b.x + (pn(q * 0.013, 69u) - 0.5) * b.x * 0.5 + (pn(q * 0.09, 70u) - 0.5) * 7.0; g = mix(g, vec3(0.50, 0.45, 0.34), (1.0 - smoothstep(shore + 3.0, shore + 9.0, d)) * 0.75); float wa = 1.0 - smoothstep(shore - 0.5 - 0.5 * ph, shore + 0.5 + 0.5 * ph, d);
     g = mix(g, mix(vec3(0.27, 0.285, 0.215), vec3(0.20, 0.235, 0.185), smoothstep(0.0, 30.0, shore - d)), wa); in_ *= 1.0 - road; c = mix(c, g, in_); wet = mix(wet, wa, in_); }
+  c = mix(vec3(dot(c, vec3(0.3, 0.55, 0.15))), c, 0.80); /* the picture's own curve gives the colour back */
   c *= 0.90 + 0.20 * pn(q * 0.0011 + 5.0, 71u); return c;
 }
 `;

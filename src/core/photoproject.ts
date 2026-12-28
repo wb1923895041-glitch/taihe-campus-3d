@@ -158,7 +158,7 @@ export class PhotoPass extends Pass {
         // walls and roofs of the school wear their own materials, set after photographs: the painted pictures show tiles, windows and colours that are not there. The ground keeps them
         bool town = (w.x < -181.0 && !(w.x > -190.2 && w.z > -18.0 && w.z < 33.0 && w.y < 0.2)) || w.x > 192.0 || w.z > 112.0 || (w.z < -85.0 && w.z > -172.0) || (w.z < -172.0 && (w.x < 60.0 || w.x > 192.0)), bridge = w.x > -112.0 && w.x < -52.0 && w.z > -16.0 && w.z < -4.0 && w.y < 5.0, leafy = own.a > 0.35 && own.a < 0.75;
         float aloft = town ? smoothstep(115.0, 160.0, eye.y) : 1.0; bool yard = (w.x > -13.0 && w.x < 157.0 && w.z > -4.0) || (w.x > 150.0 && w.x < 192.0 && w.z > -59.0) || (w.x > -87.0 && w.z > 62.0) || (w.x > -63.0 && w.x < 157.0 && w.z > (w.x > 46.0 && w.x < 108.6 ? -85.0 : -74.0) && w.z < -59.0); // cast concrete, as the aerial photographs show
-        if (!sky && !leafy && (aloft <= 0.0 /* pictures drawn from far off: up close they were a blur over streets and houses that have materials of their own; from high up they are what makes the town dense (aloft fades them in) */ || !town && (yard ? w.y > -0.3 : w.y > (bridge ? -0.5 : nor.y > 0.8 ? (own.g > max(own.r * 1.06, own.b * 1.25) ? 0.55 : -0.02) : 0.16)))) { gl_FragColor = vec4(0.0); fineness = vec4(0.0, 0.0, own.a, 0.0); return; }
+        if (!sky && !leafy && (max(abs(w.x), abs(w.z)) > 1300.0 /* out on the plain a picture has only its own sky to give */ || aloft <= 0.0 /* pictures drawn from far off: up close they were a blur over streets and houses that have materials of their own; from high up they are what makes the town dense (aloft fades them in) */ || !town && (yard ? w.y > -0.3 : w.y > (bridge ? -0.5 : nor.y > 0.8 ? (own.g > max(own.r * 1.06, own.b * 1.25) ? 0.55 : -0.02) : 0.16)))) { gl_FragColor = vec4(0.0); fineness = vec4(0.0, 0.0, own.a, 0.0); return; }
         vec3 sum = vec3(0.0); float tot = 0.0, best = 0.0, res = 0.0;
         for (int i = 0; i < N; i++) {
           if (have[i] <= 0.0) continue; vec4 q = vp[i] * vec4(w, 1.0); if (q.w < 0.5) continue;
@@ -278,7 +278,7 @@ export class PhotoPass extends Pass {
         vec4 p = texture2D(tPaint, vUv); vec3 base = texture2D(tDiffuse, vUv).rgb, c = recovered(base), day = c, lit; float d = texture2D(tDepth, vUv).r;
         if (strength <= 0.0) { gl_FragColor = vec4(base, 1.0); return; } // photo look off: the outdoor picture stays as rendered
         vec3 w = world(vUv), ray = normalize(w - eye);
-        if (d < 0.9999999 && ray.y < -1e-5) { /* far out the depth is told too roughly: what lies on the plain is put on the plain */ float t = (eye.y + 0.08) / -ray.y; if (t > 1500.0 && (d > 0.99999 || abs(w.y + 0.08) < 2.0 + t * 0.002)) w = eye + ray * t; }
+        if (d < 0.9999999 && ray.y < -1e-5) { /* far out the depth is told too roughly: what lies on the plain is put on the plain */ float t = (eye.y + 0.08) / -ray.y, D = length(w - eye); if (D > 1500.0 && (d > 0.99999 || abs(w.y + 0.08) < 0.3 + D * 2e-4 - ray.y * D * D * 4e-7)) w = eye + ray * t; }
         if (d >= 0.9999999) { lit = skyAt(ray); if (mist > 0.0) lit = mix(lit, fogC, misty(eye.y, max(ray.y, 0.0), 4000.0)); }
         else {
           vec2 px = 1.0 / vec2(textureSize(tDepth, 0)); float glass = step(mark, 0.35), leaf = step(mark, 0.75) - glass, dist = length(w - eye);
@@ -294,6 +294,10 @@ export class PhotoPass extends Pass {
           float fine = smoothstep(0.32, 0.62, texture2D(tFine, vUv).r); float spring = 1.0 - smoothstep(8.75, 8.95, length(w.xz - fountainAt)); spring *= step(0.30, w.y) * step(w.y, 6.0); p.a *= 1.0 - spring; { float town = max(max(step(w.x, -181.0), step(192.0, w.x)), max(step(112.0, w.z), step(w.z, -85.0) * step(-172.0, w.z))) * step(0.3, w.y); p.a *= 1.0 - town * (1.0 - smoothstep(90.0, 190.0, dist)); } /* the town is only a blur in the pictures: from nearby its own windows show */ c = mix(c, p.rgb, p.a * fine * (1.0 - leaf));
           if (spring > 0.5) { c = mix(day, c, 0.35); float wetS = smoothstep(1.35, 0.5, w.y + 0.5 * vn(vec2(atan(w.z - fountainAt.y, w.x - fountainAt.x) * 14.0, w.y * 1.5))); c *= 1.0 - 0.30 * wetS * (1.0 - winter); }
           if (w.y > -0.54 && w.y < 0.05 && w.x > -102.0 && w.x < -51.0 && w.z > -47.0 && w.z < 34.0) c *= mix(0.50, 1.0, smoothstep(-0.46, -0.34, w.y + 0.07 * vn(w.xz * 2.3))); // the stone is wet just above the water
+          if (eye.y > 160.0 && dist > 500.0 && leaf < 0.5) { // the town from the air: bare concrete in full sun was one pale sheet. Seen from afar its roofs are weathered, some of them tiled, and yards and trees fill the gaps
+            vec2 o = abs(w.xz - vec2(-3.0, 13.0)) - vec2(190.0, 100.0); float far_ = smoothstep(500.0, 1100.0, dist) * smoothstep(0.0, 40.0, max(o.x, o.y)) * (1.0 - smoothstep(2000.0, 2300.0, max(abs(w.x), abs(w.z)))); if (w.y < 1.0) far_ *= step(abs(w.x + 25.0), 580.0) * step(abs(w.z + 140.0), 640.0); 
+            float l = dot(c, vec3(0.3, 0.55, 0.15)), pale = smoothstep(0.42, 0.62, l) * far_, roof = vn(floor(w.xz / 13.0) * 7.31), mossy = vn(w.xz * 0.035);
+            c = mix(c, c * (w.y < 1.0 ? mix(vec3(0.60, 0.62, 0.52), vec3(0.42, 0.50, 0.32), smoothstep(0.45, 0.6, mossy)) : roof < 0.36 ? vec3(0.72, 0.50, 0.42) : roof < 0.6 ? vec3(0.62, 0.62, 0.63) : vec3(0.80, 0.78, 0.74)), pale); }
           // surface direction from the neighbouring depths
           vec3 xa = world(vUv + vec2(px.x, 0.0)) - w, xb = w - world(vUv - vec2(px.x, 0.0)), ya = world(vUv + vec2(0.0, px.y)) - w, yb = w - world(vUv - vec2(0.0, px.y));
           vec3 n = normalize(cross(dot(xa, xa) < dot(xb, xb) ? xa : xb, dot(ya, ya) < dot(yb, yb) ? ya : yb)); if (dot(n, ray) > 0.0) n = -n;
