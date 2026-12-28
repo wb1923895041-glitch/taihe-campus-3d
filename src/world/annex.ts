@@ -16,8 +16,9 @@ const D = Math.PI / 180, UP = 0.5, NONE = -1e9;
 export const ROTUNDA = { x: -62.08, z: 64, R: 4.6, r: 4.38, gap: 0.12, door: 0.95 };
 export const TOWER = { x: -20.32, z: 69.4, R: 2.4, r: 2.3, post: 0.3, from: -130 * D, sweep: 260 * D, side: 1.2, door: 0.5, under: 0.788 };
 export const BAY = { x: 37, z: -5, R: 3.6, r: 3.35, gap: 0.2, core: 1.35, from: -70 * D, sweep: 140 * D, open: 55 * D, edge: 1.0 };
-export const DOME = { x: 40, z: -19, r: 4.38, base: 18.2, level: 18.3, shaft: { x: 37.5, z: -17.54, r: 1.2, post: 0.09, from: 125 * D, sweep: 290 * D } };
-export const LINK = { x: 77, z: 61, ry: -0.112, x0: -4, x1: 6, zc: 23.5, half: 4.2, rail: 4.15, column: [3.05, 3.55, 4], door: { z: { N: 20.95, S: 22.3 }, w: 1.5 } };
+/** size and height from the photograph of the court and the satellite tile: some 8.5 m across, the shell starts some 5 m above the roof */
+export const DOME = { x: 40, z: -19, r: 4.0, base: 18.2, level: 18.3, wall: 5.2, shaft: { x: 37.7, z: -17.54, r: 1.2, post: 0.09, from: 125 * D, sweep: 290 * D } };
+export const LINK = { x: 77, z: 61, ry: -0.112, x0: -4, x1: 6, zc: 22, half: 2.7, rail: 2.65, column: [3.05, 3.55, 2.5], door: { z: { N: 20.95, S: 22.3 }, w: 1.5 } };
 
 /* ---------------- shapes ---------------- */
 type H = number | ((a: number) => number);
@@ -171,7 +172,7 @@ function dome(host: Plan): Annex {
   const S = DOME.shaft, r = DOME.r, sx = S.x - DOME.x, sz = S.z - DOME.z, lv = host.levels[4], up = DOME.level - lv, end = S.from + S.sweep, C = mat4(sx, 0, sz), full = Math.PI, rings = (y: number, tall: number, w: number) => bent(r - w, r + 0.02, -full, full, y, y + tall, 64);
   const cells: Made[] = [{ name: '天文台楼梯', segs: [...ring(S.post, -full, full, sz, sx), ...ring(S.r, S.from + 0.12 * S.sweep, end, sz, sx)], tread: (px, pz, y) => { const t = round(px - sx, pz - sz, S.from, S.sweep); if (t >= 1) return lv; const h = lv + t * up; return h <= y + UP ? h : NONE; } },
     { name: '天文台', segs: [...ring(r, -full, full), ...ring(S.r, S.from, end, sz, sx), spoke(S.post, S.r, S.from, sz, sx)], tread: (px, pz) => Math.hypot(px - sx, pz - sz) < S.r && round(px - sx, pz - sz, S.from, S.sweep) < 1 ? NONE : DOME.level }];
-  const desk: Bit[] = [...table(-0.6, 3.35, 1.7, 0.65), [-0.95, 0.75, 3.45, -0.35, 1.15, 3.49, POOL.dark], [-0.72, 0.75, 3.42, -0.58, 0.8, 3.52, POOL.dark], [-0.95, 0.75, 3.15, -0.4, 0.765, 3.3, 0x3a3e42], ...bench(-0.6, 2.7, 0.4, 0.4, POOL.blue), [2.95, 0, 0.5, 3.4, 1.85, 1.5, POOL.grey], [2.94, 0.05, 0.995, 2.95, 1.8, 1.005, POOL.dark]];
+  const desk: Bit[] = [...table(-0.6, 2.95, 1.7, 0.65), [-0.95, 0.75, 3.05, -0.35, 1.15, 3.09, POOL.dark], [-0.72, 0.75, 3.02, -0.58, 0.8, 3.12, POOL.dark], [-0.95, 0.75, 2.75, -0.4, 0.765, 2.9, 0x3a3e42], ...bench(-0.6, 2.3, 0.4, 0.4, POOL.blue), [2.95, 0, 0.5, 3.4, 1.85, 1.5, POOL.grey], [2.94, 0.05, 0.995, 2.95, 1.8, 1.005, POOL.dark]];
   const a = part('dome', host, [DOME.x, DOME.z, 0], r, r, [lv, DOME.level], 4, cells, (px, pz, y) => y > DOME.level - 0.55 && Math.hypot(px, pz) < r || y > lv - UP && Math.hypot(px - sx, pz - sz) < S.r, (sh, f) => {
     if (f !== 4) return; begin(sh, a, 0, [0.4, 0.2, 1]); const H = host.levels[5] - lv - 0.17, n = 22, rh = up / n, y = (q: number) => up * (q - S.from) / S.sweep;
     for (let i = 0; i < n; i++) sh.geo('stair', bent(S.post, S.r - 0.02, S.from + S.sweep * i / n, S.from + S.sweep * (i + 1) / n + 0.02, (i + 1) * rh - 0.05, (i + 1) * rh, 3), C);
@@ -180,8 +181,8 @@ function dome(host: Plan): Annex {
     const m = begin(sh, a, 1, [0.35, 0.15, 1]), p = new THREE.Shape().absarc(0, 0, r + 0.1, 0, 2 * full, false), o = new THREE.Path(); // the floor, open where the stair comes up
     { const q = (t: number, k = S.r) => [sx + k * Math.sin(t), -(sz + k * Math.cos(t))] as [number, number]; o.moveTo(...q(S.from, 0.02)); for (let i = 0; i <= 40; i++) o.lineTo(...q(S.from + S.sweep * i / 40)); o.closePath(); p.holes.push(o); } sh.geo('corridorFloor', new THREE.ShapeGeometry(p, 40).rotateX(-full / 2), ID); sh.geo('ceiling', flip(new THREE.ShapeGeometry(p, 40).rotateX(-full / 2)), mat4(0, -0.05, 0));
     railing(sh, S.r + 0.02, S.from, end, () => 0, C); rail(sh, sx + S.post * Math.sin(S.from), sz + S.post * Math.cos(S.from), sx + S.r * Math.sin(S.from), sz + S.r * Math.cos(S.from));
-    sh.geo('corridorWall', rings(0, 3.5, 0), ID); sh.geo('plain', rings(3.42, 0.2, 0.14), ID, 0x8d9498); // the rail the dome turns on
-    const shell = r + 0.12, y0 = 3.6; sh.geo('plain', flip(new THREE.SphereGeometry(shell, 64, 20, 0, 2 * full, 0, full / 2)), mat4(0, y0, 0), 0xc4c8c9);
+    sh.geo('corridorWall', rings(0, DOME.wall - 0.1, 0), ID); sh.geo('plain', rings(DOME.wall - 0.18, 0.2, 0.14), ID, 0x8d9498); // the rail the dome turns on
+    const shell = r + 0.12, y0 = DOME.wall; sh.geo('plain', flip(new THREE.SphereGeometry(shell, 64, 20, 0, 2 * full, 0, full / 2)), mat4(0, y0, 0), 0xc4c8c9);
     for (let i = 0; i < 18; i++) sh.geo('plain', new THREE.TorusGeometry(shell - 0.03, 0.03, 5, 18, full / 2), mat4(0, y0, 0, (i / 18) * 2 * full), 0xa7adaf);
     for (const e of [-0.6, 0.6]) sh.geo('rail', new THREE.TorusGeometry(Math.sqrt(shell * shell - e * e) - 0.06, 0.05, 6, 28, full * 0.62).rotateY(-full / 2).translate(e, 0, 0), mat4(0, y0, 0)); // the closed shutter, where the outside shows it
     sh.geo('plain', flip(new THREE.SphereGeometry(shell - 0.05, 10, 24, full / 2 - 0.13, 0.26, 0, full / 2)), mat4(0, y0, 0), 0x9aa1a4);
@@ -192,7 +193,7 @@ function dome(host: Plan): Annex {
     for (let i = 0; i < 6; i++) { const q = (i + 0.5) / 6 * 2 * full, w = mat4(0, 0, 0, q).multiply(mat4(0, 2.75, r - 0.07)); sh.geo('frame', new THREE.BoxGeometry(0.9, 0.1, 0.12), w); sh.geo('lamp', new THREE.BoxGeometry(0.84, 0.05, 0.03), w.clone().multiply(mat4(0, 0, -0.075))); }
     card(sh, m, 'study', Math.sin(2.6) * (r - 0.13), 1.75, Math.cos(2.6) * (r - 0.13), 2.6 + full, 1.6, 0.4);
   });
-  const c = a.floors[1][0]; block(c, 0.02, -0.13, 0.68, 0.53); block(c, -1.45, 3.0, 0.25, 3.7); block(c, -0.8, 2.5, -0.4, 2.9); block(c, 2.95, 0.5, 3.4, 1.5); return a;
+  const c = a.floors[1][0]; block(c, 0.02, -0.13, 0.68, 0.53); block(c, -1.45, 2.6, 0.25, 3.3); block(c, -0.8, 2.1, -0.4, 2.5); block(c, 2.95, 0.5, 3.4, 1.5); return a;
 }
 /** the other side of a surface */
 function flip(g0: THREE.BufferGeometry) { const g = g0.index ? g0.toNonIndexed() : g0; for (const k of ['position', 'normal', 'uv']) { const a = g.attributes[k], s = a.itemSize, v = a.array as Float32Array; for (let i = 0; i < a.count; i += 3) for (let j = 0; j < s; j++) { const p = (i + 1) * s + j, q = (i + 2) * s + j, t = v[p]; v[p] = v[q]; v[q] = t; } if (k === 'normal') for (let i = 0; i < v.length; i++) v[i] = -v[i]; } return g; }
@@ -205,9 +206,9 @@ function link(host: Plan, other: Plan, side: number): [Annex, Annex] {
   const [k0, k1, kz] = K.column, cells = levels.map((lv): Made => ({ name: '连廊', kind: 'gallery', tread: () => lv, segs: [...[-1, 1].flatMap(q => [[-hx, q * K.rail, hx, q * K.rail], ...[-1, 1].flatMap(o => [[o * k0, q * K.rail, o * k0, q * kz], [o * k0, q * kz, o * k1, q * kz], [o * k1, q * kz, o * k1, q * K.rail]])]), ...[-1, 1].flatMap(q => [[q * hx, -hz, q * hx, d0], [q * hx, d1, q * hx, hz]])] }));
   const raise = (me: () => Annex, half: number) => (sh: Shell, f: number) => {
     if (f < 1 || f > levels.length) return; const a = me(), m = begin(sh, a, f - 1, [1.5, 0.8, 1]), last = f === levels.length, H = last ? 3.4 : 3.73, i = (f + (half > 0 ? 1 : 0)) % 4;
-    for (const q of [-2, 2]) { lamp(sh, half * 2.4, H, q); if (last) for (const o of [-0.4, 0.4]) sh.box('frame', half * 2.4 + o - 0.006, H, q - 0.006, half * 2.4 + o + 0.006, 4.4, q + 0.006); } // under the open gable they hang on rods
+    for (const q of [-1.5, 1.5]) { lamp(sh, half * 2.4, H, q); if (last) for (const o of [-0.4, 0.4]) sh.box('frame', half * 2.4 + o - 0.006, H, q - 0.006, half * 2.4 + o + 0.006, 4.4, q + 0.006); } // under the open gable they hang on rods
     const [bx, bz] = seats[half < 0 ? 0 : 1]; for (const b of bench(bx, bz, 2.0, 0.42)) sh.box('plain', ...b); if (half < 0) plant(sh, ...pot);
-    card(sh, m, ['notice', 'times', 'study', 'rules'][i], half * (hx - 0.02), 1.65, back * 2, -half * Math.PI / 2, ...([[2.2, 1.1], [1.15, 0.9], [2.1, 0.525], [0.95, 0.95]] as [number, number][])[i]);
+    card(sh, m, ['notice', 'times', 'study', 'rules'][i], half * (hx - 0.02), 1.65, back * 1.5, -half * Math.PI / 2, ...([[2.2, 1.1], [1.15, 0.9], [2.1, 0.525], [0.95, 0.95]] as [number, number][])[i]);
   };
   const a: Annex = part('link' + (side < 0 ? 'N' : 'S'), host, at, hx, hz, levels, 1, cells, (_x, _z, y) => y > y0, raise(() => a, -1)); a.floors.forEach(([q]) => { for (const [x, z] of seats) block(q, x - 1, z - 0.21, x + 1, z + 0.21); block(q, pot[0] - 0.2, pot[1] - 0.2, pot[0] + 0.2, pot[1] + 0.2); });
   const b: Annex = part(a.id + '2', other, at, hx, hz, levels, 1, cells, () => false, raise(() => b, 1)); return [a, b];

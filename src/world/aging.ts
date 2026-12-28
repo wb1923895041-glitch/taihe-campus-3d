@@ -40,7 +40,7 @@ export const veiledStone: Patch = (sh) => after(sh, `
     { bool lying = abs(vSnowN.y) > 0.5; ${AL} vec2 q = lying ? vSnowP.xz : vec2(al, vSnowP.y); vec2 s = q / vec2(1.2, 0.6); s.x += 0.5 * mod(floor(s.y), 2.0);
       float far = clamp(max(fwidth(s.x), fwidth(s.y)) * 1.3 - 0.35, 0.0, 1.0), h = snowHash(floor(s) + side);
       float cl = agF(q * vec2(1.1, 0.8) + h * 9.0), veil = smoothstep(0.50, 0.78, agF(q * vec2(0.55, 0.8) + 21.0)) * (0.45 + 0.55 * snowNoise(q * vec2(7.0, 4.0)));
-      diffuseColor.rgb *= mix(0.90 + 0.20 * h, 1.0, far) * (0.74 + 0.50 * cl); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.50, 0.52, 0.55), veil * 0.42);
+      diffuseColor.rgb *= mix(0.90 + 0.20 * h, 1.0, far) * (0.74 + 0.50 * cl); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.40, 0.42, 0.45), veil * 0.36);
       diffuseColor.rgb *= 0.88 + 0.22 * agF(q * 0.13 + 3.0);
       if (!lying) { float t = (1.0 - fract(vSnowP.y / 3.9)) * 3.9, id = floor(vSnowP.y / 3.9) + side * 13.0;
         diffuseColor.rgb *= 1.0 - 0.26 * max(agRuns(al, t, 0.4, id, 0.3), agRuns(al, t, 0.13, id + 5.0, 0.24)); diffuseColor.rgb *= mix(vec3(0.74, 0.72, 0.68), vec3(1.0), smoothstep(0.0, 0.8, vSnowP.y + cl * 0.5 - 0.15)); }

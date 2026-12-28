@@ -45,7 +45,7 @@ export function buildProps(root: THREE.Group) {
     const a = (i / 10) * Math.PI * 2 + 0.3;
     if (Math.abs(Math.cos(a)) < 0.32 || Math.cos(a) < -0.9) continue; // keep the E–W axis open
     hedge.box(fx + Math.cos(a) * 12.2, fz + Math.sin(a) * 12.2, 0.9, 0.8, 5.0, -a, 0.05);
-    if (Math.abs(Math.sin(a + 0.31)) < 0.2) pictured.push({ x: fx + Math.cos(a + 0.31) * 13.4, z: fz + Math.sin(a + 0.31) * 13.4, w: 0.62, h: 4.08, d: 0.62 }); else gardenLamp(b, fx + Math.cos(a + 0.31) * 13.4, fz + Math.sin(a + 0.31) * 13.4, M, head);
+    if (Math.abs(Math.sin(a + 0.31)) < 0.2) pictured.push({ x: fx + Math.cos(a + 0.31) * 13.4, z: fz + Math.sin(a + 0.31) * 13.4, w: 0.62, h: 4.08, d: 0.62 }); else if (i === 6) gardenLamp(b, wx(196.4), wz(292.2), M, head); /* clear of the view up the way */ else gardenLamp(b, fx + Math.cos(a + 0.31) * 13.4, fz + Math.sin(a + 0.31) * 13.4, M, head);
   }
   const waterN = T.water();
   const water = new THREE.Mesh(new THREE.CircleGeometry(8.8, 64).rotateX(-Math.PI / 2), phys({ color: 0x24434d, roughness: 0.04, normalMap: waterN, normalScale: new THREE.Vector2(0.25, 0.25), clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: 1.3, snow: 0 }));
@@ -69,21 +69,21 @@ export function buildProps(root: THREE.Group) {
   for (const [sx, sy, s] of balls) if (!onPath(sx, sy)) { rand(); if (sy < 331 || sx > 112) hedge.ball(wx(sx), 0.1 + s * 0.8, wz(sy), s); }
   for (const [sx, sy, s] of [...GATE_BED, ...WEST_BALLS]) hedge.ball(wx(sx), 0.2 + s * 0.75, wz(sy), s);
   // low clipped hedges along the west drive (as in the 2025 drone footage)
-  for (const [x0, y0, x1, y1] of [
+  for (const [x0, y0, x1, y1, h = 0.8] of [
     [85.2, 292, 94.6, 277.2], [96, 298, 101, 288.5], [95.2, 319.6, 95.2, 316], [95.2, 328.6, 95.2, 326.4],          // west drive
     ...along(WEST_LAWN.slice(0, 4), 0.75), ...along([...WEST_TRIANGLE, WEST_TRIANGLE[0]], 0.75), // round the west garden and the three-cornered bed (drone film 2025)
-    [200.4, 289, 199.6, 277], [208.6, 289, 207.6, 277], [193.4, 289.4, 200.6, 289.4], [208.9, 289.4, 217.4, 289.4], // facing the round place, either side of the way (photograph of 综合楼 from the south)
+    [200.4, 289, 199.6, 277], [208.6, 289, 207.6, 277], [193.4, 289.4, 203.6, 289.4, 1.05], [207, 289.4, 217.4, 289.4, 1.05], // facing the round place, close up to the way (photograph of 综合楼 from the south)
     [204.6, 317, 204.8, 327], [211, 318, 211.4, 326],      // fountain axis
     [170, 342.8, 200, 342.8], [167, 364.6, 200, 364.6], [218, 279, 218, 298], [218, 304, 218, 325], [114, 277.4, 150, 275.8],
   ]) {
     const ax = wx(x0), az = wz(y0), cx = wx(x1), cz = wz(y1), len = Math.hypot(cx - ax, cz - az);
-    hedge.box((ax + cx) / 2, (az + cz) / 2, 0.9, 0.8, len, Math.atan2(cx - ax, cz - az));
+    hedge.box((ax + cx) / 2, (az + cz) / 2, 0.9, h, len, Math.atan2(cx - ax, cz - az));
   }
 
   /* ---------- lamps ---------- */
   const clear = (p: { x: number; y: number }) => { const sx = p.x + 215, sy = p.y + 330; return !(sx > 142 && sy > 318) && sy < 355 && sy > 285 && Math.abs(sy - 321) > 5; };
   for (const p of shorePoints(16, 7).filter(clear)) gardenLamp(b, p.x, p.y, M, head);
-  for (const [sx, sy] of [[58, 316], [60, 356.6], [88, 312], [96, 286.5], [118, 276.6], [140, 275.6], [160, 273.6], [190, 272.6], [199, 282], [209.4, 282], [212, 322], [216, 342], [250, 349], [300, 353], [269, 310], [269, 286], [120, 366.4], [150, 366.6], [190, 367]]) gardenLamp(b, wx(sx), wz(sy), M, head);
+  for (const [sx, sy] of [[58, 316], [60, 356.6], [88, 312], [96, 286.5], [118, 276.6], [140, 275.6], [160, 273.6], [190, 272.6], [199.2, 287.4], [211.4, 287.4], [212, 322], [216, 342], [250, 349], [300, 353], [269, 310], [269, 286], [120, 366.4], [150, 366.6], [190, 367]]) gardenLamp(b, wx(sx), wz(sy), M, head);
   const roadLamp = (x0: number, y0: number, x1: number, y1: number, step: number, side: number) => {
     const ax = wx(x0), az = wz(y0), cx = wx(x1), cz = wz(y1), len = Math.hypot(cx - ax, cz - az), n = Math.floor(len / step);
     const alongX = Math.abs(cx - ax) > Math.abs(cz - az);

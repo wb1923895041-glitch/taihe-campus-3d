@@ -76,12 +76,12 @@ export const cladding = (hex = 0x77756f) => memo('cladding_' + hex.toString(16),
 /** Pale concrete pavers 0.6 m, tile = 4.8 m (8 × 8). tone: beige court slabs or the blue-grey bands. */
 export const pavers = (tone: 'beige' | 'band' | 'plaza') => memo('pavers_' + tone, () => {
   const S = 1024, n = 8, q = S / n, { c, g } = canvas(S), h = canvas(S);
-  const col = { beige: [[176, 168, 152], [206, 198, 182]], band: [[102, 110, 120], [130, 138, 148]], plaza: [[158, 154, 145], [188, 184, 174]] }[tone];
+  const col = { beige: [[152, 142, 126], [176, 165, 149]], band: [[102, 110, 120], [130, 138, 148]], plaza: [[158, 154, 145], [188, 184, 174]] }[tone];
   noiseFill(g, S, S, col[0], col[1], 12, 5, 133, 1.1); seed(tone.length * 17);
-  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const v = rr(-0.1, 0.1); g.fillStyle = v > 0 ? `rgba(255,250,240,${v})` : `rgba(20,16,10,${-v})`; g.fillRect(x * q, y * q, q, q); }
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const v = rr(-0.1, 0.1) * (tone === 'beige' ? 0.55 : 1); g.fillStyle = v > 0 ? `rgba(255,250,240,${v})` : `rgba(20,16,10,${-v})`; g.fillRect(x * q, y * q, q, q); }
   speckle(g, S, S, 26000, ['#6e685c', '#efe9dc', '#8f8a80', '#4c4840'], 0.35, 1.0, 0.45);
   h.g.fillStyle = '#d8d8d8'; h.g.fillRect(0, 0, S, S); speckle(h.g, S, S, 16000, ['#fff', '#999'], 0.4, 1.1, 0.4);
-  for (const [k, w, cs] of [[g, 2.2, 'rgba(58,52,44,.75)'], [h.g, 3, '#000']] as [CanvasRenderingContext2D, number, string][]) {
+  for (const [k, w, cs] of [[g, 2.2, tone === 'beige' ? 'rgba(78,70,60,.42)' : 'rgba(58,52,44,.75)'], [h.g, 3, '#000']] as [CanvasRenderingContext2D, number, string][]) {
     k.strokeStyle = cs; k.lineWidth = w; k.beginPath();
     for (let i = 0; i <= n; i++) { k.moveTo(i * q, 0); k.lineTo(i * q, S); k.moveTo(0, i * q); k.lineTo(S, i * q); }
     k.stroke();

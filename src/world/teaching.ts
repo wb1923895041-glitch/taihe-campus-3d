@@ -266,12 +266,12 @@ function northWing(b: Batch) {
     for (const k of [25, 19, -16, -22]) { b.add(new THREE.BoxGeometry(2.3, 1.35, 0.08), M.blueSign, at(F, k, 1.75, 0.8)); b.add(new THREE.BoxGeometry(2.0, 0.9, 0.02), std({ color: 0xb9c6d2, roughness: 0.6, snow: 0 }), at(F, k, 1.68, 0.85), { cast: false }); for (const e of [-1, 1]) b.add(new THREE.CylinderGeometry(0.035, 0.035, 1.8, 8), M.steel, at(F, k + e, 1.2, 0.76)); }
   }
   // stone foot and red notice boards on the towers
-  const board = (F: THREE.Matrix4, k: number, w: number, t: string) => {
-    b.add(new THREE.BoxGeometry(w, 2.5, 0.08), M.redSign, at(F, k, 2.35, 0.1)); const tx = textTexture(t, { w: 512, h: 512, bg: '#b5140f', color: '#f3cf6a', font: KAI, size: 58 });
-    b.add(new THREE.PlaneGeometry(w - 0.16, 2.34), std({ map: tx, roughness: 0.5, snow: 0 }), at(F, k, 2.35, 0.145), { cast: false });
+  const board = (F: THREE.Matrix4, k: number, w: number, t: string, h = 2.5) => {
+    b.add(new THREE.BoxGeometry(w, h, 0.08), M.redSign, at(F, k, 1.1 + h / 2, 0.1)); const tx = textTexture(t, { w: 512, h: 512, bg: '#b5140f', color: '#f3cf6a', font: KAI, size: h > 3 ? 150 : 58 });
+    b.add(new THREE.PlaneGeometry(w - 0.16, h - 0.16), std({ map: tx, roughness: 0.5, snow: 0 }), at(F, k, 1.1 + h / 2, 0.145), { cast: false });
   };
   for (const [a, c] of [[x0, 270.5], [320.5, x1]]) { b.add(new THREE.BoxGeometry(c - a + 0.12, 4.0, 0.1), cladding(), mat4(wx((a + c) / 2), 2.0, wz(287.42)), { uv: 'box', uvScale: 2.4 }); for (const q of [a, c]) b.add(new THREE.BoxGeometry(0.12, 4.0, 4.0), cladding(), mat4(wx(q), 2.0, wz(285.42)), { uv: 'box', uvScale: 2.4 }); }
-  board(plane('w', 320.44, 285.5), 0, 2.5, '校训'); board(plane('s', 324.2, zT + 0.07), 0, 2.2, '光荣榜'); board(plane('e', 270.56, 285.5), 0, 2.5, '喜报'); board(plane('s', 266.8, zT + 0.07), 0, 2.2, '公告');
+  board(plane('w', 320.44, 285.5), 0, 2.5, '校训'); board(plane('s', 324.2, zT + 0.07), 0, 2.2, '光荣榜'); board(plane('e', 270.56, 285.5), 0, 3.5, '喜报', 3.2); board(plane('s', 266.8, zT + 0.07), 0, 2.2, '公告');
   redSteps(b, at(FO, 0, 0, 0.3), L - 1, 3);
   // long vertical banners over the parapets
   const T0 = ['勤学善思　明辨笃行', '青春无悔　奋斗有我', '求真务实　奋进争先', '厚德博学　自强不息', '今日我以太中为荣', '明日太中以我为荣'];
@@ -315,18 +315,21 @@ function noticeBoard(b: Batch, F: THREE.Matrix4) {
 }
 
 /** ground-floor windows of the 科技楼 range, under the ones above (k from the middle, north is +); campus.ts leaves the stone open there */
-export const KEJI_LOW = [-18.61, -15.22, -11.84, -8.46, 8.46, 11.84, 15.22];
+export const KEJI_LOW = [-18.61, -15.22, -11.84, -8.46, 15.22]; // four in a row south of the porch: a laboratory is behind them, and a mission leads there
+/** middle of the porch, on the axis of the court as in the photograph (k as above) */
+export const KEJI_PORCH = 304 - C.sx;
 /** 科技楼 range facing the court: five plain storeys of small paired windows. The stone porch is added in campus.ts. */
 function scienceEast(b: Batch) {
   const r: [number, number, number, number] = [250, 283, 266, 325];
-  seed(12); const door: Hole = { k: 2.35, y: 0.45, w: 2.1, h: 2.2, door: true }; const hs = block(b, r, 5, { hex: GREY_LIGHT, core: 'kejiE', windows: { e: [...grid(41.4, 3.45, 1.85, 1.5, 1.0, 1, 5), ...KEJI_LOW.map(k => ({ k, y: 1.0, w: 1.85, h: 1.9 })), { ...door, k: 2.85 }], w: grid(41.4, 3.45, 1.85, 1.5, 1.0, 0, 5), s: [...grid(16, 3.4, 1.85, 1.5, 1.0, 1, 5, k => Math.abs(k) < 6 && k < -4), ...[0, 1, 2, 3, 4].map(f => ({ k: -6, y: f ? f * FH + 0.03 : 0.46, w: 1.5, h: 2.4, door: true, way: true }))], n: [] }, zone: { e: 'court' }, par: 1.9, hatch: [DOME.shaft.x - 1.25, DOME.shaft.z - 1.25, DOME.shaft.x + 1.25, DOME.shaft.z + 1.25], ac: 0.03 });
+  seed(12); const door: Hole = { k: 2.35, y: 0.45, w: 2.1, h: 2.2, door: true }; const hs = block(b, r, 5, { hex: GREY_LIGHT, core: 'kejiE', windows: { e: [...grid(41.4, 3.45, 1.85, 1.5, 1.0, 1, 5), ...KEJI_LOW.map(k => ({ k, y: 1.0, w: 1.85, h: 1.9 })), { ...door, k: KEJI_PORCH + 2.35 }], w: grid(41.4, 3.45, 1.85, 1.5, 1.0, 0, 5), s: [...grid(16, 3.4, 1.85, 1.5, 1.0, 1, 5, k => Math.abs(k) < 6 && k < -4), ...[0, 1, 2, 3, 4].map(f => ({ k: -6, y: f ? f * FH + 0.03 : 0.46, w: 1.5, h: 2.4, door: true, way: true }))], n: [] }, zone: { e: 'court' }, par: 1.9, hatch: [DOME.shaft.x - 1.25, DOME.shaft.z - 1.25, DOME.shaft.x + 1.25, DOME.shaft.z + 1.25], ac: 0.03 });
   addHull({ id: 'kejiE', name: '科技楼（东）', use: 'lab', x: wx(258), z: wz(304), ry: 0, w: 16, d: 42, floors: 5, fh: FH, g: 0.46, t: TH, holes: hs, rooms: 'e', steps: false, halls: [{ side: 'w', k: 18.8 }, { side: 'w', k: 8.46, f: 4 }] }); // the stair bay on the south side, the way up to the observatory
   const M = bmats(), dx = wx(255), dz = wz(311), y = 5 * FH + 0.2;
-  b.add(new THREE.CylinderGeometry(4.6, 4.6, 3.2, 48, 1, true), plaster(GREY_LIGHT), mat4(dx, y + 1.6, dz), { uv: 'box', uvScale: 2.4 });
+  const R = DOME.r + 0.32, h = DOME.wall - 0.2;
+  b.add(new THREE.CylinderGeometry(R - 0.1, R - 0.1, h, 48, 1, true), plaster(GREY_LIGHT), mat4(dx, y + h / 2, dz), { uv: 'box', uvScale: 2.4 });
   const skin = std({ color: 0xb4b8bb, roughness: 0.5, metalness: 0.35, envMapIntensity: 1.2 });
-  b.add(new THREE.CylinderGeometry(4.75, 4.75, 0.9, 64, 1, true), skin, mat4(dx, y + 3.6, dz)); b.add(new THREE.SphereGeometry(4.7, 72, 28, 0, Math.PI * 2, 0, Math.PI / 2), skin, mat4(dx, y + 4.0, dz));
-  for (let i = 0; i < 36; i++) b.add(new THREE.TorusGeometry(4.71, 0.045, 5, 20, Math.PI / 2), skin, mat4(dx, y + 4.0, dz, (i / 36) * Math.PI * 2), { cast: false });
-  for (const e of [-0.6, 0.6]) b.add(new THREE.TorusGeometry(4.78, 0.07, 6, 28, Math.PI * 0.62).rotateY(-Math.PI / 2).translate(e, 0, 0), M.steel, mat4(dx, y + 4.0, dz), { cast: false });
+  b.add(new THREE.CylinderGeometry(R + 0.05, R + 0.05, 1.7, 64, 1, true), skin, mat4(dx, y + h, dz)); b.add(new THREE.SphereGeometry(R, 72, 28, 0, Math.PI * 2, 0, Math.PI / 2), skin, mat4(dx, y + h + 0.8, dz));
+  for (let i = 0; i < 36; i++) b.add(new THREE.TorusGeometry(R + 0.01, 0.045, 5, 20, Math.PI / 2), skin, mat4(dx, y + h + 0.8, dz, (i / 36) * Math.PI * 2), { cast: false });
+  for (const e of [-0.6, 0.6]) b.add(new THREE.TorusGeometry(R + 0.08, 0.07, 6, 28, Math.PI * 0.62).rotateY(-Math.PI / 2).translate(e, 0, 0), M.steel, mat4(dx, y + h + 0.8, dz), { cast: false });
 }
 
 /**
@@ -365,12 +368,11 @@ export function sculpture(b: Batch) {
   b.add(new THREE.SphereGeometry(0.31, 40, 28), goldBall(), at(F, ball.x, ball.y, ball.z));
 }
 
-/** Court paving: pale slabs crossed by blue-grey bands that run along and across the court. */
+/** Court paving: pale slabs with three blue-grey bands that run along the court (none run across it in the photographs). */
 function paving(b: Batch) {
   const slab = (x0: number, z0: number, x1: number, z1: number, y: number, m: THREE.Material) => { const g = new THREE.PlaneGeometry(x1 - x0, z1 - z0).rotateX(-Math.PI / 2); b.add(g, m, mat4(wx((x0 + x1) / 2), y, wz((z0 + z1) / 2)), { uv: 'box', uvScale: 4.8, cast: false }); };
   slab(266, 283.4, 328, 312, 0.075, pavers('beige'));
   for (const dz of [-6, 0, 6]) slab(269, C.sx + dz - 0.45, 326.5, C.sx + dz + 0.45, 0.085, pavers('band'));
-  for (let x = 277; x < 326; x += 8) slab(x - 0.45, 287.5, x + 0.45, 310.2, 0.087, pavers('band'));
   for (const [x, z, w, d] of [[93.4, -28.6, 4.4, 2.6], [94.4, -34.6, 6.6, 3.6]]) pictured.push({ x, z, w, h: 0.2, d }); // one picture leaves streaks of the sculpture on the paving in front of it
   pictured.push({ x: wx(293), z: wz(C.sx + 0.3), w: 2.6, h: 8.4, d: 6.6 }); // the pictures show the earlier, larger sculpture: without this its outline is painted on the paving behind it
 }
