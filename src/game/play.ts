@@ -16,6 +16,7 @@ import { WHO } from './cast';
 import { STORY_CAST, STORY_CHOICES } from './story';
 import { SIDE_CHOICES } from './sides';
 import { GADGETS, Gadgets, type GadgetId } from './gadgets';
+import { shortWay } from '../world/roadplan';
 import { PLAIN } from './plain';
 import { ICON } from './icons';
 import { Indoors } from './indoors';
@@ -70,6 +71,7 @@ export type World = {
   /** weight and collisions; without them driving falls back to the simple model in ride.ts */ engine: Engine | null;
   /** all that stands on the campus, and what to do when some of it was broken off */ scene: THREE.Object3D; changed: () => void;
   /** how the picture is drawn: asks, or sets it */ look: (p?: PlayLook) => PlayLook;
+  /** the jet has come round the world (roadplan.ts): everything near it moves by so much, and with it what goes by the place of the eye */ shifted?: (dx: number, dz: number) => void;
   /** Detroit cinematic color grade preset */ detroit?: (on?: boolean) => boolean;
 };
 type Mark = { step: number; time: number; at?: XZ; y?: number; look?: number; ride?: { v: Vehicle; x: number; z: number; yaw: number } };
@@ -416,6 +418,8 @@ export class Play {
     this.checkAchievements();
     const name = UPGRADE_SPECS.find(u => u.key === key)!.name; this.phone.tell(`${name}升到 ${this.saved.up[key]} 级`); this.toast(`${name}已升到 ${this.saved.up[key]} 级`, 3);
   }
+  /** out of the air anywhere to the way in towards the runway */
+  private jetHome() { if (this.trip.on) return; this.trip.dip(() => { this.sky.headHome(); this.halt(); this.idleLook = 9; }); }
   /** to the jet at the end of its runway, and into it */
   private toJet() {
     if (this.stars || this.job) { this.toast(this.stars ? '保安正在找你，甩掉他们才能去' : '先做完手上的任务，或者放弃它', 3); return; } if (!this.grounded() || this.trip.on) return; if (this.ride) this.leaveRide(this.ride);
@@ -1183,9 +1187,11 @@ export class Play {
   private toast(html: string, sec = 3) { if (this.phone.open) { this.phone.say(html); return; } this.put('#g-toast', html); this.toastT = sec; }
   private title(a: string, b: string) { this.$('#g-big b').textContent = a; this.$('#g-big span').textContent = b; this.$('#g-big').classList.add('on'); this.ui.classList.add('titled'); this.bigT = Math.max(4.6, 2 + b.length * 0.13); }
   private fact(a: string, b: string) { this.$('#g-fact b').textContent = a; this.$('#g-fact span').textContent = b; const f = this.$('#g-fact'); f.classList.add('on'); clearTimeout(+(f.dataset.t ?? 0)); f.dataset.t = String(setTimeout(() => f.classList.remove('on'), 11000)); }
+  /** metres from the campus, the short way round the world */
+  private fromSchool() { return Math.hypot(shortWay(this.pos.x), shortWay(this.pos.z)); }
   private where(): string {
     const w = this.w.levels.where(this.pos.x, this.floorY + 0.1, this.pos.z); if (w) return `${w.plan.hull.name}　${FLOORS[w.cell.f]}楼${w.cell.name || w.cell.board ? '　' + (w.cell.name || w.cell.board) : ''}`;
-    let best = '', bd = 62; const x = this.pos.x, z = this.pos.z; if (Math.hypot(x, z) > 2500) return `城外　离学校 ${(Math.hypot(x, z) / 1000).toFixed(0)} 公里`; if (x > wx(-3) && x < wx(27)) return '国泰路'; for (const p of POIS) if (p.label) { const d = Math.hypot(p.label[0] - x, p.label[2] - z); if (d < bd) { bd = d; best = p.name; } } return best || (x > wx(345) ? '观音堂街' : '太和县城');
+    let best = '', bd = 62; const x = this.pos.x, z = this.pos.z; { const far = this.fromSchool(); if (far > 2500) return `城外　离学校 ${(far / 1000).toFixed(0)} 公里`; } if (x > wx(-3) && x < wx(27)) return '国泰路'; for (const p of POIS) if (p.label) { const d = Math.hypot(p.label[0] - x, p.label[2] - z); if (d < bd) { bd = d; best = p.name; } } return best || (x > wx(345) ? '观音堂街' : '太和县城');
   }
   private blips(): Blip[] {
     const out: Blip[] = this.w.traffic.all.filter(v => !(v.flags & 1) && v !== this.ride?.body).slice(-READY.length - 4).map(v => ({
@@ -1252,7 +1258,7 @@ export class Play {
       this.put('#g-speed', this.sky.on ? this.sky.card() : '');
     }
     this.put('#g-event', this.thrills && !this.job && !this.net.busy && !this.sky.jetting ? this.thrills.banner : ''); this.put('#g-pill', this.thrills?.pill(r, this.sky.on, !!this.surf) ?? '');
-    this.put('#g-ask', this.net.busy ? '' : this.sky.flying ? this.sky.flight.state.agl < 1.2 ? '<kbd>F</kbd> 下直升机' : this.sky.high >= 14 ? '<kbd>F</kbd> 跳伞' : '' : this.sky.jetting ? this.sky.jet.state.grounded ? Math.abs(this.sky.speed) < 4 ? '<kbd>F</kbd> 下飞机' : '' : this.sky.jet.state.agl >= 14 ? '<kbd>F</kbd> 弹射跳伞' : '' : this.sky.mode ? `<kbd>空格</kbd> ${this.sky.mode === 'wingsuit' ? '打开降落伞' : '展开滑翔翼'}` : this.sky.nearJet && !m ? '<kbd>F</kbd> 驾驶战斗机' : this.sky.near && !m ? '<kbd>F</kbd> 驾驶直升机' : !this.job && !m && this.life.ask ? this.life.ask : this.job?.trial ? '' : a ? `<kbd>R</kbd> ${this.from ? '从上一个地点接着来' : '马上重来'}：${a.name}` : m && !r ? `<kbd>E</kbd> ${m.id in this.saved.done && m.id !== 'errand' && m.id !== 'drill' ? '再做一次' : '开始任务'}：${m.id === 'drill' ? `安保演练 第 ${this.drillLevel()} 关` : m.name}${m.trial ? this.trial.about(m)!.best && `　<small>最好 ${this.trial.about(m)!.best}</small>` : (m.medals || m.limit) && m.id in this.saved.done && m.id !== 'errand' ? `　<small>最好 ${clock(this.saved.done[m.id])}${['', '，铜牌', '，银牌', '，金牌'][this.saved.grade[m.id] ?? 0]}</small>` : ''}` : m?.trial ? `<kbd>E</kbd> 开始：${m.name}` : m ? `<kbd>F</kbd> 下车后可接任务：${m.name}` : this.redo && !this.job ? `<kbd>R</kbd> ${this.redo.name}` : game ? `<kbd>E</kbd> ${this.fair!.label(game)}` : v ? `<kbd>F</kbd> 驾驶${vehicleLabel(v.kind)}` : ball ? '<kbd>E</kbd> 踢球　按住蓄力射门，往上看踢得更高' : !r && !this.job && !this.stars && !this.fair?.now && !this.fair?.over && this.toys?.away(this.pos) ? '<kbd>R</kbd> 把球拿回来' : this.ruin && !this.fair?.now && !this.fair?.over ? `<kbd>R</kbd> 把${this.ruin.name}重新立起来` : !r && this.life.asked() ? '<kbd>F</kbd> 向司机借车' : '');
+    this.put('#g-ask', this.net.busy ? '' : this.sky.flying ? this.sky.flight.state.agl < 1.2 ? '<kbd>F</kbd> 下直升机' : this.sky.high >= 14 ? '<kbd>F</kbd> 跳伞' : '' : this.sky.jetting ? this.sky.jet.state.grounded ? Math.abs(this.sky.speed) < 4 ? '<kbd>F</kbd> 下飞机' : '' : this.sky.jet.state.agl >= 14 ? `${this.fromSchool() > 6000 ? '<kbd>R</kbd> 马上回机场　' : ''}<kbd>F</kbd> 弹射跳伞` : '' : this.sky.mode ? `<kbd>空格</kbd> ${this.sky.mode === 'wingsuit' ? '打开降落伞' : '展开滑翔翼'}` : this.sky.nearJet && !m ? '<kbd>F</kbd> 驾驶战斗机' : this.sky.near && !m ? '<kbd>F</kbd> 驾驶直升机' : !this.job && !m && this.life.ask ? this.life.ask : this.job?.trial ? '' : a ? `<kbd>R</kbd> ${this.from ? '从上一个地点接着来' : '马上重来'}：${a.name}` : m && !r ? `<kbd>E</kbd> ${m.id in this.saved.done && m.id !== 'errand' && m.id !== 'drill' ? '再做一次' : '开始任务'}：${m.id === 'drill' ? `安保演练 第 ${this.drillLevel()} 关` : m.name}${m.trial ? this.trial.about(m)!.best && `　<small>最好 ${this.trial.about(m)!.best}</small>` : (m.medals || m.limit) && m.id in this.saved.done && m.id !== 'errand' ? `　<small>最好 ${clock(this.saved.done[m.id])}${['', '，铜牌', '，银牌', '，金牌'][this.saved.grade[m.id] ?? 0]}</small>` : ''}` : m?.trial ? `<kbd>E</kbd> 开始：${m.name}` : m ? `<kbd>F</kbd> 下车后可接任务：${m.name}` : this.redo && !this.job ? `<kbd>R</kbd> ${this.redo.name}` : game ? `<kbd>E</kbd> ${this.fair!.label(game)}` : v ? `<kbd>F</kbd> 驾驶${vehicleLabel(v.kind)}` : ball ? '<kbd>E</kbd> 踢球　按住蓄力射门，往上看踢得更高' : !r && !this.job && !this.stars && !this.fair?.now && !this.fair?.over && this.toys?.away(this.pos) ? '<kbd>R</kbd> 把球拿回来' : this.ruin && !this.fair?.now && !this.fair?.over ? `<kbd>R</kbd> 把${this.ruin.name}重新立起来` : !r && this.life.asked() ? '<kbd>F</kbd> 向司机借车' : '');
     this.$('#g-use').textContent = a ? '重来' : r ? '下车' : m ? '接任务' : v ? '上车' : ball ? '踢球' : '';
     if (this.fingers) { this.$('#g-run').textContent = r ? '氮气' : '冲刺'; this.$('#g-run').classList.toggle('on', this.rush); this.$('#g-stop').hidden = this.$('#g-horn').hidden = !r; this.$('#g-jump').hidden = !!r; }
   }
@@ -1388,7 +1394,7 @@ export class Play {
       if (e.code === 'KeyX') this.setSlowMo(!this.slowMoOn);
       if (e.code === 'KeyZ') this.triggerScan();
       if (e.code === 'KeyF') this.use();
-      if (e.code === 'KeyR') { if (!this.fair?.now && (this.job || this.again || this.redo)) this.retry(); else this.anew(); }
+      if (e.code === 'KeyR') { if (this.sky.jetting) { if (!this.sky.jet.state.grounded) this.jetHome(); } else if (!this.fair?.now && (this.job || this.again || this.redo)) this.retry(); else this.anew(); }
       if (e.code === 'KeyE') { const m = this.near(); const g = !m && !this.ride && !this.job && !this.sky.on ? this.fair?.near(this.pos) : null; if (m && (!this.ride || m.trial)) this.begin(m); else if (g) this.fair!.begin(g, this.$('#g-fair')); else this.kick(); }
       if (e.code === 'KeyQ') this.trigger(1);
       if (e.code === 'KeyT') this.throwPaper();

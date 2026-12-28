@@ -3,8 +3,13 @@ import { wx, wz } from './layout';
 /* Where the ring road and the airfield of the game lie, a kilometre and more outside the campus. They are made up: there is nothing like it in 太和. */
 export const WORLD_LIMIT = 4200; // the plain goes on to 8.5 km; the jet turns back well before the ground runs out
 
-/** how far from the middle the jet may fly, metres, and how high. Beyond FLY_LIMIT it turns back; the ground has to go on well past it. */
-export const FLY_LIMIT = 24000, FLY_CEILING = 12000;
+/** The world has no edge: like a globe it comes round to itself. Whoever flies this far in a straight line, metres, is back where they were.
+    A whole number of the pattern's cells in plain.ts (136 rows of 1500, 120 columns of 1700). */
+export const WORLD_SPAN = 204000;
+/** how high the jet may climb, metres */
+export const FLY_CEILING = 12000;
+/** the short way round from one place to another, along x or z */
+export const shortWay = (d: number) => d - WORLD_SPAN * Math.round(d / WORLD_SPAN);
 
 export const AIRBASE = {
   runwayX: -1050,

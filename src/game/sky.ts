@@ -79,12 +79,14 @@ export class Sky {
   press() { if (!this.mode) return; const to = this.mode === 'freefall' && this.high > 24 ? 'wingsuit' : this.mode === 'chute' && this.high > 24 ? 'wingsuit' : 'chute'; if (to !== this.mode) this.deploy(to); }
   private deploy(to: 'wingsuit' | 'chute') { this.mode = to; this.h.noise.chute(); this.h.toast(to === 'chute' ? '降落伞打开了，<b>W</b> 快一点，<b>S</b> 慢一点' : '滑翔翼：<b>W</b> 俯冲攒速度，<b>S</b> 拉起来把速度换成高度。贴着楼顶飞能得分', 3.6); }
   /** into the jet, which waits at the end of the runway */
-  boardJet() { const s = this.jet.state; this.jetting = true; this.mode = null; this.yaw = s.yaw; this.y = s.pos.y; this.arm = 12; this.jet.syncMouseAim(); this.eyeYaw = s.instructor.yaw; this.eyePitch = s.instructor.pitch; this.h.pos.copy(s.pos); this.h.noise.ping(); this.h.toast('鼠标指哪飞哪　<b>W S</b> 或滚轮 油门　<b>Shift</b> 加力　过 240 km/h 抬起鼠标起飞　<b>G</b> 起落架　<b>H</b> 换键盘操纵　<b>F</b> 跳伞　<b>J</b> 换飞机', 11); }
+  boardJet() { const s = this.jet.state; this.jetting = true; this.mode = null; this.yaw = s.yaw; this.y = s.pos.y; this.arm = 12; this.jet.syncMouseAim(); this.eyeYaw = s.instructor.yaw; this.eyePitch = s.instructor.pitch; this.h.pos.copy(s.pos); this.h.noise.ping(); this.h.toast('鼠标指哪飞哪　<b>W S</b> 或滚轮 油门　<b>Shift</b> 加力　过 240 km/h 抬起鼠标起飞　<b>R</b> 回机场　<b>G</b> 起落架　<b>H</b> 换键盘操纵　<b>F</b> 跳伞　<b>J</b> 换飞机', 11); }
   private leaveJet() {
     const st = this.jet.state; if (st.agl > 1 && st.agl < 14) { this.h.toast('再飞高一点才能跳伞，或者落到跑道上停稳', 2.6); return; }
     if (st.agl <= 1) { if (Math.abs(st.speed) > 4) { this.h.toast('按 <b>S</b> 刹车，停稳再下', 2.2); return; } const at = this.beside(st.pos.x + Math.sin(st.yaw) * 5 + Math.cos(st.yaw) * 9.5, st.pos.z + Math.cos(st.yaw) * 5 - Math.sin(st.yaw) * 9.5, 9); if (!at) { this.h.toast('这里站不住人，换个地方停', 2.6); return; } this.jetting = false; this.h.noise.jetEngine(0); this.h.noise.wind(0); this.h.land(at[0], at[1], st.yaw); return; }
     this.jetting = false; this.h.noise.jetEngine(0); this.mode = 'freefall'; this.h.pos.set(st.pos.x, st.pos.y + 3, st.pos.z); this.vel.copy(st.vel).multiplyScalar(0.3); this.vel.y = 6; this.yaw = st.yaw; this.y = this.h.pos.y; this.low = 0; this.from = null; this.jet.resetRunway(); this.h.noise.chute(); this.h.toast('弹射跳伞！<b>空格</b> 滑翔翼，再按一次降落伞', 4);
   }
+  /** back to the airport from wherever it is: on the way in, lined up with the runway */
+  headHome() { if (!this.jetting) return; this.jet.toApproach(); const s = this.jet.state; this.h.pos.copy(s.pos); this.yaw = s.yaw; this.wheel = 0; this.eyeYaw = s.instructor.yaw; this.eyePitch = s.instructor.pitch; this.eyeQ.setFromEuler(this._e.set(this.eyePitch - 0.07, this.eyeYaw, 0, 'YXZ')); this.h.toast('跑道就在正前方，起落架已放下　快着地时轻轻抬头，落地后按 <b>S</b> 刹车', 6); }
   /** the mouse moves the ring that the jet flies to. False: it turns the view as elsewhere */
   aim(dx: number, dy: number, free: boolean) { if (!this.jetting || free || this.jet.state.controlMode !== 'mouse') return false; this.jet.moveMouseAim(-dx * 1.15, -dy * 1.15); return true; }
   /** the wheel of the mouse: throttle */ notch(n: number) { this.wheel += n; }
@@ -92,7 +94,7 @@ export class Sky {
   hands() { const m = this.jet.toggleControlMode(); this.h.toast(m === 'mouse' ? '鼠标指哪飞哪，按住 <b>Alt</b> 四处看' : '键盘操纵：<b>空格 C</b> 抬头低头　<b>A D</b> 横滚　<b>Q E</b> 方向舵', 3); }
   gear() { if (this.jet.state.grounded) return; this.h.toast(this.jet.toggleGear() ? '起落架放下' : '起落架收起', 1.6); }
   private fly(dt: number, q: Stick, gale: number) {
-    const h = this.h, r = this.jet.update(dt, this.jetting, { throttle: q.go, pitch: q.pull, roll: q.side, yaw: -q.yaw, afterburner: q.fast, wheelDelta: this.wheel }, gale); this.wheel = 0; if (!this.jetting) { this.jet.inside(false); return; } const st = this.jet.state;
+    const h = this.h, r = this.jet.update(dt, this.jetting, { throttle: q.go, pitch: q.pull, roll: q.side, yaw: -q.yaw, afterburner: q.fast, wheelDelta: this.wheel }, gale); this.wheel = 0; if (!this.jetting) { this.jet.inside(false); return; } const st = this.jet.state, round = this.jet.comeRound(); if (round) h.w.shifted?.(...round);
     h.pos.copy(st.pos); this.yaw = st.yaw; this.speed = Math.abs(st.speed); h.hero().pos.set(st.pos.x, -50, st.pos.z); h.noise.jetEngine(0.2 + st.coreRpm * 0.8, st.reheat); h.noise.wind(THREE.MathUtils.clamp((st.speed - 45) / 180, 0, 0.8));
     if (r.brokeMach) h.feat('突破音速', `${Math.round(st.speed * 3.6)} km/h`, 10); if (r.hitRing) h.feat('穿过高空光环', r.hitRing, 12); if (r.allCleared) { this.jet.ringsHit.clear(); h.feat('八个高空光环全部穿过', '王牌飞行员', 80); } if (r.wallHit > 4 && performance.now() < this.bumped) { /* the same knock, heard once */ } else if (r.wallHit > IMPACT.hard) { this.bumped = performance.now() + 1500; h.noise.crash('metal', 0.85); h.toast('撞上建筑，飞机停住了', 2.2); } else if (r.wallHit > 4) { this.bumped = performance.now() + 600; h.noise.crash('metal', Math.min(0.6, r.wallHit / 40)); h.toast('擦到建筑了，拉高一点', 1.6); }
   }
@@ -176,15 +178,16 @@ export class Sky {
 /** From one place to another without rushing through the air: a picture from above here, one from above there, each of them still, with the light going
     down between them. (The zoom in PR 53 shot up and down in jumps, which made people dizzy.) */
 export class Hop {
-  private t = -1; private a = new THREE.Vector3(); private b = new THREE.Vector3(); private then: (() => void) | null = null; private veil = document.createElement('div');
+  private t = -1; private a = new THREE.Vector3(); private b = new THREE.Vector3(); private then: (() => void) | null = null; private still = false; private veil = document.createElement('div');
   constructor(ui: HTMLElement, private noise: Noises) { this.veil.id = 'c-veil'; ui.append(this.veil); }
   get on() { return this.t >= 0; }
-  go(a: THREE.Vector3, b: THREE.Vector3, then: () => void) { this.a.copy(a); this.b.copy(b); this.then = then; this.t = 0; this.noise.thump(); }
+  go(a: THREE.Vector3, b: THREE.Vector3, then: () => void) { this.a.copy(a); this.b.copy(b); this.then = then; this.t = 0; this.still = false; this.noise.thump(); }
+  /** only the light goes down and comes up again, the picture stays where it is */ dip(then: () => void) { this.then = then; this.t = 1.6; this.still = true; }
   /** at once, for whoever does not want to wait */ skip() { if (this.on) this.t = Math.max(this.t, 1.75); }
   /** true while the camera is its own */
   frame(dt: number, cam: THREE.PerspectiveCamera): boolean {
     if (this.t < 0) return false; const was = this.t; this.t += Math.min(dt, 0.06); if (was < 0.95 && this.t >= 0.95) this.noise.thump(); if (this.then && this.t > 1.75) { const f = this.then; this.then = null; f(); } const cuts = [0.12, 0.95, 1.8]; let dark = 0; for (const c of cuts) dark = Math.max(dark, 1 - Math.abs(this.t - c) / 0.2); this.veil.style.opacity = String(Math.max(0, Math.min(1, dark * 1.6)));
-    if (this.t > 2.05) { this.t = -1; this.veil.style.opacity = '0'; return false; } if (this.t < 0.12 || this.t >= 1.8) return false; const p = this.t < 0.95 ? this.a : this.b, high = this.t < 0.95 ? 70 : 62;
+    if (this.t > 2.05) { this.t = -1; this.veil.style.opacity = '0'; return false; } if (this.still || this.t < 0.12 || this.t >= 1.8) return false; const p = this.t < 0.95 ? this.a : this.b, high = this.t < 0.95 ? 70 : 62;
     cam.position.set(p.x, high, p.z + high * 0.34); cam.lookAt(p.x, 0, p.z); if (Math.abs(cam.fov - 56) > 0.05) { cam.fov = 56; cam.updateProjectionMatrix(); } cam.updateMatrixWorld(); return true;
   }
 }
