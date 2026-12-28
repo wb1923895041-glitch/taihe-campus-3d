@@ -1,7 +1,7 @@
 import { wx, wz } from './layout';
 
 /* Where the ring road and the airfield of the game lie, a kilometre and more outside the campus. They are made up: there is nothing like it in 太和. */
-export const WORLD_LIMIT = 140000; // how far from the middle one can walk, drive and land: further than the jet ever is before it is brought round (WORLD_SPAN)
+export const WORLD_LIMIT = 65400; // how far from the middle one can walk, drive, land and take the helicopter: past the jet's furthest (jet.ts, ROUND.past), short of 65536 where places get too rough for the graphics card
 
 /** The world has no edge: like a globe it comes round to itself. Whoever flies this far in a straight line, metres, is back where they were.
     A whole number of the pattern's cells in plain.ts (85 rows of 1500, 75 columns of 1700), and half of it below 65536: past that the

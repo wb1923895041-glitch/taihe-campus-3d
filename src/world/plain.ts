@@ -7,15 +7,15 @@ import { TOWN_BLOCKS } from './city';
 import { AIRBASE, RING_BOUNDS, WORLD_SPAN, inTheWay } from './roadplan';
 
 /** the ground is laid this far out, metres from the middle; the haze has closed long before */
-export const PLAIN = 240000;
+export const PLAIN = 180000;
 /** rows of land and the cells in them, metres */
 const ROW = 1500, COL = 1700, DEEP = 4, SMALL = 90000;
 /* The plain comes round to itself every WORLD_SPAN metres: every curve goes a whole number of times into it, the numbers of rows and cells are taken
    round, and what is drawn by noise is asked for at the place within the middle span. So the land is without end and nobody meets a seam. */
 const ROWS = WORLD_SPAN / ROW, COLS = WORLD_SPAN / COL, home = (v: number) => v - WORLD_SPAN * Math.round(v / WORLD_SPAN), round_ = (n: number, of: number) => n - of * Math.floor(n / of + 0.5);
-/** length of a curve, as the divisor of its metres, that goes `n` times into the span */
-const L = (n: number) => WORLD_SPAN / (2 * Math.PI * n);
-const B = [L(17), L(44), L(8), L(14), L(40), L(9)], R1 = [L(6), L(17)], R2 = [L(5), L(22)], MW = L(5);
+/** a curve as long as wished, `metres` being the divisor inside its sine, stretched a little so that it goes a whole number of times into the span */
+const L = (metres: number) => WORLD_SPAN / (2 * Math.PI * Math.round(WORLD_SPAN / (2 * Math.PI * metres)));
+const B = [L(1900), L(730), L(4100), L(2300), L(810), L(3700)], R1 = [L(5200), L(1900)], R2 = [L(6100), L(1500)], MW = L(6500), BACK = WORLD_SPAN / 2 - 22000;
 
 /** 0…1 from two whole numbers and the number of the question */
 export function H(x: number, y: number, s: number) {
@@ -34,7 +34,7 @@ export function unbend(px: number, pz: number): [number, number] { let x = px, z
 const river1 = (x: number) => 3700 + 850 * Math.sin(x / R1[0] + 0.6) + 330 * Math.sin(x / R1[1] + 2), river2 = (x: number) => -8300 + 900 * Math.sin(x / R2[0] + 2.2) + 260 * Math.sin(x / R2[1]), motorway = (x: number) => -5300 + 420 * Math.sin(x / MW + 0.3);
 const S0 = wz(300), N0 = wz(200), away = (a: number, l: number, by: number) => by * (1 - Math.cos(Math.max(a - 1400, 0) / l));
 /** the four roads out of the town meet again at the back of the world */
-const meet = (a: number) => { const t = Math.min(Math.max((a - 80000) / 20000, 0), 1); return t * t * (3 - 2 * t); }, MEET = (S0 + N0) / 2;
+const meet = (a: number) => { const t = Math.min(Math.max((a - BACK) / 20000, 0), 1); return t * t * (3 - 2 * t); }, MEET = (S0 + N0) / 2;
 const eastWest = (x: number) => { x = home(x); const y = x < 0 ? S0 + away(-x, 3100, 330) : N0 - away(x, 2700, 280); return y + (MEET - y) * meet(Math.abs(x)); }, northSouth = (z: number) => { z = home(z); return -201 + (z < 0 ? away(-z, 2900, 300) : -away(z, 3300, 260)) * (1 - meet(Math.abs(z))); };
 const off = (f: (t: number) => number, along: number, across: number) => { const s = (f(along + 4) - f(along - 4)) / 8; return Math.abs(across - f(along)) / Math.sqrt(1 + s * s); };
 /** half widths: water, foot of the bank, all of it */
@@ -157,7 +157,7 @@ float river1(float x){ return 3700.0 + 850.0 * sin(x / ${f(R1[0])} + 0.6) + 330.
 float river2(float x){ return -8300.0 + 900.0 * sin(x / ${f(R2[0])} + 2.2) + 260.0 * sin(x / ${f(R2[1])}); }
 float motorway(float x){ return -5300.0 + 420.0 * sin(x / ${f(MW)} + 0.3); }
 float away(float a, float l, float by){ return by * (1.0 - cos(max(a - 1400.0, 0.0) / l)); }
-float meet(float a){ return smoothstep(80000.0, 100000.0, a); }
+float meet(float a){ return smoothstep(${f(BACK)}, ${f(BACK + 20000)}, a); }
 float eastWest(float x){ return mix(x < 0.0 ? ${f(S0)} + away(-x, 3100.0, 330.0) : ${f(N0)} - away(x, 2700.0, 280.0), ${f(MEET)}, meet(abs(x))); }
 float northSouth(float z){ return -201.0 + (z < 0.0 ? away(-z, 2900.0, 300.0) : -away(z, 3300.0, 260.0)) * (1.0 - meet(abs(z))); }
 float farmed(vec2 q){ vec2 o = abs(q - vec2(${f((DENSE[0] + DENSE[2]) / 2)}, ${f((DENSE[1] + DENSE[3]) / 2)})) - vec2(${f((DENSE[2] - DENSE[0]) / 2)}, ${f((DENSE[3] - DENSE[1]) / 2)}); return length(max(o, 0.0)) + min(max(o.x, o.y), 0.0); }
