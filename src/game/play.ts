@@ -863,7 +863,7 @@ export class Play {
     const lit = this.sky.update(simDt, this.trial.held ? { go: 0, side: 0, yaw: 0, lift: 0, fast: false, pull: 0 } : { go: this.sky.jetting ? (has('KeyW') ? 1 : 0) - (has('KeyS') ? 1 : 0) : THREE.MathUtils.clamp(f, -1, 1), side: THREE.MathUtils.clamp(s, -1, 1), yaw: (has('KeyQ') ? 1 : 0) - (has('KeyE') ? 1 : 0), lift: (has('Space') ? 1 : 0) - (has('KeyC', 'ControlLeft', 'ControlRight') ? 1 : 0), fast: fast || has('KeyN') && this.sky.jetting, pull: (has('Space', 'ArrowUp') ? 1 : 0) - (has('KeyC', 'ControlLeft', 'ControlRight', 'ArrowDown') ? 1 : 0) }, this.stars, this.indoors());
     if (lit && this.hunt.searching) { this.hunt.lure(this.pos.x, this.pos.z); if (this.simTime - this.litAt > 9) { this.litAt = this.simTime; this.toast('探照灯照到你了，进楼里躲一躲', 2.6); } }
     if (this.sky.on) {
-      this.floorY = this.pos.y; this.yaw = this.sky.yaw; this.speed = this.sky.speed; this.phys?.step(simDt, this.pos.x, this.pos.z, this.hero.pos); const kp = this.w.people.keep; kp.x = this.pos.x; kp.z = this.pos.z; kp.r = this.pos.y < 4 ? 5 : 0;
+      this.floorY = this.pos.y; this.yaw = this.sky.yaw; this.speed = this.sky.speed; this.phys?.step(simDt, this.pos.x, this.pos.z, this.hero.pos, this.sky.jetting || this.airHeight() > 60); const kp = this.w.people.keep; kp.x = this.pos.x; kp.z = this.pos.z; kp.r = this.pos.y < 4 ? 5 : 0;
     } else if (this.ride) {
       this.drive(simDt, this.net.held ? 0 : THREE.MathUtils.clamp(f, -1, 1), THREE.MathUtils.clamp(s, -1, 1), has('Space') || this.brake || this.life.held || this.trial.held || this.net.held, fast, boost && !this.life.held && !this.trial.held && !this.net.held);
       this.nearMissCheck(this.ride);

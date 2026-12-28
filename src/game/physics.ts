@@ -191,9 +191,9 @@ export class Physics {
   settle(x: number, z: number) { this.lay(x, z, true); this.due = 0; }
 
   /* ---- each picture ---- */
-  /** hero: where the player walks, null while he drives */
-  step(dt: number, x: number, z: number, hero: THREE.Vector3 | null) {
-    this.lay(x, z); this.due -= dt; if (this.due <= 0) { this.due = 0.2; this.around(x, z); }
+  /** hero: where the player walks, null while he drives; aloft: so high or fast in the air that no ground is laid under him (a tile takes 60 ms, and a jet crosses one after the other) */
+  step(dt: number, x: number, z: number, hero: THREE.Vector3 | null, aloft = false) {
+    if (!aloft) this.lay(x, z); this.due -= dt; if (this.due <= 0) { this.due = 0.2; this.around(x, z); }
     const n = Math.max(1, Math.ceil(dt / MAX_H - 0.05)), h = dt / n, place = (b: RigidBody, px: number, py: number, pz: number, k: number) => { const p = b.translation(); if (Math.abs(p.x - px) + Math.abs(p.z - pz) > 3) b.setTranslation({ x: px, y: py, z: pz }, false); else b.setNextKinematicTranslation({ x: p.x + (px - p.x) * k, y: p.y + (py - p.y) * k, z: p.z + (pz - p.z) * k }); };
     if (!hero && this.heroOn) { this.hero.setTranslation({ x: 0, y: -60, z: 0 }, false); this.heroOn = false; }
     this.world.timestep = h;
