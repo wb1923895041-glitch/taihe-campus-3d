@@ -1,7 +1,7 @@
 import { wx, wz } from './layout';
 
 /* Where the ring road and the airfield of the game lie, a kilometre and more outside the campus. They are made up: there is nothing like it in 太和. */
-export const WORLD_LIMIT = 2200;
+export const WORLD_LIMIT = 4200; // the plain goes on to 8.5 km; the jet turns back well before the ground runs out
 
 export const AIRBASE = {
   runwayX: -1050,
@@ -20,7 +20,24 @@ export const AIRBASE = {
   ],
 };
 
+/** What stands at a point of an airfield building: in a hangar the floor inside and under the open door is 0.15 m, its walls and the
+    door leaves stand full height, and its roof (from roofFrom up) covers all of it. Its door faces west (towards the runway). */
+export function airbaseAt(x: number, z: number): { floor: number; roofFrom?: number; top: number } | null {
+  for (const b of AIRBASE.buildings) {
+    if (x < b.x0 || x > b.x1 || z < b.z0 || z > b.z1) continue;
+    if (!b.name.includes('机库')) return { floor: b.h, top: b.h };
+    const lx = x - (b.x0 + b.x1) / 2, lz = z - (b.z0 + b.z1) / 2;
+    const wall = Math.abs(lz) > HANGAR.side || lx > HANGAR.back || (lx < HANGAR.front && Math.abs(lz) > HANGAR.door);
+    return wall ? { floor: b.h, top: b.h } : { floor: HANGAR.floor, roofFrom: HANGAR.roofFrom, top: b.h };
+  }
+  return null;
+}
+/** the hangar as built in world_ext.ts, from its middle: walls at the sides and back, door leaves either side of a 20.8 m opening */
+export const HANGAR = { side: 22.7, back: 23.7, front: -24.2, door: 10.4, floor: 0.15, roofFrom: 9.2 };
+
 export const RING_BOUNDS = { west: -1380, east: 1220, north: -1250, south: 1150, width: 28, cornerR: 260 };
+/** how far a point lies outside the town (the ring road with some room), in metres; less than 0 inside. Beyond it lie the fields (farmland.ts) */
+export const pastTown = (x: number, z: number) => { const ox = Math.abs(x + 80) - 1110, oz = Math.abs(z + 50) - 1010; return Math.hypot(Math.max(ox, 0), Math.max(oz, 0)) + Math.min(Math.max(ox, oz), 0) - 300; };
 
 /** Generate smooth filleted rounded-rectangle loop points (R = 260m sweeping corners) */
 function buildRingLoopPoints(): [number, number][] {

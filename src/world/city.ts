@@ -8,7 +8,7 @@ import { rowAt, goOn } from '../core/random';
 import { tower, bmats, building, hipRoof, towerDetail } from './buildings';
 import { CAMPUS_POLY, wx, wz } from './layout';
 import { StreetFronts } from './shops';
-import { inTheWay } from './roadplan';
+import { inTheWay, pastTown } from './roadplan';
 
 /**
  * Surrounding 太和县城, traced from the satellite mosaic: high-rise compounds to the
@@ -220,12 +220,12 @@ export function buildCity(root: THREE.Group) {
       i++;
     }
   }
-  // distant haze silhouettes
+  // distant haze silhouettes, only where the town still is: beyond the ring road lie the fields (farmland.ts)
   const hazeMat = std({ color: 0xbfc6cc, roughness: 0.9 });
   for (let i = 0; i < 180; i++) {
     const a = rand() * Math.PI * 2, r = rr(1100, 1900);
     const w = rr(20, 50), h = rr(20, 90);
-    const deep = rr(15, 30), turned = rand() * 3, x = Math.cos(a) * r, z = Math.sin(a) * r; if (inTheWay(x, z)) continue; // the airfield and the ring road of the game, see world_ext.ts
+    const deep = rr(15, 30), turned = rand() * 3, x = Math.cos(a) * r, z = Math.sin(a) * r; if (inTheWay(x, z) || pastTown(x, z) > -60) continue; // the airfield and the ring road of the game, see world_ext.ts
     far.add(crate(w, h, deep), hazeMat, mat4(x, h / 2, z, turned), { cast: false }); const half = Math.max(w, deep) / 2; TOWN_BLOCKS.push([x - half, z - half, x + half, z + half, h]);
   }
   // every face that looks on a street within reach, with nothing standing in between, gets its shops

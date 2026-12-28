@@ -80,6 +80,8 @@ export function isa(altitude: number, out: AirState = { temperature: 288.15, pre
 // ── TH-20 Delta-Canard Airframe & Propulsion Constants ────────────────────────
 
 export const TH20 = {
+  /** centre of the airframe above the ground on its wheels, and on its belly with the wheels up */
+  restHeight: 1.5, gearFloor: 1.15, bellyFloor: 0.95, contactHeight: 3.8,
   wingArea: 56.0,          // m² (close-coupled canard-delta stealth wing)
   wingSpan: 12.8,          // m
   meanChord: 5.8,          // m
@@ -151,6 +153,56 @@ export const TH20 = {
   ],
 };
 
+/* Other aircraft, from published figures (manufacturers' and reference data; no flight model files were copied). Each changes only what
+   differs from the TH-20; useAircraft() sets the one flown. Checked in simulation against the figures noted beside them. */
+type Spec = typeof TH20;
+const BASE: Spec = JSON.parse(JSON.stringify(TH20));
+export const AIRCRAFT: Record<string, { name: string; note: string; spec: Partial<Spec> }> = {
+  th20: { name: 'TH-20 隐身战机', note: '双发,带加力,可超音速巡航', spec: {} },
+  j10: {
+    name: '歼-10C 级单发战机', note: '单发三角翼加鸭翼:轻,转得快,海平面约 1.2 马赫',
+    spec: {
+      wingArea: 33.1, wingSpan: 9.75, meanChord: 4.0, basicMass: 9800, internalFuel: 4500,
+      clMax: 1.62, alphaClMax: (30 * Math.PI) / 180, cd0Subsonic: 0.021, cd0Transonic: 0.040, cd0Supersonic: 0.033, kSubsonic: 0.22, kSupersonic: 0.46,
+      engineCount: 1, dryThrust: 84000, reheatThrust: 146000, tsfcDry: 22.5e-6, tsfcReheat: 52e-6, spoolTime: 0.75,
+      loadFactorMax: 9.0, alphaMax: (27 * Math.PI) / 180, rollRateMax: (285 * Math.PI) / 180,
+      inertia: { pitch: 72000, yaw: 82000, roll: 11000 }, angAccelMax: [17, 5.2, 2.8],
+      gearLegs: [
+        { name: 'nose', position: [0, -1.55, -4.6], stiffness: 200000, damping: 24000, travel: 0.32, radius: 0.22, steers: true, brakes: false },
+        { name: 'left', position: [-1.32, -1.55, 0.45], stiffness: 380000, damping: 48000, travel: 0.32, radius: 0.25, steers: false, brakes: true },
+        { name: 'right', position: [1.32, -1.55, 0.45], stiffness: 380000, damping: 48000, travel: 0.32, radius: 0.25, steers: false, brakes: true },
+      ],
+    },
+  },
+  y20: {
+    name: '运-20 级大型运输机', note: '四发,无加力:起飞要跑很远,最快约 900 km/h,只能平缓转弯',
+    spec: {
+      restHeight: 3.35, gearFloor: 3.0, bellyFloor: 2.2, contactHeight: 7.0,
+      wingArea: 330, wingSpan: 50, meanChord: 7.2, basicMass: 125000, internalFuel: 45000,
+      clMax: 2.3, alphaClMax: (15 * Math.PI) / 180, cd0Subsonic: 0.028, cd0Transonic: 0.075, cd0Supersonic: 0.11, kSubsonic: 0.052, kSupersonic: 0.2,
+      sideForceSlope: -0.7, airbrakeDrag: 0.04, gearDrag: 0.018,
+      engineCount: 4, dryThrust: 135000, reheatThrust: 135000, idleThrustShare: 0.05, thrustCurve: 1.4, ramRecovery: 0, throttleRatio: 1.0,
+      tsfcDry: 15e-6, tsfcReheat: 15e-6, spoolTime: 2.6,
+      loadFactorMax: 2.5, loadFactorMin: -1.0, alphaMax: (13 * Math.PI) / 180, alphaMin: (-6 * Math.PI) / 180,
+      rollRateMax: (25 * Math.PI) / 180, sideslipMax: (5 * Math.PI) / 180, pitchFreq: 1.3, pitchDamp: 0.85, rollRespTime: 0.9,
+      angAccelMax: [0.9, 0.45, 0.25], inertia: { pitch: 9.5e6, yaw: 1.4e7, roll: 6.5e6 },
+      groundPitchRate: (3.5 * Math.PI) / 180, groundRollRate: (6 * Math.PI) / 180, steeringMax: (60 * Math.PI) / 180, steeringSideAccel: 2.5,
+      gearLegs: [
+        { name: 'nose', position: [0, -3.05, -15.5], stiffness: 2.4e6, damping: 3.2e5, travel: 0.45, radius: 0.55, steers: true, brakes: false },
+        { name: 'left', position: [-2.9, -3.05, 1.2], stiffness: 7.0e6, damping: 9.5e5, travel: 0.45, radius: 0.65, steers: false, brakes: true },
+        { name: 'right', position: [2.9, -3.05, 1.2], stiffness: 7.0e6, damping: 9.5e5, travel: 0.45, radius: 0.65, steers: false, brakes: true },
+      ],
+    },
+  },
+};
+export let aircraftId = 'th20';
+/** Sets the aircraft flown. A FlightModel made before keeps its old wheels: make a new one after this. */
+export function useAircraft(id: string) {
+  const a = AIRCRAFT[id] ?? AIRCRAFT.th20; aircraftId = AIRCRAFT[id] ? id : 'th20';
+  Object.assign(TH20, JSON.parse(JSON.stringify(BASE)), JSON.parse(JSON.stringify(a.spec)));
+  tables = dragTables();
+}
+
 // ── Aerodynamic Polar (DATCOM / OpenSkyFlight Delta-Canard) ───────────────────
 
 function piecewise(points: [number, number][]) {
@@ -176,18 +228,23 @@ export const liftMachFactor = piecewise([
   [2.0, 0.62],
 ]);
 
-export const zeroLiftDrag = piecewise([
-  [0.8, TH20.cd0Subsonic],
-  [0.95, TH20.cd0Subsonic + (TH20.cd0Transonic - TH20.cd0Subsonic) * 0.35],
-  [1.05, TH20.cd0Transonic],
-  [1.2, TH20.cd0Transonic],
-  [2.0, TH20.cd0Supersonic],
-]);
-
-export const inducedDragFactor = piecewise([
-  [0.9, TH20.kSubsonic],
-  [2.0, TH20.kSupersonic],
-]);
+const dragTables = () => ({
+  zero: piecewise([
+    [0.8, TH20.cd0Subsonic],
+    [0.95, TH20.cd0Subsonic + (TH20.cd0Transonic - TH20.cd0Subsonic) * 0.35],
+    [1.05, TH20.cd0Transonic],
+    [1.2, TH20.cd0Transonic],
+    [2.0, TH20.cd0Supersonic],
+  ]),
+  induced: piecewise([
+    [0.9, TH20.kSubsonic],
+    [2.0, TH20.kSupersonic],
+  ]),
+  reheatMarginal: TH20.reheatThrust > TH20.dryThrust ? (TH20.tsfcReheat * TH20.reheatThrust - TH20.tsfcDry * TH20.dryThrust) / (TH20.reheatThrust - TH20.dryThrust) : 0,
+});
+let tables = dragTables();
+export const zeroLiftDrag = (mach: number) => tables.zero(mach);
+export const inducedDragFactor = (mach: number) => tables.induced(mach);
 
 const POST_STALL_SLOPE = 1.4;
 
@@ -212,7 +269,6 @@ export function dragCoefficient(alpha: number, cl: number, mach: number, extra =
 // ── Twin Afterburning Turbofan Engine Model (Mattingly Thrust Lapse) ──────────
 
 export const DRY_DETENT = 0.8;
-const TSFC_REHEAT_MARGINAL = (TH20.tsfcReheat * TH20.reheatThrust - TH20.tsfcDry * TH20.dryThrust) / (TH20.reheatThrust - TH20.dryThrust);
 const T_SL = 288.15;
 const P_SL = 101325;
 
@@ -238,7 +294,7 @@ export class TwinEngines {
     const target = hasFuel ? engineDemand(lever) : { core: 0, reheat: 0 };
     const spool = TH20.spoolTime * (1 + 1.4 * (1 - this.core));
     this.core += (target.core - this.core) * Math.min(1, dt / spool);
-    const reheatTarget = this.core > 0.92 ? target.reheat : 0;
+    const reheatTarget = this.core > 0.92 && TH20.reheatThrust > TH20.dryThrust ? target.reheat : 0; // an airliner's engines have no burner
     this.reheat += (reheatTarget - this.reheat) * Math.min(1, dt / TH20.reheatTime);
 
     if (!hasFuel) { this.thrust = 0; this.fuelFlow = 0; return 0; }
@@ -255,7 +311,7 @@ export class TwinEngines {
     const dry = TH20.dryThrust * dryLapse * coreShare * thinAir;
     const boost = Math.max(0, TH20.reheatThrust * reheatLapse - TH20.dryThrust * dryLapse) * this.reheat * thinAir;
     this.thrust = TH20.engineCount * (dry + boost);
-    this.fuelFlow = TH20.engineCount * (TH20.tsfcDry * dry + TSFC_REHEAT_MARGINAL * boost);
+    this.fuelFlow = TH20.engineCount * (TH20.tsfcDry * dry + tables.reheatMarginal * boost);
     return this.thrust;
   }
 }
@@ -292,7 +348,6 @@ const ROLLING_SLIP = 0.22;
 const SIDE_SLIP = 0.32;
 const BOTTOMED_STIFFNESS = 10;
 const SPIN_DOWN_TIME = 4;
-const CONTACT_HEIGHT = 3.8;
 
 export type GearLegState = {
   spec: (typeof TH20.gearLegs)[number];
@@ -359,7 +414,7 @@ export class GearContact {
     this.onGround = false;
     this.touchdownSink = 0;
 
-    if (!extended || this.height > CONTACT_HEIGHT) {
+    if (!extended || this.height > TH20.contactHeight) {
       for (const leg of this.legs) this._airborne(leg, dt);
       return;
     }
@@ -643,7 +698,7 @@ export class FlightModel {
     this.position.addScaledVector(this.velocity, dt);
 
     // Belly-skid safety floor if gear is retracted or hard impact (zero crash soft-lock in sandbox)
-    const minY = groundHeight(this.position.x, this.position.z) + (this.gear.downLocked ? 1.15 : 0.95);
+    const minY = groundHeight(this.position.x, this.position.z) + (this.gear.downLocked ? TH20.gearFloor : TH20.bellyFloor);
     if (this.position.y < minY) {
       this.position.y = minY;
       if (this.velocity.y < 0) this.velocity.y *= -0.15;
