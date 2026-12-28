@@ -13,7 +13,7 @@ import type { XZ } from './nav';
    reckoning of the way (field.ts), and lose him when nobody sees him for a moment. Then they search where he was last seen, and for every
    while he stays out of sight a star goes. It is only ever running and hiding: they stop him by standing beside him, nobody is touched. */
 type Guard = { body: Someone; pos: THREE.Vector3; floorY: number; side: number; vx: number; vz: number; bike: Vehicle | null; wind: number; mode: 'after' | 'search' | 'leave'; spot: XZ | null; rest: number; sees: boolean; gone: number; near: number; close: number };
-export type Runner = { pos: THREE.Vector3; floorY: number; speed: number; indoors: boolean; crowd: boolean; onCampus: boolean; ride: { half: number; wide: number; v: number; body: Vehicle } | null };
+export type Runner = { pos: THREE.Vector3; floorY: number; speed: number; indoors: boolean; crowd: boolean; onCampus: boolean; /** a patrol car has him in sight */ watched?: boolean; ride: { half: number; wide: number; v: number; body: Vehicle } | null };
 export type News = { k: 'lost' | 'found' | 'dodged' | 'caught' | 'bikes' } | { k: 'fewer'; stars: number } | { k: 'escaped'; peak: number; time: number; earnest: boolean };
 /** foot guards and riders for each number of stars */
 const CREW: [number, number][] = [[0, 0], [2, 0], [3, 0], [3, 1], [4, 1], [5, 2]];
@@ -63,7 +63,7 @@ export class Pursuit {
     if (this.wait <= 0 && Math.hypot(goal[0] - this.at[0], goal[1] - this.at[1]) > (n ? 1.5 : 60)) { this.field.to(goal[0], goal[1]); this.at = [...goal]; this.wait = 0.5; }
     // as many as belong to the stars: too many, and those farthest off go home; too few, and one more comes every moment
     if (n) for (const rider of [false, true]) { const on = this.list.filter(g => !!g.bike === rider && g.mode !== 'leave'), want = CREW[n][rider ? 1 : 0]; if (on.length > want) on.sort((a, b) => b.near - a.near)[0].mode = 'leave'; else if (on.length < want && (this.quiet -= dt) <= 0) { const back = this.list.find(g => !!g.bike === rider && g.mode === 'leave' && g.near < 40); if (back) back.mode = this.searching ? 'search' : 'after'; else { this.quiet = this.spawn(me, cam, rider) ? 0.35 : 0.8; if (rider && !this.bikesTold) { this.bikesTold = true; news.push({ k: 'bikes' }); } } } }
-    let seen = false, held = false, talk = false, dist = 99; const far = 20 + n * 4, view = 16 + n * 2;
+    let seen = !!me.watched && !me.indoors, held = false, talk = false, dist = 99; const far = 20 + n * 4, view = 16 + n * 2;
     for (const g of [...this.list]) {
       const b = g.body; if (Math.hypot(b.pos.x - g.pos.x, b.pos.z - g.pos.z) > 0.02) { if (!g.bike && this.levels.free(b.pos.x, g.floorY, b.pos.z, 0.2)) { g.pos.x = b.pos.x; g.pos.z = b.pos.z; } } // he had to jump aside, or was asked to
       const dx = me.pos.x - g.pos.x, dz = me.pos.z - g.pos.z, d = Math.hypot(dx, dz), level = Math.abs(me.floorY - g.floorY) < 2, ahead = (dx * Math.sin(b.yaw) + dz * Math.cos(b.yaw)) / Math.max(d, 0.01); g.near = d;

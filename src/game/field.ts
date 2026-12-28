@@ -9,11 +9,12 @@ const R = 95, N = R * 2 + 1, HALF = 480, W = HALF * 2, FAR = 60000, SPAN = 32;
 export class Field {
   private d = new Uint16Array(N * N).fill(FAR); private ox = 0; private oz = 0;
   /** what is known of the ground, 1 m cells: 1 room for a body, 2 none */ private known = new Uint8Array(W * W);
-  constructor(private grid: Grid, private levels: Levels) {}
+  /** `room`: half of what has to fit through, m */
+  constructor(private grid: Grid, private levels: Levels, private room = 0.3) {}
   private open(i: number, j: number) {
     if (i < 0 || j < 0 || i >= W || j >= W) return false; const k = j * W + i; if (this.known[k]) return this.known[k] === 1;
     const x = i + 0.5 - HALF, z = j + 0.5 - HALF; let ok = !this.levels.where(x, 0.1, z);
-    for (let b = -1; b <= 1 && ok; b++) for (let a = -1; a <= 1 && ok; a++) { const u = x + a * 0.3, v = z + b * 0.3; if (this.grid.blocked(u, v) && deck(u, v) === null) ok = false; }
+    for (let b = -1; b <= 1 && ok; b++) for (let a = -1; a <= 1 && ok; a++) { const u = x + a * this.room, v = z + b * this.room; if (this.grid.blocked(u, v) && deck(u, v) === null) ok = false; }
     this.known[k] = ok ? 1 : 2; return ok;
   }
   private row = 0;

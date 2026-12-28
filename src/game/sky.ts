@@ -156,7 +156,7 @@ export class Sky {
   cycleAircraft() {
     if (!this.jetting) return; const order = ['th20', 'j10', 'y20'], next = order[(order.indexOf(this.jet.type) + 1) % order.length], st = this.jet.state;
     if (!st.grounded || Math.abs(st.speed) > 3) { this.h.toast('停稳在地面上才能换飞机', 1.8); return; }
-    if (this.jet.setType(next)) { const a = AIRCRAFT[next]; this.h.noise.ping(); this.h.toast(`换成 <b>${a.name}</b>:${a.note}(按 J 再换)`, 3.2); }
+    if (this.jet.setType(next)) { const a = AIRCRAFT[next]; this.h.noise.ping(); this.h.toast(`换成 <b>${a.name}</b>：${a.note}（按 J 再换）`, 4.5); }
   }
   /** on the glass of the jet */ hud() { return this.jetting ? jetHud(this.jet.state, `${this.jet.ringsHit.size} / ${JET_RINGS.length}`, this.h.w.camera) : ''; }
   /** the card at the lower right */

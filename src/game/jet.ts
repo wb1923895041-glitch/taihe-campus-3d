@@ -693,14 +693,17 @@ export class FighterJet {
   /** Change the aircraft. Only on the ground and standing: it is set back on the runway as the new type, with its own wheels. */
   setType(id: string): boolean {
     if (!AIRCRAFT[id] || (!this.state.grounded && this.type !== id)) return false;
-    useAircraft(id); this.type = id;
-    if (id !== 'th20' && !this.others[id]) {
-      const mat = (c: string, o = {}) => this.pbrMat(c, o), built = id === 'j10' ? buildJ10(this.hullMat, mat, (x, p, y, z, k) => this.nozzle(x, p, y, z, k)) : buildY20(mat);
-      built.group.rotation.y = Math.PI; this.jet.add(built.group); this.others[id] = built;
-    }
+    useAircraft(id); this.type = id; this.build(id);
     this.airframe.visible = id === 'th20'; for (const [k, b] of Object.entries(this.others)) b.group.visible = k === id;
     const mode = this.state.controlMode; this.state = createJetState(AIRBASE.jetSpawn.x, this.floorAt(AIRBASE.jetSpawn.x, AIRBASE.jetSpawn.z) + restHeight(), AIRBASE.jetSpawn.z, AIRBASE.jetSpawn.yaw); this.state.controlMode = mode;
     this.resetRunway(); return true;
+  }
+  /** the other aircraft are made when somebody first flies one */
+  private build(id: string) {
+    if (id !== 'th20' && !this.others[id]) {
+      const mat = (c: string, o = {}) => this.pbrMat(c, o), built = id === 'j10' ? buildJ10(this.hullMat, mat, (x, p, y, z, k) => this.nozzle(x, p, y, z, k)) : buildY20(mat);
+      built.group.rotation.y = Math.PI; built.group.visible = this.type === id; this.jet.add(built.group); this.others[id] = built;
+    }
   }
   /** where the pilot's eye is (body frame) and how far behind the chase camera sits */
   get view() { return this.type === 'y20' ? { eye: [0, 1.55, -19.8], tall: 9, reach: 62 } : this.type === 'j10' ? { eye: [0, 1.0, -4.6], tall: 3.0, reach: 19 } : { eye: [0, 1.12, -3.55], tall: 3.2, reach: 20 }; }
@@ -761,15 +764,15 @@ export class FighterJet {
   }
 
   nearJet(x: number, y: number, z: number): boolean {
-    return Math.hypot(x - this.state.pos.x, z - this.state.pos.z) < 9.5 && Math.abs(y - this.state.pos.y) < 4.8;
+    return Math.hypot(x - this.state.pos.x, z - this.state.pos.z) < (this.type === 'y20' ? 18 : 13) && Math.abs(y - this.state.pos.y) < 4.8;
   }
 
   /** another one of these, for a friend: it stands with its nose to +z */
-  twin(): THREE.Object3D { this.inside(false); const g = new THREE.Group(), a = this.airframe.clone(true); a.rotation.y = 0; g.add(a); return g; }
+  twin(id = 'th20'): THREE.Object3D { if (!AIRCRAFT[id]) id = 'th20'; this.inside(false); this.build(id); const g = new THREE.Group(), a = (this.others[id]?.group ?? this.airframe).clone(true); a.rotation.y = 0; a.visible = true; g.add(a); return g; }
 
   private fromInside: THREE.Object3D[] = [];
   /** from the pilot's seat: the gilded glass would tint the whole view, and the signs are drawn on the screen */
-  inside(on: boolean) { for (const o of this.fromInside) o.visible = !on; }
+  inside(on: boolean) { for (const o of this.fromInside) o.visible = !on; const c = this.others[this.type]?.group.getObjectByName('canopy'); if (c) c.visible = !on; }
 
   toggleGear(): boolean {
     if (this.state.grounded) return true;

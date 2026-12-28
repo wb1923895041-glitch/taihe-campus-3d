@@ -22,7 +22,7 @@ export function buildJ10(hull: THREE.Material, mat: Mat, nozzle: Nozzle): Built 
   // the chin intake: a box under the cockpit with a dark mouth, running back into the belly
   const duct = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.95, 5.6), hull); duct.position.set(0, -0.95, 1.6); g.add(duct);
   const mouth = new THREE.Mesh(new THREE.PlaneGeometry(1.08, 0.82), dark); mouth.position.set(0, -0.95, 4.41); g.add(mouth);
-  const canopy = new THREE.Mesh(buildBubbleCanopy(), glass); canopy.scale.set(0.82, 0.82, 0.78); canopy.position.set(0, 0.12, 2.4); g.add(canopy);
+  const canopy = new THREE.Mesh(buildBubbleCanopy(), glass); canopy.scale.set(0.82, 0.82, 0.78); canopy.position.set(0, 0.12, 2.4); canopy.name = 'canopy'; g.add(canopy);
   for (const side of [-1, 1]) {
     g.add(new THREE.Mesh(buildAirfoilSurface(side * 0.9, side * 4.87, 1.2, -5.6, -4.3, -6.0, 0.36, 0.09, 0.0, -0.08), hull)); // the delta
     g.add(new THREE.Mesh(buildAirfoilSurface(side * 0.85, side * 2.55, 3.9, 2.5, 2.6, 2.05, 0.12, 0.05, 0.32, 0.36), hull)); // canard
