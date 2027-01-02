@@ -176,6 +176,9 @@ export class Trees {
     m.name = 'leaf_' + sp; this.mats.set(key, m); return m;
   }
 
+  /** the shapes of one kind, near, middle and far, and what they are made of, for trees that stand elsewhere (wayside.ts) */
+  shapes(sp: Species) { const s = this.sets.find(s => s.sp === sp); return s ? { wood: s.wood.map(m => m.geometry), leaf: s.leaf.map(m => m.geometry), bark: s.wood[0].material as THREE.Material, green: this.mat(sp, PALETTES[sp][this.season] ? this.season : 'summer') as THREE.Material, bare: PALETTES[sp][this.season] === null } : null; }
+
   /** where the leaves come down in autumn, for the relighting: 400 × 260 m around the campus, 2 px per metre */
   fallen() {
     const c = document.createElement('canvas'); c.width = 800; c.height = 1040; const g = c.getContext('2d')!; g.globalCompositeOperation = 'lighter';

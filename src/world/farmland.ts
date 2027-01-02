@@ -8,7 +8,11 @@ import { sharpArea } from '../core/photoproject';
 import { leafSun } from './trees';
 import { H, type Leaf, PLAIN_GLSL, bend, cropAt, farmed, leavesNear, unbend } from './plain';
 import { landUniforms } from './landglsl';
+import { nearUniforms } from './neartex';
 import { Signs } from './signs';
+import { Street, treesOf } from './street';
+import { Wayside, nearTrees } from './wayside';
+import type { Trees } from './trees';
 import { Homes, type Tree, known } from './homes';
 import { fieldTrees, roadTrees, tunnelsOf } from './solid';
 import { CELL, around, arrivals, inTown, land } from './taihe';
@@ -20,10 +24,10 @@ export const plainUniforms = { uFarSun: { value: leafSun.value }, uAutumn: { val
 
 /** after the town's concrete has been laid and before the snow falls on it */
 export const farmland: Patch = (sh) => {
-  Object.assign(sh.uniforms, plainUniforms, landUniforms);
+  Object.assign(sh.uniforms, plainUniforms, landUniforms, nearUniforms);
   sh.fragmentShader = sh.fragmentShader.replace('void main() {', PLAIN_GLSL + '\nvoid main() {\n  float farm = 0.0, farWet = 0.0, farBare = 0.0;')
     .replace('float snowAmt = snowCover();', /* glsl */ `{ vec2 q = vSnowP.xz, dx = dFdx(q), dy = dFdy(q); farm = smoothstep(0.0, 14.0, farmed(q) + (snowNoise(q * 0.03) - 0.5) * 22.0);
-          if (farm > 0.0) { float still_; vec3 far_ = plainAt(q, dx, dy, farWet, still_); diffuseColor.rgb = mix(diffuseColor.rgb, pow(far_, vec3(2.2)), farm); farWet *= farm; farBare = farm * (0.10 + 0.62 * (1.0 - smoothstep(0.20, 0.44, dot(far_, vec3(0.3, 0.55, 0.15))))); } }
+          if (farm > 0.0) { float still_; gNear = mod(cameraPosition.xz, 24.0) + (vec4(-vViewPosition, 0.0) * viewMatrix).xz; vec3 far_ = plainAt(q, dx, dy, farWet, still_); diffuseColor.rgb = mix(diffuseColor.rgb, pow(far_, vec3(2.2)), farm); farWet *= farm; farBare = farm * (0.10 + 0.62 * (1.0 - smoothstep(0.20, 0.44, dot(far_, vec3(0.3, 0.55, 0.15))))); } }
         float snowAmt = snowCover() * (1.0 - max(farWet * 0.85, farBare)); // green wheat, ditches and hedgerows show through where the wind has been`)
     .replace('#include <fog_fragment>', 'vec3 clear_ = gl_FragColor.rgb;\n#include <fog_fragment>\ngl_FragColor.rgb = mix(gl_FragColor.rgb, clear_, farm);') // the relighting lays the haze over it
     .replace('#include <dithering_fragment>', '#include <dithering_fragment>\nif (farWet > 0.5) gl_FragColor.a = 0.25; // water: the relighting mirrors the sky in it, as in a pane');
@@ -65,8 +69,8 @@ function crown(n: number, slim: boolean, detail: number) {
 /** leaves in clumps with gaps between them, marked for the relighting as the trees of the campus are */
 function foliage(): THREE.MeshStandardMaterial {
   const m = std({ roughness: 0.95, vertexColors: true, side: THREE.DoubleSide }); m.fog = false; const prev = m.onBeforeCompile;
-  m.onBeforeCompile = (sh, r) => { prev.call(m, sh, r); sh.uniforms.uLeafSun = leafSun; sh.uniforms.uAutumn = plainUniforms.uAutumn; sh.uniforms.uSnowed = plainUniforms.uSnowed;
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vOwn; varying float vBark;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvOwn = position; vBark = color.r < 0.0 ? 1.0 : 0.0;');
+  m.onBeforeCompile = (sh, r) => { prev.call(m, sh, r); sh.uniforms.uLeafSun = leafSun; sh.uniforms.uNearTrees = nearTrees; sh.uniforms.uAutumn = plainUniforms.uAutumn; sh.uniforms.uSnowed = plainUniforms.uSnowed;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vOwn; varying float vBark; uniform vec3 uNearTrees;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvOwn = position; vBark = color.r < 0.0 ? 1.0 : 0.0;\n#ifdef USE_INSTANCING\nif (distance((modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xz, uNearTrees.xy) < uNearTrees.z) transformed *= 0.0; // here the grown trees stand\n#endif');
     sh.fragmentShader = 'uniform vec3 uLeafSun; uniform float uAutumn, uSnowed; varying vec3 vOwn; varying float vBark; float leafGrain = 1.0;\n' + sh.fragmentShader
       .replace('#include <color_fragment>', `#include <color_fragment>
         if (vBark > 0.5) diffuseColor.rgb = vec3(0.17, 0.145, 0.115); else {
@@ -138,14 +142,16 @@ class Rows {
 
 export class Country {
   readonly group = new THREE.Group(); private rows = new Rows(); private up = new Map<string, Up>(); private near: Leaf[] = []; private reach = 0; private at = new THREE.Vector3(1e9, 0, 0);
-  private arch = tunnel(); private signs = new Signs();
+  private arch = tunnel(); private signs = new Signs(); private street = new Street(); /** the grown trees of the campus, once they are there */ grown: Trees | null = null;
+  private wayside = new Wayside((x, z, r) => { const out: Tree[] = []; if (land) for (let j = Math.floor((z - r + WORLD_SPAN / 2) / CELL); j <= (z + r + WORLD_SPAN / 2) / CELL; j++) for (let i = Math.floor((x - r + WORLD_SPAN / 2) / CELL); i <= (x + r + WORLD_SPAN / 2) / CELL; i++) if (known((i + 0.5) * CELL - WORLD_SPAN / 2, (j + 0.5) * CELL - WORLD_SPAN / 2)) out.push(...treesOf(i, j)); for (const l of leavesNear(x, z, r)) if (known(...unbend((l.r[0] + l.r[2]) / 2, (l.r[1] + l.r[3]) / 2))) out.push(...this.leafTrees(l)); return out; });
+  private ofLeaf = new Map<string, Tree[]>(); private ofSeen = -1; private leafTrees(l: Leaf) { if (this.ofSeen !== arrivals) { this.ofSeen = arrivals; this.ofLeaf.clear(); } let t = this.ofLeaf.get(l.key); if (!t) { if (this.ofLeaf.size > 120) this.ofLeaf.clear(); this.ofLeaf.set(l.key, t = fieldTrees(l)); } return t; }
   private crowns = [[crown(5, true, 1), crown(6, false, 1)], [crown(1, true, 1), crown(1, false, 1)], [crown(1, true, 0), crown(1, false, 0)]];
   private wall = plainStd({ roughness: 0.92, vertexColors: true }); private tile = plainStd({ roughness: 0.82, side: THREE.DoubleSide }); private film = plainStd({ roughness: 0.4, side: THREE.DoubleSide }); private leaf = foliage(); private homes = new Homes({ body: [houseBody(1), houseBody(2)], roof: gable(0.30, 0.05), low: gable(0.12, 0.02), lid: slab(), wall: this.wall, tile: this.tile }); private cells: [string, number, number][] = []; private had = false; private seen = -1;
   /** something has gone up or come down since it was last looked at */ changed = false;
-  constructor() { this.group.name = 'country'; this.group.add(this.rows.group, this.homes.group, this.signs.group); }
+  constructor() { this.group.name = 'country'; this.group.add(this.rows.group, this.homes.group, this.signs.group, this.street.group, this.wayside.group); }
 
   /** the eye has been brought round the world: all that stands goes up anew at the new place, at once */
-  shifted(eye: THREE.Vector3) { this.at.set(1e9, 0, 0); this.homes.reset(); this.update(eye, true); }
+  shifted(eye: THREE.Vector3) { this.at.set(1e9, 0, 0); this.homes.reset(); this.street.reset(); this.update(eye, true); }
   /** the real land has come: what was planted without knowing it is taken up again */
   private anew() { for (const u of this.up.values()) this.drop([...u.homes, ...u.trees.flatMap(t => t ?? [])]); this.up.clear(); this.rows.clear(); this.at.set(1e9, 0, 0); this.changed = true; }
 
@@ -161,6 +167,8 @@ export class Country {
     }
     this.homes.update(eye, this.reach, high, all); if (this.homes.changed) { this.homes.changed = false; this.changed = true; }
     this.signs.update(eye, all); if (this.signs.changed) { this.signs.changed = false; this.changed = true; }
+    this.wayside.update(eye, land ? this.grown : null, `${arrivals}/${plainUniforms.uAutumn.value}/${plainUniforms.uSnowed.value > 0}`, all); if (this.wayside.changed) { this.wayside.changed = false; this.changed = true; }
+    this.street.update(eye, all); if (this.street.changed) { this.street.changed = false; this.changed = true; }
     if (this.rows.update(eye, this.near, all)) this.changed = true;
     let left = all ? 1e9 : PER_FRAME; const [px, pz] = bend(eye.x, eye.z);
     const up_ = high * 0.6 + Math.min(eye.y, 900) * 0.5, show = (key: string, d: number, homes: () => THREE.InstancedMesh[], trees: (k: number) => THREE.InstancedMesh[], sure: () => boolean) => { let u = this.up.get(key);

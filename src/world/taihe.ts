@@ -34,6 +34,8 @@ let asked: Promise<Land | null> | null = null;
 export const loadLand = () => asked ??= location.protocol === 'file:' ? Promise.resolve(null) : fetch(at('map.bin')).then(unzip).then(b => { land = open(b); index(land); came.push([0, 0, H]); return land; }).catch(e => { console.warn('the map of 太和 did not come', e); asked = null; return null; });
 /** how densely the land is built on: light where houses stand close, 2048 by 2048 over the whole square */
 export const builtPicture = () => at('built.webp');
+/** soil, grass and stones from nearby (neartex.ts) */
+export const groundPictures = () => at('ground.webp');
 let grey: { n: number; v: Uint8Array } | null = null;
 /** the same picture to be read here, as the shader of the ground reads it */
 export function readBuilt(b: ImageBitmap) { const c = document.createElement('canvas'); c.width = c.height = b.width; const g = c.getContext('2d', { willReadFrequently: true })!; g.drawImage(b, 0, 0); const d = g.getImageData(0, 0, b.width, b.width).data, v = new Uint8Array(b.width * b.width); for (let i = 0; i < v.length; i++) v[i] = d[i * 4]; grey = { n: b.width, v }; }
@@ -42,23 +44,28 @@ export function inTown(x: number, z: number) { if (!grey) return false; const { 
 
 /* ---- lines and shores near a place: pieces sorted into squares of 255 m ---- */
 const SQ = 255, NQ = WORLD_SPAN / SQ;
-let cellAt: Uint32Array, cellOf: Uint32Array; /** both ends, kind */ let segs: Float32Array, segKind: Uint8Array;
+let cellAt: Uint32Array, cellOf: Uint32Array; /** both ends, kind */ let segs: Float32Array, segKind: Uint8Array, /** metres from where its line begins */ segAt: Float32Array;
 const sq = (v: number) => Math.min(NQ - 1, Math.max(0, Math.floor((v + H) / SQ)));
 function index(l: Land) {
-  let n = 0; for (let i = 0; i < l.kind.length; i++) n += l.from[i + 1] - l.from[i] - 1; n += l.shore.length / 2; segs = new Float32Array(n * 4); segKind = new Uint8Array(n); let k = 0;
-  const put = (p: Float32Array, a: number, b: number, kind: number) => { segs[k * 4] = p[a * 2]; segs[k * 4 + 1] = p[a * 2 + 1]; segs[k * 4 + 2] = p[b * 2]; segs[k * 4 + 3] = p[b * 2 + 1]; segKind[k++] = kind; };
-  for (let i = 0; i < l.kind.length; i++) for (let p = l.from[i]; p < l.from[i + 1] - 1; p++) put(l.pts, p, p + 1, l.kind[i]);
+  let n = 0; for (let i = 0; i < l.kind.length; i++) n += l.from[i + 1] - l.from[i] - 1; n += l.shore.length / 2; segs = new Float32Array(n * 4); segKind = new Uint8Array(n); segAt = new Float32Array(n); let k = 0, far = 0;
+  const put = (p: Float32Array, a: number, b: number, kind: number) => { segs[k * 4] = p[a * 2]; segs[k * 4 + 1] = p[a * 2 + 1]; segs[k * 4 + 2] = p[b * 2]; segs[k * 4 + 3] = p[b * 2 + 1]; segAt[k] = far; far += Math.hypot(segs[k * 4 + 2] - segs[k * 4], segs[k * 4 + 3] - segs[k * 4 + 1]); segKind[k++] = kind; };
+  for (let i = 0; i < l.kind.length; i++) { far = 0; for (let p = l.from[i]; p < l.from[i + 1] - 1; p++) put(l.pts, p, p + 1, l.kind[i]); }
   for (let i = 0; i < l.isle.length; i++) for (let p = l.ring[i], e = l.ring[i + 1]; p < e; p++) put(l.shore, p, p + 1 < e ? p + 1 : l.ring[i], SHORE);
   const count = new Uint32Array(NQ * NQ + 1), each = (f: (c: number, s: number) => void) => { for (let s = 0; s < n; s++) { const ax = segs[s * 4], az = segs[s * 4 + 1], bx = segs[s * 4 + 2], bz = segs[s * 4 + 3], m = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / (SQ / 2))); let was = -1, was2 = -1;
     for (let i = 0; i <= m; i++) { const c = sq(az + (bz - az) * i / m) * NQ + sq(ax + (bx - ax) * i / m); if (c !== was && c !== was2) f(c, s); was2 = was; was = c; } } };
   each(c => count[c + 1]++); for (let c = 0; c < NQ * NQ; c++) count[c + 1] += count[c]; cellAt = count.slice(); cellOf = new Uint32Array(count[NQ * NQ]); each((c, s) => { cellOf[count[c]++] = s; });
 }
-/** the pieces of line in the squares within r metres, as x0, z0, x1, z1, kind, moved to where the asker stands */
+/** the pieces of line in the squares within r metres, as x0, z0, x1, z1, kind, moved to where the asker stands; then the number of the piece and how far along its line it begins */
 export function linesNear(x: number, z: number, r: number): number[][] {
   if (!land) return []; const hx = home(x), hz = home(z), ox = x - hx, oz = z - hz, out: number[][] = [], seen = new Set<number>();
   for (let j = Math.floor((hz - r + H) / SQ); j <= (hz + r + H) / SQ; j++) for (let i = Math.floor((hx - r + H) / SQ); i <= (hx + r + H) / SQ; i++) { const wi = (i + NQ) % NQ, wj = (j + NQ) % NQ, sx = ox + (i - wi) * SQ, sz = oz + (j - wj) * SQ, c = wj * NQ + wi;
-    for (let k = cellAt[c]; k < cellAt[c + 1]; k++) { const s = cellOf[k]; if (seen.has(s)) continue; seen.add(s); out.push([segs[s * 4] + sx, segs[s * 4 + 1] + sz, segs[s * 4 + 2] + sx, segs[s * 4 + 3] + sz, segKind[s]]); } }
+    for (let k = cellAt[c]; k < cellAt[c + 1]; k++) { const s = cellOf[k]; if (seen.has(s)) continue; seen.add(s); out.push([segs[s * 4] + sx, segs[s * 4 + 1] + sz, segs[s * 4 + 2] + sx, segs[s * 4 + 3] + sz, segKind[s], s, segAt[s]]); } }
   return out;
+}
+/** a place `far` metres along the line that piece belongs to, and the way it runs there; null past its ends. In the middle span */
+export function alongLine(s: number, far: number): [x: number, z: number, dx: number, dz: number] | null {
+  const len = (k: number) => Math.hypot(segs[k * 4 + 2] - segs[k * 4], segs[k * 4 + 3] - segs[k * 4 + 1]); while (s > 0 && segAt[s] > far && segAt[s] > 0) s--; if (far < segAt[s]) return null;
+  while (far > segAt[s] + len(s)) { s++; if (s >= segAt.length || segAt[s] === 0 || segKind[s] === SHORE) return null; } const l = len(s) || 1, dx = (segs[s * 4 + 2] - segs[s * 4]) / l, dz = (segs[s * 4 + 3] - segs[s * 4 + 1]) / l, a = far - segAt[s]; return [segs[s * 4] + dx * a, segs[s * 4 + 1] + dz * a, dx, dz];
 }
 export const gapTo = (x: number, z: number, [ax, az, bx, bz]: number[]) => { const dx = bx - ax, dz = bz - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1))); return Math.hypot(ax + dx * t - x, az + dz * t - z); };
 /** is that place inside a shore? */

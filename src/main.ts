@@ -16,6 +16,8 @@ import { buildWestGate } from './world/westgate';
 import { Trees, growBeside, leafSun, leafSnow } from './world/trees';
 import { Country, plainUniforms } from './world/farmland';
 import { LandPaint } from './world/landpaint';
+import { NearPictures } from './world/neartex';
+import { groundPictures } from './world/taihe';
 import { pictureBlocks, rebuilt } from './world/fittings';
 import { GhostTrees, campusTreePlacements, cityTreePlacements, windUniform, Season, type Placement } from './world/vegetation';
 import { POIS, POI, OX, OY } from './world/layout';
@@ -87,7 +89,7 @@ env.onChange.push(() => {
 R.photo.sun = env.sun;
 let wideDue = 0;
 const fogLook = () => (waterUniforms.fogC.value as THREE.Color).copy(R.photo.light.horizon).lerp(R.photo.light.sky, 0.45);
-const country = new Country(), landPaint = new LandPaint(); const paintLight = () => { const l = R.photo.light, p = env.painted; l.dir.copy(p.dir); leafSun.value.copy(p.dir); l.sun.copy(p.sun); l.sky.copy(p.sky); l.horizon.copy(p.horizon); l.zenith.copy(p.zenith); l.lamps = p.lamps; fogLook(); l.dim = p.dim; };
+const country = new Country(), landPaint = new LandPaint(), nearPictures = new NearPictures(); const paintLight = () => { const l = R.photo.light, p = env.painted; l.dir.copy(p.dir); leafSun.value.copy(p.dir); l.sun.copy(p.sun); l.sky.copy(p.sky); l.horizon.copy(p.horizon); l.zenith.copy(p.zenith); l.lamps = p.lamps; fogLook(); l.dim = p.dim; };
 env.onChange.push(() => { paintLight(); R.photo.light.lift = R.renderer.toneMappingExposure; R.flakes.bright = THREE.MathUtils.lerp(1, 0.4, env.night); R.photo.bounce.setHour(env.hour); wideDue = performance.now() + 150; });
 const bakeWide = () => { wideDue = 0; R.photo.bakeShadows(R.renderer, scene, enter ? [env.sky, enter.group] : [env.sky]); R.settle.still = 0; };
 
@@ -254,7 +256,7 @@ const steps: [string, () => void][] = [
   ['正在种植垂柳、香樟与银杏…', () => {
     const O = { ox: OX, oy: OY };
     const plan = [...campusTreePlacements(footprints(), shorePoints(6.5, 2.6), O), ...cityTreePlacements(O), ...SHRUBS.map(([x, y, s]) => ({ sp: 'osmanthus' as const, x: x - OX, z: y - OY, s }))];
-    site.pits(plan); trees = new Trees([...plan, ...townGreen]); ghosts = new GhostTrees(plan); ghosts.group.visible = false; trees.update(camera, true, null, true); trees.mirror = (lake.mirror as any).getReflectionCamera(camera);
+    site.pits(plan); trees = new Trees([...plan, ...townGreen]); country.grown = trees; ghosts = new GhostTrees(plan); ghosts.group.visible = false; trees.update(camera, true, null, true); trees.mirror = (lake.mirror as any).getReflectionCamera(camera);
     world.add(still(trees.group), ghosts.group);
   }],
   ['正在刻画近处的细节…', () => { world.add(still(near.build())); }],
@@ -291,7 +293,7 @@ async function build() {
   document.querySelectorAll('.ui').forEach(e => e.classList.remove('hidden'));
   const first = POIS.find(p => '#' + p.id === location.hash) ?? POIS[0]; // the website links straight to a place
   if (first !== POIS[0]) { const v = first.view ?? first; camera.position.set(...v.cam); if (!first.view) camera.position.multiplyScalar(1.15); controls.target.set(...v.target); }
-  flyTo(first, first === POIS[0] ? 5.5 : 2.5); took('shown'); void landPaint.load().then(() => took('land'));
+  flyTo(first, first === POIS[0] ? 5.5 : 2.5); took('shown'); void landPaint.load().then(() => { took('land'); if (location.protocol !== 'file:') return nearPictures.load(groundPictures()).then(() => took('ground')); }).catch(e => console.warn('the near ground did not come', e));
   // the campus can already be looked at; its people and the insides of its buildings follow
   const pause = (ms: number) => new Promise(r => setTimeout(r, ms));
   let open: ReturnType<typeof populate> | null = null;
@@ -586,7 +588,7 @@ function frame(now = 0) {
   updateTags();
   if (trees) trees.update(camera, !R.plain, drawing ? env.sun : null);
   if (drawing) near.update(camera.position, mode === 'walk');
-  if (drawing) { landPaint.update(R.renderer, camera.position); if (landPaint.changed) { landPaint.changed = false; R.settle.still = 0; } country.update(camera.position); if (country.changed) { country.changed = false; R.settle.still = 0; } const c = env.sun.shadow.camera as THREE.OrthographicCamera, at = env.sun.target.position; plainUniforms.uShadeBox.value.set(at.x, 0, at.z, c.right); } env.follow(camera.position);
+  if (drawing) { landPaint.update(R.renderer, camera.position); if (landPaint.changed) { landPaint.changed = false; R.settle.still = 0; } nearPictures.update(R.renderer); if (nearPictures.changed) { nearPictures.changed = false; R.settle.still = 0; } country.update(camera.position); if (country.changed) { country.changed = false; R.settle.still = 0; } const c = env.sun.shadow.camera as THREE.OrthographicCamera, at = env.sun.target.position; plainUniforms.uShadeBox.value.set(at.x, 0, at.z, c.right); } env.follow(camera.position);
   if (site) site.grass.update(camera.position), props?.hedge.update(camera.position);
   { // time stands still in photo mode, but whoever comes into view as the camera flies about is still shown
     people.update(simDt, held, camera); const guest = play?.on ? play.pos : mode === 'walk' ? camera.position : null; naiwa.update(simDt, camera, guest); family.update(simDt, camera, guest);

@@ -64,7 +64,7 @@ const data = readdirSync('public').filter(f => f.endsWith('.js'));
 export default defineConfig({
   base: './',
   define: {
-    __TAIHE_MARK__: JSON.stringify(createHash('sha256').update(readFileSync('public/taihe/map.bin')).update(readFileSync('public/taihe/built.webp')).digest('hex').slice(0, 12)), // the land round the school, see scripts/taihe
+    __TAIHE_MARK__: JSON.stringify(createHash('sha256').update(readFileSync('public/taihe/map.bin')).update(readFileSync('public/taihe/built.webp')).update(readFileSync('public/taihe/ground.webp')).digest('hex').slice(0, 12)), // the land round the school, see scripts/taihe
     __FILE_SIZES__: JSON.stringify(Object.fromEntries(data.map(f => [f.slice(0, -3), statSync(`public/${f}`).size]))), // for the download display
     __FILE_MARKS__: JSON.stringify(Object.fromEntries(data.map(f => [f.slice(0, -3), createHash('sha256').update(readFileSync(`public/${f}`)).digest('hex').slice(0, 12)]))), // for the copy kept in the browser
   },

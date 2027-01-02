@@ -2,6 +2,7 @@
 import { H, type Leaf, farmed, leavesNear, treesOf, unbend, used } from './plain';
 import { type Tree, cellTrees } from './homes';
 import { CELL, LINES, SHORE, afloatBy, around, arrivals, gapTo, houseAt, inTown, land, linesNear } from './taihe';
+import { postsNear } from './street';
 import { WORLD_SPAN } from './roadplan';
 
 const HALF = WORLD_SPAN / 2, RIVER = 11, CANAL = 12;
@@ -29,6 +30,7 @@ function blockAt(x: number, z: number): Block {
   return kept(blocks, 3000, i + '/' + j, () => { const mx = (i + 0.5) * BLOCK, mz = (j + 0.5) * BLOCK, r = BLOCK * 0.71 + 1, near = (a: number, b: number, far = 0) => Math.hypot(a - mx, b - mz) < r + far, trunks: [number, number][] = [], tunnels: Block['tunnels'] = [];
     for (const l of leavesNear(mx, mz, r + 30)) { const o = kept(byLeaf, 300, l.key, () => ({ trees: fieldTrees(l), tunnels: tunnelsOf(l) })); for (const t of o.trees) if (near(t[0], t[1])) trunks.push([t[0], t[1]]); for (const t of o.tunnels) if (near(t.x, t.z, 30)) tunnels.push([t.x, t.z, Math.cos(t.yaw), Math.sin(t.yaw)]); }
     if (land) for (let b = Math.floor((mz - r + HALF) / CELL); b <= (mz + r + HALF) / CELL; b++) for (let a = Math.floor((mx - r + HALF) / CELL); a <= (mx + r + HALF) / CELL; a++) for (const t of kept(byCell, 60, a + '/' + b, () => roadTrees(a, b))) if (near(t[0], t[1])) trunks.push([t[0], t[1]]);
+    trunks.push(...postsNear(mx, mz, r));
     const lines = linesNear(mx, mz, r).filter(l => gapTo(mx, mz, l) < r + 12), streams = lines.filter(l => (l[4] & 15) === RIVER || (l[4] & 15) === CANAL), shore = lines.some(l => l[4] === SHORE), open = afloatBy(mx, mz, lines), sunk = !shore && open(mx, mz);
     return { trunks, tunnels, streams, open, roads: lines.filter(l => (l[4] & 15) < RIVER && l[4] !== SHORE), water: sunk && !lines.length ? 1 : sunk || shore || streams.length ? 2 : 0 }; });
 }

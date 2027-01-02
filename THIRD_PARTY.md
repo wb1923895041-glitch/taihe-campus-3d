@@ -64,6 +64,8 @@ SOFTWARE.
 
 沥青等扫描贴图来自 https://polyhaven.com ，CC0。
 
+`public/taihe/ground.webp`（校外近处的泥土、草地、砂石、水泥、柏油和人行道砖）由 `scripts/ground/pack.py` 生成，用到 Poly Haven 的 forrest_ground_03、forrest_ground_01、grass_path_3、concrete_floor_worn_001 和上面的沥青，都是 CC0；图片取自 npm 包 aframe-enviropacks 0.10.0 和 @nice2dev/assets-2d 1.2.0 里的原图。砖缝、盲道、裂缝是本项目画的。
+
 ## Rapier 物理引擎
 
 `public/physics.js` 是 https://github.com/dimforge/rapier.js 0.19.3（`@dimforge/rapier3d-compat`）原样打包，Apache License 2.0，许可全文见 https://www.apache.org/licenses/LICENSE-2.0 。

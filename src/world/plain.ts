@@ -6,6 +6,7 @@
 import { wx, wz } from './layout';
 import { REAL_GLSL } from './landglsl';
 import { SHARP_GLSL } from '../core/photoproject';
+import { NEAR_GLSL } from './neartex';
 import { TOWN_BLOCKS } from './city';
 import { AIRBASE, RING_BOUNDS, WORLD_SPAN, inTheWay } from './roadplan';
 
@@ -104,6 +105,9 @@ export const PLAIN_GLSL = /* glsl */ `
 ${REAL_GLSL}
 uniform vec3 uFarSun; uniform float uAutumn, uSnowed; uniform vec4 uShadeBox;
 ${SHARP_GLSL}
+${NEAR_GLSL}
+/* how soil, grass and cast concrete look right here, as against their mean */
+vec3 dSoil = vec3(1.0), dGrass = vec3(1.0), dCast = vec3(1.0); bool near_ = false;
 float H(int x, int y, uint s){ uint h = uint(x) * 0x9e3779b1u ^ uint(y) * 0x85ebca77u ^ s * 0xc2b2ae3du; h = (h ^ (h >> 15u)) * 0x2c1b3c6du; h = (h ^ (h >> 12u)) * 0x297a2d39u; h ^= h >> 15u; return float(h >> 8u) / 16777216.0; }
 float pn(vec2 p, uint s){ vec2 i = floor(p), f = p - i; f = f * f * (3.0 - 2.0 * f); ivec2 k = ivec2(i); return mix(mix(H(k.x, k.y, s), H(k.x + 1, k.y, s), f.x), mix(H(k.x, k.y + 1, s), H(k.x + 1, k.y + 1, s), f.x), f.y); }
 vec2 bend(vec2 q){ return q + vec2(140.0 * sin(q.y / ${f(B[0])} + 0.7) + 60.0 * sin(q.y / ${f(B[1])} + 2.1 + q.x / ${f(B[2])}), 120.0 * sin(q.x / ${f(B[3])} + 1.3) + 50.0 * sin(q.x / ${f(B[4])} + 0.4 + q.y / ${f(B[5])})); }
@@ -135,26 +139,41 @@ float box(vec2 p, vec2 h, float px){ vec2 d = abs(p) - h; return 1.0 - smoothste
 /* what is really there, laid over the fields: waters with their banks, the ground of towns and villages with the houses' roofs, roads */
 vec3 onIt(vec3 c, vec3 turf, vec2 at, vec2 q, vec2 dx, vec2 dy, float px, vec2 cot, float drawn, inout float wet, out float paved){
   paved = 0.0; Real m = real(at, dx, dy); if (m.road < -90.0) return c; vec3 bare_ = c; float n1 = pn(q * 0.09, 70u), n2 = pn(q * 0.03, 66u), n3 = pn(q * 0.35, 57u);
-  if (m.water > 0.02) { float d = (1.0 - m.water) * 32.0 + (n1 - 0.5) * 3.0; vec3 g = mix(turf, vec3(0.24, 0.32, 0.13), smoothstep(0.42, 0.62, n2)); float grove = smoothstep(0.55, 0.66, pn(q * 0.045, 67u)) * smoothstep(7.0, 10.0, d) * (1.0 - smoothstep(20.0, 24.0, d)); g = mix(g, vec3(0.15, 0.225, 0.075) * (0.7 + 0.6 * n3), grove);
-    g = mix(g, vec3(0.46, 0.42, 0.31), (1.0 - smoothstep(3.0, 7.0, d)) * 0.7); c = mix(c, g, 1.0 - smoothstep(17.0, 25.0, d + (n2 - 0.5) * 8.0)); float wa = 1.0 - smoothstep(1.6 - 0.5 * px, 2.1 + 0.5 * px, d); c = mix(c, mix(vec3(0.275, 0.29, 0.22), vec3(0.20, 0.235, 0.185), smoothstep(0.985, 1.0, m.water)), wa); wet = wa; }
-  { float town = smoothstep(0.38, 0.46, m.dense) * (1.0 - wet); if (town > 0.0) { float tuft = px < 0.6 ? pn(q * 1.7, 52u) : 0.5; /* between the houses of a town nobody sows: grass gone wild, trodden ground */ vec3 waste = mix(mix(turf, vec3(0.245, 0.305, 0.140), 0.5) * (0.88 + 0.24 * n3), vec3(0.47, 0.42, 0.33) * (0.88 + 0.24 * tuft), smoothstep(0.54, 0.66, pn(q * 0.045, 75u) * 0.6 + n1 * 0.4)); c = mix(c, waste, town); } }
-  float close_ = smoothstep(0.52, 0.72, m.dense), yard = smoothstep(0.22, 0.34, max(m.house * (1.0 - wet), close_ * 0.9 * step(0.02, m.house) ) + (n1 - 0.5) * 0.24) * (1.0 - wet);
-  if (yard > 0.0) { float tuft = px < 0.6 ? pn(q * 1.7, 52u) : 0.5; vec3 bare = mix(vec3(0.53, 0.50, 0.44), vec3(0.43, 0.37, 0.28), smoothstep(0.3, 0.7, pn(q * 0.10, 58u)) * (1.0 - close_)) * (0.88 + 0.24 * tuft), green = vec3(0.205, 0.255, 0.125) * (0.8 + 0.4 * n3);
-    vec3 g = mix(bare, green, smoothstep(0.50, 0.62, pn(q * 0.11, 59u) + 0.22 * (1.0 - smoothstep(0.3, 0.75, m.house)) - 0.14 * close_) * 0.9);
-    float roof = smoothstep(0.885 - 0.01 * px, 0.925, m.house), over = smoothstep(0.88, 0.92, real(at + cot * 4.5, dx, dy).house); g *= 1.0 - 0.5 * over * (1.0 - roof) * drawn;
+  float close_ = smoothstep(0.52, 0.72, m.dense), town = smoothstep(0.38, 0.46, m.dense); vec3 dGrit = vec3(1.0), dTar = vec3(1.0);
+  if (near_ && (m.road > -7.0 || m.house > 0.02 || town > 0.0)) { dGrit = nearBy(2.0, gNear, dx, dy, 3.0, 8.0); if (m.road > -0.2 && m.made > 0.4) dTar = nearBy(4.0, gNear, dx, dy, 4.0, 12.0); }
+  float lumpy = near_ ? dGrit.g - 1.0 : 0.0; /* where one kind of ground gives way to another the grains decide, not a soft edge */
+  if (m.water > 0.02) { float d = (1.0 - m.water) * 32.0 + (n1 - 0.5) * 3.0; vec3 g = mix(turf, vec3(0.24, 0.32, 0.13) * dGrass, smoothstep(0.42, 0.62, n2)); float grove = smoothstep(0.55, 0.66, pn(q * 0.045, 67u)) * smoothstep(7.0, 10.0, d) * (1.0 - smoothstep(20.0, 24.0, d)); g = mix(g, vec3(0.15, 0.225, 0.075) * (0.7 + 0.6 * n3), grove);
+    g = mix(g, vec3(0.46, 0.42, 0.31) * dSoil, (1.0 - smoothstep(3.0, 7.0, d)) * 0.7); c = mix(c, g, 1.0 - smoothstep(17.0, 25.0, d + (n2 - 0.5) * 8.0)); float wa = 1.0 - smoothstep(1.6 - 0.5 * px, 2.1 + 0.5 * px, d); c = mix(c, mix(vec3(0.275, 0.29, 0.22), vec3(0.20, 0.235, 0.185), smoothstep(0.985, 1.0, m.water)), wa); wet = wa; }
+  float tuft = px < 0.6 ? pn(q * 1.7, 52u) : 0.5;
+  /* concrete cast in bays of four metres by six, each of its own day, the joints full of dirt */
+  vec3 slab = vec3(0.545, 0.530, 0.495); { vec2 b = vec2(4.0, 6.0), s = gNear / b, id = floor(q / b); vec2 f = abs(fract(s) - 0.5) * b; float fw = max(px, 0.008), gap = min(1.0, 0.016 / fw) * (1.0 - smoothstep(0.008, 0.012 + fw, min(b.x * 0.5 - f.x, b.y * 0.5 - f.y)));
+    slab *= (0.93 + 0.14 * H(int(id.x), int(id.y), 76u) * (1.0 - smoothstep(1.0, 4.0, px)) + 0.07 * smoothstep(1.0, 4.0, px)) * dCast * (0.93 + 0.14 * n3); slab = mix(slab, vec3(0.30, 0.285, 0.24), near_ ? gap * 0.8 : 0.0); }
+  vec3 dirt = mix(vec3(0.47, 0.415, 0.325), vec3(0.415, 0.355, 0.265), smoothstep(0.3, 0.7, pn(q * 0.10, 58u))) * mix(dSoil, dGrit, smoothstep(0.35, 0.65, n3)) * (0.92 + 0.16 * tuft);
+  { float waste = town * (1.0 - wet); if (waste > 0.0) { /* between the houses of a town nobody sows: most of it is paved one way or another, the rest trodden or gone wild */
+      float k = pn(q * 0.045, 75u) * 0.6 + n1 * 0.4 + lumpy * 0.10 + 0.13 * smoothstep(-11.0, -4.0, m.road); vec3 wild = mix(turf, vec3(0.245, 0.305, 0.140) * dGrass, 0.5) * (0.88 + 0.24 * n3); vec3 g = mix(wild, dirt, smoothstep(0.34, 0.37 + px * 0.05, k)); g = mix(g, slab, smoothstep(0.43, 0.445 + px * 0.05, k)); c = mix(c, g, waste); } }
+  float yard = smoothstep(0.22, 0.34, max(m.house * (1.0 - wet), close_ * 0.9 * step(0.02, m.house) ) + (n1 - 0.5) * 0.24) * (1.0 - wet);
+  if (yard > 0.0) { vec3 green = vec3(0.215, 0.265, 0.130) * (0.8 + 0.4 * n3) * dGrass;
+    float k = pn(q * 0.11, 59u) + 0.22 * (1.0 - smoothstep(0.3, 0.75, m.house)) - 0.14 * close_ + lumpy * 0.14; vec3 g = mix(dirt, green, smoothstep(0.52, 0.56 + px * 0.05, k) * 0.94);
+    float pad_ = smoothstep(0.70, 0.715 + px * 0.01, m.house * 0.8 + close_ * 0.22 + (n1 - 0.5) * 0.30 + lumpy * 0.03); g = mix(g, slab, pad_); /* swept concrete before the houses */
+    float roof = smoothstep(0.900 - 0.02 * min(px, 1.5), 0.930, m.house), over = smoothstep(0.88, 0.92, real(at + cot * 4.5, dx, dy).house); g *= 1.0 - 0.5 * over * (1.0 - roof) * drawn;
     if (roof > 0.0) { float v = m.made - 0.06, kd = clamp(floor(v / 0.22), 0.0, 3.0), tn = clamp((v - kd * 0.22) / 0.16, 0.0, 1.0); vec3 top = kd < 0.5 ? vec3(0.375, 0.375, 0.380) : kd < 1.5 ? vec3(0.520, 0.285, 0.215) : kd < 2.5 ? vec3(0.590, 0.575, 0.545) : vec3(0.300, 0.410, 0.530); g = mix(g, mix(top, vec3(0.44, 0.40, 0.37), smoothstep(3.0, 9.0, px)) * (0.80 + 0.36 * tn), roof); }
     /* from far off, where houses are finer than a picture point, roofs and trees run into one speckled tone */
     vec3 blend_ = mix(vec3(0.335, 0.335, 0.235), vec3(0.455, 0.430, 0.395), clamp(m.dense * 1.1 + 0.35 * (pn(q * 0.021, 60u) - 0.5) + 0.3 * (pn(q * 0.0057, 61u) - 0.5), 0.0, 1.0)); g = mix(g, blend_, smoothstep(5.0, 14.0, px)); c = mix(c, g, yard); }
-  { float a = m.made, tar = smoothstep(0.40, 0.50, a), d = (1.0 - clamp((a - 0.5) * 2.0, 0.0, 1.0)) * 8.0, edge_ = m.road; if (edge_ > -5.9) { float half_ = max(px * 0.5, 0.06), pave = smoothstep(-half_, half_, edge_); pave = min(pave * mix(1.0, 0.8, smoothstep(6.0, 30.0, px)), 1.0);
-    c = mix(c, turf, smoothstep(-4.2, -2.6, edge_) * tar * (1.0 - yard)); c = mix(c, vec3(0.165, 0.25, 0.088) * (0.75 + 0.5 * n3), smoothstep(-5.6, -4.6, edge_) * (1.0 - smoothstep(-2.4, -1.6, edge_)) * tar * (1.0 - yard) * 0.5 * smoothstep(0.35, 0.5, pn(q * 0.07, 74u)) * drawn);
-    vec3 way = a < 0.10 ? vec3(0.36, 0.33, 0.30) : a < 0.22 ? mix(vec3(0.53, 0.46, 0.35), turf, 0.3) : vec3(0.58, 0.565, 0.53); way = mix(way, vec3(0.335, 0.34, 0.345), tar) * (0.90 + 0.20 * pn(q * vec2(0.23, 0.19), 64u)) * (0.95 + 0.1 * n3);
-    if (tar > 0.5 && px < 1.5) { float fade = min(1.0, 0.22 / max(px, 0.05)), line_ = (1.0 - smoothstep(0.07, 0.13 + px * 0.7, abs(edge_ - 0.55))), mid_ = a > 0.9 ? 1.0 - smoothstep(0.07, 0.13 + px * 0.7, d) : 0.0; way = mix(way, vec3(0.80), max(line_, mid_) * fade * 0.85); }
+  { float a = m.made, tar = smoothstep(0.40, 0.50, a), d = (1.0 - clamp((a - 0.5) * 2.0, 0.0, 1.0)) * 8.0, edge_ = m.road + (1.0 - tar) * lumpy * 0.16; if (edge_ > -5.9) { float half_ = max(px * 0.5, 0.06), pave = smoothstep(-half_, half_, edge_); pave = min(pave * mix(1.0, 0.8, smoothstep(6.0, 30.0, px)), 1.0);
+    c = mix(c, turf, smoothstep(-4.2, -2.6, edge_) * tar * (1.0 - yard)); c = mix(c, vec3(0.165, 0.25, 0.088) * (0.75 + 0.5 * n3) * dGrass, smoothstep(-5.6, -4.6, edge_) * (1.0 - smoothstep(-2.4, -1.6, edge_)) * tar * (1.0 - yard) * 0.5 * smoothstep(0.35, 0.5, pn(q * 0.07, 74u)) * drawn);
+    c = mix(c, vec3(0.455, 0.425, 0.365) * dGrit, tar * (1.0 - town) * smoothstep(-1.05, -0.75, edge_ + (n3 - 0.5) * 1.1 + lumpy * 0.3)); /* gravel washed to the side of a country road */
+    c = mix(c, vec3(0.495, 0.485, 0.460) * dCast, tar * town * smoothstep(-3.5, -3.3, edge_)); /* under the pavement that street.ts lays near the eye, and in its place further off */
+    vec3 way = a < 0.10 ? vec3(0.36, 0.33, 0.30) * dGrit : a < 0.22 ? mix(vec3(0.50, 0.435, 0.33) * dSoil, turf, 0.3) : vec3(0.555, 0.54, 0.505) * dCast; way = mix(way, vec3(0.315, 0.320, 0.325) * dTar, tar) * (0.90 + 0.20 * pn(q * vec2(0.23, 0.19), 64u)) * (0.95 + 0.1 * n3);
+    way *= mix(vec3(1.0), vec3(0.86, 0.83, 0.77), (1.0 - smoothstep(0.1, 0.7, edge_ + (n3 - 0.5) * 0.5)) * (near_ ? 0.8 : 0.4)); /* dust along the edges */
+    if (tar > 0.5 && near_) { float w = pn(q * 0.16, 77u), g1 = abs(w - 0.5) / max(length(vec2(pn(q * 0.16 + vec2(0.02, 0.0), 77u) - w, pn(q * 0.16 + vec2(0.0, 0.02), 77u) - w)) / 0.125, 0.02) + 0.02 * (pn(q * 6.0, 78u) - 0.5); way = mix(way, vec3(0.15), (1.0 - smoothstep(0.022, 0.034 + px, g1)) * 0.75 * min(1.0, 0.05 / px) * smoothstep(0.45, 0.6, n2)); } /* long cracks, filled with bitumen */
+    if (tar > 0.5 && px < 1.5) { float fade = min(1.0, 0.22 / max(px, 0.05)), line_ = (1.0 - smoothstep(0.07, 0.13 + px * 0.7, abs(edge_ - 0.55))), mid_ = a > 0.9 ? (1.0 - smoothstep(0.07, 0.13 + px * 0.7, d)) * (near_ ? 0.0 : 1.0) : 0.0; /* near the eye street.ts lays the dashes */ way = mix(way, vec3(0.78) * mix(vec3(1.0), dTar, 0.35), max(line_, mid_) * fade * 0.85 * (near_ ? smoothstep(0.62, 0.86, dTar.g + 0.35 * n3 + 0.1) : 1.0)); }
     c = mix(c, way, pave); paved = pave * uRealIn; wet *= 1.0 - pave; } }
   wet *= uRealIn; return mix(bare_, c, uRealIn); }
 
 vec3 plainAt(vec2 q, vec2 dqx, vec2 dqy, out float wet, out float smoothly){
   wet = 0.0; smoothly = 0.0; vec2 qs = q; q -= ${f(WORLD_SPAN)} * floor(q / ${f(WORLD_SPAN)} + 0.5); /* the place within the middle span */ vec2 p = bend(q), fw = abs(dqx) + abs(dqy); float px = max(max(fw.x, fw.y) * 0.75, 0.004), fine = max(min(length(dqx), length(dqy)), 0.004);
   vec2 cot = uFarSun.xz / max(uFarSun.y, 0.22); vec4 sb = uShadeBox; vec2 so = (qs - sb.xz) / (2.0 * sb.w), sf = normalize(uFarSun.xz + 1e-5); float drawn = 1.0 - sharpAt(qs) * (1.0 - smoothstep(0.44, 0.49, max(abs(so.x * sf.y - so.y * sf.x), abs(dot(so, sf)) * uFarSun.y))); /* where the real shadows fall (same rim as in shade() of the photo look) the ground draws none */
+  near_ = uNearIn > 0.0 && fine < 0.05; if (near_) { dSoil = nearBy(0.0, gNear, dqx, dqy, 2.0, 6.0); dGrass = nearBy(1.0, gNear, dqx, dqy, 2.0, 6.0); dCast = nearBy(3.0, gNear, dqx, dqy, 4.0, 12.0); }
   int j = int(floor(p.y / ${f(ROW)})); if (p.y < rowAt(j)) j--; else if (p.y >= rowAt(j + 1)) j++;
   int i = int(floor(p.x / ${f(COL)})); if (p.x < colAt(i, j)) i--; else if (p.x >= colAt(i + 1, j)) i++;
   { ivec2 w = ivec2(turnOf(i, ${COLS}), turnOf(j, ${ROWS})); p -= vec2(ivec2(i, j) - w) * vec2(${f(COL)}, ${f(ROW)}); i = w.x; j = w.y; }
@@ -165,7 +184,7 @@ vec3 plainAt(vec2 q, vec2 dqx, vec2 dqy, out float wet, out float smoothly){
   int a = i * 32 + node; vec2 size = r.zw - r.xy; float u = H(a, j, 21u); vec3 c; float shade = 1.0;
   bool wood = u > 0.965, tunnels = !wood && u > 0.940;
   float grown = pn(q * 0.011, 50u) * 0.6 + pn(q * 0.037, 51u) * 0.4, tuft = px < 0.6 ? pn(q * 1.7, 52u) * 0.6 + pn(q * 5.3, 53u) * 0.4 : 0.5;
-  vec3 turf = mix(vec3(0.29, 0.36, 0.17), vec3(0.45, 0.43, 0.27), smoothstep(0.35, 0.75, grown + uAutumn * 0.3)) * (0.8 + 0.4 * tuft);
+  vec3 turf = mix(vec3(0.29, 0.36, 0.17), vec3(0.45, 0.43, 0.27), smoothstep(0.35, 0.75, grown + uAutumn * 0.3)) * (0.8 + 0.4 * tuft) * dGrass;
   if (!wood) {
     /* strips of field, each a family's: they run the long way of the block */
     bool turned = (size.x > size.y) != (H(a, j, 10u) < 0.18); vec2 s = turned ? p.yx - r.yx : p - r.xy, fs = turned ? fw.yx : fw; float w = tunnels ? 10.0 : 6.5 + 10.0 * H(a, j, 8u) * H(a, j, 11u) * 1.6;
@@ -174,8 +193,9 @@ vec3 plainAt(vec2 q, vec2 dqx, vec2 dqy, out float wet, out float smoothly){
     vec4 crop = cropOf(own); vec3 mean = mix(cropOf(main_).rgb, vec3(0.305, 0.360, 0.190), 0.42 * (1.0 - 0.8 * max(uAutumn, min(uSnowed * 4.0, 1.0))));
     float tone = H(key, j, 17u), along = pn(vec2(s.x * 0.11 + 3.0, s.y * 0.021) + float(k & 63) * 1.7, 54u);
     c = crop.rgb * (0.86 + 0.26 * tone) * (0.86 + 0.28 * along);  { vec2 z = mat2(0.8, 0.6, -0.6, 0.8) * p; float patch_ = pn(z * 0.021 + 31.0, 56u) * 0.5 + pn(z * 0.057, 56u) * 0.3 + pn(z * 0.16, 56u) * 0.2; c *= 0.86 + 0.28 * patch_; c = mix(c, c * vec3(1.16, 1.04, 0.82), smoothstep(0.58, 0.72, patch_) * 0.7); }
-    if (pw < 0.5 && crop.w > 0.05) { float gap = crop.w > 1.0 ? 0.65 : 0.45, rows = 0.5 + 0.5 * cos(at / gap * 6.2832), on = 1.0 - smoothstep(0.12, 0.34, pw / gap); c = mix(c, c * mix(0.62, 1.16, rows), on * 0.75); c = mix(c, vec3(0.40, 0.335, 0.25), on * (1.0 - rows) * (crop.w > 1.0 ? 0.55 * (1.0 - smoothstep(0.03, 0.10, pw)) : 0.34)); }
+    if (pw < 0.5 && crop.w > 0.05) { float gap = crop.w > 1.0 ? 0.65 : 0.45, rows = 0.5 + 0.5 * cos(at / gap * 6.2832), on = 1.0 - smoothstep(0.12, 0.34, pw / gap); c = mix(c, c * mix(0.62, 1.16, rows), on * 0.75); c = mix(c, vec3(0.40, 0.335, 0.25) * dSoil, on * (1.0 - rows) * (crop.w > 1.0 ? 0.55 * (1.0 - smoothstep(0.03, 0.10, pw)) : 0.34)); }
     c *= mix(1.0, 0.66 + 0.68 * tuft, (1.0 - smoothstep(0.15, 0.6, px)) * min(0.35 + crop.w * 0.4, 1.0));
+    c *= crop.w < 0.15 ? dSoil : mix(vec3(1.0), dSoil, 0.5);
     if (crop.w < 0.15 && uSnowed <= 0.0) c *= 1.0 + 0.045 * sin(at * 2.856) * (1.0 - smoothstep(0.5, 1.6, pw)); /* the plough's way up and down */
     float side = at < w * 0.5 ? -1.0 : 1.0, rim = min(at, w - at), next = 0.0; { int nk = a * 131 + k + int(side), ng = a * 131 + 7000 + int(floor((n + side) / group)); float o2 = H(nk, j, 13u) < 0.22 ? H(nk, j, 14u) : H(ng, j, 15u) < 0.66 ? main_ : H(ng, j, 16u); next = cropOf(o2).w; }
     float cs = (turned ? cot.y : cot.x) * side; if (cs > 0.0 && next > crop.w + 0.3) c *= 1.0 - 0.42 * (1.0 - smoothstep(0.0, 0.3 + pw, rim - (next - crop.w) * cs)); /* the shadow of the taller strip beside it */
@@ -186,13 +206,13 @@ vec3 plainAt(vec2 q, vec2 dqx, vec2 dqy, out float wet, out float smoothly){
   /* what runs along the four sides */
   for (int e = 0; e < 4; e++) { bool up = e == 0 || e == 2; float side = e < 2 ? 1.0 : -1.0, d = ((up ? p.x : p.y) - r[e]) * side, al = up ? p.y : p.x, ph = max(up ? fw.x : fw.y, 0.004); if (d > 56.0 + 2.0 * ph) continue; vec4 k = edgeOf(kind[e], eh[e]); int tag = int(floor(eh[e] * 4096.0));
     c = mix(c, turf, 1.0 - smoothstep(k.w - 0.4 - 0.5 * ph, k.w + 0.3 + 0.5 * ph, d));
-    if (k.y > 0.0) { float bank = 1.0 - smoothstep(k.y, k.y + 2.0 + ph, d + (pn(q * 0.2, 62u) - 0.5) * 1.6); c = mix(c, vec3(0.37, 0.33, 0.24), bank * 0.7); float wa = 1.0 - smoothstep(k.y - 0.5 * ph, k.y + 0.5 * ph, d + (pn(q * 0.11, 63u) - 0.5) * 1.5); c = mix(c, vec3(0.245, 0.275, 0.225), wa); /* too narrow to mirror more than its own banks and trees */ }
-    if (k.x > 0.0) { float pave = (1.0 - smoothstep(k.x - 0.2, k.x + 0.2 + ph, d)) * min(1.0, 2.0 * k.x / ph); vec3 way = kind[e] > 2.5 ? mix(vec3(0.53, 0.46, 0.35), turf, 0.55 * (1.0 - smoothstep(0.25, 0.5 + ph, d))) : vec3(0.60, 0.585, 0.55); way *= 0.88 + 0.24 * pn(vec2(al * 0.05, d * 0.7), 64u); c = mix(c, way, pave * 0.95); wet *= 1.0 - pave; }
+    if (k.y > 0.0) { float bank = 1.0 - smoothstep(k.y, k.y + 2.0 + ph, d + (pn(q * 0.2, 62u) - 0.5) * 1.6); c = mix(c, vec3(0.37, 0.33, 0.24) * dSoil, bank * 0.7); float wa = 1.0 - smoothstep(k.y - 0.5 * ph, k.y + 0.5 * ph, d + (pn(q * 0.11, 63u) - 0.5) * 1.5); c = mix(c, vec3(0.245, 0.275, 0.225), wa); /* too narrow to mirror more than its own banks and trees */ }
+    if (k.x > 0.0) { float pave = (1.0 - smoothstep(k.x - 0.2, k.x + 0.2 + ph, d)) * min(1.0, 2.0 * k.x / ph); vec3 way = kind[e] > 2.5 ? mix(vec3(0.53, 0.46, 0.35) * dSoil, turf, 0.55 * (1.0 - smoothstep(0.25, 0.5 + ph, d))) : vec3(0.60, 0.585, 0.55) * dCast; way *= 0.88 + 0.24 * pn(vec2(al * 0.05, d * 0.7), 64u); c = mix(c, way, pave * 0.95); wet *= 1.0 - pave; }
     if (k.z > 0.0) { vec3 t = rowOf(d, al, k.z, tag, (up ? cot.x : cot.y) * side, ph, 2.6); if (al > (up ? r.y : r.x) + 6.0 && al < (up ? r.w : r.z) - 6.0) { shade = min(shade, 1.0 - 0.55 * t.z * drawn); vec3 leafy = mix(vec3(0.165, 0.255, 0.085), vec3(0.44, 0.34, 0.13), uAutumn * 0.6) * t.y; c = mix(c, leafy, t.x * mix(0.9, 0.35, 1.0 - drawn)); shade = mix(shade, 1.0, t.x * 0.8); wet *= 1.0 - t.x; } } }
   c *= shade;
   float paved; c = onIt(c, turf, qs, q, dqx, dqy, px, cot, drawn, wet, paved);
   { vec2 b = vec2(${f((RING_BOUNDS.west + RING_BOUNDS.east) / 2)}, ${f((RING_BOUNDS.north + RING_BOUNDS.south) / 2)}), o = abs(q - b) - vec2(${f(REACH[0])}, ${f(REACH[1])}) + ${f(RING_BOUNDS.cornerR)}; float d = abs(length(max(o, 0.0)) + min(max(o.x, o.y), 0.0) - ${f(RING_BOUNDS.cornerR)}); /* the ring road's own strip, and the airfield: mown grass */
-    vec2 h = abs(q - vec2(${f((AIRBASE.runwayX - 100 - 890) / 2)}, ${f((AIRBASE.runwayZMin + AIRBASE.runwayZMax) / 2)})) - vec2(${f((-890 - AIRBASE.runwayX + 100) / 2)}, ${f((AIRBASE.runwayZMax - AIRBASE.runwayZMin) / 2 + 220)}); vec3 mown = mix(vec3(0.335, 0.385, 0.205), vec3(0.42, 0.42, 0.265), smoothstep(0.3, 0.7, grown)) * (0.85 + 0.3 * tuft);
+    vec2 h = abs(q - vec2(${f((AIRBASE.runwayX - 100 - 890) / 2)}, ${f((AIRBASE.runwayZMin + AIRBASE.runwayZMax) / 2)})) - vec2(${f((-890 - AIRBASE.runwayX + 100) / 2)}, ${f((AIRBASE.runwayZMax - AIRBASE.runwayZMin) / 2 + 220)}); vec3 mown = mix(vec3(0.335, 0.385, 0.205), vec3(0.42, 0.42, 0.265), smoothstep(0.3, 0.7, grown)) * (0.85 + 0.3 * tuft) * dGrass;
     float strip = (1.0 - smoothstep(44.0, 50.0 + px, d)) * (1.0 - paved); c = mix(c, mown, strip); c = mix(c, vec3(0.335, 0.34, 0.345) * (0.92 + 0.16 * pn(q * 0.05, 72u)), 1.0 - smoothstep(13.7, 14.3 + px, d)); c = mix(c, mown, 1.0 - smoothstep(-2.0, 2.0 + px, max(h.x, h.y))); if (max(h.x, h.y) < 0.0) c = mix(c, vec3(0.40, 0.40, 0.395), 1.0 - smoothstep(22.5, 23.5 + px, max(abs(q.x - ${f(AIRBASE.runwayX)}), abs(q.y - ${f((AIRBASE.runwayZMin + AIRBASE.runwayZMax) / 2)}) - ${f((AIRBASE.runwayZMax - AIRBASE.runwayZMin) / 2 - 23)}))); }
   c = mix(vec3(dot(c, vec3(0.3, 0.55, 0.15))), c, 0.80 + 0.12 * smoothstep(0.4, 1.5, px)); /* the picture's own curve gives the colour back */
   c *= 0.90 + 0.20 * pn(q * 0.0011 + 5.0, 71u); return c;
