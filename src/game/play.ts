@@ -18,6 +18,8 @@ import { STORY_CAST, STORY_CHOICES } from './story';
 import { SIDE_CHOICES } from './sides';
 import { GADGETS, Gadgets, type GadgetId } from './gadgets';
 import { shortWay } from '../world/roadplan';
+import { farmed } from '../world/plain';
+import { land, placeAt } from '../world/taihe';
 import { PLAIN } from './plain';
 import { ICON } from './icons';
 import { Indoors } from './indoors';
@@ -1223,9 +1225,10 @@ export class Play {
   private fact(a: string, b: string) { this.$('#g-fact b').textContent = a; this.$('#g-fact span').textContent = b; const f = this.$('#g-fact'); f.classList.add('on'); clearTimeout(+(f.dataset.t ?? 0)); f.dataset.t = String(setTimeout(() => f.classList.remove('on'), 11000)); }
   /** metres from the campus, the short way round the world */
   private fromSchool() { return Math.hypot(shortWay(this.pos.x), shortWay(this.pos.z)); }
+  /** the township one was last in */ private town: string | null = null;
   private where(): string {
     const w = this.w.levels.where(this.pos.x, this.floorY + 0.1, this.pos.z); if (w) return `${w.plan.hull.name}　${FLOORS[w.cell.f]}楼${w.cell.name || w.cell.board ? '　' + (w.cell.name || w.cell.board) : ''}`;
-    let best = '', bd = 62; const x = this.pos.x, z = this.pos.z; { const far = this.fromSchool(); if (far > 2500) return `城外　离学校 ${(far / 1000).toFixed(0)} 公里`; } if (x > wx(-3) && x < wx(27)) return '国泰路'; for (const p of POIS) if (p.label) { const d = Math.hypot(p.label[0] - x, p.label[2] - z); if (d < bd) { bd = d; best = p.name; } } return best || (x > wx(345) ? '观音堂街' : '太和县城');
+    let best = '', bd = 62; const x = this.pos.x, z = this.pos.z; { const far = this.fromSchool(); const at = farmed(x, z) > 30 ? placeAt(x, z) : null; if (at?.town || far > 2500) return [at?.town || (land ? '太和县外' : '城外'), at?.village, far > 2500 ? `离学校 ${(far / 1000).toFixed(0)} 公里` : ''].filter(Boolean).join('　'); } if (x > wx(-3) && x < wx(27)) return '国泰路'; for (const p of POIS) if (p.label) { const d = Math.hypot(p.label[0] - x, p.label[2] - z); if (d < bd) { bd = d; best = p.name; } } return best || (x > wx(345) ? '观音堂街' : '太和县城');
   }
   private blips(): Blip[] {
     const out: Blip[] = this.w.traffic.all.filter(v => !(v.flags & 1) && v !== this.ride?.body).slice(-READY.length - 4).map(v => ({
@@ -1271,7 +1274,7 @@ export class Play {
     (this.$('#g-focus-bar i') as HTMLElement).style.width = `${Math.round(this.focus * 100)}%`;
     if (this.frame % 4) return;
     this.say(); const r = this.ride, a = this.again, m = this.stars || this.asked ? null : this.near(), v = r || this.asked ? null : this.nearest(), game = !r && !m && !this.job ? this.fair?.near(this.pos) ?? null : null, ball = !r && !v && !m && !game ? this.toys?.near(this.hero.pos) : null;
-    this.put('#g-place', this.where()); this.put('#g-credit', String(this.saved.credit));
+    this.put('#g-place', this.where()); { const t = this.pos.y < 400 && farmed(this.pos.x, this.pos.z) > 30 ? placeAt(this.pos.x, this.pos.z).town : ''; if (t && t !== this.town) { if (this.town !== null && !this.job && this.toastT <= 0) this.toast(`进入 <b>${t}</b>`, 3); this.town = t; } } this.put('#g-credit', String(this.saved.credit));
     this.put('#g-rank-tag', this.rank().name); this.put('#g-clock', this.clockText());
     // 1-5 star wanted or sneak alert display
     const starEl = this.$('#g-stars');
@@ -1333,7 +1336,7 @@ export class Play {
       <div id="g-stick"><i></i></div>
       <div id="g-wheel" hidden><div class="w-ring"><div class="w-mid"></div>${wheelBtns}</div></div>
       <div id="g-held" hidden><section><h2>保安把你拦下了</h2><p></p><button type="button"></button><button type="button"></button><button type="button"></button><small></small></section></div>
-      <div id="g-chart" hidden><canvas></canvas><p>点地图定一个目的地，黄线会带你过去（绿问号=路上的事，橙三角=飞坡，粉圆=漂移区，蓝圆=测速点，白圆=保龄球${PLAIN ? '' : '和道具挑战'}，红车=跑车，金车=校巴${PLAIN ? '' : '，菱形=爆破场'}）<span class="keys">。按 M 关闭</span></p><button id="g-shut" type="button">关闭地图</button></div>
+      <div id="g-chart" hidden><canvas></canvas><p>点地图定一个目的地，黄线会带你过去（绿问号=路上的事，橙三角=飞坡，粉圆=漂移区，蓝圆=测速点，白圆=保龄球${PLAIN ? '' : '和道具挑战'}，红车=跑车，金车=校巴${PLAIN ? '' : '，菱形=爆破场'}）<span class="keys">。滚轮缩放，能看到整个太和县。按 M 关闭</span></p><button id="g-shut" type="button">关闭地图</button></div>
       <div id="g-menu" hidden><section><h2>暂停</h2><div id="g-now"></div>
         <button data-a="go" class="main">继续</button><button data-a="phone">校园终端 (B)</button><button data-a="net">和朋友联机 (J)</button><button data-a="map">地图</button><button data-a="photo">📸 拍照模式 (K)</button><button data-a="repair">🔧 复原破坏场景与建筑</button><button data-a="drop">放弃当前任务</button><button data-a="gate">回到西大门</button><button data-a="quit">退出游戏</button>
         <div class="g-set"><span>时辰</span><button data-t="6.4">清晨</button><button data-t="14">下午</button><button data-t="17.2">黄昏</button><button data-t="20.2">夜晚</button></div>
@@ -1377,7 +1380,7 @@ export class Play {
     }
     this.syncGadgetUI();
   }
-  private showMap(on: boolean) { this.mapOpen = on; this.calm(); this.$('#g-chart').hidden = !on; if (on) { this.setWheel(false); this.setPhone(false); if (document.pointerLockElement) { this.locked = false; document.exitPointerLock(); } this.map.big(this.$('#g-chart canvas') as HTMLCanvasElement, this.pos.x, this.pos.z, this.yaw + Math.PI, this.way, this.blips()); } }
+  private showMap(on: boolean) { this.mapOpen = on; if (!on) this.map.plain(); this.calm(); this.$('#g-chart').hidden = !on; if (on) { this.setWheel(false); this.setPhone(false); if (document.pointerLockElement) { this.locked = false; document.exitPointerLock(); } this.map.big(this.$('#g-chart canvas') as HTMLCanvasElement, this.pos.x, this.pos.z, this.yaw + Math.PI, this.way, this.blips()); } }
   /** nothing pressed, no finger down */
   private calm() { this.keys.clear(); this.touch.clear(); this.drag = this.brake = false; this.gadgets?.letGo(); this.wind = -1; this.knob(); }
   private touching() { if (this.fingers) return; this.fingers = true; document.body.classList.add('fingers'); }
@@ -1531,6 +1534,7 @@ export class Play {
     this.$('#g-horn').onclick = () => { if (this.ride) { this.noise.horn(this.ride.car, this.ride.body.kind === 6); this.w.traffic.honk(this.ride.body.pos.x, this.ride.body.pos.z, this.ride.body.yaw); this.life.honk(); } };
     const stop = this.$('#g-stop'), hold = (on: boolean) => () => { this.brake = on; }; stop.addEventListener('pointerdown', hold(true)); for (const n of ['pointerup', 'pointercancel', 'pointerleave']) stop.addEventListener(n, hold(false)); this.ui.addEventListener('contextmenu', e => e.preventDefault());
     const feel = this.$('#g-feel') as HTMLInputElement; feel.oninput = () => { this.feel = +feel.value; try { localStorage.setItem('taihe.mouse', feel.value); } catch { /* not kept */ } this.looks(); };
+    this.$('#g-chart canvas').addEventListener('wheel', ev => { const e = ev as WheelEvent, b = (e.target as HTMLElement).getBoundingClientRect(); e.preventDefault(); this.map.zoom(e.clientX - b.left, e.clientY - b.top, Math.exp(-Math.max(-120, Math.min(120, e.deltaY)) * 0.0022)); this.showMap(true); }, { passive: false });
     this.$('#g-chart canvas').onclick = e => { const b = (e.target as HTMLElement).getBoundingClientRect(); if (this.job) { this.toast('做任务时，黄线只指向任务地点', 3); this.showMap(false); return; } this.next = null; this.pin = this.map.spot(e.clientX - b.left, e.clientY - b.top); this.route(); this.showMap(true); };
     this.$('#g-menu').addEventListener('click', e => {
       const b = (e.target as HTMLElement).closest('button'); if (!b) return; const { a, t, s, w, q, r, rad, c, n } = b.dataset;

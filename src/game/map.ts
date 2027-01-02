@@ -3,7 +3,8 @@ import { LAKE } from '../world/lake';
 import { CAMPUS_POLY, POIS, TRACK, wx, wz } from '../world/layout';
 import { ROADS, type XZ } from './nav';
 import { SIGHT } from './patrol';
-import { farmed, leavesNear, mainRoads, unbend } from '../world/plain';
+import { farmed } from '../world/plain';
+import { LINES, SHORE, type Place, builtPicture, cellAtPlace, land, linesNear, tile, CELL } from '../world/taihe';
 import { AIRBASE, HIGHWAY_SEGMENTS, RING_BOUNDS, WORLD_SPAN, shortWay } from '../world/roadplan';
 
 /* The round-the-corner map and the big one (M). Drawn once from the real outlines of the model, then only turned and moved. */
@@ -57,20 +58,42 @@ export class CityMap {
   private line(g: CanvasRenderingContext2D, way: XZ[], at: (x: number, z: number) => XZ, w: number) { if (way.length < 2) return; g.beginPath(); way.forEach(([x, z], i) => { const p = at(x, z); i ? g.lineTo(...p) : g.moveTo(...p); }); g.lineCap = g.lineJoin = 'round'; g.lineWidth = w; g.strokeStyle = '#ffcf3f'; g.stroke(); }
   private arrow(g: CanvasRenderingContext2D, x: number, y: number, a: number, r: number) { g.save(); g.translate(x, y); g.rotate(a); g.beginPath(); g.moveTo(0, -r); g.lineTo(r * 0.72, r * 0.8); g.lineTo(0, r * 0.4); g.lineTo(-r * 0.72, r * 0.8); g.closePath(); g.fillStyle = '#fff'; g.fill(); g.lineWidth = 1.5; g.strokeStyle = '#12161f'; g.stroke(); g.restore(); }
 
-  /** the plain outside the ring road: fields, villages, woods, rivers and main roads within `reach` metres. Looked up anew only when one has come a good way */
-  private land = { x: 1e9, z: 0, reach: 0, plots: [] as [XZ[], string][] };
+  /** the land outside the streets round the school, as it is: waters, roads, built-up places, within `reach` metres. Near by it is looked up anew only when one
+      has come a good way; further off only the larger roads are drawn, from paths laid once */
+  private near = { x: 1e9, z: 0, reach: 0, houses: new Path2D(), full: false, lines: LINES.map(() => new Path2D()) };
+  private wide: { lines: Path2D[]; water: Path2D; county: Path2D; towns: Path2D; built: HTMLCanvasElement | null } | null = null;
+  private lay() {
+    const l = land!, lines = LINES.map(() => new Path2D()), water = new Path2D(), ring = (p: XZ[]) => { const q = new Path2D(); p.forEach(([x, z], i) => i ? q.lineTo(x, z) : q.moveTo(x, z)); q.closePath(); return q; }, towns = new Path2D();
+    for (let i = 0; i < l.kind.length; i++) { const k = l.kind[i] & 15, p = lines[k]; if (k > 4 && k < 9 || k > 11) continue; p.moveTo(l.pts[l.from[i] * 2], l.pts[l.from[i] * 2 + 1]); for (let a = l.from[i] + 1; a < l.from[i + 1]; a++) p.lineTo(l.pts[a * 2], l.pts[a * 2 + 1]); }
+    for (let i = 0; i < l.isle.length; i++) { for (let a = l.ring[i]; a < l.ring[i + 1]; a++) a === l.ring[i] ? water.moveTo(l.shore[a * 2], l.shore[a * 2 + 1]) : water.lineTo(l.shore[a * 2], l.shore[a * 2 + 1]); water.closePath(); }
+    for (const [, p] of l.towns) towns.addPath(ring(p)); this.wide = { lines, water, county: ring(l.county), towns, built: null };
+    const pic = new Image(); pic.onload = () => { const c = document.createElement('canvas'); c.width = c.height = pic.width; const g = c.getContext('2d')!; g.drawImage(pic, 0, 0); const d = g.getImageData(0, 0, c.width, c.height), q = d.data; for (let i = 0; i < q.length; i += 4) { const v = q[i]; q[i] = 158; q[i + 1] = 148; q[i + 2] = 132; q[i + 3] = Math.max(0, Math.min(255, (v - 70) * 1.7)); } g.putImageData(d, 0, 0); this.wide!.built = c; }; pic.src = builtPicture();
+  }
   private country(g: CanvasRenderingContext2D, at: (x: number, z: number) => XZ, x: number, z: number, reach: number, k: number) {
-    if (farmed(x, z) < -reach) return; const L = this.land; reach = Math.ceil(reach / 1500) * 1500; if (L.reach !== reach || Math.hypot(L.x - x, L.z - z) > 700) { L.x = x; L.z = z; L.reach = reach;
-      L.plots = leavesNear(x, z, reach + 700).filter(l => l.use === 'village' || l.use === 'works' || l.use === 'wood' && reach < 9000).flatMap(l => { const [a, b, c, d] = l.r, m = unbend((a + c) / 2, (b + d) / 2); if (m[0] > RING_BOUNDS.west && m[0] < RING_BOUNDS.east && m[1] > RING_BOUNDS.north && m[1] < RING_BOUNDS.south) return []; /* inside the ring road it is all town */ const i = l.use === 'village' ? 12 : 4, p = [[a + i, b + i], [c - i, b + i], [c - i, d - i], [a + i, d - i]].map(([u, v]) => unbend(u, v)); return [[p, l.use === 'village' ? '#857f74' : l.use === 'works' ? '#6f8299' : '#35492f'] as [XZ[], string]]; }); }
-    const path = (p: XZ[], shut = false) => { g.beginPath(); p.forEach(([a, b], i) => { const q = at(a, b); i ? g.lineTo(...q) : g.moveTo(...q); }); if (shut) g.closePath(); }, R = reach + 700; g.save(); g.lineJoin = g.lineCap = 'round';
-    g.beginPath(); for (const [a, b] of [[x - R, z - R], [x + R, z - R], [x + R, z + R], [x - R, z + R]]) g.lineTo(...at(a, b)); g.closePath(); const o = 14, { west: w, east: e, north: n, south: s } = RING_BOUNDS; for (const [a, b, first] of [[w - o, n + 260, 1], [w - o, s - 260, 0], [w + 260, s + o, 0], [e - 260, s + o, 0], [e + o, s - 260, 0], [e + o, n + 260, 0], [e - 260, n - o, 0], [w + 260, n - o, 0]]) first ? g.moveTo(...at(a, b)) : g.lineTo(...at(a, b)); g.closePath(); g.fillStyle = '#4c5b3e'; g.fill('evenodd');
-    for (const [p, ink] of L.plots) { path(p, true); g.fillStyle = ink; g.fill(); }
-    const run = (f: (t: number) => number, up: boolean, from: number, to: number, ink: string, wide: number, least: number) => { const p: XZ[] = [], step = Math.max(60, R / 40); for (let t = from; t < to + step; t += step) { const u = Math.min(t, to); p.push(up ? [f(u), u] : [u, f(u)]); } path(p); g.strokeStyle = ink; g.lineWidth = Math.max(least, wide * k); g.stroke(); };
-    const near = (f: (t: number) => number, along: number, across: number) => WORLD_SPAN * Math.round((across - f(along)) / WORLD_SPAN); // the land repeats itself after a span
-    for (const [f, ink, wide, least] of [[mainRoads.river1, '#3f7f9e', 136, 2.5], [mainRoads.river2, '#3f7f9e', 60, 1.5], [mainRoads.motorway, '#c9a14a', 28, 1.6]] as const) { const o = near(f, x, z); run(t => f(t) + o, false, x - R, x + R, ink, wide, least); }
-    for (const [f, up, a, b] of [[mainRoads.eastWest, false, w, e], [mainRoads.northSouth, true, n, s]] as const) { const c = up ? z : x, o = near(f, c, up ? x : z), go = (t: number) => f(t) + o; if (Math.abs(c) > R + 2000 || o) { run(go, up, c - R, c + R, '#8b9098', 14, 1.3); continue; } if (c - R < a) run(go, up, c - R, a, '#8b9098', 14, 1.3); if (c + R > b) run(go, up, b, c + R, '#8b9098', 14, 1.3); }
+    if (farmed(x, z) < -reach) return; const path = (p: XZ[]) => { p.forEach(([a, b], i) => { const q = at(a, b); i ? g.lineTo(...q) : g.moveTo(...q); }); g.closePath(); }, R = reach + 700; g.save(); g.lineJoin = g.lineCap = 'round';
+    g.beginPath(); path([[x - R, z - R], [x + R, z - R], [x + R, z + R], [x - R, z + R]]); g.fillStyle = '#4c5b3e'; g.fill(); if (!land) { g.restore(); return; } if (!this.wide) this.lay();
+    const W = this.wide!, [ox, oy] = at(0, 0), [ax, ay] = at(1, 0), [bx, by] = at(0, 1), T = g.getTransform(), half = WORLD_SPAN / 2, each = (f: () => void) => { for (const u of [-WORLD_SPAN, 0, WORLD_SPAN]) for (const v of [-WORLD_SPAN, 0, WORLD_SPAN]) { if (Math.abs(x - u) > half + reach || Math.abs(z - v) > half + reach) continue; g.setTransform(T); g.transform(ax - ox, ay - oy, bx - ox, by - oy, ox, oy); g.translate(u, v); f(); } g.setTransform(T); }; // the land comes round to itself
+    const fine = reach < 2600, N = this.near; if (reach < 9000 && (N.reach < reach || N.reach > reach * 3 + 900 || Math.hypot(N.x - x, N.z - z) > N.reach - reach || fine && !N.full)) {
+      const r = reach * 1.35 + 260; N.x = x; N.z = z; N.reach = r; N.lines = LINES.map(() => new Path2D()); N.houses = new Path2D(); N.full = true;
+      for (const [x0, z0, x1, z1, q] of linesNear(x, z, r)) { if (q === SHORE) continue; const p = N.lines[q & 15]; p.moveTo(x0, z0); p.lineTo(x1, z1); }
+      if (fine) for (let c = Math.floor((z - r + half) / CELL); c <= (z + r + half) / CELL; c++) for (let b = Math.floor((x - r + half) / CELL); b <= (x + r + half) / CELL; b++) { const X = b * CELL - half + 1, Z = c * CELL - half + 1, q = cellAtPlace(X, Z), t = tile(q.i, q.j); if (!t) { N.full = false; continue; } const m = q.cz * 10 + q.cx;
+        for (let i = t.from[m]; i < t.from[m + 1]; i++) { if (!t.h[i]) continue; const C = Math.cos(t.turn[i]), S = Math.sin(t.turn[i]), A = t.a[i], B = t.b[i], u = q.X + t.x[i], v = q.Z + t.z[i]; [[A, B], [-A, B], [-A, -B], [A, -B]].forEach(([a, b], n) => n ? N.houses.lineTo(u + C * a - S * b, v + S * a + C * b) : N.houses.moveTo(u + C * a - S * b, v + S * a + C * b)); N.houses.closePath(); } } }
+    each(() => { if (!fine && W.built) { g.imageSmoothingEnabled = true; g.globalAlpha = Math.min(1, 0.45 + reach / 30000); g.drawImage(W.built, -half, -half, WORLD_SPAN, WORLD_SPAN); g.globalAlpha = 1; } g.fillStyle = '#3f7f9e'; g.fill(W.water, 'evenodd'); });
+    const stroke = (p: Path2D, ink: string, wide: number, least: number) => { g.strokeStyle = ink; g.lineWidth = Math.max(wide, least / k); g.stroke(p); }, local = (f: () => void) => { g.setTransform(T); g.transform(ax - ox, ay - oy, bx - ox, by - oy, ox, oy); f(); g.setTransform(T); };
+    if (reach < 9000) local(() => { const L = N.lines; for (const q of [13, 12, 11]) stroke(L[q], '#3f7f9e', LINES[q][0] * 2, 1); if (fine) { g.fillStyle = '#857f74'; g.fill(N.houses); } for (const q of [8, 7, 6, 5]) if (q < 7 || fine) stroke(L[q], q > 6 ? '#6b6a52' : '#7d817d', LINES[q][0] * 2, q > 5 ? 0.6 : 0.9); stroke(L[9], '#2e333a', 4, 1.4); stroke(L[10], '#b9c4d6', 8, 1.6); for (const q of [4, 3, 2, 1, 0]) stroke(L[q], q < 1 ? '#c9a14a' : q < 3 ? '#a9adb3' : '#8b9098', LINES[q][0] * 2, [2, 2, 1.7, 1.5, 1.2][q]); });
+    else each(() => { stroke(W.lines[11], '#3f7f9e', 22, 1.2); for (const q of [4, 3, 2, 1, 0]) if (q < 4 || reach < 30000) stroke(W.lines[q], q < 1 ? '#d9ae4e' : q < 3 ? '#a9adb3' : '#8b9098', 12, [1.8, 1.6, 1.2, 0.9, 0.6][q]); stroke(W.lines[10], '#b9c4d6', 12, 1.2); });
+    if (reach > 3000) each(() => { g.setLineDash([6 / k, 5 / k]); stroke(W.towns, 'rgba(255,255,255,.28)', 0, 0.8); g.setLineDash([12 / k, 6 / k]); stroke(W.county, '#ffd98a', 0, 2); g.setLineDash([]); });
     g.restore();
   }
+  /** names of towns and villages, the larger first, none over another */
+  private naming(g: CanvasRenderingContext2D, at: (x: number, z: number) => XZ, w: number, h: number, k: number, taken: number[][]) {
+    if (!land) return; this.order ??= [...land.names].sort((a, b) => a[3] - b[3] || Math.hypot(a[1], a[2]) - Math.hypot(b[1], b[2])); g.save(); g.textAlign = 'center'; g.textBaseline = 'middle'; const v = this.view;
+    for (const [name, px, pz, size] of this.order) { if (size > 1 && k < 0.045 || size > 2 && k < 0.09) break; if (size === 1 && k < 0.0065) break; const X = px + WORLD_SPAN * Math.round((v.x - px) / WORLD_SPAN), Z = pz + WORLD_SPAN * Math.round((v.z - pz) / WORLD_SPAN), [a, b] = at(X, Z); if (a < 10 || b < 10 || a > w - 10 || b > h - 10 || farmed(X, Z) < 0) continue;
+      const px_ = size < 1 ? 17 : size < 2 ? 13 : 11; g.font = `${size < 2 ? 700 : 500} ${px_}px "Microsoft YaHei", sans-serif`; const W = g.measureText(name).width / 2 + 3, box = [a - W, b - px_ / 2 - 2, a + W, b + px_ / 2 + 2]; if (taken.some(t => t[0] < box[2] && t[2] > box[0] && t[1] < box[3] && t[3] > box[1])) continue; taken.push(box);
+      g.lineWidth = 3; g.strokeStyle = 'rgba(16,24,40,.8)'; g.strokeText(name, a, b); g.fillStyle = size < 1 ? '#ffe9b0' : size < 2 ? '#fff' : '#d5dccd'; g.fillText(name, a, b); }
+    g.restore();
+  }
+  private order: Place[] | null = null;
 
   /** the ring road and the runway beyond the edge of the drawing */
   private roads(g: CanvasRenderingContext2D, at: (x: number, z: number) => XZ, k: number) {
@@ -87,6 +110,7 @@ export class CityMap {
     g.save(); g.translate(cx, cy); g.rotate(look); g.scale(scale / K, scale / K); g.drawImage(this.base, -px(x), -px(z)); g.restore(); this.roads(g, at, scale);
     this.line(g, way, at, 4.5);
     for (const b of blips) this.sight(g, b, at);
+    if (land && afar) { g.save(); g.font = '12px sans-serif'; g.textAlign = 'right'; g.textBaseline = 'bottom'; g.lineWidth = 3; g.strokeStyle = 'rgba(16,24,40,.7)'; const t = '© OpenStreetMap contributors · Overture Maps · Shi et al. (CC BY 4.0)'; g.strokeText(t, w - 10, h - 8); g.fillStyle = '#e8ecef'; g.fillText(t, w - 10, h - 8); g.restore(); } // the licence of the map asks for it
     for (const b of blips) { let [bx, by] = at(b.x, b.z); const m = 9, out = bx < m || by < m || bx > w - m || by > h - m; if (out && b.kind !== 'goal' && b.kind !== 'pin' && b.kind !== 'event') continue; if (out) { const f = Math.min((bx > cx ? w - m - cx : cx - m) / Math.max(Math.abs(bx - cx), 1e-3), (by > cy ? h - m - cy : cy - m) / Math.max(Math.abs(by - cy), 1e-3)); bx = cx + (bx - cx) * f; by = cy + (by - cy) * f; } this.pin(g, bx, by, b); }
     this.arrow(g, cx, cy, look - heading, 8);
     const [nx, ny] = [cx - s * -200, cy - k * 200], f = Math.min((w / 2 - 11) / Math.max(Math.abs(nx - cx), 1e-3), (ny > cy ? h - 11 - cy : cy - 11) / Math.max(Math.abs(ny - cy), 1e-3)); g.font = '700 12px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineWidth = 3; g.strokeStyle = 'rgba(12,16,24,.85)'; g.fillStyle = '#fff'; g.strokeText('北', cx + (nx - cx) * f, cy + (ny - cy) * f); g.fillText('北', cx + (nx - cx) * f, cy + (ny - cy) * f);
@@ -94,13 +118,19 @@ export class CityMap {
 
   /** from this far out the map shows the land round oneself, and only which way the school lies */
   private view = { x: 0, z: 0, k: 1, w: 1, h: 1 };
+  /** what the player has turned the wheel to: middle and scale; null: as it opens */
+  private own: { x: number; z: number; k: number } | null = null;
+  /** nearer or further about the spot under the pointer: from the school alone to the whole county and beyond */
+  zoom(mx: number, my: number, by: number) { const v = this.view, [x, z] = this.spot(mx, my), k = Math.max(Math.min(v.w, v.h) / 118000, Math.min(3, v.k * by)); this.own = { k, x: x - (mx - v.w / 2) / k, z: z - (my - v.h / 2) / k }; }
+  /** as it opens */
+  plain() { this.own = null; }
   big(c: HTMLCanvasElement, x: number, z: number, heading: number, way: XZ[], blips: Blip[]) {
-    const dpr = Math.min(2, devicePixelRatio), w = c.clientWidth, h = c.clientHeight; c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); const g = c.getContext('2d')!, afar = Math.max(Math.abs(x), Math.abs(z)) > HALF - 40, /* out there the whole of it, else only the school */ far = farmed(x, z) > 400, /* out on the plain: the town and oneself with the land between and round them */ gone = Math.max(Math.abs(x), Math.abs(z)) > AWAY, v = this.view = gone ? { x, z, k: Math.min(w, h) / 24000, w, h } : far ? { x: (x - 80) / 2, z: (z - 50) / 2, k: Math.min(w, h) / (Math.max(Math.abs(x), Math.abs(z)) * 1.25 + 5200), w, h } : afar ? { x: -80, z: -50, k: Math.min(w / 2900, h / 2650), w, h } : { x: 5, z: -95, k: Math.min(w / 470, h / 480), w, h }, at = (X: number, Z: number): XZ => [w / 2 + (X - v.x) * v.k, h / 2 + (Z - v.z) * v.k];
+    const dpr = Math.min(2, devicePixelRatio), w = c.clientWidth, h = c.clientHeight; c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); const g = c.getContext('2d')!, o = this.own, afar = o ? o.k < Math.min(w, h) / 1300 || Math.max(Math.abs(o.x), Math.abs(o.z)) > HALF - 40 : Math.max(Math.abs(x), Math.abs(z)) > HALF - 40, /* out there the whole of it, else only the school */ far = o ? o.k < Math.min(w, h) / 6000 || farmed(o.x, o.z) > 400 : farmed(x, z) > 400, /* out on the plain: the town and oneself with the land between and round them */ gone = Math.max(Math.abs(x), Math.abs(z)) > AWAY, v = this.view = o ? { ...o, w, h } : gone ? { x, z, k: Math.min(w, h) / 24000, w, h } : far ? { x: (x - 80) / 2, z: (z - 50) / 2, k: Math.min(w, h) / (Math.max(Math.abs(x), Math.abs(z)) * 1.25 + 5200), w, h } : afar ? { x: -80, z: -50, k: Math.min(w / 2900, h / 2650), w, h } : { x: 5, z: -95, k: Math.min(w / 470, h / 480), w, h }, at = (X: number, Z: number): XZ => [w / 2 + (X - v.x) * v.k, h / 2 + (Z - v.z) * v.k];
     g.setTransform(dpr, 0, 0, dpr, 0, 0); g.fillStyle = '#3b4149'; g.fillRect(0, 0, w, h); if (afar) this.country(g, at, v.x, v.z, Math.hypot(w, h) / 2 / v.k, v.k); const [ox, oy] = at(-HALF, -HALF); g.imageSmoothingQuality = 'high'; g.drawImage(this.base, ox, oy, HALF * 2 * v.k, HALF * 2 * v.k); this.roads(g, at, v.k);
     this.line(g, way, at, 5); const size = Math.min(w, h) < 560 ? 12 : 14; g.font = `600 ${size}px "Microsoft YaHei", sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
     // names keep clear of each other, of the marks and of the button: above the place, else below, beside, or a little further off
     const taken: number[][] = [...[...c.parentElement!.children].filter(e => e !== c).map(e => { const b = e.getBoundingClientRect(), o = c.getBoundingClientRect(); return [b.left - o.left, b.top - o.top, b.right - o.left, b.bottom - o.top]; }), ...[...blips.filter(b => b.kind === 'start' || b.kind === 'goal' || b.kind === 'pin'), { x, z }].map(b => { const [a, c] = at(b.x, b.z); return [a - 6, c - 6, a + 6, c + 6]; })];
-    if (afar) for (const [a, b, name] of far ? [[0, -40, '太和县城']] as [number, number, string][] : [[AIRBASE.runwayX, -150, '机场跑道'], [-60, RING_BOUNDS.north, '环城高速（北）'], [RING_BOUNDS.east, -100, '环城高速（东）'], [-80, RING_BOUNDS.south, '环城高速（南）'], [RING_BOUNDS.west, 700, '环城高速（西）'], [0, -40, '太和中学']] as [number, number, string][]) { const [X, Y] = at(a, b); g.lineWidth = 4; g.strokeStyle = 'rgba(16,24,40,.85)'; g.strokeText(name, X, Y); g.fillStyle = '#fff'; g.fillText(name, X, Y); }
+    if (afar) this.naming(g, at, w, h, v.k, taken); if (afar && !(far && land)) for (const [a, b, name] of far ? [[0, -40, '太和县城']] as [number, number, string][] : [[AIRBASE.runwayX, -150, '机场跑道'], [-60, RING_BOUNDS.north, '环城高速（北）'], [RING_BOUNDS.east, -100, '环城高速（东）'], [-80, RING_BOUNDS.south, '环城高速（南）'], [RING_BOUNDS.west, 700, '环城高速（西）'], [0, -40, '太和中学']] as [number, number, string][]) { const [X, Y] = at(a, b); g.lineWidth = 4; g.strokeStyle = 'rgba(16,24,40,.85)'; g.strokeText(name, X, Y); g.fillStyle = '#fff'; g.fillText(name, X, Y); }
     if (!afar) for (const p of POIS) if (p.label) {
       const [a, b] = at(p.label[0], p.label[2]), W = g.measureText(p.name).width / 2 + 3, H = size / 2 + 3; let best: number[] | null = null, least = 1e9;
       for (const [i, [dx, dy]] of [[0, -14], [0, 14], [W + 6, 0], [-W - 6, 0], [W * 0.6, -14], [-W * 0.6, -14], [W * 0.6, 14], [-W * 0.6, 14], [0, -22], [0, 22]].entries()) {
