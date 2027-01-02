@@ -38,7 +38,7 @@ let grey: { n: number; v: Uint8Array } | null = null;
 /** the same picture to be read here, as the shader of the ground reads it */
 export function readBuilt(b: ImageBitmap) { const c = document.createElement('canvas'); c.width = c.height = b.width; const g = c.getContext('2d', { willReadFrequently: true })!; g.drawImage(b, 0, 0); const d = g.getImageData(0, 0, b.width, b.width).data, v = new Uint8Array(b.width * b.width); for (let i = 0; i < v.length; i++) v[i] = d[i * 4]; grey = { n: b.width, v }; }
 /** is it a town there, houses close on every side? Nothing is sown in it */
-export function inTown(x: number, z: number) { if (!grey) return false; const { n, v } = grey, u = Math.floor((x / WORLD_SPAN + 0.5) * n), w = Math.floor((z / WORLD_SPAN + 0.5) * n); let s = 0; for (let j = -1; j < 2; j++) for (let i = -1; i < 2; i++) s += v[((w + j) % n + n) % n * n + ((u + i) % n + n) % n]; return s / 9 / 255 * 0.86 > 0.33; }
+export function inTown(x: number, z: number) { if (!grey) return false; const { n, v } = grey, u = Math.floor((x / WORLD_SPAN + 0.5) * n), w = Math.floor((z / WORLD_SPAN + 0.5) * n); let s = 0; for (let j = -1; j < 2; j++) for (let i = -1; i < 2; i++) s += v[((w + j) % n + n) % n * n + ((u + i) % n + n) % n]; return s / 9 / 255 * 0.86 > 0.42; }
 
 /* ---- lines and shores near a place: pieces sorted into squares of 255 m ---- */
 const SQ = 255, NQ = WORLD_SPAN / SQ;
