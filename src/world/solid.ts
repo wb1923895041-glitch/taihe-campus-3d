@@ -42,6 +42,8 @@ const arch = (x: number, z: number, pad: number) => blockAt(x, z).tunnels.some((
 /** the wall of a yard; its gate stands open */
 const yardWall = (x: number, z: number, pad: number) => { for (const y of blockAt(x, z).yards) { const dx = x - y.x, dz = z - y.z, c = Math.cos(y.turn), s = Math.sin(y.turn), u = dx * c + dz * s, v = dz * c - dx * s, o = 0.12 + pad, e = y.w / 2;
   if (v < 0 || v > y.deep + o || Math.abs(u) > e + o) continue; if (Math.abs(u) > e - o || v > y.deep - o && Math.abs(u - y.gate) > GATE / 2 - Math.min(pad, 0.2)) return y.tall; } return 0; };
+/** is a place inside somebody's yard (its walls and the gate counted in), `pad` metres round it too? */
+export const inYard = (x: number, z: number, pad = 0) => !!land && blockAt(x, z).yards.some(y => { const dx = x - y.x, dz = z - y.z, c = Math.cos(y.turn), s = Math.sin(y.turn), v = dz * c - dx * s; return v > -pad && v < y.deep + 0.6 + pad && Math.abs(dx * c + dz * s) < y.w / 2 + 0.2 + pad; });
 /** the height of what stands there, a house, the wall of a yard or a plastic tunnel; 0 where there is nothing */
 export const countryHouse = (x: number, z: number, pad = 0) => farmed(x, z) < 0 ? 0 : houseAt(x, z, pad) || (arch(x, z, pad) ? 2.6 : 0) || yardWall(x, z, pad);
 /** does a house, a plastic tunnel or the trunk of a tree stand in the way out there? */
