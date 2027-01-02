@@ -32,7 +32,7 @@ const SHARED = ['多媒体教室', '录播教室', '语音教室', '选修课教
 const ROMAN = ['一', '二', '三', '四', '五', '六'];
 
 /** Built masses that are not buildings to enter: survey-free world boxes [x, z, turn, half width, half depth, top]. */
-const MASSES: Slab[] = [[119, -27.3, 0, 6, 19.3, 22.8], ...[-23.5, 23.5].map((z): Slab => { const c = Math.cos(-0.112), s = Math.sin(-0.112); return [77 + c + s * z, 61 - s + c * z, -0.112, 5, 4.5, 19.5]; })];
+const MASSES: Slab[] = [[119, -27.3, 0, 6, 19.3, 22.8], ...[-23.5, 23.5].map((z): Slab => { const c = Math.cos(-0.112), s = Math.sin(-0.112); return [77 + c + s * z, 61 - s + c * z, -0.112, 5.9, 4.5, 19.5]; })];
 type Slab = [x: number, z: number, turn: number, w: number, d: number, top: number]; // centre, turn, half width, half depth, height
 /** what a building fills on the ground (the north wing leaves its court open) */
 const slabs = (b: Hull): Slab[] => { const top = b.floors * b.fh, part = (x: number, z: number, w: number, d: number): Slab => { const c = Math.cos(b.ry), s = Math.sin(b.ry); return [b.x + c * x + s * z, b.z - s * x + c * z, b.ry, w, d, top]; };

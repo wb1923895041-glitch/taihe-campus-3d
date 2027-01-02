@@ -2,7 +2,7 @@ import type { Bonus, Mission, Spot } from './missions';
 import type { Cargo } from './shift';
 
 /* Errands that are made up afresh every time: what is carried, from where to where, and what makes it awkward. Places are ones the other jobs use too. */
-const DOORS: [string, Spot][] = [['综合楼', [197, 266]], ['新教学楼', [291, 356.5]], ['科技楼东门', [277, 299]], ['花戏楼', [299, 261.8]], ['公园喷泉', [206, 317.5]], ['状元湖石拱桥', [135.7, 319.7]], ['集会广场', [272, 344]], ['公园小路', [178, 291]], ['东大门', [378, 261.5]]];
+const DOORS: [string, Spot][] = [['综合楼', [209, 266]], ['新教学楼', [291, 356.5]], ['科技楼东门', [277, 299]], ['花戏楼', [299, 261.8]], ['公园喷泉', [206, 317.5]], ['状元湖石拱桥', [135.7, 319.7]], ['集会广场', [272, 344]], ['公园小路', [178, 291]], ['东大门', [378, 261.5]]];
 type Load = { name: string; brief: string; bonus?: Bonus; /** stars once it is picked up */ stars?: number; /** share of the usual time */ rush?: number; cargo?: Cargo };
 const LOADS: Load[] = [
   { name: '热豆浆', brief: '刚出锅，趁热送到。骑车别急刹急转，会洒。', rush: 0.88, bonus: { kind: 'whole', text: '一杯都不洒' }, cargo: { name: '豆浆', n: 6, unit: '杯', bears: 5, from: 1, who: 'boss', ouch: ['哎，洒出来了！', '杯盖要掉了，稳一点！'], gone: '豆浆全洒了' } },

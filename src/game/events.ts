@@ -24,7 +24,7 @@ const pick = <T,>(l: readonly T[]) => l[Math.floor(Math.random() * l.length)], d
 const NAMES = ['乘客', '路人', '街坊', '家长'], clock = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 /** somebody in the street, a different one each time */
 export const anybody = (grown = Math.random() < 0.6): Look => { const man = Math.random() < 0.5; return { name: pick(NAMES), body: grown ? (man ? 5 : 6) : man ? pick([0, 1]) : pick([2, 3, 4, 7]), tint: Math.random(), size: 0.93 + Math.random() * 0.08, ink: '#ffffff', voice: man ? 135 : 250 }; };
-const SIGHTS: [string, Spot][] = [['公园喷泉', [206, 317.5]], ['综合楼', [197, 266]], ['状元湖石拱桥', [135.75, 319.7]], ['花戏楼', [299, 263.5]], ['集会广场', [272, 344]], ['新教学楼', [291, 356.5]], ['科技楼东门', [277, 299]]];
+const SIGHTS: [string, Spot][] = [['公园喷泉', [206, 317.5]], ['综合楼', [209, 266]], ['状元湖石拱桥', [135.75, 319.7]], ['花戏楼', [299, 263.5]], ['集会广场', [272, 344]], ['新教学楼', [291, 356.5]], ['科技楼东门', [277, 299]]];
 const RIDES = ['麻烦快一点，我赶时间。', '这条路我天天走，今天怎么这么堵。', '你开车挺稳的呀。', '电台里放的什么歌？还挺好听。', '听说校园电台要重新开播，是真的吗？'];
 
 export class Events {
