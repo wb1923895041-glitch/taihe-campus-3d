@@ -19,7 +19,7 @@ import { SIDE_CHOICES } from './sides';
 import { GADGETS, Gadgets, type GadgetId } from './gadgets';
 import { shortWay } from '../world/roadplan';
 import { farmed } from '../world/plain';
-import { land, placeAt } from '../world/taihe';
+import { came, land, placeAt } from '../world/taihe';
 import { PLAIN } from './plain';
 import { ICON } from './icons';
 import { Indoors } from './indoors';
@@ -429,6 +429,11 @@ export class Play {
   private toJet() {
     if (this.stars || this.job) { this.toast(this.stars ? '保安正在找你，甩掉他们才能去' : '先做完手上的任务，或者放弃它', 3); return; } if (!this.grounded() || this.trip.on) return; if (this.ride) this.leaveRide(this.ride);
     this.closePhone(); this.calm(); this.sky.jet.resetRunway(); this.trip.go(this.pos, this.sky.jet.state.pos, () => { this.halt(); this.head.set(0, 0, 0); this.sky.boardJet(); this.look = this.sky.yaw + Math.PI; this.tilt = -0.1; this.idleLook = 9; this.phys?.settle(this.pos.x, this.pos.z); });
+  }
+  /** houses of the county have arrived (taihe.ts): the ground was laid without them, and somebody on foot may now stand in one */
+  private housesCame() {
+    for (const [x, z, r] of came) this.phys?.relay(x, z, r); came.length = 0; const p = this.pos; if (this.ride || this.sky.on || farmed(p.x, p.z) < 30 || this.w.levels.free(p.x, this.floorY, p.z, 0.2)) return;
+    const [x, z] = this.w.levels.nearestFree(p.x, this.floorY, p.z, 0.35); p.set(x, this.floorY, z); this.phys?.settle(x, z);
   }
   private teleportTo(spot: Spot, name: string) {
     if (this.stars || this.job?.tale || this.job?.sneak || this.job?.limit || this.job?.medals || this.job?.trial) { this.toast(this.stars ? '保安正在找你，甩掉他们才能传送' : '这件任务要靠自己跑，做完或放弃后才能传送', 3); return; }
@@ -870,6 +875,7 @@ export class Play {
     this.timeScale += (wantScale - this.timeScale) * (1 - Math.exp(-dt * 14));
     const simDt = dt * this.timeScale;
     this.simTime += simDt;
+    if (came.length) this.housesCame();
 
     this.things.update(t);
     this.weather.update(this.paused || this.phone.open ? dt : simDt, this.w.camera, this.w.getSeason() === 'winter', this.w.sun, this.w.night(), this.steady);

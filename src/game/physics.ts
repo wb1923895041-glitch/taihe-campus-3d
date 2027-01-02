@@ -6,6 +6,7 @@ import type { Levels } from '../core/levels';
 import { Grid } from '../core/walk';
 import { LAKE, WATER_Y, bridgeDeck } from '../world/lake';
 import type { People, Someone } from '../world/people';
+import { shortWay } from '../world/roadplan';
 import type { Traffic, Vehicle } from '../world/traffic';
 import { carSpec, isCar } from '../world/vehicles';
 
@@ -70,11 +71,14 @@ export class Physics {
   /** tiles reach the player before he reaches their edge: laid a little in every picture (a whole one takes 30 ms), at once only where he already stands */
   private lay(x: number, z: number, all = false) {
     const c = (v: number) => Math.floor(v / TILE); let best: [number, number] | null = null, bd = NEAR;
-    for (let i = c(x - NEAR); i <= c(x + NEAR); i++) for (let j = c(z - NEAR); j <= c(z + NEAR); j++) { if (this.tiles.has(i + ',' + j)) continue; const d = Math.hypot(Math.max(i * TILE - x, 0, x - (i + 1) * TILE), Math.max(j * TILE - z, 0, z - (j + 1) * TILE)); if (d < (all ? 12 : 4)) this.finish(i, j); else if (d < bd) { bd = d; best = [i, j]; } }
+    for (let i = c(x - NEAR); i <= c(x + NEAR); i++) for (let j = c(z - NEAR); j <= c(z + NEAR); j++) { const k = i + ',' + j, there = this.tiles.has(k); if (there && !this.stale.has(k)) continue; const d = Math.hypot(Math.max(i * TILE - x, 0, x - (i + 1) * TILE), Math.max(j * TILE - z, 0, z - (j + 1) * TILE)); if (d < (all ? 12 : 4) && !there) this.finish(i, j); else if (d < bd) { bd = d; best = [i, j]; } }
     if (best && !this.job) this.job = { i: best[0], j: best[1], run: this.tile(...best) };
     if (this.job) for (const end = performance.now() + 1.5; ;) { if (this.job.run.next().done) { this.job = null; break; } if (performance.now() >= end) break; }
-    if (!best && !this.job && this.tiles.size > 24) for (const [k, list] of this.tiles) { const [i, j] = k.split(',').map(Number); if (Math.hypot((i + 0.5) * TILE - x, (j + 0.5) * TILE - z) > FAR + TILE) { for (const q of list) this.world.removeCollider(q, false); this.tiles.delete(k); } }
+    if (!best && !this.job && this.tiles.size > 24) for (const [k, list] of this.tiles) { const [i, j] = k.split(',').map(Number); if (Math.hypot((i + 0.5) * TILE - x, (j + 0.5) * TILE - z) > FAR + TILE) { for (const q of list) this.world.removeCollider(q, false); this.tiles.delete(k); this.stale.delete(k); } }
   }
+  private stale = new Set<string>();
+  /** what stands within `r` metres of there, east and south, has changed: laid again bit by bit, and until then the old ground stays */
+  relay(x: number, z: number, r: number) { for (const k of this.tiles.keys()) { const [i, j] = k.split(',').map(Number); if (Math.max(Math.abs(i + 0.5), Math.abs(j + 0.5)) * TILE < 440) continue; /* the campus and the streets round it do not come by tiles */ if (Math.abs(shortWay((i + 0.5) * TILE - x)) < r + TILE && Math.abs(shortWay((j + 0.5) * TILE - z)) < r + TILE) { this.stale.add(k); if (this.job && this.job.i === i && this.job.j === j) this.job = null; } } if (this.job && Math.abs(shortWay(this.job.i * TILE - x)) < r + TILE && Math.abs(shortWay(this.job.j * TILE - z)) < r + TILE) this.job = null; }
   laid(x: number, z: number) { return this.tiles.has(Math.floor(x / TILE) + ',' + Math.floor(z / TILE)); }
   private *tile(i: number, j: number): Generator<void> {
     const E = this.E, x0 = i * TILE, z0 = j * TILE, n = TILE / STEP, h = new Float32Array((n + 1) * (n + 1)), list: Collider[] = [];
@@ -93,7 +97,7 @@ export class Physics {
       for (const line of w) for (let k = 0; k < line.length; k++) { const [a, b] = line[k], v = pos.length / 3; pos.push(x0 + a * CELL, -1.7, z0 + b * CELL, x0 + a * CELL, top, z0 + b * CELL); if (k) idx.push(v - 2, v, v + 1, v - 2, v + 1, v - 1); }
       list.push(this.world.createCollider(E.ColliderDesc.trimesh(new Float32Array(pos), new Uint32Array(idx), E.TriMeshFlags.FIX_INTERNAL_EDGES).setFriction(0.25).setRestitution(0.1).setCollisionGroups(group)));
     }
-    this.tiles.set(i + ',' + j, list);
+    const key = i + ',' + j; for (const q of this.tiles.get(key) ?? []) this.world.removeCollider(q, false); this.stale.delete(key); this.tiles.set(key, list);
   }
 
   /** static sloped stunt ramp that vehicle wheels can drive up smoothly */

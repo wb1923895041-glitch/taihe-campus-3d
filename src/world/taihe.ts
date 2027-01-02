@@ -31,7 +31,7 @@ function open(buf: ArrayBuffer): Land {
   return { names: head.names, county: head.county, towns: head.towns, kind, from: a.from, pts: a.pts, ring: b.from, isle: Uint8Array.from(rn, v => v < 0 ? 1 : 0), shore: b.pts };
 }
 let asked: Promise<Land | null> | null = null;
-export const loadLand = () => asked ??= location.protocol === 'file:' ? Promise.resolve(null) : fetch(at('map.bin')).then(unzip).then(b => { land = open(b); index(land); return land; }).catch(e => { console.warn('the map of 太和 did not come', e); asked = null; return null; });
+export const loadLand = () => asked ??= location.protocol === 'file:' ? Promise.resolve(null) : fetch(at('map.bin')).then(unzip).then(b => { land = open(b); index(land); came.push([0, 0, H]); return land; }).catch(e => { console.warn('the map of 太和 did not come', e); asked = null; return null; });
 /** how densely the land is built on: light where houses stand close, 2048 by 2048 over the whole square */
 export const builtPicture = () => at('built.webp');
 let grey: { n: number; v: Uint8Array } | null = null;
@@ -68,6 +68,11 @@ export function afloat(x: number, z: number) {
     for (let p = ring[i], e = ring[i + 1], q = e - 1; p < e; q = p++) { const ax = shore[p * 2], az = shore[p * 2 + 1], bx = shore[q * 2], bz = shore[q * 2 + 1]; if ((az > z) !== (bz > z) && x < (bx - ax) * (z - az) / (bz - az) + ax) c = !c; } }
   return c;
 }
+/** the same for many places near one another: is the middle afloat, and how many of the shores round it (`lines` with them) lie between it and the place */
+export function afloatBy(x: number, z: number, lines: number[][]): (px: number, pz: number) => boolean {
+  const shores = lines.filter(l => l[4] === SHORE), mid = afloat(x, z); if (!shores.length) return () => mid;
+  return (px, pz) => { let c = mid; const ux = px - x, uz = pz - z; for (const [ax, az, bx, bz] of shores) { const vx = bx - ax, vz = bz - az; if ((vx * (z - az) - vz * (x - ax) > 0) !== (vx * (pz - az) - vz * (px - ax) > 0) && (ux * (az - z) - uz * (ax - x) > 0) !== (ux * (bz - z) - uz * (bx - x) > 0)) c = !c; } return c; };
+}
 let boxes: Float32Array | null = null;
 export const ringBoxes = (l: Land) => { const b = new Float32Array(l.isle.length * 4); for (let i = 0; i < l.isle.length; i++) { let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9; for (let p = l.ring[i]; p < l.ring[i + 1]; p++) { const x = l.shore[p * 2], z = l.shore[p * 2 + 1]; x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); } b.set([x0, z0, x1, z1], i * 4); } return b; };
 
@@ -78,6 +83,8 @@ export interface Tile { n: number; from: Uint32Array; x: Float32Array; z: Float3
 const tiles = new Map<number, Tile | 'coming' | 'lost'>();
 /** counts up whenever buildings have arrived */
 export let arrivals = 0;
+/** the tiles that have arrived since somebody last emptied this list: the middle of each and half its side. What was reckoned there without its houses is to be done again (play.ts) */
+export const came: [number, number, number][] = [];
 function unpack(buf: ArrayBuffer, k: number): Tile {
   const cnt = new Uint16Array(buf, 0, 100), from = new Uint32Array(101); for (let i = 0; i < 100; i++) from[i + 1] = from[i] + cnt[i]; const n = from[100], col = (i: number) => new Uint8Array(buf, 200 + n * i, n), [x0, hi, z0, a, b, t, w] = [0, 1, 2, 3, 4, 5, 6].map(col), F = () => new Float32Array(n);
   const o: Tile = { n, from, x: F(), z: F(), a: F(), b: F(), turn: F(), floors: new Uint8Array(n), roof: new Uint8Array(n), works: new Uint8Array(n), h: F() }, X = (k % TILES) * TILE - H, Z = Math.floor(k / TILES) * TILE - H;
@@ -86,13 +93,23 @@ function unpack(buf: ArrayBuffer, k: number): Tile {
     const wx = X + x, wz = Z + z, room = Math.max(o.a[i], o.b[i]), town = Math.abs(wx) < 2200 && Math.abs(wz) < 2200; if (town && (farmed(wx, wz) < room + 3 || used(wx, wz, room + 5))) continue;
     o.h[i] = s ? f > 2 ? f * 4 : 8 : f === 1 ? 3.5 : f === 2 ? 6.4 : f * 3 + 0.5; } }
   if (Math.abs(X + TILE / 2) < TILE && Math.abs(Z + TILE / 2) < TILE) for (let i = 0; i < n; i++) { const wx = X + o.x[i], wz = Z + o.z[i]; if (o.h[i] && Math.abs(wx) < 1700 && Math.abs(wz) < 1700 && linesNear(wx, wz, 30).some(l => (l[4] & 15) < 5 && gapTo(wx, wz, l) < LINES[l[4] & 15][0] + 2)) o.h[i] = 0; } // where the links from the ring road run
-  return o;
+  offRoads(o, X, Z); return o;
+}
+/** How wide a road is, is a guess from its class, and a house may come out standing on the tar: one drove into its wall in the middle of the village street. Such a house moves back to the
+    edge; one that lies across the road, or between two of them, is left out. */
+function offRoads(o: Tile, X: number, Z: number) {
+  for (let c = 0; c < 100; c++) { const cx = X + (c % 10 + 0.5) * CELL, cz = Z + (Math.floor(c / 10) + 0.5) * CELL, roads = linesNear(cx, cz, CELL / 2 + 30).filter(l => (l[4] & 15) < 7); if (!roads.length) continue; const by: number[][] = [];
+    for (let i = o.from[c]; i < o.from[c + 1]; i++) { if (!o.h[i]) continue; const C = Math.cos(o.turn[i]), S = Math.sin(o.turn[i]), x0 = X + o.x[i], z0 = Z + o.z[i], far = o.a[i] + o.b[i] + 8; let x = x0, z = z0, left = 0;
+      by.length = 0; for (const l of roads) if ((l[0] < l[2] ? l[0] : l[2]) < x0 + far && (l[0] > l[2] ? l[0] : l[2]) > x0 - far && (l[1] < l[3] ? l[1] : l[3]) < z0 + far && (l[1] > l[3] ? l[1] : l[3]) > z0 - far) by.push(l); if (!by.length) continue;
+      for (let go = 0; go < 4; go++) { left = 0; let nx = 0, nz = 0; for (const [ax, az, bx, bz, k] of by) { const dx = bx - ax, dz = bz - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1))), ux = x - ax - dx * t, uz = z - az - dz * t, d = Math.sqrt(ux * ux + uz * uz) || 1e-3, m = LINES[k & 15][0] + 0.7 + o.a[i] * Math.abs(ux * C + uz * S) / d + o.b[i] * Math.abs(uz * C - ux * S) / d - d; if (m > left) { left = m; nx = ux / d; nz = uz / d; } }
+        if (left < 0.05 || go === 3) break; x += nx * left; z += nz * left; }
+      if (left > 0.6 || Math.hypot(x - x0, z - z0) > 7) o.h[i] = 0; else { o.x[i] = x - X; o.z[i] = z - Z; } } }
 }
 /** a tile by its number east and south (any: the world comes round), or null while it is on its way; asking sends for it */
 export function tile(i: number, j: number, ask = true): Tile | null {
   const k = ((j % TILES) + TILES) % TILES * TILES + ((i % TILES) + TILES) % TILES, t = tiles.get(k); if (typeof t === 'object') return t; if (t || !ask || !land) return null;
   if (tiles.size > 220) for (const [q, v] of tiles) if (typeof v === 'object' && !fresh.has(q)) { tiles.delete(q); buckets.clear(); if (tiles.size < 160) break; }
-  tiles.set(k, 'coming'); fetch(at(`t/${k}.bin`)).then(unzip).then(b => { tiles.set(k, unpack(b, k)); arrivals++; }, () => { tiles.set(k, 'lost'); setTimeout(() => tiles.delete(k), 8000); }); return null;
+  tiles.set(k, 'coming'); fetch(at(`t/${k}.bin`)).then(unzip).then(b => { tiles.set(k, unpack(b, k)); arrivals++; came.push([(k % TILES + 0.5) * TILE - H, (Math.floor(k / TILES) + 0.5) * TILE - H, TILE / 2]); }, () => { tiles.set(k, 'lost'); setTimeout(() => tiles.delete(k), 8000); }); return null;
 }
 /** tiles that stand round the eye: not to be let go */
 export let fresh = new Set<number>();
@@ -120,8 +137,8 @@ export function around(x: number, z: number, r: number, yard = 20) {
   const lines = linesNear(x, z, r + 40).filter(l => gapTo(x, z, l) < r + 40), sides: number[][] = []; r += yard;
   for (let a = Math.floor((z - r + H) / CELL); a <= (z + r + H) / CELL; a++) for (let c = Math.floor((x - r + H) / CELL); c <= (x + r + H) / CELL; c++) { const i = Math.floor(c / 10), j = Math.floor(a / 10), t = tile(i, j, false); if (!t) continue; const k = (a - j * 10) * 10 + c - i * 10, X = i * TILE - H, Z = j * TILE - H;
     for (let n = t.from[k]; n < t.from[k + 1]; n++) if (t.h[n] && Math.hypot(X + t.x[n] - x, Z + t.z[n] - z) < r + t.a[n]) sides.push([X + t.x[n], Z + t.z[n], Math.cos(t.turn[n]), Math.sin(t.turn[n]), t.a[n], t.b[n]]); }
-  const shores = lines.some(l => l[4] === SHORE), sunk = !shores && afloat(x, z), wall = (px: number, pz: number, pad: number) => sides.some(([X, Z, c, s, a, b]) => { const dx = px - X, dz = pz - Z; return Math.abs(dx * c + dz * s) < a + pad && Math.abs(dz * c - dx * s) < b + pad; });
-  return { lines, empty: !lines.length && !sides.length && !sunk, wall, free: (px: number, pz: number, room = 1, pad = yard) => !sunk && !lines.some(l => { const k = l[4] & 15; return gapTo(px, pz, l) < (k === SHORE ? 2 : LINES[k][0]) + (k > 10 ? 3 : 0) + room; }) && !(shores && afloat(px, pz)) && !wall(px, pz, pad) };
+  const shores = lines.some(l => l[4] === SHORE), wet = afloatBy(x, z, lines), sunk = !shores && wet(x, z), wall = (px: number, pz: number, pad: number) => sides.some(([X, Z, c, s, a, b]) => { const dx = px - X, dz = pz - Z; return Math.abs(dx * c + dz * s) < a + pad && Math.abs(dz * c - dx * s) < b + pad; });
+  return { lines, empty: !lines.length && !sides.length && !sunk, wall, free: (px: number, pz: number, room = 1, pad = yard) => !sunk && !lines.some(l => { const k = l[4] & 15; return gapTo(px, pz, l) < (k === SHORE ? 2 : LINES[k][0]) + (k > 10 ? 3 : 0) + room; }) && !(shores && wet(px, pz)) && !wall(px, pz, pad) };
 }
 
 const inRing = (p: [number, number][], x: number, z: number) => { let n = false; for (let i = 0, j = p.length - 1; i < p.length; j = i++) if (p[i][1] > z !== p[j][1] > z && x < (p[j][0] - p[i][0]) * (z - p[i][1]) / (p[j][1] - p[i][1]) + p[i][0]) n = !n; return n; };
