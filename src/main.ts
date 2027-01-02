@@ -15,6 +15,7 @@ import { buildProps, buildGlowPools } from './world/props';
 import { buildWestGate } from './world/westgate';
 import { Trees, growBeside, leafSun, leafSnow } from './world/trees';
 import { Country, plainUniforms } from './world/farmland';
+import { LandPaint } from './world/landpaint';
 import { pictureBlocks, rebuilt } from './world/fittings';
 import { GhostTrees, campusTreePlacements, cityTreePlacements, windUniform, Season, type Placement } from './world/vegetation';
 import { POIS, POI, OX, OY } from './world/layout';
@@ -25,7 +26,7 @@ import { NaiFamily, SHOW as FAMILY } from './world/naifamily';
 import { Traffic } from './world/traffic';
 import { populate } from './world/crowd';
 import { LAKE, buildLake, reflection, shorePoints } from './world/lake';
-import type { PhotoView } from './core/photoproject';
+import { type PhotoView, sharpArea } from './core/photoproject';
 import { exportGLB } from './core/exportglb';
 import { Sound } from './core/sound';
 import { warm, begin, beginPasses } from './core/warm';
@@ -67,8 +68,12 @@ const R = new Renderer(app, scene, camera);
 setMaxAnisotropy(R.renderer.capabilities.getMaxAnisotropy());
 /** Shadows while flying (jet, helicopter, glider): the shadowed square grows by `perMetre` metres for every metre above the ground, up to `max`
     (half its width, in metres; the shadow map has no more texels, so it gets coarser as it grows); its middle lies `ahead` of its half width in
-    front, where the camera looks; it is drawn again once the target has moved `slack` of its half width. On the ground nothing changes. */
-const AIR_SHADOWS = { perMetre: 0.8, max: 320, ahead: 0.5, slack: 0.2 };
+    front, where the camera looks; it is drawn again once the target has moved `slack` of its half width. On the ground nothing changes.
+    The square itself jumps, and grows in `steps`, or every shadow would be drawn on another grid in every picture. So nobody may see its rim: what is
+    seen of it is a round patch within (`round` of the wanted half width) which goes along smoothly, and from `gone[0]` to `gone[1]` metres up fades out
+    altogether: from there the map of the whole town and the shadows the fields draw themselves are as fine as the picture. */
+const AIR_SHADOWS = { perMetre: 0.8, max: 320, ahead: 0.5, slack: 0.2, steps: [90, 125, 175, 240, 320], round: 0.76, gone: [140, 300] };
+let airStep = 0;
 const env = new Environment(R.renderer, scene, R.quality === 'high' ? 4096 : 2048);
 // bloom only for lamps, windows and the low sun: in daylight the bright sky would veil the whole frame
 env.onChange.push(() => {
@@ -82,7 +87,7 @@ env.onChange.push(() => {
 R.photo.sun = env.sun;
 let wideDue = 0;
 const fogLook = () => (waterUniforms.fogC.value as THREE.Color).copy(R.photo.light.horizon).lerp(R.photo.light.sky, 0.45);
-const country = new Country(); const paintLight = () => { const l = R.photo.light, p = env.painted; l.dir.copy(p.dir); leafSun.value.copy(p.dir); l.sun.copy(p.sun); l.sky.copy(p.sky); l.horizon.copy(p.horizon); l.zenith.copy(p.zenith); l.lamps = p.lamps; fogLook(); l.dim = p.dim; };
+const country = new Country(), landPaint = new LandPaint(); const paintLight = () => { const l = R.photo.light, p = env.painted; l.dir.copy(p.dir); leafSun.value.copy(p.dir); l.sun.copy(p.sun); l.sky.copy(p.sky); l.horizon.copy(p.horizon); l.zenith.copy(p.zenith); l.lamps = p.lamps; fogLook(); l.dim = p.dim; };
 env.onChange.push(() => { paintLight(); R.photo.light.lift = R.renderer.toneMappingExposure; R.flakes.bright = THREE.MathUtils.lerp(1, 0.4, env.night); R.photo.bounce.setHour(env.hour); wideDue = performance.now() + 150; });
 const bakeWide = () => { wideDue = 0; R.photo.bakeShadows(R.renderer, scene, enter ? [env.sky, enter.group] : [env.sky]); R.settle.still = 0; };
 
@@ -286,7 +291,7 @@ async function build() {
   document.querySelectorAll('.ui').forEach(e => e.classList.remove('hidden'));
   const first = POIS.find(p => '#' + p.id === location.hash) ?? POIS[0]; // the website links straight to a place
   if (first !== POIS[0]) { const v = first.view ?? first; camera.position.set(...v.cam); if (!first.view) camera.position.multiplyScalar(1.15); controls.target.set(...v.target); }
-  flyTo(first, first === POIS[0] ? 5.5 : 2.5); took('shown');
+  flyTo(first, first === POIS[0] ? 5.5 : 2.5); took('shown'); void landPaint.load().then(() => took('land'));
   // the campus can already be looked at; its people and the insides of its buildings follow
   const pause = (ms: number) => new Promise(r => setTimeout(r, ms));
   let open: ReturnType<typeof populate> | null = null;
@@ -538,6 +543,7 @@ function frame(now = 0) {
     off.applyAxisAngle(THREE.Object3D.DEFAULT_UP, dt * (current.id === 'overview' ? 0.035 : 0.02));
     camera.position.copy(controls.target).add(off);
   }
+  sharpArea.at.value.set(0, 0, 1e9, 1);
   if (mode === 'orbit') {
     camera.position.sub(dodge); // the controls keep working from where the visitor put the camera
     controls.update();
@@ -553,7 +559,10 @@ function frame(now = 0) {
   } else {
     // in the air the shadows reach further, so the ground below is not bare: see AIR_SHADOWS
     const up = play?.on ? play.airHeight() : 0, span = up > 0 ? Math.min(AIR_SHADOWS.max, 90 + up * AIR_SHADOWS.perMetre) : 90;
-    if (up > 0) env.followTarget(play!.ahead(span * AIR_SHADOWS.ahead), span, span * AIR_SHADOWS.slack);
+    if (up > 0) {
+      const A = AIR_SHADOWS, mid = play!.ahead(span * A.ahead); while (A.steps[airStep] < span) airStep++; while (airStep && span < A.steps[airStep - 1] * 0.85) airStep--;
+      env.followTarget(mid, A.steps[airStep], span * A.slack); sharpArea.at.value.set(mid.x, mid.z, span * A.round + 60 * (1 - THREE.MathUtils.smoothstep(up, 0, 25)), 1 - THREE.MathUtils.smoothstep(up, A.gone[0], A.gone[1]));
+    }
     else env.followTarget(play?.on ? play.ahead(enter?.here?.cell ? 4 : 8) : walker.lookPoint(enter?.here?.cell ? 6 : 8), 90, enter?.here?.cell ? 6 : 18);
   }
 
@@ -577,7 +586,7 @@ function frame(now = 0) {
   updateTags();
   if (trees) trees.update(camera, !R.plain, drawing ? env.sun : null);
   if (drawing) near.update(camera.position, mode === 'walk');
-  if (drawing) { country.update(camera.position); if (country.changed) { country.changed = false; R.settle.still = 0; } const c = env.sun.shadow.camera as THREE.OrthographicCamera, at = env.sun.target.position; plainUniforms.uShadeBox.value.set(at.x, 0, at.z, c.right); } env.follow(camera.position);
+  if (drawing) { landPaint.update(R.renderer, camera.position); if (landPaint.changed) { landPaint.changed = false; R.settle.still = 0; } country.update(camera.position); if (country.changed) { country.changed = false; R.settle.still = 0; } const c = env.sun.shadow.camera as THREE.OrthographicCamera, at = env.sun.target.position; plainUniforms.uShadeBox.value.set(at.x, 0, at.z, c.right); } env.follow(camera.position);
   if (site) site.grass.update(camera.position), props?.hedge.update(camera.position);
   { // time stands still in photo mode, but whoever comes into view as the camera flies about is still shown
     people.update(simDt, held, camera); const guest = play?.on ? play.pos : mode === 'walk' ? camera.position : null; naiwa.update(simDt, camera, guest); family.update(simDt, camera, guest);

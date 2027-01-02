@@ -48,7 +48,7 @@ export class Sky {
     return best;
   }
   /** jumps once more from where he jumped */
-  again() { const f = this.from; if (!f || this.flying) return false; this.mode = 'freefall'; this.h.pos.copy(f.p); this.vel.copy(f.v); this.yaw = f.yaw; this.y = f.p.y; this.low = 0; if (this.kept) this.aimAt(this.kept); this.h.noise.chute(); return true; } private kept: THREE.Vector3 | null = null;
+  again() { const f = this.from; if (!f || this.on) return false; this.mode = 'freefall'; this.h.pos.copy(f.p); this.vel.copy(f.v); this.yaw = f.yaw; this.y = f.p.y; this.low = 0; if (this.kept) this.aimAt(this.kept); this.h.noise.chute(); return true; } private kept: THREE.Vector3 | null = null;
   /** neither on foot nor in a vehicle */ get on() { return this.flying || this.jetting || !!this.mode; }
   /** above the ground, metres */ get high() { return Math.max(0, this.h.pos.y - this.floor(this.h.pos.x, this.h.pos.z)); }
   get nearJet() { return !this.on && this.jet.nearJet(this.h.pos.x, this.h.hero().pos.y, this.h.pos.z); }
@@ -84,7 +84,7 @@ export class Sky {
   private leaveJet() {
     const st = this.jet.state; if (st.agl > 1 && st.agl < 14) { this.h.toast('再飞高一点才能跳伞，或者落到跑道上停稳', 2.6); return; }
     if (st.agl <= 1) { if (Math.abs(st.speed) > 4) { this.h.toast('按 <b>S</b> 刹车，停稳再下', 2.2); return; } const at = this.beside(st.pos.x + Math.sin(st.yaw) * 5 + Math.cos(st.yaw) * 9.5, st.pos.z + Math.cos(st.yaw) * 5 - Math.sin(st.yaw) * 9.5, 9); if (!at) { this.h.toast('这里站不住人，换个地方停', 2.6); return; } this.jetting = false; this.h.noise.jetEngine(0); this.h.noise.wind(0); this.h.land(at[0], at[1], st.yaw); return; }
-    this.jetting = false; this.h.noise.jetEngine(0); this.mode = 'freefall'; this.h.pos.set(st.pos.x, st.pos.y + 3, st.pos.z); this.vel.copy(st.vel).multiplyScalar(0.3); this.vel.y = 6; this.yaw = st.yaw; this.y = this.h.pos.y; this.low = 0; this.from = null; this.jet.resetRunway(); this.h.noise.chute(); this.h.toast('弹射跳伞！<b>空格</b> 滑翔翼，再按一次降落伞', 4);
+    this.jetting = false; this.h.noise.jetEngine(0); this.mode = 'freefall'; this.h.pos.set(st.pos.x, st.pos.y + 3, st.pos.z); this.vel.copy(st.vel).multiplyScalar(0.3); this.vel.y = 6; this.yaw = st.yaw; this.y = this.h.pos.y; this.low = 0; this.from = { p: this.h.pos.clone(), v: this.vel.clone(), yaw: this.yaw }; this.kept = null; /* R after the landing jumps again from here, as from the helicopter */ this.jet.resetRunway(); this.h.noise.chute(); this.h.toast('弹射跳伞！<b>空格</b> 滑翔翼，再按一次降落伞', 4);
   }
   /** back to the airport from wherever it is: on the way in, lined up with the runway */
   headHome() { if (!this.jetting) return; this.jet.toApproach(); const s = this.jet.state; this.h.pos.copy(s.pos); this.yaw = s.yaw; this.wheel = 0; this.eyeYaw = s.instructor.yaw; this.eyePitch = s.instructor.pitch; this.eyeQ.setFromEuler(this._e.set(this.eyePitch - 0.07, this.eyeYaw, 0, 'YXZ')); this.h.toast('跑道就在正前方，起落架已放下　快着地时轻轻抬头，落地后按 <b>S</b> 刹车', 6); }
