@@ -131,7 +131,7 @@ export function stepChopper(
   // 3D Horizontal Building Wall Collision & Elastic Deflection (prevents clipping through tall buildings!)
   const nx = THREE.MathUtils.clamp(st.pos.x + st.vel.x * h, -EDGE, EDGE); // the edge of the world, which was 2.2 km and is 4.2 now
   const nz = THREE.MathUtils.clamp(st.pos.z + st.vel.z * h, -EDGE, EDGE);
-  const ny = Math.min(145, st.pos.y + st.vel.y * h);
+  const ny = Math.min(CEILING, st.pos.y + st.vel.y * h);
   // the rotor reaches 4.6 m from the mast: points round its disc as well as round the cabin, so a blade tip does not pass through a wall
   const blockedAt = (x: number, z: number, y: number) => {
     let wallY = floorAt(x, z);
@@ -152,7 +152,7 @@ export function stepChopper(
     st.pos.z = nz;
   }
   st.pos.y = ny;
-  if (st.pos.y >= 145 && st.vel.y > 0) st.vel.y = 0;
+  if (st.pos.y >= CEILING && st.vel.y > 0) st.vel.y = 0;
   { const a = airbaseAt(st.pos.x, st.pos.z), top = st.pos.y + 3.1; // inside a hangar its roof is over the rotor, outside it the roof is under the skids
     if (a?.roofFrom !== undefined) { if (top > a.roofFrom && st.pos.y < a.roofFrom) { st.pos.y = a.roofFrom - 3.1; if (st.vel.y > 0) { st.wallHit = Math.max(st.wallHit, st.vel.y); st.vel.y = 0; } }
       else if (st.pos.y >= a.roofFrom && st.pos.y < a.top + 2.5 && st.vel.y <= 0) { st.pos.y = a.top + 2.5; st.vel.y = 0; st.landed = true; } } }
@@ -224,6 +224,8 @@ export function stepSkydive(
   pos.z = THREE.MathUtils.clamp(pos.z, -EDGE, EDGE);
 }
 
+/** as high as the helicopter climbs, metres */
+const CEILING = 600;
 const EDGE = WORLD_LIMIT - 40, RIM: [number, number][] = [[2.3, 4], [4.6, 8]];
 const VERT = /* glsl */ `varying vec3 vN, vW, vL; varying vec2 vUv; void main(){ vL = position; vUv = uv; mat4 M = modelMatrix; vN = mat3(M) * normal; vec4 w = M * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`;
 const BLEND = { transparent: true, toneMapped: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor } as const;

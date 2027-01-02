@@ -141,7 +141,12 @@ export class Physics {
   }
   private put(v: Vehicle) { const l = this.loose.get(v); if (l) { this.world.removeRigidBody(l.body); this.loose.delete(v); } }
   /** the player gets in: from now on drive.ts has a body of its own for it */
-  take(v: Vehicle) { this.moved(v); this.own = v; v.from = undefined; }
+  take(v: Vehicle) { this.moved(v); this.own = v; v.from = undefined; for (const f of this.flow.values()) if (this.inside(f.v)) f.body.setEnabled(false); }
+  /** does this one of the traffic stand partly in the vehicle he sits in? Then it is let through until they are apart: two solid things in one place are thrown far off */
+  private inside(v: Vehicle) {
+    const o = this.own; if (!o || o === v) return false; const dx = v.pos.x - o.pos.x, dz = v.pos.z - o.pos.z; if (dx * dx + dz * dz > 100) return false; const s = Math.sin(o.yaw), c = Math.cos(o.yaw), t = v.yaw - o.yaw, co = Math.abs(Math.cos(t)), si = Math.abs(Math.sin(t)), w = (q: Vehicle) => isCar(q.kind) ? carSpec(q.kind).W / 2 : 0.3;
+    return Math.abs(dx * s + dz * c) < o.half + v.half * co + w(v) * si + 0.05 && Math.abs(dx * c - dz * s) < w(o) + v.half * si + w(v) * co + 0.05;
+  }
   /** he gets out: it stands there again like any other */
   leave(v: Vehicle, vx = 0, vz = 0) { if (this.own === v) this.own = null; this.put(v); const l = this.stand(v); if (vx || vz) { l.body.wakeUp(); l.body.setLinvel({ x: vx, y: 0, z: vz }, true); this.speeds.set(v, { x: vx, z: vz }); } }
   /** a plank of the loop: fixed, tilted along its way */
@@ -152,7 +157,7 @@ export class Physics {
   private around(x: number, z: number) {
     for (const v of this.traffic.all) {
       const d = Math.hypot(v.pos.x - x, v.pos.z - z); if (v === this.own) continue; if (v.from && d > 85 && this.traffic.rejoin(v, x, z)) continue;
-      if (v.lane) { const f = this.flow.get(v); if (d < 34 && !f) { const E = this.E, car = isCar(v.kind), c = carSpec(v.kind), body = this.world.createRigidBody(E.RigidBodyDesc.kinematicPositionBased().setTranslation(v.pos.x, v.pos.y, v.pos.z)); this.world.createCollider((car ? E.ColliderDesc.roundCuboid(c.W / 2 - 0.1, 0.55, c.L / 2 - 0.1, 0.1) : E.ColliderDesc.cuboid(0.28, 0.6, 0.85)).setTranslation(0, 0.75, 0).setFriction(0.3).setCollisionGroups(car ? GROUP.car : GROUP.bike), body); this.flow.set(v, { v, body }); } else if (d > 40 && f) { this.world.removeRigidBody(f.body); this.flow.delete(v); } continue; }
+      if (v.lane) { const f = this.flow.get(v); if (d < 34 && !f) { const E = this.E, car = isCar(v.kind), c = carSpec(v.kind), body = this.world.createRigidBody(E.RigidBodyDesc.kinematicPositionBased().setTranslation(v.pos.x, v.pos.y, v.pos.z)); this.world.createCollider((car ? E.ColliderDesc.roundCuboid(c.W / 2 - 0.1, 0.55, c.L / 2 - 0.1, 0.1) : E.ColliderDesc.cuboid(0.28, 0.6, 0.85)).setTranslation(0, 0.75, 0).setFriction(0.3).setCollisionGroups(car ? GROUP.car : GROUP.bike), body); if (this.inside(v)) body.setEnabled(false); this.flow.set(v, { v, body }); } else if (d > 40 && f) { this.world.removeRigidBody(f.body); this.flow.delete(v); } continue; }
       const l = this.loose.get(v); if (!l && d < 26 && !(v.flags & 1) && this.laid(v.pos.x, v.pos.z)) this.stand(v); else if (l && d > 34) this.put(v);
     }
     // people near the player or near a rolling ball
@@ -191,15 +196,15 @@ export class Physics {
   settle(x: number, z: number) { this.lay(x, z, true); this.due = 0; }
 
   /* ---- each picture ---- */
-  /** hero: where the player walks, null while he drives */
-  step(dt: number, x: number, z: number, hero: THREE.Vector3 | null) {
-    this.lay(x, z); this.due -= dt; if (this.due <= 0) { this.due = 0.2; this.around(x, z); }
+  /** hero: where the player walks, null while he drives; aloft: so high or fast in the air that no ground is laid under him (a tile takes 60 ms, and a jet crosses one after the other) */
+  step(dt: number, x: number, z: number, hero: THREE.Vector3 | null, aloft = false) {
+    if (!aloft) this.lay(x, z); this.due -= dt; if (this.due <= 0) { this.due = 0.2; this.around(x, z); }
     const n = Math.max(1, Math.ceil(dt / MAX_H - 0.05)), h = dt / n, place = (b: RigidBody, px: number, py: number, pz: number, k: number) => { const p = b.translation(); if (Math.abs(p.x - px) + Math.abs(p.z - pz) > 3) b.setTranslation({ x: px, y: py, z: pz }, false); else b.setNextKinematicTranslation({ x: p.x + (px - p.x) * k, y: p.y + (py - p.y) * k, z: p.z + (pz - p.z) * k }); };
     if (!hero && this.heroOn) { this.hero.setTranslation({ x: 0, y: -60, z: 0 }, false); this.heroOn = false; }
     this.world.timestep = h;
     for (let i = 0; i < n; i++) {
       const k = 1 / (n - i);
-      for (const f of this.flow.values()) { place(f.body, f.v.pos.x, f.v.pos.y, f.v.pos.z, k); f.body.setNextKinematicRotation(_q.setFromAxisAngle(Y, f.v.yaw)); }
+      for (const f of this.flow.values()) { if (!f.body.isEnabled() && !this.inside(f.v)) f.body.setEnabled(true); place(f.body, f.v.pos.x, f.v.pos.y, f.v.pos.z, k); f.body.setNextKinematicRotation(_q.setFromAxisAngle(Y, f.v.yaw)); }
       for (const [s, b] of this.folk) place(b, s.pos.x, s.pos.y + 0.8, s.pos.z, k);
       if (hero) { if (!this.heroOn) { this.hero.setTranslation({ x: hero.x, y: hero.y + 0.79, z: hero.z }, false); this.heroOn = true; } else place(this.hero, hero.x, hero.y + 0.79, hero.z, k); }
       this.air(h); this.before?.(h); this.collide(h); const was = this.falls(); this.world.step(); this.crumple(was); this.spare();
@@ -209,7 +214,7 @@ export class Physics {
   }
   /** a car in the traffic is no wall: run into, it is thrown out of its lane with the speed it had */
   private collide(h: number) {
-    const cars = [...this.flow.values()].filter(f => isCar(f.v.kind)); if (!cars.length) return; const hit = (b: RigidBody, half: number, wide: number) => {
+    const cars = [...this.flow.values()].filter(f => isCar(f.v.kind) && f.body.isEnabled()); if (!cars.length) return; const hit = (b: RigidBody, half: number, wide: number) => {
       const u = b.linvel(); if (Math.hypot(u.x, u.z) < 2.2) { if (b !== this.driven) return; } const p = b.translation(), r = b.rotation(), f = _w.set(0, 0, 1).applyQuaternion(_q.set(r.x, r.y, r.z, r.w)), l = Math.hypot(f.x, f.z) || 1, ax = f.x / l, az = f.z / l;
       for (const o of cars) {
         const v = o.v; if (!v.lane) continue; const dx = v.pos.x - p.x, dz = v.pos.z - p.z, c = carSpec(v.kind), H = c.L / 2, W = c.W / 2; if (dx * dx + dz * dz > (half + H + 2) ** 2 || p.y > v.pos.y + 2.4) continue; const bx = Math.sin(v.yaw), bz = Math.cos(v.yaw), rx = u.x - bx * v.v, rz = u.z - bz * v.v, d = Math.hypot(dx, dz) || 1, on = (rx * dx + rz * dz) / d; if (on < 1.8) continue;

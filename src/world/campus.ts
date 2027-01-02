@@ -8,8 +8,8 @@ import { CORRIDOR } from './lake';
 import { eastGate, huaxilou } from './classical';
 import { wx, wz, NEW_BLOCK } from './layout';
 import { LINK as LINK_PLAN } from './annex';
-import { KEJI_LOW } from './teaching';
-import { curtainGlass } from './teachmats';
+import { KEJI_LOW, KEJI_PORCH } from './teaching';
+import { cladding, curtainGlass } from './teachmats';
 import { pictured, raised } from './fittings';
 import { bayWalls, rotundaWalls, stairTower } from './annexout';
 import { OUTER, SHED_GROUND, buildOuter } from './outer';
@@ -56,7 +56,7 @@ export const NEW_WINGS: BuildingSpec[] = [
 ];
 
 /** the bridges between the two U-blocks, in the same frame: x0, x1, depth, middle lines */
-const LINK = { x0: -4, x1: 6, d: 9, zs: [-23.5, 23.5] };
+const LINK = { x0: -4, x1: 6, d: 2 * LINK_PLAN.half + 0.6, zs: [-LINK_PLAN.zc, LINK_PLAN.zc] };
 { // where the wings and bridges stand against one another
   const all = [...NEW_WINGS.map(s => [s.x - s.w / 2, s.z - s.d / 2, s.x + s.w / 2, s.z + s.d / 2]), ...LINK.zs.map(z => [LINK.x0, z - LINK.d / 2, LINK.x1, z + LINK.d / 2])];
   NEW_WINGS.forEach((s, i) => {
@@ -193,17 +193,17 @@ function zonghe(b: Batch) {
   for (const [a, c] of [[s.x - s.w / 2 + 0.6, ex - 6.4], [ex + 6.4, s.x + s.w / 2 - 0.6]]) b.add(new THREE.BoxGeometry(c - a, 0.9, 0.1), M.redSign, mat4((a + c) / 2, 3.05, fz + 0.36), { cast: false });
 }
 let _redStone: THREE.Material | null = null;
-const redStone = () => (_redStone ??= std({ color: 0x5c2018, roughness: 0.5 }));
+const redStone = () => (_redStone ??= std({ color: 0x451d18, roughness: 0.55 }));
 
 /* 科技楼 details: stone-clad ground floor with the gold name facing the court, glazed stair bay and LED screen on the plaza side. */
 function keji(b: Batch) {
   const M = bmats(), fh = STYLES.domeGrey.floor, H = 5 * fh;
-  const ex = wx(266), cz = wz(303.5);
-  const clad = (z0: number, z1: number, y0: number, y1: number) => b.add(new THREE.BoxGeometry(0.3, y1 - y0, z1 - z0), M.neoStoneDark, mat4(ex + 0.12, (y0 + y1) / 2, cz + (z0 + z1) / 2), { uv: 'box', uvScale: 1.2 });
+  const ex = wx(266), cz = wz(304 - KEJI_PORCH), dark = curtainGlass('court', 0x4c575a), base = cladding(0x6b6964); // the hall behind lies in shade
+  const clad = (z0: number, z1: number, y0: number, y1: number) => b.add(new THREE.BoxGeometry(0.3, y1 - y0, z1 - z0), base, mat4(ex + 0.12, (y0 + y1) / 2, cz + (z0 + z1) / 2), { uv: 'box', uvScale: 2.4 });
   clad(-3.4, -1.3, 0, 0.44); clad(-3.4, -1.3, 2.7, 3.5);
-  for (const [z0, z1] of [[-19.5, -3.4], [-1.3, 20.5]]) { let p = z0; clad(z0, z1, 0, 1); clad(z0, z1, 2.9, 3.5); for (const z of KEJI_LOW.map(k => 0.5 - k).sort((a, c) => a - c)) if (z > z0 && z < z1) { clad(p, z - 0.925, 1, 2.9); p = z + 0.925; } clad(p, z1, 1, 2.9); }
-  for (const [y, h, z, d] of [[0.22, 0.44, 0, 14], [4.35, 1.7, 0, 14], [1.95, 3.1, -5.9, 2.2], [1.95, 3.1, 5.9, 2.2]]) b.add(new THREE.BoxGeometry(3.2, h, d), M.neoStoneDark, mat4(ex + 1.4, y, cz + z), { uv: 'box', uvScale: 1.2 }); // a hall to walk through
-  b.add(new THREE.BoxGeometry(0.2, 3.0, 5.875), lobbyGlass(), mat4(ex + 3.0, 1.9, cz + 1.7625)); b.add(new THREE.BoxGeometry(0.2, 3.0, 1.175), lobbyGlass(), mat4(ex + 3.0, 1.9, cz - 4.1125));
+  for (const [z0, z1] of [[KEJI_PORCH - 20, -3.4], [-1.3, KEJI_PORCH + 20]]) { let p = z0; clad(z0, z1, 0, 1); clad(z0, z1, 2.9, 3.5); for (const z of KEJI_LOW.map(k => KEJI_PORCH - k).sort((a, c) => a - c)) if (z > z0 && z < z1) { clad(p, z - 0.925, 1, 2.9); p = z + 0.925; } clad(p, z1, 1, 2.9); }
+  for (const [y, h, z, d] of [[0.22, 0.44, 0, 14], [4.35, 1.7, 0, 14], [1.95, 3.1, -5.9, 2.2], [1.95, 3.1, 5.9, 2.2]]) b.add(new THREE.BoxGeometry(3.2, h, d), base, mat4(ex + 1.4, y, cz + z), { uv: 'box', uvScale: 1.2 }); // a hall to walk through
+  b.add(new THREE.BoxGeometry(0.2, 3.0, 5.875), dark, mat4(ex + 3.0, 1.9, cz + 1.7625)); b.add(new THREE.BoxGeometry(0.2, 3.0, 1.175), dark, mat4(ex + 3.0, 1.9, cz - 4.1125));
   for (let k = -4.7; k <= 4.71; k += 1.175) if (Math.abs(k + 2.35) > 0.2) b.add(new THREE.BoxGeometry(0.08, 3.0, 0.07), M.steel, mat4(ex + 3.13, 1.9, cz + k), { cast: false });
   b.add(new THREE.BoxGeometry(0.08, 0.08, 9.4), M.steel, mat4(ex + 3.13, 2.7, cz), { cast: false });
   for (const k of [-4.9, 0, 4.9]) b.add(new THREE.BoxGeometry(0.5, 3.4, 0.7), M.neoStone, mat4(ex + 3.0, 1.9, cz + k), { uv: 'box', uvScale: 1.2 });
@@ -213,7 +213,7 @@ function keji(b: Batch) {
   const fz = wz(325);
   bayWalls(b);
   const px = wx(240);
-  for (const [y, h, x, w] of [[0.29, 0.58, 0, 14], [3.7, 0.8, 0, 14], [1.95, 2.7, -5.9, 2.2], [1.95, 2.7, 5.9, 2.2]]) b.add(new THREE.BoxGeometry(w, h, 3.4), M.neoStoneDark, mat4(px + x, y, fz + 1.6), { uv: 'box', uvScale: 1.2 });
+  for (const [y, h, x, w] of [[0.29, 0.58, 0, 14], [3.7, 0.8, 0, 14], [1.95, 2.7, -5.9, 2.2], [1.95, 2.7, 5.9, 2.2]]) b.add(new THREE.BoxGeometry(w, h, 3.4), base, mat4(px + x, y, fz + 1.6), { uv: 'box', uvScale: 1.2 });
   b.add(new THREE.BoxGeometry(3.7, 2.7, 0.2), lobbyGlass(), mat4(px - 2.9, 1.95, fz + 3.2)); b.add(new THREE.BoxGeometry(2.6, 2.7, 0.2), lobbyGlass(), mat4(px + 3.4, 1.95, fz + 3.2));
   for (let i = 0; i < 3; i++) b.add(new THREE.BoxGeometry(15 - i * 0.6, 0.15, 3 - i * 0.5), redStone(), mat4(px, 0.075 + i * 0.15, fz + 4.4 - i * 0.25), { cast: false });
   b.add(new THREE.PlaneGeometry(9.6, 1.5), banner('欢迎新同学', false), mat4(px, 3.45, fz + 3.42), { cast: false });
@@ -224,11 +224,12 @@ function keji(b: Batch) {
 }
 
 /* Links between the two U-blocks, after the 2026 photo: open galleries, nothing but floors with steel rails between the blank end walls, columns
-   near the sides, and an open gable whose top is level with the eaves of the wings. Its ground storey and the north link are assumed to be alike. */
+   near the sides, and an open gable that starts at the eaves of the wings and stands some three metres above them. They keep six metres back from the
+   fronts, so that much of the blank end walls shows (camera of the photograph worked out from the wings). Ground storey and north link are assumed to be alike. */
 function newConnectors(b0: Batch) {
   const b = framed(b0, NB), M = bmats(), fh = STYLES.neo.floor, { x0, x1, d } = LINK, w = x1 - x0, cx = (x0 + x1) / 2, st = { uv: 'box', uvScale: 1.2 };
   const box = (m: THREE.Material, bw: number, bh: number, bd: number, x: number, y: number, z: number, o: any = st) => b.add(new THREE.BoxGeometry(bw, bh, bd), m, mat4(cx + x, y, z), o);
-  const tie = 4 * fh + 2.85, rise = 1.9, tilt = Math.atan2(rise, w / 2), L = w / 2 / Math.cos(tilt);
+  const tie = 4 * fh + 3.1, rise = 2.5, tilt = Math.atan2(rise, w / 2), L = w / 2 / Math.cos(tilt);
   for (const zc of LINK.zs) {
     box(M.neoStoneDark, w + 0.2, 0.45, d, 0, -0.18, zc);
     for (let f = 1; f < 5; f++) box(M.neoStone, w, 0.16, d - 0.4, 0, f * fh - 0.06, zc);
@@ -241,11 +242,11 @@ function newConnectors(b0: Batch) {
         for (let k = -w / 2 + 0.1; k < w / 2; k += 0.14) box(M.darkRail, 0.02, 0.94, 0.02, k, y + 0.6, z, { cast: false });
       }
       box(M.neoStone, w, 0.45, 0.4, 0, tie - 0.05, z);
-      for (const e of [-1, 1]) b.add(new THREE.BoxGeometry(L, 0.45, 0.4), M.neoStone, mat4(cx + e * w / 4, tie + 0.2 + rise / 2, z, 0, 1, 1, 1, 0, -e * tilt), st);
+      for (const e of [-1, 1]) b.add(new THREE.BoxGeometry(L, 0.45, 0.4), M.neoStone, mat4(cx + e * w / 4, tie + 0.55 + rise / 2, z, 0, 1, 1, 1, 0, -e * tilt), st);
     }
-    for (const e of [-1, 1]) for (const [m, th, up, dep] of [[M.neoStone, 0.16, 0.5, d + 1.4], [M.greyRoof, 0.08, 0.62, d + 1.5]] as [THREE.Material, number, number, number][])
+    for (const e of [-1, 1]) for (const [m, th, up, dep] of [[M.neoStone, 0.16, 0.95, d + 2.2], [M.greyRoof, 0.08, 1.07, d + 2.3]] as [THREE.Material, number, number, number][])
       b.add(new THREE.BoxGeometry(L + 0.12, th, dep), m, mat4(cx + e * w / 4, tie + 0.02 + rise / 2 + up, zc, 0, 1, 1, 1, 0, -e * tilt), m === M.greyRoof ? { uv: 'box', uvScale: 1 } : st);
-    box(M.greyRoof, 0.34, 0.16, d + 1.6, 0, tie + rise + 0.72, zc, { uv: 'box', uvScale: 1 });
+    box(M.greyRoof, 0.34, 0.16, d + 2.4, 0, tie + rise + 1.17, zc, { uv: 'box', uvScale: 1 });
     notPictured(cx, zc, w + 0.2, d + 5, 5 * fh + 4);
   }
   for (const s of NEW_WINGS) for (const side of ['n', 's', 'e', 'w'] as const) { // the fronts and eaves too are only the model's own

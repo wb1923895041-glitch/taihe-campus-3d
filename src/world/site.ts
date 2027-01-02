@@ -2,10 +2,11 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { Batch, mat4 } from '../core/batch';
 import { pavers, patch, laidSlabs, weatherFloor } from './teachmats';
-import { castYard, castFore, townYard, castLane } from './aging';
-import { buildVillages, farmland } from './farmland';
+import { castYard, castFore, townYard, castLane, plainWear } from './aging';
+import { farmland } from './farmland';
+import { PLAIN } from './plain';
 import { std, globalUniforms } from '../core/materials';
-import { T } from '../core/textures';
+import { T, canvas, noiseFill, rr, seed, toTex } from '../core/textures';
 import { CAMPUS_POLY, OX, OY, wx, wz, WEST_LAWN, WEST_TRIANGLE } from './layout';
 import { bmats } from './buildings';
 import { lakeHole, shorePoints } from './lake';
@@ -80,17 +81,21 @@ export function buildSite(root: THREE.Group, season: () => string) {
   const lawnMat = std({ map: g0.map, normalMap: g0.normal, roughness: 0.95, envMapIntensity: 0.4 });
   const soil = std({ color: 0x5a4a38, roughness: 1 });
 
+  // the plain beyond: squares of a kilometre out to where one can fly, larger ones from there to the haze. In one piece it would be placed too roughly for the furrows drawn on it
+  const country = () => { const out: THREE.BufferGeometry[] = [], sheet = (h: number, hole: number, step: number) => { const n = Math.round(2 * h / step), P: number[] = [], U: number[] = [], N: number[] = [], I: number[] = []; for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) { P.push(i * step - h, 0, j * step - h); U.push(0, 0); N.push(0, 1, 0); }
+      for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const x = (i + 0.5) * step - h, z = (j + 0.5) * step - h; if (Math.max(Math.abs(x), Math.abs(z)) < hole) continue; const a = j * (n + 1) + i, b = a + n + 1; I.push(a, b, a + 1, a + 1, b, b + 1); }
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); g.setIndex(I); out.push(g); };
+    sheet(30000, 3000, 1000); sheet(PLAIN, 30000, 10000); return out; };
   // city ground
   const cg = patch(patch(std({ map: T.concrete().map, color: 0x9c968a, roughness: 0.95 }), 'towncast', townYard), 'farmland', farmland); // lanes and yards between the houses: the same cast concrete, not a picture
   (cg.map as THREE.Texture) = (cg.map as THREE.Texture).clone(); (cg.map as THREE.Texture).repeat.set(1, 1); (cg.map as THREE.Texture).needsUpdate = true;
   // five frames, one inside the other: triangles 3 km long, all ending at the lake, are placed so roughly that the ground now and then came through the paving 11 cm above it
   const frame = (x: number, z: number, h: number) => [[x - h, -z - h], [x + h, -z - h], [x + h, -z + h], [x - h, -z + h]].map(([a, c]) => new THREE.Vector2(a, c));
-  const frames = [frame(0, 0, 8500), frame(0, 0, 3000), frame(0, 0, 1500), frame(0, 0, 700), frame(0, 0, 220), frame(-76, -6, 64)];
-  const gg = mergeGeometries(frames.map((f, i) => { const q = new THREE.Shape(f); q.holes.push(i + 1 < frames.length ? new THREE.Path(frames[i + 1]) : lakeHole()); return new THREE.ShapeGeometry(q, 4).rotateX(-Math.PI / 2); }));
+  const frames = [frame(0, 0, 3000), frame(0, 0, 1500), frame(0, 0, 700), frame(0, 0, 220), frame(-76, -6, 64)];
+  const gg = mergeGeometries(frames.map((f, i): THREE.BufferGeometry => { const q = new THREE.Shape(f); q.holes.push(i + 1 < frames.length ? new THREE.Path(frames[i + 1]) : lakeHole()); return new THREE.ShapeGeometry(q, 4).rotateX(-Math.PI / 2); }).concat(country()));
   { const p = gg.attributes.position, u = gg.attributes.uv; for (let i = 0; i < p.count; i++) u.setXY(i, p.getX(i) / 4, p.getZ(i) / 4); }
   const cityGround = new THREE.Mesh(gg, cg);
   cityGround.position.y = -0.08; cityGround.receiveShadow = true; root.add(cityGround);
-  root.add(buildVillages().group); // the houses and trees of the villages in the fields round the town
 
   /* ------------------------ streets ------------------------ */
   // 国泰路: wide N–S arterial with planted median
@@ -220,7 +225,13 @@ export function buildSite(root: THREE.Group, season: () => string) {
   };
   wallRun([39, 405], [41.5, 398]); // the gate fills the gap between its two neighbours and both stand open to the street: there is no fence before them (drone film 2025)
   wallRun([39, 405], [165.8, 420.6]); wallRun([197.1, 424.6], [210, 426]); // 南院平房 stands on the line and closes it with its own back wall
-  wallRun([210, 426], [341, 437]);
+  { // behind the new teaching block: a rendered wall, stained under its coping (photograph of 2026)
+    const x0 = wx(210), z0 = wz(426), x1 = wx(341), z1 = wz(437), len = Math.hypot(x1 - x0, z1 - z0), F = mat4((x0 + x1) / 2, 0, (z0 + z1) / 2, Math.atan2(x1 - x0, z1 - z0));
+    const render = patch(std({ map: T.concrete().map, normalMap: T.concrete().normal, color: 0xaea59e, roughness: 0.92 }), 'oldrender', plainWear), face = std({ map: oldRender(), roughness: 0.94 }), coping = std({ color: 0x5f5a54, roughness: 0.95 });
+    b.add(new THREE.BoxGeometry(0.26, 2.4, len), render, F.clone().multiply(mat4(0, 1.2, 0)), { uv: 'box', uvScale: 3 });
+    for (const e of [-1, 1]) b.add(new THREE.PlaneGeometry(len, 2.38), face, F.clone().multiply(mat4(e * 0.135, 1.2, 0, e * Math.PI / 2)), { uvScale: [Math.round(len / 9.6), 1], cast: false });
+    b.add(new THREE.BoxGeometry(0.36, 0.09, len), coping, F.clone().multiply(mat4(0, 2.44, 0)), { uv: 'box', uvScale: 1 }); b.add(new THREE.BoxGeometry(0.42, 0.1, len), render, F.clone().multiply(mat4(0, 2.53, 0)), { uv: 'box', uvScale: 3 });
+  }
   wallRun([341, 437], [352, 436]); wallRun([352, 436], [359, 354]); wallRun([359, 354], [308, 347]);
   wallRun([308, 347], [340, 332]); wallRun([340, 332], [372, 327]); wallRun([372, 327], [392, 332]); wallRun([392, 332], [397.5, 324]); wallRun([397.5, 324], [397.5, 285]);
   wallRun([114, 253.5], [150, 253.5]); wallRun([222, 255.5], [261.4, 255.5]); wallRun([324, 248], [382, 248]);
@@ -235,6 +246,18 @@ export function buildSite(root: THREE.Group, season: () => string) {
       for (let i = 0; i < 26; i++) { const a = i * 2.4, r = Math.sqrt((i + 0.5) / 26) * h * 0.95; near.ball(i % 3 ? nm().joint : curb, F.clone().multiply(mat4(Math.cos(a) * r, 0.09, Math.sin(a) * r, a)), 0.05 + 0.03 * (i % 4), 0.03, 0.05 + 0.02 * (i % 3)); } }
     root.add(q.build('pits')); };
   return { lawnMat, grass, pits };
+}
+
+/** Old lime render, 9.6 x 2.4 m: rain runs black from under the coping, low down the skin has blistered off. */
+function oldRender() {
+  const W = 1024, H = 256, { c, g } = canvas(W, H); noiseFill(g, W, H, [150, 142, 136], [186, 178, 171], 9, 5, 61, 1.1); seed(2026);
+  // the runs are soft-edged and stand in groups, each with a length of its own
+  const knots = (n: number) => { const k = Array.from({ length: n }, () => rr(0, 1)); return (x: number) => { const p = x / W * n, i = Math.floor(p), f = p - i, e = f * f * (3 - 2 * f); return k[i % n] * (1 - e) + k[(i + 1) % n] * e; }; };
+  const group = knots(17), fine = knots(150), finer = knots(420), long = knots(90), px = g.getImageData(0, 0, W, H);
+  for (let x = 0; x < W; x++) { const run = Math.max(0, group(x) * 0.5 + fine(x) * 0.35 + finer(x) * 0.15 - 0.46) * 2.1, L = H * (0.12 + 0.8 * long(x) * group(x)); for (let y = 0; y < H; y++) { const k = 1 - Math.min(0.4, run * 0.42 * Math.pow(Math.max(0, 1 - y / L), 1.3) + 0.16 * Math.max(0, 1 - y / 14)), o = (y * W + x) * 4; for (let j = 0; j < 3; j++) px.data[o + j] *= k; } }
+  g.putImageData(px, 0, 0);
+  for (let i = 0; i < 46; i++) { const x = rr(0, W), y = H * rr(0.45, 0.97), r = rr(3, 13), n = 9, p = Array.from({ length: n }, (_, k) => [Math.cos(k / n * 6.283) * r * rr(0.6, 1.8), Math.sin(k / n * 6.283) * r * rr(0.35, 0.9)]); for (const [o, col] of [[-1.5, 'rgba(60,52,46,.7)'], [0, 'rgba(118,107,97,1)']] as [number, string][]) { g.fillStyle = col; g.beginPath(); for (const [a, b] of p) g.lineTo(x + a, y + b + o); g.closePath(); g.fill(); } }
+  const q = g.createLinearGradient(0, H * 0.8, 0, H); q.addColorStop(0, 'rgba(70,62,54,0)'); q.addColorStop(1, 'rgba(70,62,54,.5)'); g.fillStyle = q; g.fillRect(0, 0, W, H); return toTex(c);
 }
 
 export { buildSports } from './sports'; // the sports ground north of the campus has a file of its own

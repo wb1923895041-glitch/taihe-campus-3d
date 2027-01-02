@@ -49,7 +49,7 @@ export class LivePass extends Pass {
   indoor = false; /** time stands still (photo mode) */ hold = false; /** cinematic portrait lighting strength 0..1 */ cinema = 0; private cinNow = 0; private t = 0;
   readonly rt = new THREE.WebGLRenderTarget(4, 4, { samples: 4 });
   readonly folk = new THREE.WebGLRenderTarget(cut(2048), cut(2048), { depthTexture: new THREE.DepthTexture(cut(2048), cut(2048), THREE.UnsignedIntType) });
-  private quad = new FullScreenQuad();
+  private quad = new FullScreenQuad(); /** the shadows of this picture have already worked out where everything stands */ private placed = false;
   private over = new THREE.ShaderMaterial({ uniforms: { a: { value: null }, b: { value: null } }, depthTest: false, depthWrite: false, toneMapped: false, blending: THREE.NoBlending, vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
     fragmentShader: `uniform sampler2D a, b; varying vec2 vUv; void main(){ vec4 l = texture2D(b, vUv); gl_FragColor = vec4(texture2D(a, vUv).rgb * (1.0 - l.a) + l.rgb, 1.0); }` });
   constructor(private source: DepthRenderPass, private camera: THREE.PerspectiveCamera, private photo: PhotoPass) {
@@ -62,7 +62,7 @@ export class LivePass extends Pass {
   shadows(renderer: THREE.WebGLRenderer) {
     const sun = this.photo.sun, on = !!sun?.shadow.map && this.casters.some(c => c.visible); this.photo.folkOn = on; if (!on) return;
     const prev = renderer.getRenderTarget(), was = this.scene.children.map(c => c.visible); this.scene.children.forEach(c => (c.visible = this.casters.includes(c) && c.visible));
-    renderer.setRenderTarget(this.folk); renderer.clear(); renderer.render(this.scene, sun!.shadow.camera); renderer.setRenderTarget(prev); this.scene.children.forEach((c, i) => (c.visible = was[i]));
+    renderer.setRenderTarget(this.folk); renderer.clear(); renderer.render(this.scene, sun!.shadow.camera); this.placed = true; renderer.setRenderTarget(prev); this.scene.children.forEach((c, i) => (c.visible = was[i]));
     this.photo.folk = this.folk.depthTexture!;
   }
   override render(renderer: THREE.WebGLRenderer, writeBuffer: THREE.WebGLRenderTarget, readBuffer: THREE.WebGLRenderTarget, dt: number) {
@@ -70,7 +70,7 @@ export class LivePass extends Pass {
     this.cinNow += (this.cinema - this.cinNow) * (1 - Math.exp(-step * 6)); u.cinema.value = this.cinNow; u.wet.value = waterUniforms.soaked.value;
     u.tDepth.value = this.source.rt.depthTexture; u.tWide.value = this.photo.wideMap; u.wideM.value = this.photo.wideMatrix; u.nearOn.value = near ? 1 : 0; if (near) { u.tNear.value = near; u.nearM.value.copy(sh!.matrix); }
     u.pinv.value.copy(c.projectionMatrixInverse); u.eye.value.setFromMatrixPosition(c.matrixWorld); u.lamps.value = this.photo.light.lamps; u.winter.value = this.photo.season === 'winter' ? 1 : 0; u.res.value.set(this.rt.width, this.rt.height);
-    const col = renderer.getClearColor(new THREE.Color()), al = renderer.getClearAlpha(); renderer.setClearColor(0, 0); renderer.setRenderTarget(this.rt); renderer.clear(); renderer.render(this.scene, c); renderer.setClearColor(col, al);
+    const col = renderer.getClearColor(new THREE.Color()), al = renderer.getClearAlpha(); renderer.setClearColor(0, 0); renderer.setRenderTarget(this.rt); renderer.clear(); this.scene.matrixWorldAutoUpdate = !this.placed; renderer.render(this.scene, c); this.scene.matrixWorldAutoUpdate = true; this.placed = false; renderer.setClearColor(col, al);
     this.over.uniforms.a.value = readBuffer.texture; this.over.uniforms.b.value = this.rt.texture; this.quad.material = this.over; renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer); this.quad.render(renderer);
   }
 }

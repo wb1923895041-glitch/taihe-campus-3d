@@ -26,7 +26,7 @@ export type Host = {
   w: World; noise: Noises; ui: HTMLElement; phys: Physics | null; clear: (p: THREE.Vector3) => boolean;
   pos: THREE.Vector3; hero: () => Someone; ride: () => Ride | null; job: () => Mission | null; done: () => Record<string, number>; open: (m: Mission) => boolean;
   /** on the campus; in a house; how fast; nothing else going on (guards, contests, sneaking) */ campus: () => boolean; inside: () => boolean; speed: () => number; idle: () => boolean; drift: () => boolean; mood: () => Mood;
-  place: (s: Spot) => XZ; goal: (x: number, z: number, r: number, tall?: number) => void; guide: (to: XZ, name: string, m: Mission) => void; pin: (to: XZ | null) => void; route: (a: XZ, b: XZ, ride: boolean) => number;
+  place: (s: Spot) => XZ; goal: (x: number, z: number, r: number, tall?: number) => void; guide: (to: XZ, name: string, m: Mission) => void; pin: (to: XZ | null) => void; route: (a: XZ, b: XZ, ride: boolean, within?: number) => number;
   pay: (n: number, what: string, kind: keyof Town) => void; toast: (t: string, s?: number) => void; tell: (t: string) => void; failed: (a: string, b: string) => void; /** the player stands there and looks that way */ stand: (x: number, z: number, yaw: number) => void; fireworks: (x: number, z: number) => void; begin: (m: Mission) => void; keep: (key: string, value: string) => void; way: (a: XZ, b: XZ) => XZ[];
 };
 export type Own = Extract<Step, { do: 'talk' | 'pick' | 'drop' | 'lead' | 'tail' | 'race' }> | Twist;

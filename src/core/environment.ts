@@ -30,7 +30,7 @@ export class Environment {
   constructor(private renderer: THREE.WebGLRenderer, private scene: THREE.Scene, shadowSize: number) {
     this.pmrem = new THREE.PMREMGenerator(renderer);
     renderer.shadowMap.autoUpdate = false;
-    this.sky.scale.setScalar(9000);
+    this.sky.scale.setScalar(100000);
     const u = this.sky.material.uniforms;
     u.turbidity.value = 4.2;
     u.rayleigh.value = 1.35;
@@ -110,7 +110,7 @@ export class Environment {
       this.sun.intensity = this.overcast ? 1e-4 : 0.8 * this.night;
       const md = new THREE.Vector3(-0.4, 0.75, -0.35).normalize();
       this.sun.position.copy(md).multiplyScalar(600);
-      this.moon.position.copy(md).multiplyScalar(7000);
+      this.moonAt.copy(md).multiplyScalar(7000); this.moon.position.copy(this.moonAt).add(this.sky.position);
     }
     this.sun.position.add(this.sun.target.position); // followTarget() reads the direction off these two: from the origin, shadows leaned up to 20° away from the sun once the time was changed
     (this.moon.material as THREE.MeshBasicMaterial).opacity = this.night; this.moon.visible = this.night > 0.5;
@@ -169,10 +169,14 @@ export class Environment {
     if (this.rain && this.season !== 'winter') p.lamps = Math.max(p.lamps, 0.25 * this.gloom);
   }
 
+  private moonAt = new THREE.Vector3();
+  /** sky, stars and moon go along with the eye: one flies further than they are away */
+  follow(eye: THREE.Vector3) { this.sky.position.copy(eye); this.stars.position.copy(eye); this.moon.position.copy(this.moonAt).add(eye); }
+
   /** Re-bake image-based lighting from the current sky. */
   bakeEnv() {
     const sky2 = this.sky.clone();
-    sky2.material = this.sky.material;
+    sky2.material = this.sky.material; sky2.position.set(0, 0, 0); sky2.scale.setScalar(9000);
     this.skyScene.clear();
     this.skyScene.add(sky2);
     if (this.night > 0.5 && !this.overcast) {
