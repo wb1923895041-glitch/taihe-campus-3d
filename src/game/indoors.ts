@@ -3,7 +3,7 @@ import type { XZ } from './nav';
 
 /* The way to a room, through doors, corridors and up the stairs. It is looked for once, outwards from the room, as far as the nearest
    door to the open; whoever stands elsewhere in the house makes the search go on until it reaches him. */
-const BODY = 0.22;
+const BODY = 0.22, WIDE = 0.4;
 type Node = { x: number; z: number; y: number; to: Node | null };
 export class Indoors {
   private known = new Map<string, Node>(); private queue: Node[] = []; private n = 0;
@@ -34,6 +34,9 @@ export class Indoors {
     const spots: Node[] = []; for (; n; n = n.to) spots.push({ ...n });
     // rounded, but not across the end of a wall or a handrail
     for (let r = 0; r < 4; r++) for (let i = 1; i < spots.length - 1; i++) { const p = spots[i], u = (spots[i - 1].x + p.x * 2 + spots[i + 1].x) / 4, v = (spots[i - 1].z + p.z * 2 + spots[i + 1].z) / 4; if (this.levels.free(u, p.y, v, BODY)) { p.x = u; p.z = v; } }
+    // kept a little off the ends of handrails and walls where there is room, so that who cuts the corner does not run into them
+    for (let i = 1; i < spots.length - 1; i++) { const p = spots[i], L = this.levels; if (L.free(p.x, p.y, p.z, WIDE)) continue;
+      search: for (const d of [0.1, 0.2, 0.3]) for (let k = 0; k < 8; k++) { const u = p.x + Math.cos(k * Math.PI / 4) * d, v = p.z + Math.sin(k * Math.PI / 4) * d; if (L.free(u, p.y, v, WIDE) && Math.abs(L.ground(u, v, p.y) - p.y) < 0.3) { p.x = u; p.z = v; break search; } } }
     const out = [[x, z], ...spots.map(p => [p.x, p.z])] as XZ[];
     return out;
   }

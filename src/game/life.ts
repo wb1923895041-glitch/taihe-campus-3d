@@ -85,8 +85,8 @@ export class Life {
     if (s.do === 'pick') { const [x, z] = spot(s.to), f = spot(s.foot); s.who.forEach((k, i) => { this.send(k); const e = this.cast.take(k, f[0], f[1] + i * 0.8, Math.atan2(x - f[0], z - f[1])); if (e) { this.cast.pose(e, 'talk'); this.on.set(k, e); } }); this.at = [x, z]; h.goal(x, z, 6.5); }
     if (s.do === 'drop') { this.at = spot(s.to); h.goal(...this.at, s.r ?? 7); }
     if (s.do === 'lead') { this.at = spot(s.to); h.goal(...this.at, 2.4); s.who.forEach((k, i) => { if (!this.on.has(k)) this.bring(k, ...spot(s.from), i); }); this.cast.follow(s.who.map(k => this.on.get(k)).filter((e): e is Extra => !!e)); }
-    if (s.do === 'tail') { if (this.van) h.phys?.moved(this.van); this.van = w.traffic.enter(2, 0, h.pos.z + 330 + 440 + 42, 9.2, '#e3a21a', this.van); this.since = this.van.at; this.talk.say(s.lines); }
-    if (s.do === 'race') { this.stood = this.lap = this.cry = 0; this.rivals.start(s.course, s.n, s.pace); const g = this.rivals.grid; this.at = [g.x, g.z]; h.goal(...this.at, 5.5, 5); }
+    if (s.do === 'tail') { this.plot.car = null; /* the one of another chapter, standing who knows where */ if (this.van) h.phys?.moved(this.van); this.van = w.traffic.enter(2, 0, h.pos.z + 330 + 440 + 42, 9.2, '#e3a21a', this.van); this.since = this.van.at; this.talk.say(s.lines); }
+    if (s.do === 'race') { this.stood = this.lap = this.cry = 0; const j = h.job(), k = j?.tale && this.beaten.id === j.id ? 1 - 0.06 * Math.min(4, this.beaten.n) : 1; this.rivals.start(s.course, s.n, s.pace.map(p => p * k)); const g = this.rivals.grid; this.at = [g.x, g.z]; h.goal(...this.at, 5.5, 5); }
   }
   private at: XZ = [0, 0]; private draft = false;
   /** true once it is done */
@@ -110,10 +110,11 @@ export class Life {
       this.abreast = R.place === this.stood ? 0 : this.abreast + dt; if (R.on && R.time > 3 && this.abreast > (this.stood ? 0.5 : 0)) { /* side by side the places change hands all the time */ if (this.stood) { if (R.place < this.stood) { h.noise.combo(5 - R.place); this.cry = 1.1; this.put('mid', `<small>超过去了，第 ${R.place} 名</small>`); } else h.noise.bump(6); } this.stood = R.place; }
       if (R.on && R.lap !== this.lap) { this.lap = R.lap; if (R.lap > 1 && R.lap === R.laps) { this.cry = 1.4; this.put('mid', '<small>最后一圈！</small>'); h.noise.bell(); } }
       this.draft = false; if (r && R.on) { const k = R.wake(p, r.body.yaw, r.v); this.draft = k > 0.1; if (k > 0.1) r.nitro = Math.min(1, r.nitro + dt * 0.16 * k); }
-      if (R.on) { const g = R.goal(); h.goal(g.x, g.z, 0, 5); if (R.home >= s.need) { const lost = R.place; this.put('race', ''); h.noise.fail(); h.failed('比赛输了', `前${NUM[s.need]}名已经冲线，你跑第 ${lost}。按 R 马上重来`); } return false; }
-      this.put('mid', ''); this.put('race', ''); return true; }
+      if (R.on) { const g = R.goal(); h.goal(g.x, g.z, 0, 5); if (R.home >= s.need) { const lost = R.place, id = h.job()?.id ?? ''; this.beaten = { id, n: this.beaten.id === id ? this.beaten.n + 1 : 1 }; this.put('race', ''); h.noise.fail(); h.failed('比赛输了', `前${NUM[s.need]}名已经冲线，你跑第 ${lost}。按 R 马上重来`); } return false; }
+      this.beaten = { id: '', n: 0 }; this.put('mid', ''); this.put('race', ''); return true; }
     return false;
   }
+  /** a race in a story lost so often: the others take it a little easier each time, so that the story goes on */ private beaten = { id: '', n: 0 };
   private tail(dt: number, far: number): boolean {
     const v = this.van!, h = this.h, d = v.pos.distanceTo(h.pos); if (this.phase === 2) return true; h.goal(v.pos.x, v.pos.z, 0, 3);
     if (!v.lane) { this.put('bar', ''); h.noise.fail(); h.failed('撞上面包车了', '跟车别贴太近，可以马上重来'); return false; }

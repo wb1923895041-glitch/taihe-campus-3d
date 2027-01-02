@@ -41,9 +41,14 @@ export class Field {
   far(x: number, z: number) { const k = this.cell(x, z); return k < 0 || this.d[k] === FAR ? Infinity : this.d[k] / 10; }
   /** the next place to make for; `off`: away from the point instead */
   next(x: number, z: number, off = false): XZ | null {
-    let k = this.cell(x, z); if (k < 0) return null; const from = k;
-    for (let n = 0; n < 3; n++) { let best = k, bd = this.d[k] === FAR && off ? -1 : this.d[k]; for (const o of [1, -1, N, -N, N + 1, N - 1, 1 - N, -N - 1]) { const e = this.d[k + o]; if (e === undefined || e === FAR) continue; if (off ? e > bd : e < bd) { bd = e; best = k + o; } } if (best === k) break; k = best; const i = k % N, j = (k - i) / N; if (i < 1 || j < 1 || i >= N - 1 || j >= N - 1) break; }
-    return k === from ? null : [this.ox + k % N + 0.5 - HALF, this.oz + Math.floor(k / N) + 0.5 - HALF];
+    let k = this.cell(x, z), to: XZ | null = null; if (k < 0) return null;
+    for (let n = 0; n < 3; n++) { let best = k, bd = this.d[k] === FAR && off ? -1 : this.d[k]; for (const o of [1, -1, N, -N, N + 1, N - 1, 1 - N, -N - 1]) { const e = this.d[k + o]; if (e === undefined || e === FAR) continue; if (off ? e > bd : e < bd) { bd = e; best = k + o; } } if (best === k) break; k = best; const i = k % N, j = (k - i) / N, p: XZ = [this.ox + i + 0.5 - HALF, this.oz + j + 0.5 - HALF]; if (to && this.room < 1 && !this.clear(x, z, p)) break; to = p; if (i < 1 || j < 1 || i >= N - 1 || j >= N - 1) break; }
+    return to;
+  }
+  /** for those on foot: straight there without a post or a corner in between: three cells on is no good if he runs against something on the way */
+  private clear(x: number, z: number, p: XZ) {
+    const dx = p[0] - x, dz = p[1] - z, l = Math.hypot(dx, dz), n = Math.ceil(l / 0.2), u = -dz / (l || 1) * 0.22, v = dx / (l || 1) * 0.22;
+    for (let i = 1; i <= n; i++) for (const s of [-1, 0, 1]) { const a = x + dx * i / n + u * s, b = z + dz * i / n + v * s; if (this.grid.blocked(a, b) && deck(a, b) === null) return false; } return true;
   }
   /** a place somebody can come from: between `near` and `most` metres to walk */
   spot(near: number, most: number, ok: (x: number, z: number) => boolean): XZ | null {

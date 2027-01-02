@@ -14,7 +14,7 @@ export const STYLES: Record<string, FacadeStyle> = {
   tGrey: { wall: [104, 108, 112], band: [92, 96, 100], glass: [52, 74, 92], frame: '#e8ecee', bay: 3.6, floor: 3.6, winW: 0.66, winH: 0.56, sill: 0.22, mullions: 3 },
   domeGrey: { wall: [142, 146, 150], band: [128, 132, 136], glass: [48, 72, 96], frame: '#f0f2f4', bay: 3.6, floor: 3.7, winW: 0.62, winH: 0.56, sill: 0.22, mullions: 3 },
   dWhite: { wall: [226, 228, 228], band: [212, 214, 214], glass: [52, 74, 92], frame: '#f4f4f2', bay: 3.6, floor: 3.7, winW: 0.62, winH: 0.56, sill: 0.22, mullions: 3 },
-  zhGrey: { wall: [112, 117, 124], band: [102, 107, 114], glass: [70, 104, 132], frame: '#e8ecee', bay: 3.4, floor: 3.7, winW: 0.74, winH: 0.54, sill: 0.24, mullions: 3, ac: true },
+  zhGrey: { wall: [112, 117, 124], band: [102, 107, 114], glass: [70, 104, 132], frame: '#e8ecee', bay: 3.4, floor: 3.7, winW: 0.67, winH: 0.54, sill: 0.24, mullions: 3, ac: true },
   blueGrey: { wall: [118, 130, 150], band: [104, 116, 136], glass: [46, 70, 96], frame: '#f2f4f6', bay: 3.6, floor: 3.6, winW: 0.6, winH: 0.58, sill: 0.2, mullions: 2 },
   mess: { wall: [112, 116, 136], glass: [34, 46, 58], frame: '#5a626c', bay: 3.6, floor: 3.7, winW: 0.72, winH: 0.58, sill: 0.22, mullions: 2 },
   grey: { wall: [150, 152, 154], band: [132, 134, 136], glass: [52, 74, 92], frame: '#eef0f0', bay: 3.6, floor: 3.6, winW: 0.6, winH: 0.58, sill: 0.2, mullions: 2 },
@@ -142,10 +142,11 @@ function realFacade(b: ReturnType<typeof framed>, s: BuildingSpec, H: number, sk
     // local (k along face, out from core surface) → world
     const P = (k: number, y: number, out: number) => mat4(s.x + c * k + sn * (half - R + out), y, s.z - sn * k + c * (half - R + out), ry);
     const W = (k: number, y: number, out: number) => FM.clone().multiply(P(k, y, out));
-    const n = Math.max(1, Math.round(len / st.bay)), bw = len / n, ww = bw * st.winW, pw = bw - ww;
+    const n = s.pairs?.side === side ? s.pairs.n : Math.max(1, Math.round(len / st.bay)), bw = len / n, ww = bw * st.winW, pw = bw - ww;
     const ways = (s.ways ?? []).filter(q => q.side === side).map(q => ({ ...q, k: q.k ?? -len / 2 + (q.i + 0.5) * bw, w: q.w ?? ww })), wayAt = (f: number) => ways.filter(q => f >= (q.f0 ?? 0) && f <= (q.f1 ?? 99) && f < s.floors);
     /** a strip along the face, left out where a way goes through on that storey */
     const strip = (f: number, y0: number, y1: number, d: number, out: number, m: THREE.Material, L = len, cast = true) => { let a = -L / 2; for (const q of [...wayAt(f), { k: L / 2 + 1, w: 2 }].sort((p, q) => p.k - q.k)) { const e = q.k - q.w / 2; if (e - a > 0.01) b.add(crate(e - a, y1 - y0, d), m, P((a + e) / 2, (y0 + y1) / 2, out), { uv: 'box', uvScale: WU, ...(cast ? {} : { cast }) }); a = q.k + q.w / 2; } };
+    const shift = (i: number, f: number) => f && s.pairs?.side === side ? s.pairs.shift(i) : 0;
     const glazed = side !== skip && !s.blind?.includes(side), doors = (s.doors ?? []).filter(q => q.side === side).map(q => q.i);
     if (!glazed) {
       const ks = (s.ports ?? []).filter(q => q.side === side).map(q => (side === 'e' ? s.z - q.at : q.at - s.z)).sort((p, q) => p - q), wall = (a: number, c: number, y0: number, y1: number) => b.add(crate(c - a, y1 - y0, R), wm, P((a + c) / 2, (y0 + y1) / 2, R / 2), { uv: 'box', uvScale: WU });
@@ -178,13 +179,12 @@ function realFacade(b: ReturnType<typeof framed>, s: BuildingSpec, H: number, sk
       const [sillY, wh] = sills[f], yb = f * fh + sillY, yc = yb + wh / 2;
       for (let i = 0; i <= n; i++) {
         const k = -len / 2 + i * bw;
-        const w = i === 0 || i === n ? pw / 2 : pw;
-        const kc = i === 0 ? k + w / 2 : i === n ? k - w / 2 : k;
+        const a = i === 0 ? k : k - pw / 2 + shift(i - 1, f), c = i === n ? k : k + pw / 2 + shift(i, f), w = c - a, kc = (a + c) / 2;
         b.add(crate(w, wh, R), wm, P(kc, yc, R / 2), { uv: 'box', uvScale: WU });
       }
       for (let i = 0; i < n; i++) {
-        if (s.blank?.side === side && i >= s.blank.from && !(i === n - 1 && f < (s.blank.last ?? 0))) { b.add(crate(ww, wh, R), wm, P(-len / 2 + (i + 0.5) * bw, yc, R / 2), { uv: 'box', uvScale: WU }); continue; }
-        const kc = -len / 2 + (i + 0.5) * bw, isDoor = f === 0 && doors.includes(i), way = wayAt(f).find(q => q.i === i);
+        if (s.blank?.side === side && i >= s.blank.from && !(i === n - 1 && f < (s.blank.last ?? 0))) { b.add(crate(ww, wh, R), wm, P(-len / 2 + (i + 0.5) * bw + shift(i, f), yc, R / 2), { uv: 'box', uvScale: WU }); continue; }
+        const kc = -len / 2 + (i + 0.5) * bw + shift(i, f), isDoor = f === 0 && doors.includes(i), way = wayAt(f).find(q => q.i === i);
         if (way) { // no window: an open doorway, walled up beside it
           const y0 = f ? f * fh + 0.03 : plinth, top = yb + wh; holes[side].push({ k: way.k, y: y0, w: way.w, h: top - y0, door: true, way: true });
           for (const [a, c] of [[kc - ww / 2, way.k - way.w / 2], [way.k + way.w / 2, kc + ww / 2]]) if (c - a > 0.01) b.add(crate(c - a, wh, R), wm, P((a + c) / 2, yc, R / 2), { uv: 'box', uvScale: WU });
@@ -215,13 +215,13 @@ function realFacade(b: ReturnType<typeof framed>, s: BuildingSpec, H: number, sk
   }
   { const M = bmats(), a = 0.62; b.add(crate(s.w + 0.3 + 2 * a, 0.1, s.d + 0.3 + 2 * a), M.concrete, mat4(s.x, 0.05, s.z), { uv: 'box', uvScale: 2, cast: false }); // cement apron, a slotted channel at its rim
     for (const side of ['n', 's', 'e', 'w'] as Side[]) { const ry = FACE[side], along = side === 'n' || side === 's', L = (along ? s.w : s.d) + 0.3 + 2 * a, o = (along ? s.d : s.w) / 2 + 0.15, Q = (k: number, y: number, out: number) => FM.clone().multiply(mat4(s.x + Math.cos(ry) * k + Math.sin(ry) * (o + out), y, s.z - Math.sin(ry) * k + Math.cos(ry) * (o + out), ry));
-      const dr = (s.doors ?? []).filter(q => q.side === side).map(q => { const len = (along ? s.w : s.d) - 2 * R, n = Math.max(1, Math.round(len / st.bay)); return -len / 2 + (q.i + 0.5) * len / n; });
+      const dr = (s.doors ?? []).filter(q => q.side === side).map(q => { const len = (along ? s.w : s.d) - 2 * R, n = s.pairs?.side === side ? s.pairs.n : Math.max(1, Math.round(len / st.bay)); return -len / 2 + (q.i + 0.5) * len / n; });
       for (let k = -L / 2 + 0.25; k < L / 2; k += 0.5) near.box(nm().slot, Q(k, 0.101, a - 0.13), 0.49, 0.008, 0.2);
       for (let k = -L / 2 + 1.5; k < L / 2 - 1; k += 3) { near.box(nm().joint, Q(k, 0.1005, a / 2 - 0.1), 0.012, 0.004, a - 0.2); if (!dr.some(d => Math.abs(d - k) < 2.6) && Math.round(k * 7) % 5 === 0) { near.box(nm().dark, Q(k + 0.7, 0.34, 0.006), 0.26, 0.16, 0.012); for (let i = 0; i < 4; i++) near.box(nm().handle, Q(k + 0.7, 0.285 + i * 0.037, 0.014), 0.24, 0.012, 0.012); } }
       if ((along ? s.w : s.d) > 16) for (const e of [-1, 1]) { const kx = e * ((along ? s.w : s.d) / 2 - R - 0.55); near.cyl(M.pipe, Q(kx, 0.2, 0.1).multiply(mat4(0, 0, 0, 0, 1, 1, 1, 0.9)), 0.066, 0.3); near.box(M.pipe, Q(kx, 0.62, 0.02), 0.17, 0.07, 0.17); }
     } }
   if (s.closed) return; const c = Math.cos(F.ry), q = Math.sin(F.ry);
-  addHull({ id, name: s.name ?? '楼栋', use: s.use ?? 'class', x: F.x + c * s.x + q * s.z, z: F.z - q * s.x + c * s.z, ry: F.ry, w: s.w, d: s.d, floors: s.floors, fh, g: plinth, t: R, holes, rooms: s.rooms, steps: s.steps, grade: s.grade, halls: s.halls });
+  addHull({ id, name: s.name ?? '楼栋', use: s.use ?? 'class', x: F.x + c * s.x + q * s.z, z: F.z - q * s.x + c * s.z, ry: F.ry, w: s.w, d: s.d, floors: s.floors, fh, g: plinth, t: R, holes, rooms: s.rooms, steps: s.steps, grade: s.grade, halls: s.halls, stairAt: s.stairAt });
 }
 
 let BM: ReturnType<typeof mk> | null = null;
@@ -293,6 +293,7 @@ export type BuildingSpec = {
   joined?: [Side, number, number][];
   blind?: Side[];       // outer walls without windows
   blank?: { side: Side; from: number; last?: number }; // bays without windows, from this one to the right end; the end bay keeps them on the lowest `last` storeys
+  pairs?: { side: Side; n: number; shift: (i: number) => number }; // a side with its own number of bays; above the ground floor its windows stand off the middle of them, so that they come in twos
   ports?: { side: 'e' | 'w'; at: number }[]; // in a blind wall: a doorway to a bridge on every upper storey, centred on this z
   attic?: boolean;      // lower windows in the top storey
   pitch?: 'gable' | 'south'; // sheet roof with a ridge along the building, or one slope falling to the south (otherwise hipped)
@@ -300,7 +301,7 @@ export type BuildingSpec = {
   id?: string; use?: Use; rooms?: Side; doors?: { side: Side; i: number }[]; steps?: boolean; closed?: boolean; grade?: string;
   /** windows that are doorways into a round or bridging part (annex.ts): bay, storeys f0 to f1 (all), and where in the bay the door is when it is narrower */
   ways?: { side: Side; i: number; f0?: number; f1?: number; k?: number; w?: number }[];
-  halls?: Hull['halls'];
+  halls?: Hull['halls']; stairAt?: number;
 };
 
 const sideVec = { n: [0, -1], s: [0, 1], e: [1, 0], w: [-1, 0] } as const;

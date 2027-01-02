@@ -1,7 +1,7 @@
 /* What one runs into out on the real land of taihe.ts: houses, plastic tunnels, trunks of trees, rivers. farmland.ts puts the same things up from the same lists. */
 import { H, type Leaf, farmed, leavesNear, treesOf, unbend, used } from './plain';
 import { type Tree, cellTrees } from './homes';
-import { CELL, LINES, SHORE, afloat, around, arrivals, gapTo, houseAt, inTown, land, linesNear } from './taihe';
+import { CELL, LINES, SHORE, afloatBy, around, arrivals, gapTo, houseAt, inTown, land, linesNear } from './taihe';
 import { WORLD_SPAN } from './roadplan';
 
 const HALF = WORLD_SPAN / 2, RIVER = 11, CANAL = 12;
@@ -21,7 +21,7 @@ export function tunnelsOf(l: Leaf): { x: number; z: number; yaw: number; k: numb
 
 /* A wheel asks what stands at 16 000 places of every piece of ground it is given (physics.ts), so the answers are kept by blocks of 32 m, and most blocks have nothing. */
 const BLOCK = 32, TRUNK = 0.34;
-interface Block { trunks: [number, number][]; tunnels: [number, number, number, number][]; /** nothing, all of it, or to be looked at place by place */ water: 0 | 1 | 2; streams: number[][]; roads: number[][] }
+interface Block { trunks: [number, number][]; tunnels: [number, number, number, number][]; /** nothing, all of it, or to be looked at place by place */ water: 0 | 1 | 2; streams: number[][]; roads: number[][]; /** out in a lake or a broad river */ open: (x: number, z: number) => boolean }
 const blocks = new Map<string, Block>(), byLeaf = new Map<string, { trees: Tree[]; tunnels: ReturnType<typeof tunnelsOf> }>(), byCell = new Map<string, Tree[]>(); let seen = -1;
 const kept = <T>(m: Map<string, T>, most: number, k: string, make: () => T) => { let o = m.get(k); if (!o) { if (m.size > most) m.clear(); m.set(k, o = make()); } return o; };
 function blockAt(x: number, z: number): Block {
@@ -29,13 +29,13 @@ function blockAt(x: number, z: number): Block {
   return kept(blocks, 3000, i + '/' + j, () => { const mx = (i + 0.5) * BLOCK, mz = (j + 0.5) * BLOCK, r = BLOCK * 0.71 + 1, near = (a: number, b: number, far = 0) => Math.hypot(a - mx, b - mz) < r + far, trunks: [number, number][] = [], tunnels: Block['tunnels'] = [];
     for (const l of leavesNear(mx, mz, r + 30)) { const o = kept(byLeaf, 300, l.key, () => ({ trees: fieldTrees(l), tunnels: tunnelsOf(l) })); for (const t of o.trees) if (near(t[0], t[1])) trunks.push([t[0], t[1]]); for (const t of o.tunnels) if (near(t.x, t.z, 30)) tunnels.push([t.x, t.z, Math.cos(t.yaw), Math.sin(t.yaw)]); }
     if (land) for (let b = Math.floor((mz - r + HALF) / CELL); b <= (mz + r + HALF) / CELL; b++) for (let a = Math.floor((mx - r + HALF) / CELL); a <= (mx + r + HALF) / CELL; a++) for (const t of kept(byCell, 60, a + '/' + b, () => roadTrees(a, b))) if (near(t[0], t[1])) trunks.push([t[0], t[1]]);
-    const lines = linesNear(mx, mz, r).filter(l => gapTo(mx, mz, l) < r + 12), streams = lines.filter(l => (l[4] & 15) === RIVER || (l[4] & 15) === CANAL), shore = lines.some(l => l[4] === SHORE), sunk = !shore && afloat(mx, mz);
-    return { trunks, tunnels, streams, roads: lines.filter(l => (l[4] & 15) < RIVER && l[4] !== SHORE), water: sunk && !lines.length ? 1 : sunk || shore || streams.length ? 2 : 0 }; });
+    const lines = linesNear(mx, mz, r).filter(l => gapTo(mx, mz, l) < r + 12), streams = lines.filter(l => (l[4] & 15) === RIVER || (l[4] & 15) === CANAL), shore = lines.some(l => l[4] === SHORE), open = afloatBy(mx, mz, lines), sunk = !shore && open(mx, mz);
+    return { trunks, tunnels, streams, open, roads: lines.filter(l => (l[4] & 15) < RIVER && l[4] !== SHORE), water: sunk && !lines.length ? 1 : sunk || shore || streams.length ? 2 : 0 }; });
 }
 /** the water of a river, a lake or a canal; on any road or path across it there is none */
 export function inRiver(x: number, z: number): boolean {
   if (!land || farmed(x, z) < 0) return false; const b = blockAt(x, z); if (b.water < 2) return b.water === 1;
-  if (b.roads.some(l => gapTo(x, z, l) < LINES[l[4] & 15][0] + 0.5) || used(x, z, 1)) return false; return b.streams.some(l => gapTo(x, z, l) < LINES[l[4] & 15][0] - 0.5) || afloat(x, z);
+  if (b.roads.some(l => gapTo(x, z, l) < LINES[l[4] & 15][0] + 0.5) || used(x, z, 1)) return false; return b.streams.some(l => gapTo(x, z, l) < LINES[l[4] & 15][0] - 0.5) || b.open(x, z);
 }
 const arch = (x: number, z: number, pad: number) => blockAt(x, z).tunnels.some(([a, b, c, s]) => { const dx = x - a, dz = z - b; return Math.abs(dx * c - dz * s) < 3.6 + pad && Math.abs(dx * s + dz * c) < 29 + pad; });
 /** the height of what stands there, a house or a plastic tunnel; 0 where there is nothing */
