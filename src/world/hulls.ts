@@ -9,6 +9,8 @@ export type Hull = {
   id: string; name: string; use: Use;
   /** centre, turn, outer size (w along the building's own x, d along its z), storeys, storey height, ground floor level, wall thickness */
   x: number; z: number; ry: number; w: number; d: number; floors: number; fh: number; g: number; t: number;
+  /** how much higher the ground storey is than the others */
+  lift?: number;
   /** openings per side; k runs left to right as seen from outside, from the middle of the side */
   holes: Record<Side, Hole[]>;
   /** the side the big rooms look out of */
@@ -21,7 +23,12 @@ export type Hull = {
   /** bays that must be a hall because a way leads out of them: middle of the bay on that side, one storey or all */
   halls?: { side: Side; k: number; f?: number }[];
 };
+/** 科技楼: the ground storey is some 5 m high (windows and string courses in the photograph of the court, at 15 pixels to the metre) */
+export const KEJI_LIFT = 1.5;
 export const HULLS: Hull[] = [];
+/** height of a storey's floor, and the storey a height lies in */
+export const storeyY = (h: Pick<Hull, 'fh' | 'lift'>, f: number) => f > 0 ? f * h.fh + (h.lift ?? 0) : 0;
+export const storeyOf = (h: Pick<Hull, 'fh' | 'lift'>, y: number) => Math.max(0, Math.floor((y - (h.lift ?? 0)) / h.fh));
 export const SIDES: Side[] = ['s', 'e', 'n', 'w'];
 export const noHoles = (): Record<Side, Hole[]> => ({ n: [], s: [], e: [], w: [] });
 export const addHull = (h: Hull) => { HULLS.push(h); return h; };

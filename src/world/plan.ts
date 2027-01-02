@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mat4 } from '../core/batch';
-import { HULLS, SIDES, type Hull, type Hole, type Side } from './hulls';
+import { HULLS, SIDES, type Hull, type Hole, type Side, storeyOf, storeyY } from './hulls';
 import type { Annex } from './annex';
 import { SUITES, type Suite } from './suites';
 
@@ -35,7 +35,7 @@ const ROMAN = ['一', '二', '三', '四', '五', '六'];
 const MASSES: Slab[] = [[119, -27.3, 0, 6, 19.3, 22.8], ...[-23.5, 23.5].map((z): Slab => { const c = Math.cos(-0.112), s = Math.sin(-0.112); return [77 + c + s * z, 61 - s + c * z, -0.112, 5.9, 4.5, 19.5]; })];
 type Slab = [x: number, z: number, turn: number, w: number, d: number, top: number]; // centre, turn, half width, half depth, height
 /** what a building fills on the ground (the north wing leaves its court open) */
-const slabs = (b: Hull): Slab[] => { const top = b.floors * b.fh, part = (x: number, z: number, w: number, d: number): Slab => { const c = Math.cos(b.ry), s = Math.sin(b.ry); return [b.x + c * x + s * z, b.z - s * x + c * z, b.ry, w, d, top]; };
+const slabs = (b: Hull): Slab[] => { const top = storeyY(b, b.floors), part = (x: number, z: number, w: number, d: number): Slab => { const c = Math.cos(b.ry), s = Math.sin(b.ry); return [b.x + c * x + s * z, b.z - s * x + c * z, b.ry, w, d, top]; };
   return b.use === 'wing' ? [part(0, -2, 25, b.d / 2 - 2), ...[-1, 1].map(e => part(e * (b.w / 2 + 25) / 2, 0, (b.w / 2 - 25) / 2, b.d / 2))] : [part(0, 0, b.w / 2, b.d / 2)]; };
 const others = (h: Hull): Slab[] => [...HULLS.filter(b => b.id !== h.id).flatMap(slabs), ...MASSES];
 /** Does this opening look straight onto another building? (half a metre out, most of its width) */
@@ -57,14 +57,14 @@ function shared(near: Slab[], inv: THREE.Matrix4, hx: number, hz: number): numbe
 export function makePlan(h: Hull): Plan {
   const wing = h.use === 'wing', room: Side = wing ? 'n' : h.rooms ?? 's', r = SIDES.indexOf(room), sides = [0, 1, 2, 3].map(i => SIDES[(r + i) % 4]), near = others(h).filter(b => Math.hypot(b[0] - h.x, b[1] - h.z) < Math.hypot(b[3], b[4]) + Math.hypot(h.w, h.d) / 2 + 1), covered = wing ? [] : SIDES.flatMap(q => h.holes[q].filter(o => !o.way && !(o.door && h.use === 'main') && hidden(h, q, o, near))), side = (i: number) => h.holes[sides[i]].filter(o => !covered.includes(o));
   const lx = room === 's' || room === 'n' ? h.w : h.d, lz = room === 's' || room === 'n' ? h.d : h.w, frame = mat4(h.x, 0, h.z, h.ry).multiply(mat4(0, 0, 0, TURN[room])), inv = frame.clone().invert();
-  const X0 = -lx / 2 + h.t + EXT, X1 = -X0, Z0 = -lz / 2 + h.t + EXT, Z1 = -Z0, levels = Array.from({ length: h.floors + 1 }, (_, f) => f === 0 ? h.g + 0.012 : f === h.floors ? h.floors * h.fh + 0.12 : f * h.fh + (wing ? 0.095 : 0.03));
+  const X0 = -lx / 2 + h.t + EXT, X1 = -X0, Z0 = -lz / 2 + h.t + EXT, Z1 = -Z0, levels = Array.from({ length: h.floors + 1 }, (_, f) => f === 0 ? h.g + 0.012 : f === h.floors ? storeyY(h, f) + 0.12 : storeyY(h, f) + (wing ? 0.095 : 0.03));
   const taken = shared(near, inv, lx / 2, lz / 2);
   /** how far a row of rooms (z0..z1) can run before it meets a neighbour's walls */
   const reach = (z0: number, z1: number) => { let lo = X0, hi = X1; for (const [a, b, c, d] of taken) if (d > z0 - 0.05 && b < z1 + 0.05) { if (a + c > 0) hi = Math.min(hi, a - 0.06); else lo = Math.max(lo, c + 0.06); } return [lo, hi]; };
   const floors: Cell[][] = []; let nClass = 0, nShared = 0; const counts: Record<string, number> = {};
   const outward = new THREE.Vector3(0, 0, 1).transformDirection(frame);
   /** openings of the outer wall that fall into a stretch: i = 0 window side (+z), 1 +x, 2 -z, 3 -x; positions in plan coordinates */
-  const used = new Set<Hole>(), outer = (i: number, f: number, lo: number, hi: number, take = false): Gap[] => side(i).filter(o => f === 0 ? o.y < h.fh - 0.4 : o.y + o.h / 2 > f * h.fh && o.y + o.h / 2 < (f + 1) * h.fh).map((o: Hole) => { const c = i === 0 || i === 3 ? o.k : -o.k; if (take && c > lo && c < hi) used.add(o); return { a: Math.max(lo, c - o.w / 2 + 0.02), b: Math.min(hi, c + o.w / 2 - 0.02), y0: Math.max(0, o.y - levels[f]), y1: o.y + o.h - levels[f] - 0.02, k: o.door ? 'open' as const : 'win' as const, outer: true }; }).filter(g => g.b - g.a > 0.25);
+  const used = new Set<Hole>(), outer = (i: number, f: number, lo: number, hi: number, take = false): Gap[] => side(i).filter(o => f === 0 ? o.y < storeyY(h, 1) - 0.4 : o.y + o.h / 2 > storeyY(h, f) && o.y + o.h / 2 < storeyY(h, f + 1)).map((o: Hole) => { const c = i === 0 || i === 3 ? o.k : -o.k; if (take && c > lo && c < hi) used.add(o); return { a: Math.max(lo, c - o.w / 2 + 0.02), b: Math.min(hi, c + o.w / 2 - 0.02), y0: Math.max(0, o.y - levels[f]), y1: o.y + o.h - levels[f] - 0.02, k: o.door ? 'open' as const : 'win' as const, outer: true }; }).filter(g => g.b - g.a > 0.25);
 
   for (let f = 0; f < h.floors; f++) {
     const cells: Cell[] = [], y = levels[f], top = f === h.floors - 1, H = levels[f + 1] - y - 0.17;
@@ -128,7 +128,7 @@ export function makePlan(h: Hull): Plan {
       if (!deep && !two) c = span - D - 0.2;
       const zr = Z1 - D, zcor1 = zr - 0.2, zcor0 = zcor1 - c, [a0, a1] = reach(zcor0, zcor1), corr = add('corr', a0, a1, zcor0, zcor1, false, { light: [D2 ? 0.12 : 0.9, D2 ? 0 : 0.5, 1], flip: !D2 })!, corr2 = deep ? add('corr', X0, X1, Z0 + D + 0.2, Z0 + D + 0.2 + c, false, { light: [0.12, 0, 1] })! : corr;
       /** one bay per window; a neighbour's corner shortens the row */
-      const bays = (i: number, lo: number, hi: number) => { const w = h.holes[sides[i]].filter(o => Math.floor((o.y + o.h / 2) / h.fh) === f1).map(o => i ? -o.k : o.k).sort((p, q) => p - q), n = w.length > 1 ? w.length : Math.round((X1 - X0) / 3.5), B = [lo]; for (let k = 1; k < n; k++) { const v = w.length > 1 ? (w[k - 1] + w[k]) / 2 : X0 + (X1 - X0) * k / n; if (v > lo + 1.9 && v < hi - 1.9) B.push(v); } B.push(hi); return B; };
+      const bays = (i: number, lo: number, hi: number) => { const w = h.holes[sides[i]].filter(o => storeyOf(h, o.y + o.h / 2) === f1).map(o => i ? -o.k : o.k).sort((p, q) => p - q), n = w.length > 1 ? w.length : Math.round((X1 - X0) / 3.5), B = [lo]; for (let k = 1; k < n; k++) { const v = w.length > 1 ? (w[k - 1] + w[k]) / 2 : X0 + (X1 - X0) * k / n; if (v > lo + 1.9 && v < hi - 1.9) B.push(v); } B.push(hi); return B; };
       type Tag = 'stair' | 'hall' | 'wc' | '';
       const lay = (far: boolean) => {
         const z0 = far ? Z0 : zr, z1 = far ? Z0 + D2 : Z1, depth = z1 - z0, face = far ? 2 : 0, [lo, hi] = reach(z0, z1), E = bays(face, lo, hi), n = E.length - 1, way = far ? corr2 : corr, T: Tag[] = Array(n).fill('');
@@ -180,7 +180,7 @@ export function makePlan(h: Hull): Plan {
   if (!wing) for (let i = 0; i < 4; i++) for (const o of side(i)) { if (!o.door || o.way || o.y > 1) continue; const c = i === 0 || i === 3 ? o.k : -o.k, axis = i % 2 ? 'x' as const : 'z' as const, sign = i === 0 || i === 1 ? 1 : -1, wall = (i % 2 ? lx : lz) / 2, half = o.w / 2; const lo = sign > 0 ? wall - h.t - 0.2 : -wall - end, hi = sign > 0 ? wall + end : -wall + h.t + 0.2;
     porches.push(axis === 'z' ? { x0: c - half - 0.25, x1: c + half + 0.25, z0: lo, z1: hi, axis, sign, wall, flat, end, g: h.g, half, mid: c, steps } : { z0: c - half - 0.25, z1: c + half + 0.25, x0: lo, x1: hi, axis, sign, wall, flat, end, g: h.g, half, mid: c, steps }); }
   else { const w = -lz / 2 + 4; porches.push({ x0: -25, x1: 25, z0: w - end, z1: w + 0.2, axis: 'z', sign: -1, wall: -w, flat, end, g: h.g, half: 25, mid: 0, steps }); }
-  const hx = lx / 2, hz = lz / 2, box = new THREE.Box3(); for (const a of [-1, 1]) for (const b of [-1, 1]) for (const v of [0, h.floors * h.fh]) box.expandByPoint(new THREE.Vector3(a * hx, v, b * hz).applyMatrix4(frame));
+  const hx = lx / 2, hz = lz / 2, box = new THREE.Box3(); for (const a of [-1, 1]) for (const b of [-1, 1]) for (const v of [0, storeyY(h, h.floors)]) box.expandByPoint(new THREE.Vector3(a * hx, v, b * hz).applyMatrix4(frame));
   return { hull: h, frame, inv, floors, levels, porches, hx, hz, box, sides, covered };
 }
 

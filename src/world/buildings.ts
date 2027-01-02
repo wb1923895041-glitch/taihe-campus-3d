@@ -5,7 +5,7 @@ import { plaster, patch, weatherWall } from './teachmats';
 import { roomMat, RoomKind } from './rooms';
 import { agedGlaze, fadedSheet, oldFelt, plainWear, rustySheet, stripTiles, veiledStone, wallWear } from './aging';
 import { doorLights, near, nm, sashes, doorLeaf, stairRail, wallCamera } from './closeup';
-import { addHull, core, noHoles, Hole, Hull, Use } from './hulls';
+import { addHull, core, noHoles, storeyY, Hole, Hull, Use } from './hulls';
 import { facade, FacadeStyle, T, textTexture, KAI, CALLI, rand, rr, seed, grimeWall, canvas, toTex } from '../core/textures';
 
 /* Modern campus & city buildings: tiled facades, open corridors, parapets, rooftop plant. */
@@ -113,7 +113,7 @@ function weatheredBay(b: ReturnType<typeof framed>, P: (k: number, y: number, ou
   const drip = (k: number, y: number, w: number, h: number, n: number) => { const g = new THREE.PlaneGeometry(w, h), u = g.attributes.uv, v = Math.floor(q(n) * 4), flip = q(n + 1) < 0.5; for (let e = 0; e < 4; e++) u.setX(e, (v + (flip ? 1 - u.getX(e) : u.getX(e))) / 4); b.add(g, M.drip, P(k, y - h / 2, R + 0.006), { cast: false }); };
   if (q(1) < 0.62) drip(kc + (q(2) - 0.5) * 0.2 * ww, yb - 0.07, ww * (0.75 + 0.3 * q(3)), 0.5 + 1.3 * q(4) * q(5), 6);
   if (q(8) < 0.5) drip(kc + (q(9) < 0.5 ? -1 : 1) * ww * 0.5, yb - 0.05, 0.42, 0.9 + 1.0 * q(10), 11);
-  if (!f || q(13) > share) return;
+  if (!f || q(13) > share || side === 's' && (s.id === 'southE' || f < 3 && (s.id === 'southA' || s.id === 'southM'))) return; // boards and slogans hang there
   const big = q(14) > 0.8, w = big ? 0.92 : 0.78 + 0.06 * q(15), h = big ? 0.72 : 0.54 + 0.04 * q(16), e = q(17) < 0.72 ? 1 : -1, beside = lane && q(18) < 0.65;
   const ax = kc + e * (beside ? (ww + (bw - ww) / 2 - 0.1) / 2 + 0.25 : ww * (0.22 + 0.2 * q(19))), ay = yb - 0.16 - h / 2 - 0.22 * q(20) + (beside ? 0.55 * q(21) : 0), m = M.acOld[Math.min(2, Math.floor(q(22) * q(22) * 3.4))], fan = q(23) < 0.8 ? -1 : 1;
   b.add(crate(w, h, 0.29), m, P(ax, ay, R + 0.25));
@@ -126,7 +126,7 @@ function weatheredBay(b: ReturnType<typeof framed>, P: (k: number, y: number, ou
 /** Builds the wall mass: inset core, corner columns, spandrel bands, piers, recessed glass, sills, AC units. */
 function realFacade(b: ReturnType<typeof framed>, s: BuildingSpec, H: number, skip: Side | undefined, F: Frame, plinth: number) {
   const holes = noHoles();
-  const st = STYLES[s.style], fh = st.floor;
+  const st = STYLES[s.style], fh = st.floor, Y = (f: number) => storeyY({ fh, lift: s.lift }, f);
   const M = bmats();
   const wm = wallMat(s.style), bm = bandMat(s.style), gm = roomWin(s.style);
   const R = 0.3;
@@ -150,14 +150,14 @@ function realFacade(b: ReturnType<typeof framed>, s: BuildingSpec, H: number, sk
     const glazed = side !== skip && !s.blind?.includes(side), doors = (s.doors ?? []).filter(q => q.side === side).map(q => q.i);
     if (!glazed) {
       const ks = (s.ports ?? []).filter(q => q.side === side).map(q => (side === 'e' ? s.z - q.at : q.at - s.z)).sort((p, q) => p - q), wall = (a: number, c: number, y0: number, y1: number) => b.add(crate(c - a, y1 - y0, R), wm, P((a + c) / 2, (y0 + y1) / 2, R / 2), { uv: 'box', uvScale: WU });
-      let from = -len / 2; for (const k of ks) { wall(from, k - PORT.w / 2, 0, H); for (let f = 0; f < s.floors; f++) wall(k - PORT.w / 2, k + PORT.w / 2, f ? f * fh + PORT.h : 0, f === s.floors - 1 ? H : (f + 1) * fh); from = k + PORT.w / 2; }
-      wall(from, len / 2, 0, H); for (const k of ks) for (let f = 1; f < s.floors; f++) holes[side].push({ k, y: f * fh + 0.03, w: PORT.w, h: PORT.h - 0.03, door: true, way: true }); continue; // the ways into the links (annex.ts)
+      let from = -len / 2; for (const k of ks) { wall(from, k - PORT.w / 2, 0, H); for (let f = 0; f < s.floors; f++) wall(k - PORT.w / 2, k + PORT.w / 2, f ? Y(f) + PORT.h : 0, f === s.floors - 1 ? H : Y(f + 1)); from = k + PORT.w / 2; }
+      wall(from, len / 2, 0, H); for (const k of ks) for (let f = 1; f < s.floors; f++) holes[side].push({ k, y: Y(f) + 0.03, w: PORT.w, h: PORT.h - 0.03, door: true, way: true }); continue; // the ways into the links (annex.ts)
     }
     // spandrel bands (full length)
     for (let f = 0; f <= s.floors; f++) {
-      const y0 = f === 0 ? 0 : (f - 1) * fh + sills[f - 1][0] + sills[f - 1][1], y1 = f === s.floors ? H : f * fh + sills[f][0];
+      const y0 = f === 0 ? 0 : Y(f - 1) + sills[f - 1][0] + sills[f - 1][1], y1 = f === s.floors ? H : Y(f) + sills[f][0];
       if (y1 - y0 < 0.02) continue;
-      if (wayAt(f).length) { const lv = f ? f * fh + 0.02 : plinth, m = f ? bm : wm; b.add(crate(len, lv - y0, R), m, P(0, (y0 + lv) / 2, R / 2), { uv: 'box', uvScale: WU }); strip(f, lv, y1, R, R / 2, m); continue; }
+      if (wayAt(f).length) { const lv = f ? Y(f) + 0.02 : plinth, m = f ? bm : wm; b.add(crate(len, lv - y0, R), m, P(0, (y0 + lv) / 2, R / 2), { uv: 'box', uvScale: WU }); strip(f, lv, y1, R, R / 2, m); continue; }
       const cut = f === 0 ? doors.map(i => -len / 2 + (i + 0.5) * bw).sort((p, q) => p - q) : []; let from = -len / 2;
       for (const c of cut) { // the wall stops at the door; below the threshold it goes on
         b.add(crate(c - ww / 2 - from, y1 - y0, R), wm, P((from + c - ww / 2) / 2, (y0 + y1) / 2, R / 2), { uv: 'box', uvScale: WU });
@@ -166,7 +166,7 @@ function realFacade(b: ReturnType<typeof framed>, s: BuildingSpec, H: number, sk
       b.add(crate(len / 2 - from, y1 - y0, R), f === 0 ? wm : bm, P((from + len / 2) / 2, (y0 + y1) / 2, R / 2), { uv: 'box', uvScale: WU });
     }
     // floor-slab drip lines: a slim projecting ledge at every storey
-    for (let f = 1; f < s.floors; f++) strip(f, f * fh - 0.06, f * fh + 0.1, 0.1, R + 0.05, bm, len + 0.1, false);
+    for (let f = 1; f < s.floors; f++) strip(f, Y(f) - 0.06, Y(f) + 0.1, 0.1, R + 0.05, bm, len + 0.1, false);
     // rain-water downpipes near both ends of long faces, with brackets
     if (len > 16) for (const e of [-1, 1]) {
       const kx = e * (len / 2 - 0.55);
@@ -176,7 +176,7 @@ function realFacade(b: ReturnType<typeof framed>, s: BuildingSpec, H: number, sk
     }
     const fmt = frameMat(s.style), mul = Math.max(1, st.mullions ?? 2);
     for (let f = 0; f < s.floors; f++) {
-      const [sillY, wh] = sills[f], yb = f * fh + sillY, yc = yb + wh / 2;
+      const [sillY, wh] = sills[f], yb = Y(f) + sillY, yc = yb + wh / 2;
       for (let i = 0; i <= n; i++) {
         const k = -len / 2 + i * bw;
         const a = i === 0 ? k : k - pw / 2 + shift(i - 1, f), c = i === n ? k : k + pw / 2 + shift(i, f), w = c - a, kc = (a + c) / 2;
@@ -186,7 +186,7 @@ function realFacade(b: ReturnType<typeof framed>, s: BuildingSpec, H: number, sk
         if (s.blank?.side === side && i >= s.blank.from && !(i === n - 1 && f < (s.blank.last ?? 0))) { b.add(crate(ww, wh, R), wm, P(-len / 2 + (i + 0.5) * bw + shift(i, f), yc, R / 2), { uv: 'box', uvScale: WU }); continue; }
         const kc = -len / 2 + (i + 0.5) * bw + shift(i, f), isDoor = f === 0 && doors.includes(i), way = wayAt(f).find(q => q.i === i);
         if (way) { // no window: an open doorway, walled up beside it
-          const y0 = f ? f * fh + 0.03 : plinth, top = yb + wh; holes[side].push({ k: way.k, y: y0, w: way.w, h: top - y0, door: true, way: true });
+          const y0 = f ? Y(f) + 0.03 : plinth, top = yb + wh; holes[side].push({ k: way.k, y: y0, w: way.w, h: top - y0, door: true, way: true });
           for (const [a, c] of [[kc - ww / 2, way.k - way.w / 2], [way.k + way.w / 2, kc + ww / 2]]) if (c - a > 0.01) b.add(crate(c - a, wh, R), wm, P((a + c) / 2, yc, R / 2), { uv: 'box', uvScale: WU });
           rand(); rand(); if (st.ac && f > 0 && rand() < 0.22) rand(); continue; // keeps the later random details where they were
         }
@@ -221,7 +221,7 @@ function realFacade(b: ReturnType<typeof framed>, s: BuildingSpec, H: number, sk
       if ((along ? s.w : s.d) > 16) for (const e of [-1, 1]) { const kx = e * ((along ? s.w : s.d) / 2 - R - 0.55); near.cyl(M.pipe, Q(kx, 0.2, 0.1).multiply(mat4(0, 0, 0, 0, 1, 1, 1, 0.9)), 0.066, 0.3); near.box(M.pipe, Q(kx, 0.62, 0.02), 0.17, 0.07, 0.17); }
     } }
   if (s.closed) return; const c = Math.cos(F.ry), q = Math.sin(F.ry);
-  addHull({ id, name: s.name ?? '楼栋', use: s.use ?? 'class', x: F.x + c * s.x + q * s.z, z: F.z - q * s.x + c * s.z, ry: F.ry, w: s.w, d: s.d, floors: s.floors, fh, g: plinth, t: R, holes, rooms: s.rooms, steps: s.steps, grade: s.grade, halls: s.halls, stairAt: s.stairAt });
+  addHull({ id, name: s.name ?? '楼栋', use: s.use ?? 'class', x: F.x + c * s.x + q * s.z, z: F.z - q * s.x + c * s.z, ry: F.ry, w: s.w, d: s.d, floors: s.floors, fh, lift: s.lift, g: plinth, t: R, holes, rooms: s.rooms, steps: s.steps, grade: s.grade, halls: s.halls, stairAt: s.stairAt });
 }
 
 let BM: ReturnType<typeof mk> | null = null;
@@ -242,6 +242,7 @@ function mk() {
     granite: std({ map: T.paving('grey').map, normalMap: T.paving('grey').normal, roughness: 0.6, color: 0xc9c6c0 }),
     graniteDark: std({ color: 0x4a4846, roughness: 0.45 }),
     roofMembrane: patch(std({ color: 0x5a5c5f, roughness: 0.95, map: T.concrete().map, envMapIntensity: 0.4 }), 'felt', oldFelt),
+    roofPale: patch(std({ color: 0xc9c5ba, roughness: 0.95, map: T.concrete().map, envMapIntensity: 0.4 }), 'wall3.6', plainWear),
     rail: std({ color: 0xeeeeea, roughness: 0.35, metalness: 0.6, snow: 0.2 }),
     darkRail: std({ color: 0x3a3e42, roughness: 0.4, metalness: 0.7, snow: 0.2 }),
     steel: std({ color: 0xb8bbbe, roughness: 0.28, metalness: 0.95, snow: 0.2 }),
@@ -277,7 +278,8 @@ export type BuildingSpec = {
   corridor?: Side;
   stairs?: boolean;
   roof?: 'flat' | 'solar' | 'hip' | 'blue' | 'rust' | 'green' | 'own'; // own: the caller puts a roof on it
-  plinth?: number;
+  plinth?: number; lift?: number; // the ground storey is this much higher than the others
+  deck?: THREE.Material; // what the flat roof is covered with
   parapet?: THREE.Material;
   sign?: { text: string; side: Side; color?: string; size?: number };
   banners?: { side: Side; texts: string[]; at?: number };
@@ -323,7 +325,7 @@ export function building(b0: Batch, s: BuildingSpec, F: Frame = { x: 0, z: 0, ry
   const b = framed(b0, F);
   const fm = facadeMat(s.style);
   const fh = STYLES[s.style].floor;
-  const H = s.floors * fh;
+  const H = storeyY({ fh, lift: s.lift }, s.floors);
   const tw = fm.userData.tileW, th = fm.userData.tileH;
   const plinth = s.plinth ?? 0.6;
   const par = s.parapet ?? (PAINTED[s.style] ? plaster(PAINTED[s.style]) : s.pilasters ? M.neoStone : s.capped ? wallMat(s.style) : M.tileWhite);
@@ -340,7 +342,7 @@ export function building(b0: Batch, s: BuildingSpec, F: Frame = { x: 0, z: 0, ry
     b.add(crate(s.w + 0.5, ph, pt), par, mat4(s.x, ptop + ph / 2, s.z - s.d / 2 - 0.1), { uv: 'box', uvScale: 1 });
     b.add(crate(pt, ph, s.d + 0.5), par, mat4(s.x + s.w / 2 + 0.1, ptop + ph / 2, s.z), { uv: 'box', uvScale: 1 });
     b.add(crate(pt, ph, s.d + 0.5), par, mat4(s.x - s.w / 2 - 0.1, ptop + ph / 2, s.z), { uv: 'box', uvScale: 1 });
-    b.add(crate(s.w, 0.1, s.d), M.roofMembrane, mat4(s.x, ptop + 0.05, s.z), { uv: 'box', uvScale: 4 });
+    b.add(crate(s.w, 0.1, s.d), s.deck ?? M.roofMembrane, mat4(s.x, ptop + 0.05, s.z), { uv: 'box', uvScale: 4 });
     // coping stones on the parapet and a lightning-conductor rail on short posts
     const cy = ptop + ph + 0.04;
     for (const [dx, dz, w, d] of [[0, s.d / 2 + 0.1, s.w + 0.6, pt + 0.12], [0, -s.d / 2 - 0.1, s.w + 0.6, pt + 0.12], [s.w / 2 + 0.1, 0, pt + 0.12, s.d + 0.6], [-s.w / 2 - 0.1, 0, pt + 0.12, s.d + 0.6]] as number[][]) {
@@ -563,7 +565,7 @@ function lowRoof(b: ReturnType<typeof framed>, mat: THREE.Material, x: number, y
 }
 
 /** Hip roof of a campus building: the ridge follows the longer side, the eaves are closed below and end in a fascia, sheet metal gets its ribs. */
-function sheetRoof(b: ReturnType<typeof framed>, mat: THREE.Material, x: number, y: number, z: number, w: number, d: number, rise: number, ribs: boolean, pitch?: 'gable' | 'south') {
+export function sheetRoof(b: ReturnType<typeof framed>, mat: THREE.Material, x: number, y: number, z: number, w: number, d: number, rise: number, ribs: boolean, pitch?: 'gable' | 'south') {
   if (pitch) return lowRoof(b, mat, x, y, z, w, d, rise, pitch === 'south');
   const turn = d > w, L = turn ? d : w, D = turn ? w : d, F = mat4(x, y, z, turn ? Math.PI / 2 : 0), r = D / 2, half = L / 2, up = Math.atan2(rise, r), slope = Math.hypot(rise, r);
   const put = (g: THREE.BufferGeometry, m: THREE.Material, q: THREE.Matrix4, o: any = {}) => b.add(g, m, F.clone().multiply(q), o);

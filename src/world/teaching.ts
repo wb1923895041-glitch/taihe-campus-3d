@@ -2,13 +2,14 @@ import * as THREE from 'three';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { Batch, mat4 } from '../core/batch';
 import { std } from '../core/materials';
-import { KAI, textTexture, seed, rand, rr } from '../core/textures';
+import { KAI, canvas, textTexture, toTex, seed, rand, rr } from '../core/textures';
 import { bmats } from './buildings';
+import { near, nm } from './closeup';
 import { pictured } from './fittings';
 import { wx, wz } from './layout';
-import { addHull, core, noHoles, type Hole } from './hulls';
+import { addHull, core, KEJI_LIFT, noHoles, storeyY, type Hole } from './hulls';
 import { DOME } from './annex';
-import { alu, cladding, curtainGlass, darkPane, dullSteel, goldBall, groove, pavers, plaster, redGranite, roomGlass, slabWhite, Zone } from './teachmats';
+import { alu, cladding, curtainGlass, darkPane, dullSteel, goldBall, groove, pavers, plaster, redGranite, roomGlass, shade, slabWhite, Zone } from './teachmats';
 
 /*
  * The 教学楼 court, modelled from the ground-level frames in research/bili-teaching-dome.png:
@@ -66,14 +67,14 @@ function condenser(b: Batch, F: THREE.Matrix4, k: number, y: number) {
   for (const e of [-0.3, 0.3]) b.add(new THREE.BoxGeometry(0.04, 0.04, 0.42), M.darkRail, at(F, k + e, y - 0.3, 0.2), { cast: false });
   b.add(new THREE.CylinderGeometry(0.018, 0.018, 1.1, 6), M.pipe, at(F, k + 0.44, y + 0.35, 0.04), { cast: false });
 }
-const grid = (len: number, bay: number, w: number, h: number, sill: number, f0: number, f1: number, skip?: (k: number, f: number) => boolean): Hole[] => {
+const grid = (len: number, bay: number, w: number, h: number, sill: number, f0: number, f1: number, skip?: (k: number, f: number) => boolean, lift = 0): Hole[] => {
   const n = Math.max(1, Math.round((len - 0.8) / bay)), r: Hole[] = [];
-  for (let f = f0; f < f1; f++) for (let i = 0; i < n; i++) { const k = ((i + 0.5) / n - 0.5) * (len - 0.8); if (!skip?.(k, f)) r.push({ k, y: f * FH + sill, w, h }); }
+  for (let f = f0; f < f1; f++) for (let i = 0; i < n; i++) { const k = ((i + 0.5) / n - 0.5) * (len - 0.8); if (!skip?.(k, f)) r.push({ k, y: storeyY({ fh: FH, lift }, f) + sill, w, h }); }
   return r;
 };
 /** Rectangular block: windowed skins on the chosen sides, solid core behind, parapet and roof deck. */
-function block(b: Batch, r: [number, number, number, number], floors: number, o: { hex?: number; y0?: number; windows?: Partial<Record<Dir, Hole[] | 'auto'>>; zone?: Partial<Record<Dir, Zone>>; par?: number; ac?: number; core?: string; /** an opening in the roof deck, world x0, z0, x1, z1 */ hatch?: number[] }) {
-  const [x0, z0, x1, z1] = r, H = floors * FH, top = H + (o.par ?? 1.2), m = plaster(o.hex ?? GREY), M = bmats(), y0 = o.y0 ?? 0;
+function block(b: Batch, r: [number, number, number, number], floors: number, o: { hex?: number; y0?: number; windows?: Partial<Record<Dir, Hole[] | 'auto'>>; zone?: Partial<Record<Dir, Zone>>; par?: number; ac?: number; core?: string; /** an opening in the roof deck, world x0, z0, x1, z1 */ hatch?: number[]; lift?: number; /** string courses above the floors */ course?: number }) {
+  const [x0, z0, x1, z1] = r, H = storeyY({ fh: FH, lift: o.lift }, floors), top = H + (o.par ?? 1.2), m = plaster(o.hex ?? GREY), M = bmats(), y0 = o.y0 ?? 0;
   const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, w = x1 - x0, d = z1 - z0, holes = noHoles();
   for (const dir of ['n', 's', 'e', 'w'] as Dir[]) {
     const along = dir === 'n' || dir === 's', len = (along ? w : d) - (along ? 0 : 2 * TH);
@@ -82,7 +83,7 @@ function block(b: Batch, r: [number, number, number, number], floors: number, o:
     wall(b, F, len, y0, top, hs, m);
     const zone = o.zone?.[dir] ?? 'plaza';
     holes[dir] = hs; for (const h of hs) { if (h.door) continue; slider(b, F, h, zone); if (o.ac && h.y > FH && rand() < o.ac) condenser(b, F, h.k + (rand() < 0.5 ? -1 : 1) * 1.45, h.y + 0.1); }
-    const ys: number[] = []; for (let f = Math.ceil(y0 / FH) || 1; f <= floors; f++) if (f * FH > y0 + 0.5) ys.push(f * FH + 0.35);
+    const ys: number[] = []; for (let f = Math.ceil(y0 / FH) || 1; f <= floors; f++) if (f * FH > y0 + 0.5) ys.push(storeyY({ fh: FH, lift: o.lift }, f) + (o.course ?? 0.35));
     courses(b, F, len, ys);
     if (len > 9) for (const e of [-1, 1]) pipes(b, F, e * (len / 2 - 0.35), H);
     b.add(new THREE.BoxGeometry(len + 0.12, 0.09, TH + 0.14), slabWhite(), at(F, 0, top + 0.03, -TH / 2), { uv: 'box', uvScale: 2, cast: false });
@@ -98,6 +99,15 @@ function goldChar(b: Batch, F: THREE.Matrix4, ch: string, k: number, y: number, 
 }
 const cloth = (text: string, bg: string, color: string, w: number, h: number, vertical = false) => std({ map: textTexture(text, { w, h, bg, color, font: KAI, vertical }), roughness: 0.82, side: THREE.DoubleSide, snow: 0 });
 
+/** The red sheets beside the court: a gold title over close rows of writing. The writing cannot be read in the frames; the school's slogans stand in for it. */
+function redSheet(title: string, ratio: number) {
+  const H = 1024, W = Math.round(H * ratio), { c, g } = canvas(W, H), row = ['勤学善思　明辨笃行', '青春无悔　奋斗有我', '厚德博学　自强不息', '今日我以太中为荣', '明日太中以我为荣'];
+  g.fillStyle = '#b5140f'; g.fillRect(0, 0, W, H); g.strokeStyle = '#e9c35c'; g.lineWidth = 6; g.strokeRect(22, 22, W - 44, H - 44); g.lineWidth = 2; g.strokeRect(34, 34, W - 68, H - 68);
+  g.fillStyle = '#f5d372'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `128px ${KAI}`; [...title].forEach((q, i, l) => g.fillText(q, W / 2 + (i - (l.length - 1) / 2) * 170, 136));
+  const s = Math.min(58, (W - 130) / 9.4); g.font = `${s}px ${KAI}`; for (let i = 0; i < 10; i++) g.fillText(row[i % 5], W / 2, 268 + i * 74);
+  return toTex(c, { wrap: false });
+}
+
 /** Banner hanging from cords: slightly rippled so it does not look like a sticker. */
 function hung(w: number, h: number, amp = 0.05) {
   const g = new THREE.PlaneGeometry(w, h, 6, 28), p = g.attributes.position; seed(Math.round(h * 91 + w * 7));
@@ -111,6 +121,7 @@ function redSteps(b: Batch, F: THREE.Matrix4, w: number, n: number, run = 0.34) 
 /* ------------------------------------------------------------------------------------------------ */
 const C = { sx: 297.3 }; // axis of the void (survey y)
 
+let LETTER_A: THREE.Material | null = null;
 function mainBlock(b: Batch) {
   const M = bmats(), x0 = 328, x1 = 340, z0 = 283.4, z1 = 322, H = 6 * FH, top = H + 1.2, base = 4.9, vt = 17.2;
   const v0 = C.sx - 6.3, v1 = C.sx + 6.3, stone = cladding(), wl = plaster(GREY);
@@ -148,6 +159,19 @@ function mainBlock(b: Batch) {
       b.add(new THREE.BoxGeometry(0.05, 2.5, 1.5), darkPane(zone), at(F, e * (pw / 2 - 0.1), 1.35, -1.2), { cast: false });
       for (const q of [0.12, 1.3, 2.55]) b.add(new THREE.BoxGeometry(0.07, 0.08, 1.5), M.steel, at(F, e * (pw / 2 - 0.1), q, -1.2), { cast: false });
     }
+    if (dir === 'w') { // the frames from the court: dark glass in the ground storey, glazed doors standing shut on either side of the way through
+      for (const c of [-9, 9, 12.2]) b.add(new THREE.PlaneGeometry(2.9, 2.1), shade(), at(F, c, 2.55, 0.062), { cast: false });
+      const N = nm();
+      for (const e of [-1, 1]) {
+        const c = e * 3.33, w = 2.0, y0 = 0.65, y1 = 3.3, y = (y0 + y1) / 2;
+        b.add(new THREE.BoxGeometry(w, y1 - y0, 0.06), darkPane(zone), at(F, c, y, 0.03), { cast: false });
+        for (const k of [-w / 2, 0, w / 2]) b.add(new THREE.BoxGeometry(k ? 0.09 : 0.11, y1 - y0, 0.1), M.darkRail, at(F, c + k, y, 0.06), { cast: false });
+        for (const [h, t] of [[y0 + 0.06, 0.12], [2.72, 0.08], [y1 - 0.04, 0.08]]) b.add(new THREE.BoxGeometry(w + 0.09, t, 0.1), M.darkRail, at(F, c, h, 0.06), { cast: false });
+        for (const s of [-1, 1]) { near.cyl(N.steel, at(F, c + s * 0.13, 1.7, 0.16), 0.016, 0.9); for (const h of [1.32, 2.08]) near.box(N.steel, at(F, c + s * 0.13, h, 0.125), 0.02, 0.02, 0.07); near.box(N.steel, at(F, c + s * 0.5, 0.86, 0.065), 0.84, 0.22, 0.006); }
+        near.box(N.rubber, at(F, c, 1.7, 0.118), 0.012, 1.98, 0.006); near.box(N.steel, at(F, c, 0.66, 0.12), w, 0.02, 0.12);
+      }
+      b.add(new THREE.BoxGeometry(9.0, 0.22, 0.2), stone, at(F, 0, 3.55, 0.08), { uv: 'box', uvScale: 2.4 }); // lintel over doors and way
+    }
     // upper walls either side of the void
     const side = (a: number, c: number, holes: Hole[]) => { const G = plane(dir, x, (a + c) / 2); wall(b, G, c - a, base, top, holes, wl); return G; };
     const s1 = v1 + 3, N = side(z0, v0 - 3, []), S = side(s1, z1, [{ k: (312.3 - (s1 + z1) / 2) * sg, y: 7.2, w: 1.2, h: 10.6 }]);
@@ -172,7 +196,8 @@ function mainBlock(b: Batch) {
     }
     // gold name, emblem, blue banner on the terrace rail
     if (dir === 'w') {
-      const lx = 306.6 + 2.45; ['教', '学', '楼'].forEach((c, i) => goldChar(b, F, c, K(lx), 16.2 - i * 3.35, 1.9));
+      const lx = 306.6 + 2.45; ['教', '学', '楼'].forEach((c, i) => goldChar(b, F, c, K(lx), 16.2 - i * 3.35, 2.5));
+      b.add(new THREE.PlaneGeometry(1.15, 1.15), (LETTER_A ??= std({ map: textTexture('A', { w: 128, h: 128, color: '#26282b', font: 'Arial, Helvetica, sans-serif', size: 118 }), transparent: true, roughness: 0.5, snow: 0 })), at(F, K(lx), 6.05, 0.04), { cast: false }); // the block's letter below the name
       const e = at(F, K(312.4), 19.85, 0.05); b.add(new THREE.TorusGeometry(0.5, 0.05, 8, 40), M.darkRail, e, { cast: false });
       const half = new THREE.Shape(); half.absarc(0, 0, 0.46, -Math.PI / 2, Math.PI / 2, false); half.absarc(0, 0.23, 0.23, Math.PI / 2, -Math.PI / 2, true); half.absarc(0, -0.23, 0.23, Math.PI / 2, Math.PI * 1.5, false);
       b.add(new THREE.ShapeGeometry(half, 20), M.darkRail, e, { cast: false }); b.add(new THREE.CircleGeometry(0.47, 32), alu(), at(F, K(312.4), 19.85, 0.03), { cast: false });
@@ -267,7 +292,7 @@ function northWing(b: Batch) {
   }
   // stone foot and red notice boards on the towers
   const board = (F: THREE.Matrix4, k: number, w: number, t: string, h = 2.5) => {
-    b.add(new THREE.BoxGeometry(w, h, 0.08), M.redSign, at(F, k, 1.1 + h / 2, 0.1)); const tx = textTexture(t, { w: 512, h: 512, bg: '#b5140f', color: '#f3cf6a', font: KAI, size: h > 3 ? 150 : 58 });
+    b.add(new THREE.BoxGeometry(w, h, 0.08), M.redSign, at(F, k, 1.1 + h / 2, 0.1)); const tx = t === '喜报' || t === '光荣榜' ? redSheet(t, w / h) : textTexture(t, { w: 512, h: 512, bg: '#b5140f', color: '#f3cf6a', font: KAI, size: h > 3 ? 150 : 58 });
     b.add(new THREE.PlaneGeometry(w - 0.16, h - 0.16), std({ map: tx, roughness: 0.5, snow: 0 }), at(F, k, 1.1 + h / 2, 0.145), { cast: false });
   };
   for (const [a, c] of [[x0, 270.5], [320.5, x1]]) { b.add(new THREE.BoxGeometry(c - a + 0.12, 4.0, 0.1), cladding(), mat4(wx((a + c) / 2), 2.0, wz(287.42)), { uv: 'box', uvScale: 2.4 }); for (const q of [a, c]) b.add(new THREE.BoxGeometry(0.12, 4.0, 4.0), cladding(), mat4(wx(q), 2.0, wz(285.42)), { uv: 'box', uvScale: 2.4 }); }
@@ -321,9 +346,9 @@ export const KEJI_PORCH = 304 - C.sx;
 /** 科技楼 range facing the court: five plain storeys of small paired windows. The stone porch is added in campus.ts. */
 function scienceEast(b: Batch) {
   const r: [number, number, number, number] = [250, 283, 266, 325];
-  seed(12); const door: Hole = { k: 2.35, y: 0.45, w: 2.1, h: 2.2, door: true }; const hs = block(b, r, 5, { hex: GREY_LIGHT, core: 'kejiE', windows: { e: [...grid(41.4, 3.45, 1.85, 1.5, 1.0, 1, 5), ...KEJI_LOW.map(k => ({ k, y: 1.0, w: 1.85, h: 1.9 })), { ...door, k: KEJI_PORCH + 2.35 }], w: grid(41.4, 3.45, 1.85, 1.5, 1.0, 0, 5), s: [...grid(16, 3.4, 1.85, 1.5, 1.0, 1, 5, k => Math.abs(k) < 6 && k < -4), ...[0, 1, 2, 3, 4].map(f => ({ k: -6, y: f ? f * FH + 0.03 : 0.46, w: 1.5, h: 2.4, door: true, way: true }))], n: [] }, zone: { e: 'court' }, par: 1.9, hatch: [DOME.shaft.x - 1.25, DOME.shaft.z - 1.25, DOME.shaft.x + 1.25, DOME.shaft.z + 1.25], ac: 0.03 });
-  addHull({ id: 'kejiE', name: '科技楼（东）', use: 'lab', x: wx(258), z: wz(304), ry: 0, w: 16, d: 42, floors: 5, fh: FH, g: 0.46, t: TH, holes: hs, rooms: 'e', steps: false, halls: [{ side: 'w', k: 18.8 }, { side: 'w', k: 8.46, f: 4 }] }); // the stair bay on the south side, the way up to the observatory
-  const M = bmats(), dx = wx(255), dz = wz(311), y = 5 * FH + 0.2;
+  seed(12); const door: Hole = { k: 2.35, y: 0.45, w: 2.1, h: 2.2, door: true }; const hs = block(b, r, 5, { hex: GREY_LIGHT, core: 'kejiE', windows: { e: [...grid(41.4, 3.45, 1.85, 1.5, 1.0, 1, 5, undefined, KEJI_LIFT), ...KEJI_LOW.map(k => ({ k, y: 1.0, w: 1.85, h: 1.9 })), { ...door, k: KEJI_PORCH + 2.35 }], w: grid(41.4, 3.45, 1.85, 1.5, 1.0, 0, 5, undefined, KEJI_LIFT), s: [...grid(16, 3.4, 1.85, 1.5, 1.0, 1, 5, k => Math.abs(k) < 6 && k < -4, KEJI_LIFT), ...[0, 1, 2, 3, 4].map(f => ({ k: -6, y: f ? f * FH + KEJI_LIFT + 0.03 : 0.46, w: 1.5, h: 2.4, door: true, way: true }))], n: [] }, zone: { e: 'court' }, par: 2.1, lift: KEJI_LIFT, course: -0.13, hatch: [DOME.shaft.x - 1.25, DOME.shaft.z - 1.25, DOME.shaft.x + 1.25, DOME.shaft.z + 1.25], ac: 0.03 });
+  addHull({ id: 'kejiE', name: '科技楼（东）', use: 'lab', x: wx(258), z: wz(304), ry: 0, w: 16, d: 42, floors: 5, fh: FH, lift: KEJI_LIFT, g: 0.46, t: TH, holes: hs, rooms: 'e', steps: false, halls: [{ side: 'w', k: 18.8 }, { side: 'w', k: 8.46, f: 4 }] }); // the stair bay on the south side, the way up to the observatory
+  const M = bmats(), dx = wx(255), dz = wz(311), y = 5 * FH + KEJI_LIFT + 0.2;
   const R = DOME.r + 0.32, h = DOME.wall - 0.2;
   b.add(new THREE.CylinderGeometry(R - 0.1, R - 0.1, h, 48, 1, true), plaster(GREY_LIGHT), mat4(dx, y + h / 2, dz), { uv: 'box', uvScale: 2.4 });
   const skin = std({ color: 0xb4b8bb, roughness: 0.5, metalness: 0.35, envMapIntensity: 1.2 });

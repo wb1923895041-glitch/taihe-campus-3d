@@ -58,17 +58,18 @@ export const plaster = (hex: number, storey = 3.6) => memo('plaster_' + hex.toSt
 
 /** Honed granite cladding, 1.2 × 0.6 m panels with open joints; tile = 2.4 m. */
 export const cladding = (hex = 0x77756f) => memo('cladding_' + hex.toString(16), () => {
-  const S = 512, { c, g } = canvas(S), h = canvas(S);
-  noiseFill(g, S, S, [196, 194, 188], [232, 230, 226], 10, 5, 77, 1.1);
+  const S = 1024, { c, g } = canvas(S), h = canvas(S), W = S / 2, H = S / 4;
+  noiseFill(g, S, S, [196, 194, 188], [232, 230, 226], 20, 5, 77, 1.1);
   seed(33);
-  for (let y = 0; y < 4; y++) for (let x = -1; x < 2; x++) { const v = rr(-0.09, 0.09); g.fillStyle = v > 0 ? `rgba(255,255,255,${v})` : `rgba(0,0,0,${-v})`; g.fillRect(x * 256 + (y % 2) * 128, y * 128, 256, 128); }
-  speckle(g, S, S, 9000, ['#55524c', '#f4f2ec', '#8b8780'], 0.4, 1.0, 0.55);
-  h.g.fillStyle = '#fff'; h.g.fillRect(0, 0, S, S);
-  for (const [q, w, col] of [[g, 3, 'rgba(30,28,26,.8)'], [h.g, 4, '#000']] as [CanvasRenderingContext2D, number, string][]) {
-    q.strokeStyle = col; q.lineWidth = w; q.beginPath();
-    for (let y = 0; y <= 4; y++) { q.moveTo(0, y * 128); q.lineTo(S, y * 128); }
-    for (let y = 0; y < 4; y++) for (let x = 0; x <= 2; x++) { const k = x * 256 + (y % 2) * 128; q.moveTo(k, y * 128); q.lineTo(k, y * 128 + 128); }
-    q.stroke();
+  const slabs: [number, number][] = []; for (let y = 0; y < 4; y++) for (let x = -1; x < 2; x++) slabs.push([x * W + (y % 2) * W / 2, y * H]);
+  for (const [x, y] of slabs) { const v = rr(-0.1, 0.1); g.fillStyle = v > 0 ? `rgba(255,255,255,${v})` : `rgba(0,0,0,${-v})`; g.fillRect(x, y, W, H); }
+  speckle(g, S, S, 30000, ['#55524c', '#f4f2ec', '#8b8780', '#6b665f'], 0.4, 1.3, 0.5); // grains of 1 to 3 mm
+  h.g.fillStyle = '#e6e6e6'; h.g.fillRect(0, 0, S, S); speckle(h.g, S, S, 16000, ['#ffffff', '#cccccc'], 0.5, 1.4, 0.35);
+  // joints of 8 mm between slabs with a fine chamfer: dust in the joint, a lit upper edge, a darker lower one
+  for (const [x, y] of slabs) {
+    h.g.lineWidth = 7; h.g.strokeStyle = '#9a9a9a'; h.g.strokeRect(x, y, W, H); h.g.lineWidth = 3.5; h.g.strokeStyle = '#000'; h.g.strokeRect(x, y, W, H);
+    g.lineWidth = 3.5; g.strokeStyle = 'rgba(58,55,50,.62)'; g.strokeRect(x, y, W, H);
+    g.fillStyle = 'rgba(255,255,255,.16)'; g.fillRect(x + 2, y + 2, W - 4, 2); g.fillStyle = 'rgba(0,0,0,.14)'; g.fillRect(x + 2, y + H - 5, W - 4, 3);
   }
   return patch(std({ map: toTex(c), normalMap: toTex(heightToNormal(h.c, 2), { srgb: false }), color: hex, roughness: 0.55, envMapIntensity: 0.9, snow: 0.4 }), 'wall', weatherWall);
 });
@@ -112,6 +113,9 @@ export const curtainGlass = (zone: Zone, hex = 0x5c6f70) => memo(`curtain_${zone
   }), zone));
 
 export const darkPane = (zone: Zone) => memo('pane_' + zone, () => refl(std({ color: 0x0c1012, roughness: 0.07, metalness: 0, envMapIntensity: 2.4, snow: 0 }), zone));
+/** dark film on a pane, seen from outside only */
+let SHADE: THREE.Material | null = null;
+export const shade = () => (SHADE ??= new THREE.MeshBasicMaterial({ name: 'dark film', color: new THREE.Color(0.3, 0.34, 0.37), transparent: true, blending: THREE.CustomBlending, blendSrc: THREE.DstColorFactor, blendDst: THREE.ZeroFactor, depthWrite: false, fog: false, toneMapped: false }));
 export const alu = () => memo('alu_white', () => std({ color: 0xe9ebea, roughness: 0.42, metalness: 0.15, envMapIntensity: 0.9, snow: 0.1 }));
 /** Brushed steel after years in the open: grey, streaked, water marks, hardly any mirror. */
 export const dullSteel = () => memo('dullsteel', () => refl(patch(std({ color: 0x74716c, roughness: 0.56, metalness: 0.7, envMapIntensity: 0.7, snow: 0.3 }), 'dullsteel', (sh) => {

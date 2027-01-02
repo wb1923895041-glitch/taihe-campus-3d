@@ -3,6 +3,7 @@ import { mat4 } from '../core/batch';
 
 import type { Cell, Plan, Porch } from './plan';
 import type { Shell, Surf } from './shell';
+import { KEJI_LIFT } from './hulls';
 
 /* Round and bridging parts built onto the houses: the glazed rotunda and the open stair tower of 南排楼, the half-round stair bay and the
    observatory of 科技楼, the two links of 新教学楼. Outside they follow the photographs (research/README.md); how they are divided and
@@ -13,11 +14,13 @@ export type Annex = Plan & { id: string; within: (x: number, z: number, y: numbe
 
 const D = Math.PI / 180, UP = 0.5, NONE = -1e9;
 /** middle of the wall it stands at (or of the circle), radius outside and inside */
-export const ROTUNDA = { x: -62.08, z: 64, R: 4.6, r: 4.38, gap: 0.12, door: 0.95 };
+/** the rotunda, by the drone shot and the satellite tile: 12.8 m across; the entrance storey stands back (`low`) behind four pillars, the top one
+    swells to a drum (`drum`) from `brow` up to `top`; `wall`: how much thinner than outside it is inside */
+export const ROTUNDA = { x: -62.08, z: 64, R: 6.4, r: 6.18, low: 5.0, wall: 0.22, drum: 6.85, brow: 9.0, top: 14.5, door: 0.95, pillar: 0.487 };
 export const TOWER = { x: -20.32, z: 69.4, R: 2.4, r: 2.3, post: 0.3, from: -130 * D, sweep: 260 * D, side: 1.2, door: 0.5, under: 0.788 };
 export const BAY = { x: 37, z: -5, R: 3.6, r: 3.35, gap: 0.2, core: 1.35, from: -70 * D, sweep: 140 * D, open: 55 * D, edge: 1.0 };
 /** size and height from the photograph of the court and the satellite tile: some 8.5 m across, the shell starts some 5 m above the roof */
-export const DOME = { x: 40, z: -19, r: 4.0, base: 18.2, level: 18.3, wall: 5.2, shaft: { x: 37.7, z: -17.54, r: 1.2, post: 0.09, from: 125 * D, sweep: 290 * D } };
+export const DOME = { x: 40, z: -19, r: 4.0, base: 18.2 + KEJI_LIFT, level: 18.3 + KEJI_LIFT, wall: 6.4, shaft: { x: 37.7, z: -17.54, r: 1.2, post: 0.09, from: 125 * D, sweep: 290 * D } };
 export const LINK = { x: 77, z: 61, ry: -0.112, x0: -4.9, x1: 6.9, zc: 22, half: 2.7, rail: 2.65, column: [3.05, 3.55, 2.5], door: { z: { N: 20.95, S: 22.3 }, w: 1.5 } };
 
 /* ---------------- shapes ---------------- */
@@ -43,10 +46,13 @@ export function pieces([a0, a1, y0, y1]: Rect, holes: Rect[]): Rect[] {
   for (let i = 0; i + 1 < A.length; i++) { const m = (A[i] + A[i + 1]) / 2, on = holes.filter(h => m > h[0] && m < h[1]), Y = cut(y0, y1, on.flatMap(h => [h[2], h[3]])); for (let j = 0; j + 1 < Y.length; j++) { const v = (Y[j] + Y[j + 1]) / 2; if (!on.some(h => v > h[2] && v < h[3])) out.push([A[i], A[i + 1], Y[j], Y[j + 1]]); } }
   return out;
 }
-/** glazing of the rotunda (storeys of 3.3 m) and of the stair bay (bands of 3.7 m), heights from the ground, and the front door of the rotunda */
-export const rotundaGlass = (f: number): Rect => [-Math.PI / 2 + ROTUNDA.gap, Math.PI / 2 - ROTUNDA.gap, f * 3.3 + 0.9075, f * 3.3 + 2.7225];
-export const rotundaDoor = (): Rect => { const a = Math.asin(ROTUNDA.door / ROTUNDA.R); return [-a, a, 0.6, 2.7225]; };
-export const bayGlass = (f: number): Rect => [-Math.PI / 2 + BAY.gap, Math.PI / 2 - BAY.gap, f * 3.7 + 0.518, f * 3.7 + 3.182];
+/** windows of the rotunda, storey by storey, heights from the ground; its front door; glazing of the stair bay (bands of 3.7 m) */
+export const rotundaGlass = (f: number): Rect[] => { const two = (a: number, c: number, y0: number, y1: number): Rect[] => [[-c, -a, y0, y1], [a, c, y0, y1]];
+  return f === 0 ? [...two(0.66, 1.3, 1.1, 2.55), [-0.5, 0.5, 0.62, 2.7]] : f === 1 ? [...two(0.56, 1.36, 4.2, 6.0), [-0.43, 0.43, 4.2, 6.0]] : f === 2 ? [...two(0.56, 1.36, 7.5, 8.85), ...two(0.31, 0.43, 7.5, 8.85)] : [[-0.72, 0.72, 10.3, 12.95], ...two(0.72, 1.02, 10.3, 12.15)]; };
+/** radius of the wall on a storey: outside, as far as the rooms go */
+export const rotundaR = (f: number) => f ? ROTUNDA.R : ROTUNDA.low;
+export const rotundaDoor = (): Rect => { const a = Math.asin(ROTUNDA.door / ROTUNDA.low); return [-a, a, 0.6, 2.7]; };
+export const bayGlass = (f: number): Rect => [-Math.PI / 2 + BAY.gap, Math.PI / 2 - BAY.gap, f * 3.7 + KEJI_LIFT + 0.518, f * 3.7 + KEJI_LIFT + 3.182];
 
 /* ---------------- plans ---------------- */
 type Made = Pick<Cell, 'segs'> & Partial<Pick<Cell, 'kind' | 'low' | 'tread'>> & { name: string };
@@ -114,23 +120,24 @@ const plant = (sh: Shell, x: number, z: number) => {
 
 /* ---------------- 南排楼（中）: the glazed rotunda, an entrance hall and above it a round room on every storey ---------------- */
 function rotunda(host: Plan): Annex {
-  const { x, z, R, r, door } = ROTUNDA, hz = R / 2, cz = -hz, levels = host.levels.slice(0, 4), quarter = Math.PI / 2, away = Math.asin(door / r);
-  // openings of the house behind it: the way in and the window of the room next to it
-  const way: [number, number] = [-8.56 - 0.96 + 10.08, -8.56 + 0.96 + 10.08], win: [number, number] = [-11.99 - 0.96 + 10.08, -11.99 + 0.96 + 10.08], inside = (px: number, pz: number) => pz > cz - 1e-6 && Math.hypot(px, pz - cz) < R || Math.abs(px) < door && pz > 0;
-  const cells = levels.map((lv, f): Made => ({ name: f ? '圆厅' : '圆形门厅', tread: () => lv, segs: [[-R, cz + 0.17, way[0], cz + 0.17], [way[1], cz + 0.17, R, cz + 0.17], [way[0], cz, way[0], cz + 0.17], [way[1], cz, way[1], cz + 0.17], ...(f ? ring(r, -quarter, quarter, cz) : [...ring(r, -quarter, -away, cz), ...ring(r, away, quarter, cz), ...[-1, 1].map(s => [s * door, cz + r * Math.cos(away), s * door, hz])])] }));
-  const pots = (f: number) => f ? [[3.55, -1.35]] : [[-1.55, 1.45], [1.55, 1.45]], bits = (f: number): { boxes: Bit[]; solid: number[][] } => f === 0 // a bench along the glass on either side of the door, plants
-    ? { boxes: [...bench(-2.75, 0.55, 1.5, 0.4), ...bench(2.75, 0.55, 1.5, 0.4)], solid: [[-3.5, 0.35, -2, 0.75], [2, 0.35, 3.5, 0.75], [-1.75, 1.25, -1.35, 1.65], [1.35, 1.25, 1.75, 1.65]] }
-    : { boxes: [...table(-1.7, 0.1, 1.5, 0.9), ...bench(-1.7, -0.62, 1.3, 0.34), ...bench(-1.7, 0.82, 1.3, 0.34), ...table(1.6, 0.5, 1.3, 0.8), ...bench(1.6, 1.13, 1.1, 0.32)], solid: [[-2.45, -0.8, -0.95, 1.0], [0.95, 0.1, 2.25, 1.3], [3.35, -1.55, 3.75, -1.15]] };
-  const a = part('rotunda', host, [x, z + hz, 0], R, hz, levels, 0, cells, (px, pz, y) => y > levels[0] - UP && inside(px, pz), (sh, f) => {
-    const m = begin(sh, a, f, f ? [1.5, 0.6, 1] : [1.3, 0.6, 1]), lv = levels[f], H = host.levels[f + 1] - lv - 0.17, C = mat4(0, 0, cz), rel = (g: Rect): Rect => [g[0], g[1], g[2] - lv, g[3] - lv], d = rel(rotundaDoor());
+  const { x, z, R, door, wall } = ROTUNDA, hz = R / 2, cz = -hz, levels = host.levels.slice(0, 4), quarter = Math.PI / 2, out = (f: number) => rotundaR(f), inr = (f: number) => rotundaR(f) - wall, away = Math.asin(door / inr(0)), front = cz + ROTUNDA.low;
+  // openings of the house behind it: the way in and the windows of the rooms on either side of it
+  const way: [number, number] = [-8.56 - 0.96 + 10.08, -8.56 + 0.96 + 10.08], panes: [number, number][] = [[-3.45, -0.37], [3.4, 6.48]], low = (y: number) => y < levels[1] - UP, inside = (px: number, pz: number, y: number) => pz > cz - 1e-6 && Math.hypot(px, pz - cz) < (low(y) ? ROTUNDA.low : R) || low(y) && Math.abs(px) < door && pz > 0 && pz < hz;
+  const cells = levels.map((lv, f): Made => { const q = inr(f); return { name: f ? '圆厅' : '圆形门厅', tread: () => lv, segs: [[-out(f), cz + 0.17, way[0], cz + 0.17], [way[1], cz + 0.17, out(f), cz + 0.17], [way[0], cz, way[0], cz + 0.17], [way[1], cz, way[1], cz + 0.17], ...(f ? ring(q, -quarter, quarter, cz) : [...ring(q, -quarter, -away, cz), ...ring(q, away, quarter, cz), ...[-1, 1].map(s => [s * door, cz + q * Math.cos(away), s * door, front])])] }; });
+  // tables with a bench on either side; [x, distance from the house, length]
+  const sets = [[-3.5, 2.0, 1.5], [3.9, 2.3, 1.4], [-1.9, 4.3, 1.5], [1.6, 4.5, 1.5]], pots = (f: number) => f ? [[5.3, cz + 0.75], [-5.5, cz + 0.75]] : [[-1.55, cz + 3.95], [1.55, cz + 3.95]], bits = (f: number): { boxes: Bit[]; solid: number[][] } => f === 0 // a bench along the glass on either side of the door, plants
+    ? { boxes: [...bench(-2.85, cz + 3.0, 1.5, 0.4), ...bench(2.85, cz + 3.0, 1.5, 0.4)], solid: [[-3.6, cz + 2.8, -2.1, cz + 3.2], [2.1, cz + 2.8, 3.6, cz + 3.2], ...pots(0).map(([a, c]) => [a - 0.2, c - 0.2, a + 0.2, c + 0.2])] }
+    : { boxes: sets.flatMap(([a, c, l]) => [...table(a, cz + c, l, 0.8), ...bench(a, cz + c - 0.66, l - 0.2, 0.32), ...bench(a, cz + c + 0.66, l - 0.2, 0.32)]), solid: [...sets.map(([a, c, l]) => [a - l / 2, cz + c - 0.82, a + l / 2, cz + c + 0.82]), ...pots(f).map(([a, c]) => [a - 0.2, c - 0.2, a + 0.2, c + 0.2])] };
+  const a = part('rotunda', host, [x, z + hz, 0], R, hz, levels, 0, cells, (px, pz, y) => y > levels[0] - UP && inside(px, pz, y), (sh, f) => {
+    const R = out(f), r = inr(f), m = begin(sh, a, f, f ? [1.5, 0.6, 1] : [1.3, 0.6, 1]), lv = levels[f], H = host.levels[f + 1] - lv - 0.17, C = mat4(0, 0, cz), rel = (g: Rect): Rect => [g[0], g[1], g[2] - lv, g[3] - lv], d = rel(rotundaDoor());
     sh.geo('corridorFloor', bent(0.01, R - 0.03, -quarter, quarter, -0.12, 0), C); sh.geo('ceiling', bent(0.01, R - 0.03, -quarter, quarter, H, H + 0.03), C);
-    curved(sh, r, R, [-quarter, quarter, 0, H], [rel(rotundaGlass(f))], f ? [] : [[d[0], d[1], 0, d[3]]], C);
-    const top = f * 3.3 + 0.792 + 1.914 - lv; lining(sh, -r, r, 0, H, [[way[0], way[1], 0, top], [win[0], win[1], f * 3.3 + 0.792 - lv, top]], cz); sh.quad('corridorWall', [3.95, 0, cz + 0.13], [R, 0, cz + 0.13], [R, H, cz + 0.13], [3.95, H, cz + 0.13], [0, 0, -1]); // the last: the back of the lining, seen through a classroom window that the round wall cuts
-    for (const [lx, lz] of [[-1.9, -0.9], [1.9, -0.9], [0, 0.7]]) lamp(sh, lx, H, lz);
+    curved(sh, r, R, [-quarter, quarter, 0, H], rotundaGlass(f).map(rel), f ? [] : [[d[0], d[1], 0, d[3]]], C);
+    const top = f * 3.3 + 0.792 + 1.914 - lv, edge = Math.sqrt(r * r - 0.17 * 0.17) - 0.02; lining(sh, -r, r, 0, H, [[way[0], way[1], 0, top], ...panes.map(([p, q]): Rect => [p, Math.min(q, edge), f * 3.3 + 0.792 - lv, top])], cz); sh.quad('corridorWall', [edge, 0, cz + 0.13], [6.85, 0, cz + 0.13], [6.85, H, cz + 0.13], [edge, H, cz + 0.13], [0, 0, -1]); // the last: the back of the lining, seen through a classroom window that the round wall cuts
+    for (const [lx, lz] of f ? [[-3, 1.6], [3, 1.6], [-1.6, 4.2], [1.6, 4.2]] : [[-2.1, 1.5], [2.1, 1.5], [0, 3.1]]) lamp(sh, lx, H, cz + lz);
     for (const b of bits(f).boxes) sh.box('plain', ...b); for (const [px, pz] of pots(f)) plant(sh, px, pz);
     if (!f) for (const s of [-1, 1]) { const px = s * (ROTUNDA.door - 0.03), z0 = cz + R - 1.04, y0 = 0.6 - lv; sh.quad('glass', [px, y0 + 0.24, z0 + 0.07], [px, y0 + 0.24, z0 + 0.77], [px, y0 + 1.94, z0 + 0.77], [px, y0 + 1.94, z0 + 0.07], [-s, 0, 0]); } // panes of the two open leaves
-    card(sh, m, f ? 'study' : 'honour', 3.35, f ? 1.95 : 1.55, cz + 0.2, 0, f ? 1.5 : 1.5, f ? 0.375 : 0.75);
-  }, [{ x0: -door - 0.25, x1: door + 0.25, z0: hz - 0.5, z1: hz + 2.6, axis: 'z', sign: 1, wall: hz, flat: 0.05, end: 2.6, g: 0.6, half: door, mid: 0, steps: [[0.05, 0.6], [0.35, 0.45], [1.4, 0.45], [2.25, 0]] }]);
+    card(sh, m, f ? 'study' : 'honour', f ? -4.7 : -4.05, f ? 1.95 : 1.55, cz + 0.2, 0, f ? 1.5 : 1.1, f ? 0.375 : 0.55);
+  }, [{ x0: -door - 0.25, x1: door + 0.25, z0: front - 0.5, z1: front + 3.6, axis: 'z', sign: 1, wall: front, flat: 0.05, end: 3.6, g: 0.6, half: door, mid: 0, steps: [[0.05, 0.6], [0.35, 0.45], [2.4, 0.45], [3.25, 0]] }]);
   a.floors.forEach(([c], f) => bits(f).solid.forEach(s => block(c, s[0], s[1], s[2], s[3]))); return a;
 }
 
