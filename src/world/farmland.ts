@@ -31,20 +31,6 @@ export const farmland: Patch = (sh) => {
 
 /* ---- shapes, one metre each way unless said otherwise ---- */
 const white = (g: THREE.BufferGeometry, v: number) => { g.setAttribute('color', new THREE.Float32BufferAttribute(new Array(g.attributes.position.count * 3).fill(v), 3)); return g; };
-/** A house of one unit each way, its walls white in the vertex colour (the instance gives the brick or the whitewash), with a door and windows to the
-    south and small windows at the back, dark as glass and shade are from outside. `floors`: rows of windows */
-function houseBody(floors: number) {
-  const parts: THREE.BufferGeometry[] = [], box = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0).toNonIndexed(); white(box, 1); parts.push(box);
-  const hole = (x: number, y: number, w: number, h: number, back: boolean, v = 0.10) => { const g = new THREE.PlaneGeometry(w, h).toNonIndexed(); if (back) g.rotateY(Math.PI); g.translate(x, y, back ? -0.503 : 0.503); parts.push(white(g, v)); };
-  for (let f = 0; f < floors; f++) { const y = (f + 0.54) / floors, k = 1 / floors; if (!f) hole(0, 0.36 * k, 0.10, 0.70 * k, false, 0.16); else hole(0, y, 0.10, 0.44 * k, false);
-    for (const x of [-0.36, -0.18, 0.18, 0.36]) hole(x, y, 0.085, 0.44 * k, false); for (const x of [-0.27, 0.05, 0.3]) hole(x, y + 0.06 * k, 0.06, 0.3 * k, true); if (f) { const g = new THREE.BoxGeometry(1.004, 0.03 * k, 1.012).toNonIndexed(); g.translate(0, f / floors, 0); parts.push(white(g, 0.75)); } }
-  for (const g of parts) g.deleteAttribute('uv'); return mergeGeometries(parts)!;
-}
-function gable(rise: number, over: number) { // a ridge along the long side, eaves a little over the walls, the gable ends closed
-  const a = 0.5 + over * 0.35, b = 0.5 + over, P = [[-a, 0, -b], [a, 0, -b], [a, rise, 0], [-a, rise, 0], [-a, 0, b], [a, 0, b]], tri = [0, 2, 1, 0, 3, 2, 4, 5, 2, 4, 2, 3, 0, 4, 3, 1, 2, 5], g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(tri.flatMap(i => P[i]), 3)); g.computeVertexNormals(); return g;
-}
-const slab = () => { const g = new THREE.BoxGeometry(1.03, 1, 1.05).toNonIndexed(); g.translate(0, 0.5, 0); g.deleteAttribute('uv'); return g; };
 const tunnel = () => { const P: number[] = [], n = 7; for (let i = 0; i < n; i++) { const a = Math.PI * i / n, b = Math.PI * (i + 1) / n, p = [[-Math.cos(a) * 0.5, Math.sin(a), 0], [-Math.cos(b) * 0.5, Math.sin(b), 0]]; const [[x0, y0], [x1, y1]] = p; P.push(x0, y0, 0.5, x1, y1, 0.5, x1, y1, -0.5, x0, y0, 0.5, x1, y1, -0.5, x0, y0, -0.5, 0, 0, 0.5, x1, y1, 0.5, x0, y0, 0.5, 0, 0, -0.5, x0, y0, -0.5, x1, y1, -0.5); }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.computeVertexNormals(); const N = g.attributes.normal, Q = g.attributes.position; for (let i = 0; i < N.count; i++) if (N.getY(i) < 0) N.setXYZ(i, -N.getX(i), -N.getY(i), -N.getZ(i)); void Q; return g; };
 /** a crown as lumps of leaves: `n` lumps round a middle, slim (poplar) or round; its normals follow the crown as a whole, so the lumps read as one tree */
@@ -140,7 +126,7 @@ export class Country {
   readonly group = new THREE.Group(); private rows = new Rows(); private up = new Map<string, Up>(); private near: Leaf[] = []; private reach = 0; private at = new THREE.Vector3(1e9, 0, 0);
   private arch = tunnel(); private signs = new Signs();
   private crowns = [[crown(5, true, 1), crown(6, false, 1)], [crown(1, true, 1), crown(1, false, 1)], [crown(1, true, 0), crown(1, false, 0)]];
-  private wall = plainStd({ roughness: 0.92, vertexColors: true }); private tile = plainStd({ roughness: 0.82, side: THREE.DoubleSide }); private film = plainStd({ roughness: 0.4, side: THREE.DoubleSide }); private leaf = foliage(); private homes = new Homes({ body: [houseBody(1), houseBody(2)], roof: gable(0.30, 0.05), low: gable(0.12, 0.02), lid: slab(), wall: this.wall, tile: this.tile }); private cells: [string, number, number][] = []; private had = false; private seen = -1;
+  private bare = plainStd({ roughness: 0.85 }); private film = plainStd({ roughness: 0.4, side: THREE.DoubleSide }); private leaf = foliage(); private homes = new Homes(this.bare); private cells: [string, number, number][] = []; private had = false; private seen = -1;
   /** something has gone up or come down since it was last looked at */ changed = false;
   constructor() { this.group.name = 'country'; this.group.add(this.rows.group, this.homes.group, this.signs.group); }
 

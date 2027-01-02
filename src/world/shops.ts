@@ -75,6 +75,11 @@ function frontSheet(): [HTMLCanvasElement, HTMLCanvasElement] {
 function cageSheet() { const { c, g } = canvas(128, 128); g.clearRect(0, 0, 128, 128); g.fillStyle = '#c4c8ca'; for (let k = 0; k < 8; k++) g.fillRect(k * 16 + 5, 0, 5, 128); for (const y of [0, 42, 84, 122]) g.fillRect(0, y, 128, 6); return c; }
 const tex = (c: HTMLCanvasElement) => { const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; };
 
+/** The same pictures for the shops out in the county (facades.ts): signs, rooms, what stands in the plane of the front */
+export const shopPictures = { tSigns: { value: null as THREE.Texture | null }, tRooms: { value: null as THREE.Texture | null }, tPanes: { value: null as THREE.Texture | null } };
+/** which front goes with which sign, one digit each */
+export const TRADES = SIGNS.map(s => s[4]), ROOM = { vp: 1 - VP[1] / 512, deep: 1 / BACK - 1 };
+
 /** Behind the glass the ray goes on into the shop (3.8 x 2.8 m, 3.6 m deep) and picks its spot from the drawn room. */
 function depth(m: THREE.MeshStandardMaterial, panes: THREE.Texture) {
   const a = m as any, prev = a.onBeforeCompile;
@@ -122,9 +127,9 @@ export class StreetFronts {
   private trim = std({ color: 0xb8b3a8, roughness: 0.85 }); private tile = std({ color: 0x8f8a82, roughness: 0.7 });
   private pvc = std({ color: 0xd6d8d6, roughness: 0.55, snow: 0 }); private pane = std({ color: 0x50626a, roughness: 0.18, metalness: 0.1, snow: 0 });
   constructor(private b: Batch) {
-    const s = tex(signSheet()), [f, n] = frontSheet(), panes = tex(n);
+    const s = tex(signSheet()), [f, n] = frontSheet(), panes = tex(n), rooms = tex(f); shopPictures.tSigns.value = s; shopPictures.tRooms.value = rooms; shopPictures.tPanes.value = panes;
     this.signMat = withNightEmissive(std({ map: s, emissiveMap: s, emissive: 0xffffff, emissiveIntensity: 0, roughness: 0.5, snow: 0 }), 0.75); this.signMat.name = 'shop_signs';
-    this.frontMat = depth(std({ map: tex(f), roughness: 0.2, snow: 0 }), panes); this.frontMat.name = 'shop_fronts'; const gs = tex(goodsSheet()); this.wares = std({ map: gs, roughness: 0.7, snow: 0 }); this.wares.name = 'shop_goods';
+    this.frontMat = depth(std({ map: rooms, roughness: 0.2, snow: 0 }), panes); this.frontMat.name = 'shop_fronts'; const gs = tex(goodsSheet()); this.wares = std({ map: gs, roughness: 0.7, snow: 0 }); this.wares.name = 'shop_goods';
     this.cageMat = std({ map: tex(cageSheet()), alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.5, metalness: 0.3, snow: 0 }); this.cageMat.name = 'window_cages';
   }
   private last: number[] = [];
