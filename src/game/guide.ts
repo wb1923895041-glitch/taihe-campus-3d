@@ -14,6 +14,11 @@ export type Aim = {
   /** the way to lay arrows on, from where he stands */ way: XZ[] | null; me: THREE.Vector3; floor: (x: number, z: number, y: number) => number;
 };
 
+/** the point of a way nearest to somebody and how far off it is, looked for among the first `far` metres: down a staircase the way passes below itself, and the flight under his feet must not count */
+export function onWay(w: XZ[], x: number, z: number, far: number): [number, number] {
+  let k = 0, bd = 1e9, run = 0; for (let i = 0; i < Math.min(w.length, 60) && run <= far; i++) { const d = Math.hypot(w[i][0] - x, w[i][1] - z); if (d < bd) { bd = d; k = i; } if (i + 1 < w.length) run += Math.hypot(w[i + 1][0] - w[i][0], w[i + 1][1] - w[i][1]); } return [k, bd];
+}
+
 export class Guide {
   private gate: Beacon; private arrows: THREE.InstancedMesh; private mark = document.createElement('div'); private was = ''; private t = 0;
   private v = new THREE.Vector3(); private m = new THREE.Matrix4(); private q = new THREE.Quaternion(); private one = new THREE.Vector3();
@@ -33,7 +38,7 @@ export class Guide {
 
   private lay(a: Aim) {
     const w = a.way; if (!w || w.length < 2) { this.arrows.visible = false; return; }
-    let k = 0, bd = 1e9; for (let i = 0; i < Math.min(w.length, 40); i++) { const d = Math.hypot(w[i][0] - a.me.x, w[i][1] - a.me.z); if (d < bd) { bd = d; k = i; } }
+    let [k] = onWay(w, a.me.x, a.me.z, 3);
     let y = a.me.y, run = 0, next = 0.9 + (this.t * 0.9) % GAP, n = 0;
     for (; k + 1 < w.length && n < N; k++) {
       const [x0, z0] = w[k], dx = w[k + 1][0] - x0, dz = w[k + 1][1] - z0, l = Math.hypot(dx, dz); if (l < 1e-4) continue;

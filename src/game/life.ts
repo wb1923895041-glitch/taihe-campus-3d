@@ -85,7 +85,7 @@ export class Life {
     if (s.do === 'pick') { const [x, z] = spot(s.to), f = spot(s.foot); s.who.forEach((k, i) => { this.send(k); const e = this.cast.take(k, f[0], f[1] + i * 0.8, Math.atan2(x - f[0], z - f[1])); if (e) { this.cast.pose(e, 'talk'); this.on.set(k, e); } }); this.at = [x, z]; h.goal(x, z, 6.5); }
     if (s.do === 'drop') { this.at = spot(s.to); h.goal(...this.at, s.r ?? 7); }
     if (s.do === 'lead') { this.at = spot(s.to); h.goal(...this.at, 2.4); s.who.forEach((k, i) => { if (!this.on.has(k)) this.bring(k, ...spot(s.from), i); }); this.cast.follow(s.who.map(k => this.on.get(k)).filter((e): e is Extra => !!e)); }
-    if (s.do === 'tail') { if (this.van) h.phys?.moved(this.van); this.van = w.traffic.enter(2, 0, h.pos.z + 330 + 440 + 42, 9.2, '#e3a21a', this.van); this.since = this.van.at; this.talk.say(s.lines); }
+    if (s.do === 'tail') { this.plot.car = null; /* the one of another chapter, standing who knows where */ if (this.van) h.phys?.moved(this.van); this.van = w.traffic.enter(2, 0, h.pos.z + 330 + 440 + 42, 9.2, '#e3a21a', this.van); this.since = this.van.at; this.talk.say(s.lines); }
     if (s.do === 'race') { this.stood = this.lap = this.cry = 0; const j = h.job(), k = j?.tale && this.beaten.id === j.id ? 1 - 0.06 * Math.min(4, this.beaten.n) : 1; this.rivals.start(s.course, s.n, s.pace.map(p => p * k)); const g = this.rivals.grid; this.at = [g.x, g.z]; h.goal(...this.at, 5.5, 5); }
   }
   private at: XZ = [0, 0]; private draft = false;
