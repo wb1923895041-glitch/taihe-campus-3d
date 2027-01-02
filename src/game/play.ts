@@ -12,7 +12,7 @@ import type { People, Someone } from '../world/people';
 import type { Traffic, Vehicle } from '../world/traffic';
 import { carSpec, isCar } from '../world/vehicles';
 import { Beacon, Noises, RADIO_NAMES, ScanWave, Things } from './fx';
-import { Guide } from './guide';
+import { Guide, onWay } from './guide';
 import { WHO } from './cast';
 import { STORY_CAST, STORY_CHOICES } from './story';
 import { SIDE_CHOICES } from './sides';
@@ -668,7 +668,7 @@ export class Play {
     if (this.inner && (this.innerAt += dt) > 0.4) { this.innerAt = 0; const was = this.within; this.within = this.inside(); if (this.within || was) { this.route(); return; } }
     const t = this.target(); // down the steps before the door it goes on by the paths; into a house he has no business in, and out again
     if (t && this.wayAt > 0.5 && !this.ride) { if (this.leaving ? !this.indoors() && this.floorY < 0.1 : !this.within && this.wayAt > 3 && this.indoors() && !(this.goal && this.joined(this.goal))) { this.route(); return; } }
-    if (this.way.length < 2) return; let k = 0, bd = 1e9; for (let i = 0; i < Math.min(this.way.length, 60); i++) { const d = Math.hypot(this.way[i][0] - this.pos.x, this.way[i][1] - this.pos.z); if (d < bd) { bd = d; k = i; } } if (k) this.way.splice(0, k);
+    if (this.way.length < 2) return; const [k, bd] = onWay(this.way, this.pos.x, this.pos.z, this.leaving ? 3 : 90); if (k) this.way.splice(0, k);
     if (this.wayAt > 1.5 && (this.leaving ? bd > 2.5 : bd > 14 && this.floorY < 1)) { if (this.leaving) this.route(); else this.stray(); } if (this.pin && !this.job && Math.hypot(this.pin[0] - this.pos.x, this.pin[1] - this.pos.z) < 5) { if (!this.next) this.toast('到了', 2); this.pin = this.next = null; this.way = []; }
   }
 
