@@ -214,10 +214,10 @@ export class Environment {
     const s = THREE.MathUtils.clamp(span, this.indoor ? 24 : 70, 320);
     const cam = this.sun.shadow.camera as THREE.OrthographicCamera;
     if (Math.abs(cam.right - s) > 1) { cam.left = -s; cam.right = s; cam.top = s; cam.bottom = -s; cam.updateProjectionMatrix(); }
-    // snap to texel grid to avoid shimmering
-    const texel = (2 * s) / this.sun.shadow.mapSize.x;
-    const tx = Math.round(target.x / texel) * texel, tz = Math.round(target.z / texel) * texel;
-    const dir = this.sun.position.clone().sub(this.sun.target.position).normalize();
+    // moved by whole texels of the map itself, which is turned towards the sun: along x and z of the world every step drew all edges anew, a little differently
+    const texel = (2 * s) / this.sun.shadow.mapSize.x, dir = this.sun.position.clone().sub(this.sun.target.position).normalize(), flat = Math.hypot(dir.x, dir.z);
+    const fx = flat > 1e-4 ? dir.x / flat : 0, fz = flat > 1e-4 ? dir.z / flat : 1, deep = texel / Math.max(dir.y, 0.05);
+    const a = Math.round((target.x * fz - target.z * fx) / texel) * texel, b = Math.round((target.x * fx + target.z * fz) / deep) * deep, tx = a * fz + b * fx, tz = b * fz - a * fx;
     this.sun.target.position.set(tx, 0, tz);
     this.sun.position.copy(this.sun.target.position).addScaledVector(dir, 600);
     this.sun.target.updateMatrixWorld();
