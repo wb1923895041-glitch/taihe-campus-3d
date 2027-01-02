@@ -40,7 +40,7 @@ export class Homes {
       for (const [i, j] of tiles) { const k = i + '/' + j; if (this.high.has(k)) continue; const t = tile(i, j); if (t) { this.high.set(k, this.towers(t, i, j)); if (!all) break; } }
     }
     let left = all ? 1e9 : 1; for (const [i, j, d0] of this.want) { const k = i + '/' + j; let b = this.up.get(k); if (!b) { if (!left) continue; const t = tile(Math.floor(i / 5), Math.floor(j / 5)); if (!t) continue; left--; this.up.set(k, b = this.raise(t, i, j)); }
-      const off = Math.hypot(d0 > 1500 ? d0 : this.gap(eye, b.x, b.z, BLOCK), high + Math.min(eye.y, 900) * 0.7), near = off < (b.near ? 800 : 700), close = off < (b.close ? 560 : 480); if (close !== b.close) { b.close = close; for (const m of b.bits) m.visible = close; this.changed = true; } if (near !== b.near) { b.near = near; for (const [m, g] of b.plain) { const full = m.userData.full as THREE.BufferGeometry; m.geometry = near ? full : g; } this.changed = true; } }
+      const off = Math.hypot(d0 > 1500 ? d0 : this.gap(eye, b.x, b.z, BLOCK), high + Math.min(eye.y, 900) * 0.7), near = off < (b.near ? 620 : 540), close = off < (b.close ? 520 : 440); if (close !== b.close) { b.close = close; for (const m of b.bits) m.visible = close; this.changed = true; } if (near !== b.near) { b.near = near; for (const [m, g] of b.plain) { const full = m.userData.full as THREE.BufferGeometry; m.geometry = near ? full : g; } this.changed = true; } }
   }
   private gap(e: THREE.Vector3, x: number, z: number, s: number) { return Math.hypot(Math.max(x - e.x, 0, e.x - x - s), Math.max(z - e.z, 0, e.z - z - s)); }
   private drop(list: THREE.InstancedMesh[]) { for (const m of list) { this.group.remove(m); m.dispose(); } }
@@ -58,7 +58,8 @@ export class Homes {
       if (street || f > 2) { // on the street, or flats: a flat roof behind a parapet, heaters in rows on it
         const block = f > 2 && !street, [T, W, D] = street === 2 ? [turn + Math.PI, w, d] : street === 3 ? [turn - Math.PI / 2, d, w] : street === 4 ? [turn + Math.PI / 2, d, w] : [turn, w, d], rim = 0.6 + 0.4 * u, peak = f < 3 && street < 3 && t.roof[n] !== 2, rise = Math.min(d, 11) * 0.28;
         const kind = f > 2 ? (d > 15 || v > 0.85 ? KIND.OFFICE : W < 15 && f < 5 ? KIND.TILED : KIND.FLATS) : u < 0.5 ? KIND.TILED : u < 0.7 ? KIND.BRICK : KIND.PAINT, look: Looks = { kind, floors: f, lot, out: street ? OUT.SIGNS : OUT.NONE, rim: peak ? 0 : rim, rise: peak ? rise : 0 };
-        walls.add(x, 0, z, T, W, peak ? h : h + rim, D, tint(pickOf(kind === KIND.TILED ? TILED : kind === KIND.PAINT ? PAINT : OLD, H(qx, qz, 84)), k), look); if (peak) pitched(rise, t.roof[n] === 3 ? 1 : 0); else this.top(caps, suns, x, z, turn, w, h, d, f, lot, block || f > 2); continue; }
+        walls.add(x, 0, z, T, W, peak ? h : h + rim, D, tint(pickOf(kind === KIND.TILED ? TILED : kind === KIND.PAINT ? PAINT : OLD, H(qx, qz, 84)), k), look); if (peak) pitched(rise, t.roof[n] === 3 ? 1 : 0); else this.top(caps, suns, x, z, turn, w, h, d, f, lot, block || f > 2);
+        if (street && apart > 1) { const deep = Math.min(apart + 0.4, 6), o = D / 2 + deep / 2; bits.add(x - Math.sin(T) * o, -0.04, z + Math.cos(T) * o, T, W, 0.08, deep, tone, { kind: KIND.FLOOR, lot, floors: 2 }); } continue; } // the pavement before the shops
       const flat = t.roof[n] === 2, sheet = t.roof[n] === 3, kind = sheet && v < 0.5 ? KIND.RENDER : u < 0.34 ? KIND.TILED : u < 0.62 ? KIND.BRICK : u < 0.80 ? KIND.RENDER : KIND.PAINT, rise = flat ? 0 : sheet ? Math.min(d, 16) * 0.10 : Math.min(d, d > 13 ? 8 : 9.5) * 0.27, rim = flat ? 0.5 : 0, colour = tint(pickOf(kind === KIND.TILED ? TILED : kind === KIND.RENDER ? RENDER : PAINT, H(qx, qz, 84)), k);
       walls.add(x, 0, z, turn, w, h + rim, d, colour, { kind, floors: f, lot, rise, rim, out: w < 6 ? OUT.NONE : f === 2 && v < 0.42 ? OUT.GALLERY : flat ? OUT.EAVES : OUT.NONE }); if (flat) this.top(caps, suns, x, z, turn, w, h, d, f, lot, false); else pitched(rise, sheet ? 1 : 0); }
       for (const y of yardsOf(t, ti, tj, cell)) this.yard(bits, roofs, y); }
@@ -106,8 +107,10 @@ function facing(st: ReturnType<typeof streetsOf>, x: number, z: number, turn: nu
   const ls = st.g[Math.max(0, Math.min(ACROSS - 1, Math.floor((z - st.Z) / GRID))) * ACROSS + Math.max(0, Math.min(ACROSS - 1, Math.floor((x - st.X) / GRID)))]; if (!ls.length) return 0; const c = Math.cos(turn), s = Math.sin(turn); let best = 11, side = 0;
   for (const l of ls) { const k = l[4] & 15, len = Math.hypot(l[2] - l[0], l[3] - l[1]); if (len < 1) continue; if (v > (k < 5 ? (st.town ? 0.92 : 0.5) : st.town ? 0.4 : 0.06)) continue; const ux = (l[2] - l[0]) / len, uz = (l[3] - l[1]) / len, along = Math.abs(ux * c + uz * s) > 0.8 ? 1 : Math.abs(ux * -s + uz * c) > 0.8 ? 3 : 0; if (!along) continue;
     for (const q of [1, -1]) { const o = (along === 1 ? b : a) * q, mx = along === 1 ? x - s * o : x + c * o, mz = along === 1 ? z + c * o : z + s * o, g = gapTo(mx, mz, l) - LINES[k][0]; if (g > best || gapTo(x, z, l) < gapTo(mx, mz, l)) continue; best = g; side = along + (q < 0 ? 1 : 0); } }
-  return side;
+  apart = best; return side;
 }
+/** how far that side is from the edge of the road */
+let apart = 0;
 /** A yard: middle of the house's front, the way it is turned (out of the front is local +z), width, depth, where the gate is along it */
 export interface Yard { x: number; z: number; turn: number; w: number; deep: number; gate: number; tall: number; lot: number }
 /** how wide a gate stands open */
