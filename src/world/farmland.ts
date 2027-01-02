@@ -104,7 +104,7 @@ const TILE = 16, STANDS = 88;
 
 /** The crops as plants, for whoever walks, drives or lands in the fields: tiles of rows round the eye, only when it is near the ground. */
 class Rows {
-  readonly group = new THREE.Group(); private tiles = new Map<string, THREE.InstancedMesh[]>(); private shapes = { tall: plant('tall', 6), low: plant('low', 7), /** further off, where a leaf is a point of the picture */ far: plant('low', 3) }; private mat = plainStd({ roughness: 0.9, vertexColors: true, side: THREE.DoubleSide }); private autumn = false;
+  readonly group = new THREE.Group(); private tiles = new Map<string, THREE.InstancedMesh[]>(); readonly shapes = { tall: plant('tall', 6), low: plant('low', 7), /** further off, where a leaf is a point of the picture */ far: plant('low', 3) }; readonly mat = plainStd({ roughness: 0.9, vertexColors: true, side: THREE.DoubleSide }); private autumn = false;
   constructor() { const m = this.mat, prev = m.onBeforeCompile; this.group.name = 'crops'; m.name = 'leaf_crop'; m.onBeforeCompile = (sh, r) => { prev.call(m, sh, r);
       sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
         { vec3 root = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz; float gone = smoothstep(${(STANDS - 22).toFixed(1)}, ${(STANDS - 4).toFixed(1)}, distance(root, cameraPosition)); transformed *= 1.0 - gone; }`);
@@ -142,7 +142,13 @@ export class Country {
   private crowns = [[crown(5, true, 1), crown(6, false, 1)], [crown(1, true, 1), crown(1, false, 1)], [crown(1, true, 0), crown(1, false, 0)]];
   private wall = plainStd({ roughness: 0.92, vertexColors: true }); private tile = plainStd({ roughness: 0.82, side: THREE.DoubleSide }); private film = plainStd({ roughness: 0.4, side: THREE.DoubleSide }); private leaf = foliage(); private homes = new Homes({ body: [houseBody(1), houseBody(2)], roof: gable(0.30, 0.05), low: gable(0.12, 0.02), lid: slab(), wall: this.wall, tile: this.tile }); private cells: [string, number, number][] = []; private had = false; private seen = -1;
   /** something has gone up or come down since it was last looked at */ changed = false;
-  constructor() { this.group.name = 'country'; this.group.add(this.rows.group, this.homes.group, this.signs.group); }
+  constructor() { this.group.name = 'country'; this.group.add(this.rows.group, this.homes.group, this.signs.group, this.firsts()); }
+  /** One of each thing that comes up later, never shown: its shader is made with all the others while the page loads. Made when the first field, glasshouse or town sign came into sight, each stopped the picture for 50 to 90 ms. */
+  private firsts() {
+    const g = new THREE.Group(), box = new THREE.BoxGeometry(1, 1, 1), many = (geo: THREE.BufferGeometry, m: THREE.Material) => { const o = new THREE.InstancedMesh(geo, m, 1); o.setColorAt(0, new THREE.Color()); g.add(o); };
+    many(this.rows.shapes.low, this.rows.mat); many(this.arch, this.film); many(this.crowns[0][0], this.leaf); many(slab(), this.tile); many(houseBody(1), this.wall); for (const m of this.signs.materials()) g.add(new THREE.Mesh(box, m));
+    g.visible = false; return g;
+  }
 
   /** the eye has been brought round the world: all that stands goes up anew at the new place, at once */
   shifted(eye: THREE.Vector3) { this.at.set(1e9, 0, 0); this.homes.reset(); this.update(eye, true); }

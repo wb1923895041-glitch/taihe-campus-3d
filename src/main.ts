@@ -309,7 +309,7 @@ async function loadRooms() {
   await file(...ROOM_FILES); // all of them or none: a room without its light would stay like that
   const k = await Kit.load(R.renderer, () => {}), e = new Enter(k, housePlans()), seat = () => { if (people.ready) fill(people, e.rooms, k); };
   // the shaders of walls, floors and furniture are made beside the page before anything of it is shown
-  const g = new THREE.Group(), box = new THREE.BoxGeometry(); for (const n of ['floor', 'corridorFloor', 'wall', 'corridorWall', 'ceiling', 'door', 'stair', 'frame', 'rail', 'plain', 'lamp', 'wc', 'glass'] as const) { const m = new THREE.Mesh(box, k.surface(n)); m.receiveShadow = true; g.add(m); } e.group.add(g); k.light(env); await warm(R, e.group, false); e.group.remove(g); box.dispose();
+  const g = new THREE.Group(), all = [...k.samples()]; g.add(...all); e.group.add(g); k.light(env); await warm(R, e.group, false); e.group.remove(g); all[0].geometry.dispose();
   kit = k; env.onChange.push(() => { k.light(); seat(); }); e.onRooms = seat; scene.add(e.group); enter = e; if (levels) { walkLevels(); play?.opened(); }
 }
 const indoors = () => { const c = enter?.here?.cell; return !!c && c.kind !== 'gallery'; };
