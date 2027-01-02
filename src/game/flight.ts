@@ -4,6 +4,7 @@ import type { Roofs } from '../core/roofs';
 import { wx, wz } from '../world/layout';
 import { WORLD_LIMIT, airbaseAt } from '../world/roadplan';
 import type { Noises } from './fx';
+import type { SkyMode } from './skydive';
 import type { Marks } from './marks';
 
 /* The helicopter, the parachute and wingsuit, and twelve rings in the sky. Brought over from PR 53 (feat/project-titan-120hz); the flying is pure
@@ -16,7 +17,6 @@ export function sampleWind3D(x: number, y: number, z: number, t: number, k: numb
   out.x = (Math.sin(x * 0.021 + t * 0.7) + Math.sin(z * 0.034 - t * 1.1 + 2) * 0.6) * 3.2 * k; out.y = Math.sin(x * 0.027 + z * 0.019 + t * 1.3) * 1.4 * k; out.z = (Math.sin(z * 0.023 + t * 0.8 + 4) + Math.sin(y * 0.05 + t * 0.9) * 0.6) * 3.2 * k;
 }
 
-export type SkyMode = null | 'freefall' | 'wingsuit' | 'chute';
 
 export type ChopperInput = {
   lift: number;    // -1 descend (C/Ctrl) .. +1 climb (Space)
@@ -174,56 +174,6 @@ export function stepChopper(
   st.speed = st.vel.length();
 }
 
-/** Pure aerodynamic skydiving / wingsuit / parachute integrator (also headless-testable). */
-export function stepSkydive(
-  mode: Exclude<SkyMode, null>,
-  pos: THREE.Vector3,
-  vel: THREE.Vector3,
-  yaw: number,
-  fwd: number,
-  side: number,
-  dt: number,
-  wind = 0,
-  simTime = 0,
-) {
-  const h = Math.min(dt, 0.05);
-  const s = Math.sin(yaw), c = Math.cos(yaw);
-  if (mode === 'freefall') {
-    vel.y = Math.max(-34, vel.y - 16 * h);
-    vel.x += (s * fwd - c * side) * 14 * h;
-    vel.z += (c * fwd + s * side) * 14 * h;
-    vel.x *= Math.exp(-h * 0.9);
-    vel.z *= Math.exp(-h * 0.9);
-  } else if (mode === 'wingsuit') {
-    // height is turned into speed in a dive, and speed back into height by pulling up, for as long as it lasts
-    const v = Math.hypot(vel.x, vel.z);
-    const cruise = v + THREE.MathUtils.clamp((fwd > 0 ? 40 : fwd < 0 ? 15 : 23) - v, (fwd < 0 ? -8 : -3) * h, 10 * h);
-    const sink = fwd > 0 ? -14 : fwd < 0 ? (v > 17 ? (v - 17) * 0.55 - 1 : -3.4) : -4.8;
-    const tx = s * cruise - c * side * 12;
-    const tz = c * cruise + s * side * 12;
-    vel.x += (tx - vel.x) * (1 - Math.exp(-h * 3.5));
-    vel.z += (tz - vel.z) * (1 - Math.exp(-h * 3.5));
-    const l = Math.hypot(vel.x, vel.z);
-    if (l > 1) { vel.x *= cruise / l; vel.z *= cruise / l; } // turning costs no speed
-    vel.y += (sink - vel.y) * (1 - Math.exp(-h * 2.6));
-  } else {
-    const spd = fwd > 0 ? 12.5 : fwd < 0 ? 2.5 : 6.5;
-    const tx = s * spd - c * side * 6;
-    const tz = c * spd + s * side * 6;
-    vel.x += (tx - vel.x) * (1 - Math.exp(-h * 4.5));
-    vel.z += (tz - vel.z) * (1 - Math.exp(-h * 4.5));
-    vel.y += (-3.8 - vel.y) * (1 - Math.exp(-h * 6.5));
-  }
-  if (wind > 0.02) {
-    sampleWind3D(pos.x, pos.y, pos.z, simTime, wind * 0.72, _gust);
-    vel.x += _gust.x * h;
-    vel.z += _gust.z * h;
-  }
-  pos.addScaledVector(vel, h);
-  pos.x = THREE.MathUtils.clamp(pos.x, -EDGE, EDGE);
-  pos.z = THREE.MathUtils.clamp(pos.z, -EDGE, EDGE);
-}
-
 /** as high as the helicopter climbs, metres */
 const CEILING = 600;
 const EDGE = WORLD_LIMIT - 40, RIM: [number, number][] = [[2.3, 4], [4.6, 8]];
@@ -240,8 +190,6 @@ export class Flight {
   private blurMat!: THREE.ShaderMaterial;
   private paintUniform = { value: new THREE.Color('#c81d25') };
   private heliPad!: THREE.Mesh;
-  private chuteGroup = new THREE.Group();
-  private wingsuitGroup = new THREE.Group();
   private rings: { mesh: THREE.Mesh; pos: THREE.Vector3; cd: number; mat: THREE.ShaderMaterial; name: string }[] = [];
   private rotorAngle = 0;
   private animT = 0;
@@ -268,8 +216,6 @@ export class Flight {
     };
     this.buildHelipad();
     this.buildChopper();
-    this.buildParachute();
-    this.buildWingsuit();
     this.buildRings();
     this.group.visible = false;
     live.scene.add(this.group);
@@ -542,65 +488,6 @@ export class Flight {
     this.group.add(this.chopper);
   }
 
-  private buildParachute() {
-    // Sculpted 7-cell ram-air parafoil canopy with curved airfoil cells & harness risers
-    const cellColors = ['#ef4444', '#f97316', '#facc15', '#38bdf8', '#facc15', '#f97316', '#ef4444'];
-    const cellGeo = new THREE.CylinderGeometry(0.32, 0.28, 1.75, 10, 1, false);
-    cellGeo.rotateX(Math.PI / 2);
-    cellGeo.scale(1.08, 0.52, 1);
-
-    for (let i = 0; i < 7; i++) {
-      const u = (i - 3) / 3; // -1..1 across span
-      const ang = u * 0.46;
-      const cell = new THREE.Mesh(cellGeo, this.solidMat(cellColors[i], 0.12, 0.96, 0.08));
-      cell.position.set(Math.sin(ang) * 3.85, 3.65 + (Math.cos(ang) - 1) * 2.4, 0);
-      cell.rotation.z = -ang;
-      this.chuteGroup.add(cell);
-    }
-
-    const lineMat = this.solidMat('#e2e8f0', 0.1, 0.72);
-    for (const sx of [-1.85, -1.1, -0.45, 0.45, 1.1, 1.85]) for (const sz of [-0.55, 0.55]) {
-      const line = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 2.75, 4), lineMat);
-      line.position.set(sx * 0.54, 2.2, sz * 0.45);
-      line.rotation.z = sx * 0.24;
-      line.rotation.x = -sz * 0.13;
-      this.chuteGroup.add(line);
-    }
-    // Dual risers + pilot harness pack
-    const pack = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.56, 0.22), this.solidMat('#1e293b', 0.3));
-    pack.position.set(0, 1.18, -0.2);
-    this.chuteGroup.add(pack);
-    this.chuteGroup.visible = false;
-    this.group.add(this.chuteGroup);
-  }
-
-  private buildWingsuit() {
-    // Swept 3D airfoil wingsuit membrane visible around the hero during wingsuit flight
-    const wingMat = this.solidMat('#0ea5e9', 0.35, 0.94, 0.24);
-    const trimMat = this.solidMat('#facc15', 0.4, 1, 0.45);
-    const wingShape = new THREE.Shape();
-    wingShape.moveTo(0, 0.55);
-    wingShape.lineTo(1.25, 0.08);
-    wingShape.lineTo(0.88, -0.68);
-    wingShape.lineTo(0, -0.58);
-    wingShape.lineTo(-0.88, -0.68);
-    wingShape.lineTo(-1.25, 0.08);
-    wingShape.closePath();
-    const wingGeo = new THREE.ExtrudeGeometry(wingShape, { depth: 0.05, bevelEnabled: false });
-    wingGeo.rotateX(Math.PI / 2);
-    const wing = new THREE.Mesh(wingGeo, wingMat);
-    wing.position.set(0, 1.15, 0.1);
-    const trimL = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.06, 0.08), trimMat);
-    trimL.position.set(0.65, 1.17, 0.28);
-    trimL.rotation.y = -0.36;
-    const trimR = trimL.clone();
-    trimR.position.x = -0.65;
-    trimR.rotation.y = 0.36;
-    this.wingsuitGroup.add(wing, trimL, trimR);
-    this.wingsuitGroup.visible = false;
-    this.group.add(this.wingsuitGroup);
-  }
-
   private buildRings() {
     const torusGeo = new THREE.TorusGeometry(5.6, 0.28, 10, 28);
     for (const spec of SKY_RINGS) {
@@ -680,10 +567,8 @@ export class Flight {
     piloted: boolean,
     inp: ChopperInput,
     playerPos: THREE.Vector3,
-    playerYaw: number,
     skyMode: SkyMode,
     wind = 0,
-    side = 0,
   ): { hitRing: string | null; allCleared: boolean; wallHit: number; /** flown past beside the next ring of the course */ missed: boolean } {
     this.animT += dt;
     stepChopper(this.state, dt, inp, piloted, (x, z) => this.floorAt(x, z), wind, this.animT);
@@ -703,20 +588,6 @@ export class Flight {
     if (this.state.rpm > 0.5 && this.state.agl < 5.5 && Math.random() < dt * 11) {
       const a = Math.random() * Math.PI * 2;
       this.marks?.puff(1, this.state.pos.x + Math.cos(a) * 2.4, this.state.pos.y - this.state.agl + 0.25, this.state.pos.z + Math.sin(a) * 2.4, 1, 3.0, 0.2, 0.55, Math.cos(a) * 4.5, Math.sin(a) * 4.5);
-    }
-
-    // 7-cell Parachute & 3D Wingsuit airfoil alignment
-    this.chuteGroup.visible = skyMode === 'chute';
-    if (skyMode === 'chute') {
-      this.chuteGroup.position.copy(playerPos);
-      this.chuteGroup.rotation.order = 'YXZ';
-      this.chuteGroup.rotation.set(0.08, playerYaw, side * 0.22);
-    }
-    this.wingsuitGroup.visible = skyMode === 'wingsuit';
-    if (skyMode === 'wingsuit') {
-      this.wingsuitGroup.position.copy(playerPos);
-      this.wingsuitGroup.rotation.order = 'YXZ';
-      this.wingsuitGroup.rotation.set(0.12 + inp.pitch * 0.1, playerYaw, side * 0.35);
     }
 
     // Sky rings rotation & fly-through detection (synced to simDt for slow-mo & pause)
