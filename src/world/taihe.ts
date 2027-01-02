@@ -95,15 +95,19 @@ function unpack(buf: ArrayBuffer, k: number): Tile {
   if (Math.abs(X + TILE / 2) < TILE && Math.abs(Z + TILE / 2) < TILE) for (let i = 0; i < n; i++) { const wx = X + o.x[i], wz = Z + o.z[i]; if (o.h[i] && Math.abs(wx) < 1700 && Math.abs(wz) < 1700 && linesNear(wx, wz, 30).some(l => (l[4] & 15) < 5 && gapTo(wx, wz, l) < LINES[l[4] & 15][0] + 2)) o.h[i] = 0; } // where the links from the ring road run
   offRoads(o, X, Z); return o;
 }
+/** square metres from which a house is a market or a works hall. Lanes run through such halls on the map and it stays whole; on the side of a real road it is cut back, not moved */
+const HALL = 700;
 /** How wide a road is, is a guess from its class, and a house may come out standing on the tar: one drove into its wall in the middle of the village street. Such a house moves back to the
     edge; one that lies across the road, or between two of them, is left out. */
 function offRoads(o: Tile, X: number, Z: number) {
   for (let c = 0; c < 100; c++) { const cx = X + (c % 10 + 0.5) * CELL, cz = Z + (Math.floor(c / 10) + 0.5) * CELL, roads = linesNear(cx, cz, CELL / 2 + 30).filter(l => (l[4] & 15) < 7); if (!roads.length) continue; const by: number[][] = [];
     for (let i = o.from[c]; i < o.from[c + 1]; i++) { if (!o.h[i]) continue; const C = Math.cos(o.turn[i]), S = Math.sin(o.turn[i]), x0 = X + o.x[i], z0 = Z + o.z[i], far = o.a[i] + o.b[i] + 8; let x = x0, z = z0, left = 0;
-      by.length = 0; for (const l of roads) if ((l[0] < l[2] ? l[0] : l[2]) < x0 + far && (l[0] > l[2] ? l[0] : l[2]) > x0 - far && (l[1] < l[3] ? l[1] : l[3]) < z0 + far && (l[1] > l[3] ? l[1] : l[3]) > z0 - far) by.push(l); if (!by.length) continue;
+      const hall = o.a[i] * o.b[i] * 4 > HALL; by.length = 0; for (const l of roads) if (!(hall && (l[4] & 15) > 4) && (l[0] < l[2] ? l[0] : l[2]) < x0 + far && (l[0] > l[2] ? l[0] : l[2]) > x0 - far && (l[1] < l[3] ? l[1] : l[3]) < z0 + far && (l[1] > l[3] ? l[1] : l[3]) > z0 - far) by.push(l); if (!by.length) continue;
       for (let go = 0; go < 4; go++) { left = 0; let nx = 0, nz = 0; for (const [ax, az, bx, bz, k] of by) { const dx = bx - ax, dz = bz - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1))), ux = x - ax - dx * t, uz = z - az - dz * t, d = Math.sqrt(ux * ux + uz * uz) || 1e-3, m = LINES[k & 15][0] + 0.7 + o.a[i] * Math.abs(ux * C + uz * S) / d + o.b[i] * Math.abs(uz * C - ux * S) / d - d; if (m > left) { left = m; nx = ux / d; nz = uz / d; } }
-        if (left < 0.05 || go === 3) break; x += nx * left; z += nz * left; }
-      if (left > 0.6 || Math.hypot(x - x0, z - z0) > 7) o.h[i] = 0; else { o.x[i] = x - X; o.z[i] = z - Z; } } }
+        if (left < 0.05 || go === 3) break;
+        if (hall) { const p = nx * C + nz * S, q = nz * C - nx * S, side = Math.abs(p) > Math.abs(q), w = side ? p : q, cut = left / Math.abs(w), half = side ? o.a : o.b; if (half[i] * 2 - cut < 8) break; half[i] -= cut / 2; const m = Math.sign(w) * cut / 2; x += (side ? C : -S) * m; z += (side ? S : C) * m; }
+        else { x += nx * left; z += nz * left; } }
+      if (left > 0.6 || !hall && Math.hypot(x - x0, z - z0) > 7) o.h[i] = 0; else { o.x[i] = x - X; o.z[i] = z - Z; } } }
 }
 /** a tile by its number east and south (any: the world comes round), or null while it is on its way; asking sends for it */
 export function tile(i: number, j: number, ask = true): Tile | null {
