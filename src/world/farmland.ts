@@ -6,11 +6,12 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { std } from '../core/materials';
 import { sharpArea } from '../core/photoproject';
 import { leafSun } from './trees';
-import { H, type Leaf, PLAIN_GLSL, bend, cropAt, farmed, leavesNear, treesOf, unbend, used as spoken } from './plain';
+import { H, type Leaf, PLAIN_GLSL, bend, cropAt, farmed, leavesNear, unbend } from './plain';
 import { landUniforms } from './landglsl';
 import { Signs } from './signs';
-import { Homes, type Tree, cellTrees, known } from './homes';
-import { CELL, around, arrivals, houseAt, inTown, land } from './taihe';
+import { Homes, type Tree, known } from './homes';
+import { fieldTrees, roadTrees, tunnelsOf } from './solid';
+import { CELL, around, arrivals, inTown, land } from './taihe';
 import { WORLD_SPAN } from './roadplan';
 
 type Patch = (sh: any) => void;
@@ -116,7 +117,7 @@ class Rows {
     const want: [string, number, number, number][] = []; if (on) for (let j = Math.floor((pz - STANDS) / TILE); j <= (pz + STANDS) / TILE; j++) for (let i = Math.floor((px - STANDS) / TILE); i <= (px + STANDS) / TILE; i++) { const d = Math.hypot((i + 0.5) * TILE - px, (j + 0.5) * TILE - pz); if (d < STANDS + 8) want.push([i + '/' + j, i, j, d]); }
     const keep = new Set(want.map(w => w[0])); for (const [k, t] of this.tiles) if (!keep.has(k)) { this.drop(t); this.tiles.delete(k); changed = true; }
     for (const [k, , , d] of want) for (const m of this.tiles.get(k) ?? []) if (m.geometry !== this.shapes.tall) { const g = d < 34 ? this.shapes.low : this.shapes.far; if (m.geometry !== g) { m.geometry = g; changed = true; } }
-    let left = all ? 1e9 : 3; for (const [k, i, j] of want.sort((a, b) => a[3] - b[3])) { if (this.tiles.has(k)) continue; if (!left--) break; this.tiles.set(k, this.sow(i, j, near)); changed = true; } return changed;
+    let left = all ? 1e9 : 3; const end = performance.now() + 2; for (const [k, i, j] of want.sort((a, b) => a[3] - b[3])) { if (this.tiles.has(k)) continue; if (!left-- || !all && left < 2 && performance.now() > end) break; /* one at least, more while there is time in this picture */ this.tiles.set(k, this.sow(i, j, near)); changed = true; } return changed;
   }
   /** all of it is to be sown anew */ clear() { for (const t of this.tiles.values()) this.drop(t); this.tiles.clear(); }
   private drop(t: THREE.InstancedMesh[]) { for (const m of t) { this.group.remove(m); m.dispose(); } }
@@ -165,24 +166,16 @@ export class Country {
       if (!u) { if (!left || !sure()) return; left--; this.up.set(key, u = { homes: homes(), trees: [null, null, null] }); }
       const T = u.trees, k = TREES.findIndex((r, i) => d < r * (T[i]?.[0]?.visible ? 1.08 : 1)); if (k >= 0 && !T[k] && left > 0) { left--; T[k] = trees(k); }
       const shown = k < 0 ? -1 : T[k] ? k : T.findIndex(t => t); T.forEach((t, i) => { if (!t) return; for (const m of t) if (m.visible !== (i === shown)) { m.visible = i === shown; this.changed = true; } if (i < 2 && d > TREES[i] * 1.8 + 200) { this.drop(t); T[i] = null; } }); };
-    for (const l of this.near) show(l.key, Math.hypot(Math.max(l.r[0] - px, 0, px - l.r[2]), Math.max(l.r[1] - pz, 0, pz - l.r[3]), up_), () => l.use === 'tunnels' ? this.tunnels(l) : [], k => this.trees(l, k), () => known(...unbend((l.r[0] + l.r[2]) / 2, (l.r[1] + l.r[3]) / 2)));
-    for (const [key, i, j] of this.cells) { const x = i * CELL - WORLD_SPAN / 2, z = j * CELL - WORLD_SPAN / 2; show(key, Math.hypot(Math.max(x - eye.x, 0, eye.x - x - CELL), Math.max(z - eye.z, 0, eye.z - z - CELL), up_), () => [], k => this.plant(cellTrees(i, j).filter(([x, z]) => farmed(x, z) > 12 && !spoken(x, z, 4)), k), () => known(x + CELL / 2, z + CELL / 2)); }
+    for (const l of this.near) show(l.key, Math.hypot(Math.max(l.r[0] - px, 0, px - l.r[2]), Math.max(l.r[1] - pz, 0, pz - l.r[3]), up_), () => l.use === 'tunnels' ? this.tunnels(l) : [], k => this.plant(fieldTrees(l), k), () => known(...unbend((l.r[0] + l.r[2]) / 2, (l.r[1] + l.r[3]) / 2)));
+    for (const [key, i, j] of this.cells) { const x = i * CELL - WORLD_SPAN / 2, z = j * CELL - WORLD_SPAN / 2; show(key, Math.hypot(Math.max(x - eye.x, 0, eye.x - x - CELL), Math.max(z - eye.z, 0, eye.z - z - CELL), up_), () => [], k => this.plant(roadTrees(i, j), k), () => known(x + CELL / 2, z + CELL / 2)); }
   }
   private drop(list: THREE.InstancedMesh[]) { for (const m of list) { this.group.remove(m); m.dispose(); } }
   private put(geo: THREE.BufferGeometry, mat: THREE.Material, ms: THREE.Matrix4[], cs: THREE.Color[]) {
     if (!ms.length) return []; const im = new THREE.InstancedMesh(geo, mat, ms.length); ms.forEach((m, i) => { im.setMatrixAt(i, m); im.setColorAt(i, cs[i]); }); im.castShadow = true; im.receiveShadow = false; /* the relighting puts the shadows in */ im.computeBoundingSphere(); im.matrixAutoUpdate = false; this.group.add(im); this.changed = true; return [im]; }
-  /** which way north lies there: the pattern is bent, and what stands on it is turned with it */
-  private turn(px: number, pz: number) { const [x0, z0] = unbend(px, pz), [x1, z1] = unbend(px + 10, pz); return { x: x0, z: z0, yaw: -Math.atan2(z1 - z0, x1 - x0) }; }
-
-  private tunnels(l: Leaf) { // the same rows as in the shader
-    const w = l.r[2] - l.r[0], d = l.r[3] - l.r[1], turned = (w > d) !== (H(l.a, l.b, 10) < 0.18), wide = turned ? d : w, long = turned ? w : d, ms: THREE.Matrix4[] = [], cs: THREE.Color[] = [], q = new THREE.Quaternion(), there = around(...unbend((l.r[0] + l.r[2]) / 2, (l.r[1] + l.r[3]) / 2), Math.hypot(w, d) / 2, 32), yaw = this.turn((l.r[0] + l.r[2]) / 2, (l.r[1] + l.r[3]) / 2).yaw + (turned ? Math.PI / 2 : 0); q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
-    for (let k = 1; (k + 1) * 10 < wide - 8; k++) for (let m = 0; (m + 1) * 62 < long - 12; m++) { if (H(l.a * 131 + k, m + l.b * 57, 18) <= 0.12) continue; const a = (k + 0.5) * 10, b = m * 62 + 32.5, [x, z] = unbend(l.r[0] + (turned ? b : a), l.r[1] + (turned ? a : b)); if (!there.free(x, z, 30, 32) || farmed(x, z) < 60 || inTown(x, z) || spoken(x, z, 30)) continue;
-      ms.push(new THREE.Matrix4().compose(new THREE.Vector3(x, 0, z), q, new THREE.Vector3(7.6, 2.7, 58))); cs.push(srgb(0.70, 0.73, 0.72, 0.9 + 0.14 * H(l.a * 131 + k, l.b, 17))); }
+  private tunnels(l: Leaf) {
+    const ms: THREE.Matrix4[] = [], cs: THREE.Color[] = [], q = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0);
+    for (const t of tunnelsOf(l)) { ms.push(new THREE.Matrix4().compose(new THREE.Vector3(t.x, 0, t.z), q.setFromAxisAngle(Y, t.yaw), new THREE.Vector3(7.6, 2.7, 58))); cs.push(srgb(0.70, 0.73, 0.72, 0.9 + 0.14 * H(l.a * 131 + t.k, l.b, 17))); }
     return this.put(this.arch, this.film, ms, cs);
-  }
-  private trees(l: Leaf, how: number) {
-    const [mx, mz] = unbend((l.r[0] + l.r[2]) / 2, (l.r[1] + l.r[3]) / 2), there = around(mx, mz, Math.hypot(l.r[2] - l.r[0], l.r[3] - l.r[1]) / 2 + 10, 0);
-    return this.plant(treesOf(l).flatMap(([px, pz, h, round]): Tree[] => { const [x, z] = unbend(px, pz); return farmed(x, z) < 12 || !there.empty && !there.free(x, z, 2.5) || houseAt(x, z, 4) || spoken(x, z, 5) ? [] : [[x, z, h, round]]; }), how);
   }
   private plant(list: Tree[], how: number) {
     const ms: THREE.Matrix4[][] = [[], []], cs: THREE.Color[][] = [[], []], q = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0);

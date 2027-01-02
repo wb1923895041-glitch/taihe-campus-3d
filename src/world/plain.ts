@@ -62,8 +62,10 @@ function cell(i: number, j: number): Leaf[] {
 const kept = new Map<string, Leaf[]>();
 const cellOf = (i: number, j: number) => { const k = i + '/' + j; let c = kept.get(k); if (!c) { if (kept.size > 900) kept.clear(); kept.set(k, c = cell(i, j)); } return c; };
 /** the pieces of land within `reach` metres of a place in the world */
-export function leavesNear(x: number, z: number, reach: number): Leaf[] {
-  const [px, pz] = bend(x, z), out: Leaf[] = [];
+export const leavesNear = (x: number, z: number, reach: number) => leavesBy(...bend(x, z), reach);
+/** the same round a place of the pattern */
+function leavesBy(px: number, pz: number, reach: number): Leaf[] {
+  const out: Leaf[] = [];
   for (let j = Math.floor((pz - reach) / ROW) - 1; j <= Math.floor((pz + reach) / ROW) + 1; j++) for (let i = Math.floor((px - reach) / COL) - 1; i <= Math.floor((px + reach) / COL) + 1; i++)
     for (const l of cellOf(i, j)) if (Math.hypot(Math.max(l.r[0] - px, 0, px - l.r[2]), Math.max(l.r[1] - pz, 0, pz - l.r[3])) < reach) out.push(l);
   return out;
