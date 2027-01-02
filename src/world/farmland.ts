@@ -4,12 +4,13 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { std } from '../core/materials';
+import { sharpArea } from '../core/photoproject';
 import { leafSun } from './trees';
 import { H, type Leaf, PLAIN_GLSL, bend, cropAt, farmed, leavesNear, standing, taken, treesOf, unbend, used as spoken } from './plain';
 
 type Patch = (sh: any) => void;
 /** shared by the ground and what stands on it */
-export const plainUniforms = { uFarSun: { value: leafSun.value }, uAutumn: { value: 0 }, uSnowed: { value: 0 }, /** middle and half width of the square in which real shadows fall: outside it the ground draws them itself */ uShadeBox: { value: new THREE.Vector4(0, 0, 0, 0) } };
+export const plainUniforms = { uFarSun: { value: leafSun.value }, uAutumn: { value: 0 }, uSnowed: { value: 0 }, /** middle and half width of the square in which real shadows fall: outside it the ground draws them itself */ uShadeBox: { value: new THREE.Vector4(0, 0, 0, 1) }, uSharp: sharpArea.at };
 
 /** after the town's concrete has been laid and before the snow falls on it */
 export const farmland: Patch = (sh) => {
