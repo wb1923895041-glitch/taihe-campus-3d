@@ -3,7 +3,7 @@ import { pack } from '../core/pack';
 import { LIVE_LIGHT, type LivePass } from '../core/live';
 import { T } from '../core/textures';
 import { TOWN_BLOCKS } from '../world/city';
-import { countryBlocks, countryHouse, inRiver } from '../world/plain';
+import { countryBlocks, countryHouse, inRiver } from '../world/solid';
 import { AIRBASE, airbaseAt, HIGHWAY_BOOSTS, HIGHWAY_RAMPS, HIGHWAY_SEGMENTS, RAIL, RING_BOUNDS, WORLD_LIMIT, junction, railAt } from '../world/roadplan';
 import type { Physics } from './physics';
 

@@ -52,6 +52,14 @@ SOFTWARE.
 
 这些形象同样是网友围绕“奶蛙”的二创，这里只作非商业的同人展示，与奶龙官方、太和中学都没有关系。权利方如有异议，请在本仓库提 Issue，会立即撤下：把 `src/world/naifamily.ts` 里的 `SHOW` 改成 `false`，删除 `public/naifamily.js`。
 
+## 太和县地图数据（`public/taihe/`）
+
+由 Overture Maps Foundation 2026-12-16.0 版数据（https://overturemaps.org ）裁剪、简化、换算坐标而来：
+
+- 道路、铁路、河湖、行政界线、地名：© OpenStreetMap contributors，Open Database License 1.0（https://www.openstreetmap.org/copyright ）。`public/taihe/` 里由它得出的数据同样按 ODbL 1.0 提供，生成方法在 `scripts/taihe/`。
+- 房屋轮廓：Shi 等，East Asian buildings，https://doi.org/10.5281/zenodo.8174931 ，CC BY 4.0。相邻的轮廓已合并成长方形；高度、层数、屋顶是本项目估的，不属于原数据。
+- 部分地名：Overture Maps places，CDLA Permissive 2.0。
+
 ## Poly Haven
 
 沥青等扫描贴图来自 https://polyhaven.com ，CC0。

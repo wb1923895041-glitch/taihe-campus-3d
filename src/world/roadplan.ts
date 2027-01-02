@@ -113,7 +113,11 @@ export const WORLD_EXPANSION_SPOTS = {
 /** The rails of the ring road, metres from its middle. */
 export const RAIL = RING_BOUNDS.width / 2 + 1.55;
 /** a road from the town, or the way to the airfield, meets the ring road here */
-export function junction(x: number, z: number) { return HIGHWAY_SEGMENTS.some(({ pts: [[ax, az], [bx, bz]], w, closed }) => { if (closed) return false; const dx = bx - ax, dz = bz - az, l = Math.hypot(dx, dz), t = ((x - ax) * dx + (z - az) * dz) / l; return t > 0 && t < l + 20 && Math.abs((x - ax) * dz - (z - az) * dx) / l < w / 2 + 7; }); }
+/** where real streets of the town cross the ring road (read off the map data): the middle, and how wide the rail stands open to either side. Along the north and
+    south sides by x, along the east and west sides by z */
+const CROSSINGS: [side: 'n' | 's' | 'e' | 'w', at: number, half: number][] = [['s', 46, 13], ['s', 505, 26], ['s', 779, 12], ['s', -322, 17], ['s', -815, 20], ['s', -1169, 12], ['e', 411, 20], ['e', 181, 13], ['e', -143, 20], ['e', -902, 20], ['e', 746, 20], ['n', 584, 21], ['n', 782, 20], ['n', -144, 19], ['n', -718, 19], ['n', -1014, 13], ['w', -168, 30], ['w', 484, 19], ['w', -1043, 16]];
+const crossing = (x: number, z: number) => { const { west, east, north, south } = RING_BOUNDS, t = 24; return CROSSINGS.some(([s, at, half]) => s === 'n' || s === 's' ? Math.abs(z - (s === 'n' ? north : south)) < t && Math.abs(x - at) < half : Math.abs(x - (s === 'e' ? east : west)) < t && Math.abs(z - at) < half); };
+export function junction(x: number, z: number) { return crossing(x, z) || HIGHWAY_SEGMENTS.some(({ pts: [[ax, az], [bx, bz]], w, closed }) => { if (closed) return false; const dx = bx - ax, dz = bz - az, l = Math.hypot(dx, dz), t = ((x - ax) * dx + (z - az) * dz) / l; return t > 0 && t < l + 20 && Math.abs((x - ax) * dz - (z - az) * dx) / l < w / 2 + 7; }); }
 /** where its rails stand in the way */
 export function railAt(x: number, z: number) {
   const { west, east, north, south, cornerR: r } = RING_BOUNDS, u = Math.abs(x - (west + east) / 2) - (east - west) / 2 + r, v = Math.abs(z - (north + south) / 2) - (south - north) / 2 + r;

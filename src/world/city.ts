@@ -8,12 +8,11 @@ import { rowAt, goOn } from '../core/random';
 import { tower, bmats, building, hipRoof, towerDetail } from './buildings';
 import { CAMPUS_POLY, wx, wz } from './layout';
 import { StreetFronts } from './shops';
-import { inTheWay, pastTown } from './roadplan';
 
 /**
  * Surrounding 太和县城, traced from the satellite mosaic: high-rise compounds to the
  * north-west and north, six-storey slabs to the east, dense low-rise with blue steel and
- * red tile roofs to the south, and a procedural ring beyond the surveyed tile.
+ * red tile roofs to the south, and what is made up beyond the surveyed tile. Further out stand the real houses (taihe.ts).
  */
 type Box = [number, number, number, number]; // survey sx0, sy0, sx1, sy1
 
@@ -63,6 +62,77 @@ function inPoly(x: number, y: number, poly: [number, number][]) {
   return c;
 }
 
+/** Plastered walls with windows, curtains, coolers and lamps behind them, drawn on a plain box. The box gives metres along the wall and its length as uv;
+  boxes of an InstancedMesh one metre each way are measured by their own matrices. */
+export function cityWall(hex: number, name: string) {
+  const m = new THREE.MeshStandardMaterial({ color: hex, roughness: 0.92, envMapIntensity: 1 });
+  m.name = name;
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uNight = globalUniforms.uNight;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vCp; varying vec3 vCn; varying vec2 vCu;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+#ifdef USE_INSTANCING
+  vCp = (modelMatrix * instanceMatrix * vec4(position, 1.0)).xyz; { vec3 s_ = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz)); float l_ = abs(normal.x) > 0.5 ? s_.z : s_.x; vCn = normalize(mat3(modelMatrix) * mat3(instanceMatrix) * (normal / s_)); vCu = vec2(uv.x * l_, l_); }
+#else
+  vCp = (modelMatrix * vec4(position, 1.0)).xyz; vCn = normalize(mat3(modelMatrix) * normal); vCu = uv;
+#endif`);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+      varying vec3 vCp; varying vec3 vCn; varying vec2 vCu; uniform float uNight; float cityGlass = 0.0; vec3 cityLit = vec3(0.0);
+      float ch(vec2 p){ return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
+      float cn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(ch(i), ch(i + vec2(1.0, 0.0)), f.x), mix(ch(i + vec2(0.0, 1.0)), ch(i + vec2(1.0, 1.0)), f.x), f.y); }`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+      if (abs(vCn.y) < 0.5) {
+        bool sideX = abs(vCn.x) > abs(vCn.z);
+        float bays = max(1.0, floor(vCu.y / 3.4 + 0.5)); vec2 q = vec2(vCu.x / vCu.y * bays, vCp.y / 3.0); // whole windows on every face: metres along it and its length come with the box
+        vec2 id = floor(q), f = fract(q), aa = fwidth(q) + 1e-4; float col = min(id.x, bays - 1.0); id.x = col + floor(vCu.y * 53.0) * 3.0 + (vCn.x + vCn.z > 0.0 ? 17.0 : 0.0);
+        float wide = ch(vec2(id.x, sideX ? 1.0 : 2.0)) < 0.5 ? 0.18 : 0.27;
+        vec2 a = smoothstep(vec2(wide, 0.3) - aa, vec2(wide, 0.3) + aa, f) * (1.0 - smoothstep(vec2(1.0 - wide, 0.82) - aa, vec2(1.0 - wide, 0.82) + aa, f));
+        float win = a.x * a.y * step(1.0, id.y + 1.0);
+        float mull = 1.0 - smoothstep(0.012, 0.012 + aa.x, abs(f.x - 0.5));
+        float fade = 1.0 - clamp(max(aa.x, aa.y) * 1.6 - 0.35, 0.0, 1.0);
+        float r = ch(id);
+        // rendered walls: tone drifting over metres, rain runs from the sills, a pour line at every storey, dust near the street
+        float al = q.x * 3.3, big = cn(vec2(al, vCp.y) * 0.16) * 0.6 + cn(vec2(al, vCp.y) * 0.6 + 9.0) * 0.4;
+        diffuseColor.rgb *= 0.86 + 0.24 * big;
+        float run = cn(vec2(al * 5.0, vCp.y * 0.25)) * smoothstep(0.34, 0.26, f.y) * step(wide - 0.03, f.x) * step(f.x, 1.03 - wide);
+        diffuseColor.rgb *= 1.0 - 0.30 * smoothstep(0.35, 0.85, run) * fade;
+        diffuseColor.rgb *= 1.0 - 0.13 * (1.0 - smoothstep(0.012, 0.012 + aa.y, abs(f.y - 0.06))) * fade;
+        diffuseColor.rgb *= mix(vec3(0.76, 0.74, 0.70), vec3(1.0), smoothstep(0.0, 3.5, vCp.y + big * 1.2));
+        // the opening: white frame, shade of the lintel on the pane, a sill that catches the light
+        vec2 g = (f - vec2(wide, 0.3)) / vec2(1.0 - 2.0 * wide, 0.52), rim = min(g, 1.0 - g) * vec2((1.0 - 2.0 * wide) * 3.3, 1.56); // metres from the edge
+        float frame = win * max(1.0 - smoothstep(0.05, 0.05 + aa.x * 3.3, rim.x), 1.0 - smoothstep(0.05, 0.05 + aa.y * 3.0, rim.y)); frame = max(frame, win * mull);
+        float sill = a.x * (1.0 - smoothstep(0.02, 0.02 + aa.y, abs(f.y - 0.275)));
+        diffuseColor.rgb *= 1.0 + 0.18 * sill * fade;
+        float drapes = ch(id * 3.1 + 5.0), side = step(g.x, 0.5), pleat = 0.9 + 0.1 * sin(al * 38.0);
+        vec3 glass = mix(vec3(0.045, 0.055, 0.06), vec3(0.20, 0.25, 0.29), smoothstep(0.0, 1.0, g.y) * (0.35 + 0.65 * r));
+        vec3 cloth0 = mix(vec3(0.46, 0.43, 0.37), vec3(0.30, 0.36, 0.42), step(0.5, fract(drapes * 13.0))) * mix(1.0, pleat, fade);
+        float hung = drapes < 0.30 ? 1.0 : drapes < 0.62 ? max(step(g.x, 0.24), step(0.76, g.x)) : drapes < 0.74 ? side : 0.0;
+        glass = mix(glass, cloth0 * 0.62, hung * 0.85);
+        glass *= mix(1.0, 0.55, smoothstep(0.74, 0.92, g.y) * fade);
+        cityGlass = win * (1.0 - frame * fade);
+        diffuseColor.rgb = mix(diffuseColor.rgb, glass, win * mix(0.6, 0.94, fade));
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.58, 0.59, 0.58), frame * fade);
+        // what hangs on the walls of the lanes: rain pipes between the bays, a cooler under some windows with its rust, bars before the ground floor
+        float pipe = step(0.62, ch(vec2(id.x, 41.0))) * (1.0 - smoothstep(0.016, 0.016 + aa.x, abs(f.x - 0.035))), clip = 1.0 - 0.35 * (1.0 - smoothstep(0.02, 0.02 + aa.y, abs(f.y - 0.5)));
+        diffuseColor.rgb = mix(diffuseColor.rgb * (1.0 - 0.35 * step(0.62, ch(vec2(id.x, 41.0))) * (1.0 - smoothstep(0.012, 0.012 + aa.x, abs(f.x - 0.062))) * fade), vec3(0.50, 0.50, 0.47) * clip, pipe * fade);
+        if (id.y > 0.5 && ch(id * 1.9 + 21.0) < 0.24) { vec2 k = vec2(f.x - 0.63, f.y - 0.145) * vec2(3.3, 3.0), h = abs(k) - vec2(0.42, 0.27); vec2 ks = vec2(k.x - 0.05, k.y + 0.09); vec2 hs = abs(ks) - vec2(0.44, 0.27);
+          float body = 1.0 - smoothstep(0.0, aa.x * 3.3, max(h.x, h.y)), under = 1.0 - smoothstep(0.0, 0.05 + aa.x * 3.3, max(hs.x, hs.y)), fan = length(k + vec2(0.12, 0.0));
+          vec3 cool = mix(vec3(0.60, 0.60, 0.57), vec3(0.17), (1.0 - smoothstep(0.20, 0.20 + aa.x * 3.3, fan)) * (0.75 + 0.25 * sin(fan * 90.0) * fade));
+          diffuseColor.rgb = mix(diffuseColor.rgb * (1.0 - 0.45 * under * fade), cool, body * fade); }
+        if (id.y < 0.5) { float bar = 1.0 - smoothstep(0.07, 0.07 + aa.x * 24.0, abs(fract(f.x * 24.0) - 0.5) - 0.02); bar = max(bar, 1.0 - smoothstep(0.012, 0.012 + aa.y, abs(f.y - 0.56))); cityGlass *= 1.0 - win * bar * fade * 0.8; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.34, 0.35, 0.35), win * bar * fade * 0.8); }
+        float home = ch(id * 1.7 + 3.0), tone = ch(id * 2.3 + 11.0), drape = ch(id * 3.1 + 5.0); // some at home, each with lamps of its own, many behind curtains
+        vec3 lampC = tone < 0.5 ? vec3(1.0, 0.70, 0.38) : tone < 0.82 ? vec3(1.0, 0.86, 0.66) : tone < 0.95 ? vec3(0.80, 0.92, 1.0) : vec3(0.42, 0.55, 0.85);
+        float cloth = drape < 0.45 ? 0.55 + 0.12 * sin(f.x * 70.0) * fade : drape < 0.7 && f.x < 0.5 ? 0.5 : 1.0, glowIn = mix(1.0, 0.72 + 0.5 * smoothstep(0.3, 0.8, f.y), fade);
+        cityLit = win * step(0.66, home) * uNight * lampC * cloth * glowIn * (0.45 + 0.75 * ch(id * 1.3 + 7.0)) * (1.0 - mull * 0.85 * fade);
+      }`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.25, cityGlass);')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += cityLit * 1.05;')
+      .replace('#include <fog_fragment>', '#include <fog_fragment>\n#ifdef USE_FOG\n gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, 0.03);\n#endif');
+  };
+  m.customProgramCacheKey = () => 'citywin3';
+  return m;
+}
+
 export function buildCity(root: THREE.Group) {
   const near = new Batch(), far = new Batch();
   const M = bmats();
@@ -84,69 +154,7 @@ export function buildCity(root: THREE.Group) {
     sh.fragmentShader = sh.fragmentShader.replace('#include <fog_fragment>', '#include <fog_fragment>\n#ifdef USE_FOG\n gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, 0.3);\n#endif');
   };
   sil.customProgramCacheKey = () => 'silhouette';
-  const PAL = [0xc9bfaa, 0xbfa27c, 0xa3a8a8, 0xd2cbb9, 0x9a8272, 0xb7afa0, 0xcdb084, 0x8f9795, 0xc6c7c5].map((hex, i) => {
-    const m = new THREE.MeshStandardMaterial({ color: hex, roughness: 0.92, envMapIntensity: 1 });
-    m.name = 'city_' + i;
-    m.onBeforeCompile = (sh) => {
-      sh.uniforms.uNight = globalUniforms.uNight;
-      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vCp; varying vec3 vCn; varying vec2 vCu;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvCp = (modelMatrix * vec4(position, 1.0)).xyz; vCn = normalize(mat3(modelMatrix) * normal); vCu = uv;');
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-        varying vec3 vCp; varying vec3 vCn; varying vec2 vCu; uniform float uNight; float cityGlass = 0.0; vec3 cityLit = vec3(0.0);
-        float ch(vec2 p){ return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
-        float cn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(ch(i), ch(i + vec2(1.0, 0.0)), f.x), mix(ch(i + vec2(0.0, 1.0)), ch(i + vec2(1.0, 1.0)), f.x), f.y); }`)
-        .replace('#include <color_fragment>', `#include <color_fragment>
-        if (abs(vCn.y) < 0.5) {
-          bool sideX = abs(vCn.x) > abs(vCn.z);
-          float bays = max(1.0, floor(vCu.y / 3.4 + 0.5)); vec2 q = vec2(vCu.x / vCu.y * bays, vCp.y / 3.0); // whole windows on every face: metres along it and its length come with the box
-          vec2 id = floor(q), f = fract(q), aa = fwidth(q) + 1e-4; float col = min(id.x, bays - 1.0); id.x = col + floor(vCu.y * 53.0) * 3.0 + (vCn.x + vCn.z > 0.0 ? 17.0 : 0.0);
-          float wide = ch(vec2(id.x, sideX ? 1.0 : 2.0)) < 0.5 ? 0.18 : 0.27;
-          vec2 a = smoothstep(vec2(wide, 0.3) - aa, vec2(wide, 0.3) + aa, f) * (1.0 - smoothstep(vec2(1.0 - wide, 0.82) - aa, vec2(1.0 - wide, 0.82) + aa, f));
-          float win = a.x * a.y * step(1.0, id.y + 1.0);
-          float mull = 1.0 - smoothstep(0.012, 0.012 + aa.x, abs(f.x - 0.5));
-          float fade = 1.0 - clamp(max(aa.x, aa.y) * 1.6 - 0.35, 0.0, 1.0);
-          float r = ch(id);
-          // rendered walls: tone drifting over metres, rain runs from the sills, a pour line at every storey, dust near the street
-          float al = q.x * 3.3, big = cn(vec2(al, vCp.y) * 0.16) * 0.6 + cn(vec2(al, vCp.y) * 0.6 + 9.0) * 0.4;
-          diffuseColor.rgb *= 0.86 + 0.24 * big;
-          float run = cn(vec2(al * 5.0, vCp.y * 0.25)) * smoothstep(0.34, 0.26, f.y) * step(wide - 0.03, f.x) * step(f.x, 1.03 - wide);
-          diffuseColor.rgb *= 1.0 - 0.30 * smoothstep(0.35, 0.85, run) * fade;
-          diffuseColor.rgb *= 1.0 - 0.13 * (1.0 - smoothstep(0.012, 0.012 + aa.y, abs(f.y - 0.06))) * fade;
-          diffuseColor.rgb *= mix(vec3(0.76, 0.74, 0.70), vec3(1.0), smoothstep(0.0, 3.5, vCp.y + big * 1.2));
-          // the opening: white frame, shade of the lintel on the pane, a sill that catches the light
-          vec2 g = (f - vec2(wide, 0.3)) / vec2(1.0 - 2.0 * wide, 0.52), rim = min(g, 1.0 - g) * vec2((1.0 - 2.0 * wide) * 3.3, 1.56); // metres from the edge
-          float frame = win * max(1.0 - smoothstep(0.05, 0.05 + aa.x * 3.3, rim.x), 1.0 - smoothstep(0.05, 0.05 + aa.y * 3.0, rim.y)); frame = max(frame, win * mull);
-          float sill = a.x * (1.0 - smoothstep(0.02, 0.02 + aa.y, abs(f.y - 0.275)));
-          diffuseColor.rgb *= 1.0 + 0.18 * sill * fade;
-          float drapes = ch(id * 3.1 + 5.0), side = step(g.x, 0.5), pleat = 0.9 + 0.1 * sin(al * 38.0);
-          vec3 glass = mix(vec3(0.045, 0.055, 0.06), vec3(0.20, 0.25, 0.29), smoothstep(0.0, 1.0, g.y) * (0.35 + 0.65 * r));
-          vec3 cloth0 = mix(vec3(0.46, 0.43, 0.37), vec3(0.30, 0.36, 0.42), step(0.5, fract(drapes * 13.0))) * mix(1.0, pleat, fade);
-          float hung = drapes < 0.30 ? 1.0 : drapes < 0.62 ? max(step(g.x, 0.24), step(0.76, g.x)) : drapes < 0.74 ? side : 0.0;
-          glass = mix(glass, cloth0 * 0.62, hung * 0.85);
-          glass *= mix(1.0, 0.55, smoothstep(0.74, 0.92, g.y) * fade);
-          cityGlass = win * (1.0 - frame * fade);
-          diffuseColor.rgb = mix(diffuseColor.rgb, glass, win * mix(0.6, 0.94, fade));
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.58, 0.59, 0.58), frame * fade);
-          // what hangs on the walls of the lanes: rain pipes between the bays, a cooler under some windows with its rust, bars before the ground floor
-          float pipe = step(0.62, ch(vec2(id.x, 41.0))) * (1.0 - smoothstep(0.016, 0.016 + aa.x, abs(f.x - 0.035))), clip = 1.0 - 0.35 * (1.0 - smoothstep(0.02, 0.02 + aa.y, abs(f.y - 0.5)));
-          diffuseColor.rgb = mix(diffuseColor.rgb * (1.0 - 0.35 * step(0.62, ch(vec2(id.x, 41.0))) * (1.0 - smoothstep(0.012, 0.012 + aa.x, abs(f.x - 0.062))) * fade), vec3(0.50, 0.50, 0.47) * clip, pipe * fade);
-          if (id.y > 0.5 && ch(id * 1.9 + 21.0) < 0.24) { vec2 k = vec2(f.x - 0.63, f.y - 0.145) * vec2(3.3, 3.0), h = abs(k) - vec2(0.42, 0.27); vec2 ks = vec2(k.x - 0.05, k.y + 0.09); vec2 hs = abs(ks) - vec2(0.44, 0.27);
-            float body = 1.0 - smoothstep(0.0, aa.x * 3.3, max(h.x, h.y)), under = 1.0 - smoothstep(0.0, 0.05 + aa.x * 3.3, max(hs.x, hs.y)), fan = length(k + vec2(0.12, 0.0));
-            vec3 cool = mix(vec3(0.60, 0.60, 0.57), vec3(0.17), (1.0 - smoothstep(0.20, 0.20 + aa.x * 3.3, fan)) * (0.75 + 0.25 * sin(fan * 90.0) * fade));
-            diffuseColor.rgb = mix(diffuseColor.rgb * (1.0 - 0.45 * under * fade), cool, body * fade); }
-          if (id.y < 0.5) { float bar = 1.0 - smoothstep(0.07, 0.07 + aa.x * 24.0, abs(fract(f.x * 24.0) - 0.5) - 0.02); bar = max(bar, 1.0 - smoothstep(0.012, 0.012 + aa.y, abs(f.y - 0.56))); cityGlass *= 1.0 - win * bar * fade * 0.8; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.34, 0.35, 0.35), win * bar * fade * 0.8); }
-          float home = ch(id * 1.7 + 3.0), tone = ch(id * 2.3 + 11.0), drape = ch(id * 3.1 + 5.0); // some at home, each with lamps of its own, many behind curtains
-          vec3 lampC = tone < 0.5 ? vec3(1.0, 0.70, 0.38) : tone < 0.82 ? vec3(1.0, 0.86, 0.66) : tone < 0.95 ? vec3(0.80, 0.92, 1.0) : vec3(0.42, 0.55, 0.85);
-          float cloth = drape < 0.45 ? 0.55 + 0.12 * sin(f.x * 70.0) * fade : drape < 0.7 && f.x < 0.5 ? 0.5 : 1.0, glowIn = mix(1.0, 0.72 + 0.5 * smoothstep(0.3, 0.8, f.y), fade);
-          cityLit = win * step(0.66, home) * uNight * lampC * cloth * glowIn * (0.45 + 0.75 * ch(id * 1.3 + 7.0)) * (1.0 - mull * 0.85 * fade);
-        }`)
-        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.25, cityGlass);')
-        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += cityLit * 1.05;')
-        .replace('#include <fog_fragment>', '#include <fog_fragment>\n#ifdef USE_FOG\n gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, 0.03);\n#endif');
-    };
-    m.customProgramCacheKey = () => 'citywin3';
-    return m;
-  });
+  const PAL = [0xc9bfaa, 0xbfa27c, 0xa3a8a8, 0xd2cbb9, 0x9a8272, 0xb7afa0, 0xcdb084, 0x8f9795, 0xc6c7c5].map((hex, i) => cityWall(hex, 'city_' + i));
   const silTop = sil.clone(); silTop.color.set(0x9aa1a7); silTop.onBeforeCompile = sil.onBeforeCompile; silTop.customProgramCacheKey = () => 'silhouette';
   const TOWN = PAL.slice(0, 8); // the ninth is the white of the flats beside the north lane
   const fronts = new StreetFronts(near), houses: [Box, number, number][] = [], ledge = patch(std({ color: 0x6f6c66, roughness: 0.92 }), 'felt', oldFelt);
@@ -220,13 +228,6 @@ export function buildCity(root: THREE.Group) {
       put(bx, Math.round(rr(c.f[0], c.f[1]) * (slab ? 0.7 : 1)), pick(['cityA', 'cityA', 'cityC', 'cityD']));
       i++;
     }
-  }
-  // towers on the outskirts, with windows like the rest since one flies past them; only where the town still is: beyond the ring road lie the fields (farmland.ts)
-  for (let i = 0; i < 180; i++) {
-    const a = rand() * Math.PI * 2, r = rr(1100, 1900);
-    const w = rr(20, 50), h = rr(20, 90);
-    const deep = rr(15, 30), turned = rand() * 3, x = Math.cos(a) * r, z = Math.sin(a) * r; if (inTheWay(x, z) || pastTown(x, z) > -60) continue; // the airfield and the ring road of the game, see world_ext.ts
-    { const g = new THREE.BoxGeometry(w, h, deep), uv = g.attributes.uv, nor = g.attributes.normal; for (let v = 0; v < uv.count; v++) { const len = Math.abs(nor.getX(v)) > 0.5 ? deep : w; uv.setXY(v, uv.getX(v) * len, len); } far.add(g, TOWN[i % TOWN.length], mat4(x, h / 2, z, turned), { cast: false }); far.add(crate(w + 0.5, 0.9, deep + 0.5), silTop, mat4(x, h + 0.4, z, turned), { cast: false }); } const half = Math.max(w, deep) / 2; TOWN_BLOCKS.push([x - half, z - half, x + half, z + half, h]);
   }
   // every face that looks on a street within reach, with nothing standing in between, gets its shops
   for (const [bx, floors] of houses) {
