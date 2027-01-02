@@ -9,7 +9,8 @@ import { eastGate, huaxilou } from './classical';
 import { wx, wz, NEW_BLOCK } from './layout';
 import { LINK as LINK_PLAN } from './annex';
 import { KEJI_LOW, KEJI_PORCH } from './teaching';
-import { cladding, curtainGlass } from './teachmats';
+import { cladding, curtainGlass, redGranite } from './teachmats';
+import { near, nm } from './closeup';
 import { pictured, raised } from './fittings';
 import { bayWalls } from './annexout';
 import { banner, southStrip } from './south';
@@ -191,12 +192,23 @@ function zonghe(b: Batch) {
   for (let k = -4.2; k <= 4.21; k += 1.2) if (Math.abs(k) > 1.7) b.add(new THREE.BoxGeometry(0.07, 3.1, 0.08), M.steel, mat4(ex + k, 2.2, fz + 0.2), { cast: false });
   for (const k of [-3.9, 3.9]) b.add(new THREE.BoxGeometry(0.8, 4, 0.8), wall, mat4(ex + k, 2, fz + 3.6), { uv: 'box', uvScale: 6 });
   for (const k of [-1, 1]) b.add(new THREE.BoxGeometry(2.4, 3.1, 0.12), lobbyGlass(), mat4(ex + k * 3.0, 2.2, fz + 0.12)); b.add(new THREE.BoxGeometry(3.6, 0.7, 0.12), lobbyGlass(), mat4(ex, 3.4, fz + 0.12));
-  for (let i = 0; i < 4; i++) b.add(new THREE.BoxGeometry(9.8 + i * 0.8, 0.15, 4.4 + i * 0.36), redStone(), mat4(ex, 0.6 - 0.075 - i * 0.15, fz + 2.2 + i * 0.18), { cast: false });
+  for (let i = 0; i < 4; i++) b.add(new THREE.BoxGeometry(9.8 + i * 0.8, 0.15, 4.4 + i * 0.36), redStone(), mat4(ex, 0.6 - 0.075 - i * 0.15, fz + 2.2 + i * 0.18), { cast: false, uv: 'box', uvScale: 1 });
+  { // what one sees standing in the porch (usual building practice, no photograph is close enough)
+    const N = nm(), pz = fz + 3.6, flat = { cast: false };
+    b.add(new THREE.BoxGeometry(9.16, 0.07, 4.28), M.granite, mat4(ex, 4.41, fz + 2.14), { uv: 'box', uvScale: 2.4 }); // coping
+    for (const k of [-3.9, 3.9]) { b.add(new THREE.BoxGeometry(0.88, 0.34, 0.88), M.graniteDark, mat4(ex + k, 0.77, pz), flat); b.add(new THREE.BoxGeometry(0.92, 0.12, 0.92), wall, mat4(ex + k, 3.72, pz), { uv: 'box', uvScale: 6 }); near.box(N.stain, mat4(ex + k, 3.645, pz), 0.815, 0.03, 0.815); near.box(N.joint, mat4(ex + k, 0.945, pz), 0.89, 0.006, 0.89); }
+    for (const [x, z, w, d] of [[0, 4.12, 8.84, 0.016], [-4.42, 2.1, 0.016, 4.04], [4.42, 2.1, 0.016, 4.04]]) near.box(N.stain, mat4(ex + x, 3.823, fz + z), w, 0.006, d); // drip groove
+    for (const x of [-2.4, 0, 2.4]) for (const z of [1.3, 2.9]) { b.add(new THREE.CylinderGeometry(0.13, 0.13, 0.03, 24), M.steel, mat4(ex + x, 3.815, fz + z), flat); near.cyl(N.lit, mat4(ex + x, 3.798, fz + z), 0.1, 0.01); }
+    for (let i = 0; i < 4; i++) { const w = 9.8 + i * 0.8, z = fz + 4.4 + i * 0.36, y = 0.601 - i * 0.15; for (const q of [0.05, 0.08, 0.11]) near.box(N.joint, mat4(ex, y, z - q), w - 0.1, 0.004, 0.01); for (let x = -w / 2 + 1.2; x < w / 2; x += 1.2) near.box(N.joint, mat4(ex + x, y - 0.075, z + 0.001), 0.006, 0.15, 0.004); }
+    for (let x = -4.2; x < 4.5; x += 1.2) near.box(N.joint, mat4(ex + x, 0.601, fz + 2.2), 0.006, 0.003, 4.3); for (let z = 0.9; z < 4.2; z += 0.9) near.box(N.joint, mat4(ex, 0.601, fz + z), 9.7, 0.003, 0.006); // slabs of the landing
+    for (const e of [-1, 1]) { near.cyl(M.pipe, mat4(ex + e * 4.56, 3.95, fz + 1.0, 0, 1, 1, 1, 0, Math.PI / 2), 0.035, 0.16); } // water spouts
+  }
   // red dado strip low on the south face, as in the drone footage
   for (const [a, c] of [[s.x - s.w / 2 + 0.6, ex - 5.3], [ex + 5.3, s.x + s.w / 2 - 0.6]]) b.add(new THREE.BoxGeometry(c - a, 0.9, 0.1), M.redSign, mat4((a + c) / 2, 3.05, fz + 0.36), { cast: false });
 }
 let _redStone: THREE.Material | null = null;
-const redStone = () => (_redStone ??= std({ color: 0x451d18, roughness: 0.55 }));
+/** polished red granite: the grain of the court's steps in a warmer red */
+const redStone = () => { if (!_redStone) { const m = redGranite() as THREE.MeshStandardMaterial; _redStone = std({ map: m.map, color: new THREE.Color(1.75, 0.95, 0.88), roughness: 0.42, envMapIntensity: 0.9, snow: 0.8 }); } return _redStone; };
 
 /* 科技楼 details: stone-clad ground floor with the gold name facing the court, glazed stair bay and LED screen on the plaza side. */
 function keji(b: Batch) {
@@ -210,7 +222,7 @@ function keji(b: Batch) {
   for (let k = -4.7; k <= 4.71; k += 1.175) if (Math.abs(k + 2.35) > 0.2) b.add(new THREE.BoxGeometry(0.08, 3.56, 0.07), M.steel, mat4(ex + 3.13, 2.22, cz + k), { cast: false });
   b.add(new THREE.BoxGeometry(0.08, 0.08, 9.4), M.steel, mat4(ex + 3.13, 2.7, cz), { cast: false });
   for (const k of [-4.9, 0, 4.9]) b.add(new THREE.BoxGeometry(0.5, 3.56, 0.7), M.neoStone, mat4(ex + 3.0, 2.22, cz + k), { uv: 'box', uvScale: 1.2 });
-  for (let i = 0; i < 3; i++) b.add(new THREE.BoxGeometry(3.0 - i * 0.5, 0.15, 15 - i * 0.6), redStone(), mat4(ex + 4.2 - i * 0.25, 0.075 + i * 0.15, cz), { cast: false });
+  for (let i = 0; i < 3; i++) b.add(new THREE.BoxGeometry(3.0 - i * 0.5, 0.15, 15 - i * 0.6), redStone(), mat4(ex + 4.2 - i * 0.25, 0.075 + i * 0.15, cz), { cast: false, uv: 'box', uvScale: 1 });
   ['科', '技', '楼'].forEach((c, i) => raised(b.add.bind(b), new THREE.PlaneGeometry(1.7, 1.6), goldText(c, false), mat4(ex + 3.02, 4.9, cz + 4 - i * 4, Math.PI / 2), 0.09));
   // south face: curved glazed stair bay, stone porch, LED screen near the east corner
   const fz = wz(325);
@@ -218,7 +230,7 @@ function keji(b: Batch) {
   const px = wx(240);
   for (const [y, h, x, w] of [[0.29, 0.58, 0, 14], [3.7, 0.8, 0, 14], [1.95, 2.7, -5.9, 2.2], [1.95, 2.7, 5.9, 2.2]]) b.add(new THREE.BoxGeometry(w, h, 3.4), base, mat4(px + x, y, fz + 1.6), { uv: 'box', uvScale: 1.2 });
   b.add(new THREE.BoxGeometry(3.7, 2.7, 0.2), lobbyGlass(), mat4(px - 2.9, 1.95, fz + 3.2)); b.add(new THREE.BoxGeometry(2.6, 2.7, 0.2), lobbyGlass(), mat4(px + 3.4, 1.95, fz + 3.2));
-  for (let i = 0; i < 3; i++) b.add(new THREE.BoxGeometry(15 - i * 0.6, 0.15, 3 - i * 0.5), redStone(), mat4(px, 0.075 + i * 0.15, fz + 4.4 - i * 0.25), { cast: false });
+  for (let i = 0; i < 3; i++) b.add(new THREE.BoxGeometry(15 - i * 0.6, 0.15, 3 - i * 0.5), redStone(), mat4(px, 0.075 + i * 0.15, fz + 4.4 - i * 0.25), { cast: false, uv: 'box', uvScale: 1 });
   b.add(new THREE.PlaneGeometry(9.6, 1.5), banner('欢迎新同学', false), mat4(px, 3.45, fz + 3.42), { cast: false });
   b.add(new THREE.BoxGeometry(7.2, 4.4, 0.35), M.darkRail, mat4(wx(261), 9.2 + KEJI_LIFT, fz + 0.5));
   const led = textTexture('求真 务实 奋进', { w: 1024, h: 600, bg: '#0a1a3a', color: '#ffd24a', font: KAI });

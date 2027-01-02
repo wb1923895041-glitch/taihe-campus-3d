@@ -3,10 +3,11 @@ import { Batch, mat4 } from '../core/batch';
 import { std, withNightEmissive } from '../core/materials';
 import { T } from '../core/textures';
 import { bmats } from './buildings';
-import { wallCamera } from './closeup';
+import { near, nm, wallCamera } from './closeup';
 import { foldGate, pictured, rebuiltAt } from './fittings';
 import { letters } from './lettering';
 import { wx, wz } from './layout';
+import { curtainGlass } from './teachmats';
 
 /*
  * 西大门 (opened October 2025). It fills the gap between the canteen and the block south of it: two white towers with three tall dark
@@ -24,7 +25,7 @@ export function buildWestGate(root: THREE.Group) {
   const b = new Batch(), M = bmats(), tile = T.facadeTile([240, 240, 236]);
   const white = std({ map: tile.map, normalMap: tile.normal, roughness: 0.55, color: 0xffffff });
   const steel = std({ color: 0x3b3c43, roughness: 0.5, metalness: 0.35 }), dark = std({ color: 0x1b1d20, roughness: 0.4, metalness: 0.5 }), iron = std({ color: 0x25282b, roughness: 0.45, metalness: 0.6 });
-  const glass = std({ color: 0x3a444c, roughness: 0.14, metalness: 0.35, envMapIntensity: 1.6, snow: 0 }); // smoked panes that still catch the sky
+  const glass = curtainGlass('plaza', 0x4b565d); // smoked panes that still catch the sky
   const deck = std({ map: T.concrete().map, normalMap: T.concrete().normal, color: 0x57534b, roughness: 0.95 });
   /** box from corner to corner: survey x, height, survey y */
   const box = (m: THREE.Material, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, cast = true) =>
@@ -54,6 +55,11 @@ export function buildWestGate(root: THREE.Group) {
     box(white, X0 - 0.07, 12.72, z0 - 0.07, X1 + 0.07, 12.86, z1 + 0.07); // string course under the parapet
     parapet(X0, z0, X1, z1, 13.1, H);
     box(M.graniteDark, X0 - 0.08, 0, z0 - 0.08, X1 + 0.08, 0.42, z1 + 0.08);
+    { // seen from close by: black seals round the panes, a drip edge under each strip, joints in the granite foot
+      const N = nm(); for (const e of [-1, 1]) { const x = e < 0 ? X0 + deep - 0.034 : X1 - deep + 0.034, o = e < 0 ? X0 : X1;
+        for (let i = 0; i < 3; i++) { const p = g0 + i * (pane + fin); for (const z of [p + 0.056, p + pane - 0.056]) near.box(N.rubber, mat4(wx(x), (sill + head) / 2, wz(z)), 0.012, head - sill, 0.012); for (let k = 1; k < 6; k++) for (const u of [-0.031, 0.031]) near.box(N.rubber, mat4(wx(x), sill + (head - sill) * k / 6 + u, wz(p + pane / 2)), 0.012, 0.012, pane - 0.1); near.box(M.tileWhite, mat4(wx(o + e * 0.03), sill - 0.03, wz(p + pane / 2)), 0.1, 0.05, pane + 0.1); near.box(N.rubber, mat4(wx(o + e * 0.06), sill - 0.058, wz(p + pane / 2)), 0.012, 0.008, pane + 0.08); }
+        for (let z = z0 + 0.6; z < z1; z += 0.9) near.box(N.joint, mat4(wx(o + e * 0.081), 0.21, wz(z)), 0.004, 0.42, 0.008); }
+      const zs = z0 < 340 ? 1 : -1, zq = zs > 0 ? z1 : z0; near.cyl(N.steel, mat4(wx(48.06), 1.1, wz(zq + zs * 0.1)), 0.014, 0.36); for (const y of [0.5, 1.15, 1.85]) near.box(N.steel, mat4(wx(47.24), y, wz(zq + zs * 0.055)), 0.03, 0.12, 0.02); near.box(N.rubber, mat4(wx(47.7), 1.7, wz(zq + zs * 0.053)), 0.7, 0.3, 0.004); near.box(N.steel, mat4(wx(47.7), 0.09, wz(zq + zs * 0.14)), 1.1, 0.03, 0.3); }
     // service door and a slim raised frame on the side toward the drive
     const s = z0 < 340 ? 1 : -1, zi = s > 0 ? z1 : z0;
     box(dark, 47.2, 0.1, zi - 0.05, 48.2, 2.2, zi + 0.05, false); box(steel, 48.6, 0.9, zi - 0.12, 49.5, 2.1, zi + 0.12, false);
