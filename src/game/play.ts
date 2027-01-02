@@ -511,6 +511,7 @@ export class Play {
     this.dip = 0.18; this.noise.bump(4); if (this.job?.steps[this.step]?.do === 'land') { this.take = miss < 2.2 ? 5 : miss < 4.5 ? 3 : 0; return; }
     const score = Math.max(0, Math.round(100 - Math.max(0, miss - 0.5) * 6)), f = FEATS.find(f => f.kind === 'land')!, g = FEATS.find(f => f.kind === 'glide')!; this.awardStunt(miss < 2.2 ? '🎯 正中靶心！' : miss < 7 ? '🎯 落进红圈' : '平稳落地', miss < 60 ? `离靶心 ${miss.toFixed(1)} 米` : how === 'chute' ? '降落伞着陆' : '滑翔翼着陆', miss < 2.2 ? 40 : miss < 7 ? 22 : 8, false);
     if (low >= 30) this.result(g, low); if (score) this.result(f, score); this.redo = { name: '回到空中再跳一次', left: 14, feat: null };
+    const far = this.fromSchool(); if (far > 2500) this.toast(`落地了，这里离学校 <b>${(far / 1000).toFixed(0)} 公里</b>　按 <b>B</b> 打开终端，可以叫车，也可以传送回去`, 7);
   }
   /** the way through all the places of a job, one point every few metres */
   private plan(m: Mission): XZ[] { const out: XZ[] = []; let [x, z] = this.place(m.start); for (const s of m.steps) if (s.do === 'go') { const [u, v] = this.place(s.to); out.push(...this.nav.route(x, z, u, v).filter((_, i) => i % 5 === 0)); x = u; z = v; } return out; }
@@ -934,7 +935,7 @@ export class Play {
     }
     this.guards(simDt);
     if (this.job?.sneak) this.sneak(simDt);
-    this.trial.update(simDt, f > 0); this.jobUpdate(simDt); this.follow(simDt); if (this.redo && (this.redo.left -= dt) <= 0) this.redo = null; if (!this.ride) this.put('#g-trick', this.sky.on ? this.skyLive : '');
+    this.trial.update(simDt, f > 0); this.jobUpdate(simDt); this.follow(simDt); if (this.redo && ((this.redo.left -= dt) <= 0 || !this.redo.feat && (this.ride || this.sky.on))) this.redo = null; if (!this.ride) this.put('#g-trick', this.sky.on ? this.skyLive : '');
     if (this.wind >= 0) this.wind = Math.min(1, this.wind + simDt / 0.8); this.ruins(dt);
     this.steer(dt);
     // Live 3D aim trajectory / jump-pad ring preview
