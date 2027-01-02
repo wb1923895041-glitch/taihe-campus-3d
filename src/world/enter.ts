@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { SIDES, cores, openHulls, type Hull } from './hulls';
+import { SIDES, cores, openHulls, storeyY, type Hull } from './hulls';
 import { type Cell, type Gap, type Plan } from './plan';
 import { Shell, isWay, spent, type Surf } from './shell';
 import { boardSheet, boardUV } from './boards';
@@ -45,7 +45,7 @@ export class Enter {
   cellAt(p: THREE.Vector3): { plan: Plan; cell: Cell | null } | null {
     for (const a of this.active) for (const x of a.plan.annexes ?? []) { _q.copy(p).applyMatrix4(x.inv); if (Math.abs(_q.x) > x.hx || Math.abs(_q.z) > x.hz || p.y < x.levels[0] || !x.within(_q.x, _q.z, p.y)) continue; let f = x.floors.length - 1; while (f && p.y < x.levels[f] - 0.4) f--; return { plan: x, cell: x.floors[f][0] }; }
     for (const a of this.active) { if (Enter.far(a.plan, p) > 0) continue; const f = a.plan.floors.findIndex((_, i) => p.y >= a.plan.levels[i] - 0.4 && p.y < (a.plan.levels[i + 1] ?? 1e9) - 0.4 + (i === a.plan.floors.length - 1 ? 1 : 0)); if (f < 0) return null; _q.copy(p).applyMatrix4(a.plan.inv);
-      const under = f ? a.plan.floors[f - 1].find(c => c.H > a.plan.hull.fh && _q.x > c.x0 && _q.x < c.x1 && _q.z > c.z0 && _q.z < c.z1) : null; if (under) return { plan: a.plan, cell: under }; // a hall two storeys high
+      const under = f ? a.plan.floors[f - 1].find(c => c.H > c.rise && _q.x > c.x0 && _q.x < c.x1 && _q.z > c.z0 && _q.z < c.z1) : null; if (under) return { plan: a.plan, cell: under }; // a hall two storeys high
       return { plan: a.plan, cell: a.plan.floors[f].find(c => _q.x > c.x0 - 0.11 && _q.x < c.x1 + 0.11 && _q.z > c.z0 - 0.11 && _q.z < c.z1 + 0.11) ?? null }; }
     return null;
   }
@@ -53,7 +53,7 @@ export class Enter {
   /** call every frame; at most one storey is built per call. `all`: every house near by is finished at once, 'one': only the nearest */
   update(cam: THREE.PerspectiveCamera, all: boolean | 'one' = false) {
     if (cam.position.distanceTo(this.was) < 3) this.way.lerp(_w.copy(cam.position).sub(this.was), 0.05); else this.way.set(0, 0, 0); this.was.copy(cam.position);
-    const p = cam.position, near = this.plans.map(plan => ({ plan, d: Math.hypot(Enter.far(plan, p), Math.max(0, p.y - plan.hull.floors * plan.hull.fh - 2) * 1.5) })).sort((a, b) => a.d - b.d);
+    const p = cam.position, near = this.plans.map(plan => ({ plan, d: Math.hypot(Enter.far(plan, p), Math.max(0, p.y - storeyY(plan.hull, plan.hull.floors) - 2) * 1.5) })).sort((a, b) => a.d - b.d);
     const keep = near.filter((n, i) => i < MOST && n.d < (this.active.some(a => a.plan === n.plan) ? FAR : NEAR));
     for (const a of [...this.active]) if (!keep.some(k => k.plan === a.plan)) this.close(a);
     for (const k of keep) if (!this.active.some(a => a.plan === k.plan)) {

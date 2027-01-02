@@ -11,8 +11,10 @@ import { LINK as LINK_PLAN } from './annex';
 import { KEJI_LOW, KEJI_PORCH } from './teaching';
 import { cladding, curtainGlass } from './teachmats';
 import { pictured, raised } from './fittings';
-import { bayWalls, rotundaWalls, stairTower } from './annexout';
+import { bayWalls } from './annexout';
+import { banner, southStrip } from './south';
 import { OUTER, SHED_GROUND, buildOuter } from './outer';
+import { KEJI_LIFT } from './hulls';
 
 /* Every campus building at its surveyed position (see layout.ts / research/README.md). */
 
@@ -25,17 +27,16 @@ export const BUILDINGS: BuildingSpec[] = [
   // flanking the new west gate
   R(49, 265, 75, 315, { name: '食堂', floors: 4, style: 'mess', plain: true, capped: true, blank: { side: 'w', from: 11, last: 2 }, id: 'westN', rooms: 'w', doors: [{ side: 'e', i: 7 }], grade: '高一' }),
   // 科技楼: a ring of blocks round a narrow light well; west middle section is white
-  R(225, 270, 254, 287, { name: '科技楼（北）', floors: 5, style: 'domeGrey', id: 'kejiN', use: 'lab', rooms: 'n', doors: [{ side: 'n', i: 4 }] }),
-  R(223, 287, 237, 315, { name: '科技楼（西）', floors: 5, style: 'dWhite', plain: true, id: 'kejiW', use: 'lab', rooms: 'w', doors: [{ side: 'w', i: 4 }] }),
-  R(224, 315, 250, 325, { name: '科技楼（南）', floors: 5, style: 'domeGrey', plain: true, id: 'kejiS', use: 'office', rooms: 'n', doors: [{ side: 's', i: 4 }], steps: false }),
+  R(225, 270, 254, 287, { name: '科技楼（北）', floors: 5, style: 'domeGrey', id: 'kejiN', lift: KEJI_LIFT, use: 'lab', rooms: 'n', doors: [{ side: 'n', i: 4 }] }),
+  R(223, 287, 237, 315, { name: '科技楼（西）', floors: 5, style: 'dWhite', plain: true, id: 'kejiW', lift: KEJI_LIFT, use: 'lab', rooms: 'w', doors: [{ side: 'w', i: 4 }] }),
+  R(224, 315, 250, 325, { name: '科技楼（南）', floors: 5, style: 'domeGrey', plain: true, id: 'kejiS', lift: KEJI_LIFT, use: 'office', rooms: 'n', doors: [{ side: 's', i: 4 }], steps: false }),
   // 教学楼北翼: six storeys, open corridors toward the court; it runs on east behind the main block
   R(328, 267, 396, 282, { name: '教学楼 A 楼北楼', floors: 6, style: 'tGrey', id: 'jxNE', rooms: 'n', doors: [{ side: 's', i: 8 }], grade: '高二' }),
   // east part of the main building round the inner court
   R(339, 309, 378, 322, { name: '教学楼 A 楼南楼', floors: 6, style: 'tGrey', id: 'jxSE', rooms: 's', doors: [{ side: 'n', i: 5 }], grade: '高二' }),
   R(376, 285, 397, 305, { name: '报告厅', floors: 5, style: 'tGrey', roof: 'green', id: 'jxE', rooms: 'e', doors: [{ side: 'w', i: 2 }], grade: '高二' }),
   R(378, 305, 396, 321, { name: '东侧楼', floors: 4, style: 'grey', id: 'east', use: 'office', rooms: 's', doors: [{ side: 's', i: 2 }] }),
-  // south strip, west end (rusted corrugated roof) and the L-shaped wing in front of it
-  R(131, 379, 149, 392, { name: '南排楼（西）', floors: 4, style: 'strip', roof: 'rust', pitch: 'gable', id: 'southA', use: 'office', rooms: 's', doors: [{ side: 'n', i: 2 }] }),
+  // the wing in front of the south strip's west end (the strip itself is in south.ts)
   R(120, 377, 131, 406, { name: '南排楼（侧翼）', floors: 3, style: 'strip', roof: 'blue', id: 'southB', use: 'office', rooms: 'e', doors: [{ side: 'w', i: 4 }] }),
   ...OUTER, // west block's south part, 教职工楼, 后勤楼
 ];
@@ -165,13 +166,13 @@ function zonghe(b: Batch) {
   const DOOR = 8; // near the east end: red steps under the last windows in the photograph from the park, and in the drone picture of 2021
   const s = R(sx0, sy0, sx1, sy1, { name: '综合楼', floors: 5, style: 'zhGrey', plain: true, capped: true, blank: { side: 's', from: 9 }, id: 'zonghe', use: 'office', rooms: 's', doors: [{ side: 's', i: DOOR }], steps: false, stairAt: 2, // behind the window that stands alone
     pairs: { side: 's', n: 10, shift: i => [-0.41, -0.98, -0.75, -0.34, -0.83, -0.07, -0.56, 0.25, -0.19][i] ?? 0 } }); // nine wide windows: two, one, two, two, two, measured in the photograph from the park
-  const w = R(154, 243, sx0, sy1 - 1.5, { name: '综合楼（西翼）', floors: 6, style: 'zhGrey', id: 'zongheW', use: 'office', rooms: 's', doors: [{ side: 's', i: 2 }] });
+  const w = R(154, 243, sx0, sy1 - 1.5, { name: '综合楼（西翼）', floors: 6, style: 'zhGrey', id: 'zongheW', use: 'office', rooms: 's', doors: [{ side: 's', i: 2 }], deck: bmats().roofPale });
   const fh = STYLES.zhGrey.floor, H = 5 * fh, top = 5.4, fz = s.z + s.d / 2;
   // main body without a parapet at floor 5: the tall glazed storey sits straight on it
   building(b, s); building(b, w);
   b.add(new THREE.BoxGeometry(s.w, top + 1.7, s.d), wall, mat4(s.x, H + (top + 1.7) / 2, s.z), { uv: 'box', uvScale: 6 });
   b.add(new THREE.BoxGeometry(s.w + 0.7, 0.45, s.d + 0.7), wall, mat4(s.x, H + top + 1.85, s.z), { uv: 'box', uvScale: 6 });
-  b.add(new THREE.BoxGeometry(s.w - 1, 0.1, s.d - 1), M.roofMembrane, mat4(s.x, H + top + 2.1, s.z), { uv: 'box', uvScale: 4 });
+  b.add(new THREE.BoxGeometry(s.w - 1, 0.1, s.d - 1), M.roofPale, mat4(s.x, H + top + 2.1, s.z), { uv: 'box', uvScale: 4 });
   const gx0 = s.x - s.w / 2 + 1.2, gx1 = s.x + s.w / 2 - 6.2, gw = gx1 - gx0, gh = 3.7, gy = H + 1.5 + gh / 2;
   b.add(new THREE.BoxGeometry(gw, gh, 0.16), openGlass('office', 4.7, 0xa8d4f0, { sky: 1.1, coat: 0.66 }), mat4((gx0 + gx1) / 2, gy, fz + 0.06));
   const nv = Math.round(gw / 1.2);
@@ -202,15 +203,15 @@ function keji(b: Batch) {
   const M = bmats(), fh = STYLES.domeGrey.floor, H = 5 * fh;
   const ex = wx(266), cz = wz(304 - KEJI_PORCH), dark = curtainGlass('court', 0x4c575a), base = cladding(0x6b6964); // the hall behind lies in shade
   const clad = (z0: number, z1: number, y0: number, y1: number) => b.add(new THREE.BoxGeometry(0.3, y1 - y0, z1 - z0), base, mat4(ex + 0.12, (y0 + y1) / 2, cz + (z0 + z1) / 2), { uv: 'box', uvScale: 2.4 });
-  clad(-3.4, -1.3, 0, 0.44); clad(-3.4, -1.3, 2.7, 3.5);
-  for (const [z0, z1] of [[KEJI_PORCH - 20, -3.4], [-1.3, KEJI_PORCH + 20]]) { let p = z0; clad(z0, z1, 0, 1); clad(z0, z1, 2.9, 3.5); for (const z of KEJI_LOW.map(k => KEJI_PORCH - k).sort((a, c) => a - c)) if (z > z0 && z < z1) { clad(p, z - 0.925, 1, 2.9); p = z + 0.925; } clad(p, z1, 1, 2.9); }
-  for (const [y, h, z, d] of [[0.22, 0.44, 0, 14], [4.35, 1.7, 0, 14], [1.95, 3.1, -5.9, 2.2], [1.95, 3.1, 5.9, 2.2]]) b.add(new THREE.BoxGeometry(3.2, h, d), base, mat4(ex + 1.4, y, cz + z), { uv: 'box', uvScale: 1.2 }); // a hall to walk through
-  b.add(new THREE.BoxGeometry(0.2, 3.0, 5.875), dark, mat4(ex + 3.0, 1.9, cz + 1.7625)); b.add(new THREE.BoxGeometry(0.2, 3.0, 1.175), dark, mat4(ex + 3.0, 1.9, cz - 4.1125));
-  for (let k = -4.7; k <= 4.71; k += 1.175) if (Math.abs(k + 2.35) > 0.2) b.add(new THREE.BoxGeometry(0.08, 3.0, 0.07), M.steel, mat4(ex + 3.13, 1.9, cz + k), { cast: false });
+  clad(-3.4, -1.3, 0, 0.44); clad(-3.4, -1.3, 2.7, 4.95);
+  for (const [z0, z1] of [[KEJI_PORCH - 20, -3.4], [-1.3, KEJI_PORCH + 20]]) { let p = z0; clad(z0, z1, 0, 1); clad(z0, z1, 2.9, 4.95); for (const z of KEJI_LOW.map(k => KEJI_PORCH - k).sort((a, c) => a - c)) if (z > z0 && z < z1) { clad(p, z - 0.925, 1, 2.9); p = z + 0.925; } clad(p, z1, 1, 2.9); }
+  for (const [y, h, z, d] of [[0.22, 0.44, 0, 15], [4.85, 1.7, 0, 15], [2.22, 3.56, -5.9, 3.2], [2.22, 3.56, 5.9, 3.2]]) b.add(new THREE.BoxGeometry(3.2, h, d), base, mat4(ex + 1.4, y, cz + z), { uv: 'box', uvScale: 1.2 }); // a hall to walk through
+  b.add(new THREE.BoxGeometry(0.2, 3.56, 5.875), dark, mat4(ex + 3.0, 2.22, cz + 1.7625)); b.add(new THREE.BoxGeometry(0.2, 3.56, 1.175), dark, mat4(ex + 3.0, 2.22, cz - 4.1125));
+  for (let k = -4.7; k <= 4.71; k += 1.175) if (Math.abs(k + 2.35) > 0.2) b.add(new THREE.BoxGeometry(0.08, 3.56, 0.07), M.steel, mat4(ex + 3.13, 2.22, cz + k), { cast: false });
   b.add(new THREE.BoxGeometry(0.08, 0.08, 9.4), M.steel, mat4(ex + 3.13, 2.7, cz), { cast: false });
-  for (const k of [-4.9, 0, 4.9]) b.add(new THREE.BoxGeometry(0.5, 3.4, 0.7), M.neoStone, mat4(ex + 3.0, 1.9, cz + k), { uv: 'box', uvScale: 1.2 });
+  for (const k of [-4.9, 0, 4.9]) b.add(new THREE.BoxGeometry(0.5, 3.56, 0.7), M.neoStone, mat4(ex + 3.0, 2.22, cz + k), { uv: 'box', uvScale: 1.2 });
   for (let i = 0; i < 3; i++) b.add(new THREE.BoxGeometry(3.0 - i * 0.5, 0.15, 15 - i * 0.6), redStone(), mat4(ex + 4.2 - i * 0.25, 0.075 + i * 0.15, cz), { cast: false });
-  ['科', '技', '楼'].forEach((c, i) => raised(b.add.bind(b), new THREE.PlaneGeometry(1.7, 1.6), goldText(c, false), mat4(ex + 3.02, 4.3, cz + 4 - i * 4, Math.PI / 2), 0.09));
+  ['科', '技', '楼'].forEach((c, i) => raised(b.add.bind(b), new THREE.PlaneGeometry(1.7, 1.6), goldText(c, false), mat4(ex + 3.02, 4.9, cz + 4 - i * 4, Math.PI / 2), 0.09));
   // south face: curved glazed stair bay, stone porch, LED screen near the east corner
   const fz = wz(325);
   bayWalls(b);
@@ -219,10 +220,10 @@ function keji(b: Batch) {
   b.add(new THREE.BoxGeometry(3.7, 2.7, 0.2), lobbyGlass(), mat4(px - 2.9, 1.95, fz + 3.2)); b.add(new THREE.BoxGeometry(2.6, 2.7, 0.2), lobbyGlass(), mat4(px + 3.4, 1.95, fz + 3.2));
   for (let i = 0; i < 3; i++) b.add(new THREE.BoxGeometry(15 - i * 0.6, 0.15, 3 - i * 0.5), redStone(), mat4(px, 0.075 + i * 0.15, fz + 4.4 - i * 0.25), { cast: false });
   b.add(new THREE.PlaneGeometry(9.6, 1.5), banner('欢迎新同学', false), mat4(px, 3.45, fz + 3.42), { cast: false });
-  b.add(new THREE.BoxGeometry(7.2, 4.4, 0.35), M.darkRail, mat4(wx(261), 9.2, fz + 0.5));
+  b.add(new THREE.BoxGeometry(7.2, 4.4, 0.35), M.darkRail, mat4(wx(261), 9.2 + KEJI_LIFT, fz + 0.5));
   const led = textTexture('求真 务实 奋进', { w: 1024, h: 600, bg: '#0a1a3a', color: '#ffd24a', font: KAI });
   const ledMat = std({ map: led, emissive: 0xffffff, emissiveMap: led, emissiveIntensity: 0.6, roughness: 0.3, snow: 0 }); withNightEmissive(ledMat, 1.6); ledMat.userData.minEmissive = 0.6; ledMat.name = 'campus_led';
-  b.add(new THREE.PlaneGeometry(6.8, 4.0), ledMat, mat4(wx(261), 9.2, fz + 0.69), { cast: false });
+  b.add(new THREE.PlaneGeometry(6.8, 4.0), ledMat, mat4(wx(261), 9.2 + KEJI_LIFT, fz + 0.69), { cast: false });
 }
 
 /* Links between the two U-blocks, after the 2026 photo: open galleries, nothing but floors with steel rails between the blank end walls, columns
@@ -274,51 +275,6 @@ function newCourtyards(b0: Batch) {
       b.add(new THREE.BoxGeometry(14, 0.3, 8), lawn, mat4(cx, 0.15, cz), { uv: 'box', uvScale: 6, cast: false });
       b.add(new THREE.BoxGeometry(14.4, 0.25, 8.4), curb, mat4(cx, 0.1, cz), { cast: false });
     }
-  }
-}
-
-/* South strip, from the 2021 drone shot looking north across it to the lake. */
-const bannerMats = new Map<string, THREE.Material>();
-function banner(text: string, vertical: boolean, bg = '#c4180f', color = '#ffe9a8') {
-  let m = bannerMats.get(text);
-  if (!m) {
-    const tex = textTexture(text, vertical ? { w: 160, h: 1400, bg, color, vertical: true, font: KAI } : { w: 1600, h: 140, bg, color, font: KAI });
-    m = std({ map: tex, roughness: 0.75, side: THREE.DoubleSide, snow: 0 });
-    bannerMats.set(text, m);
-  }
-  return m;
-}
-function southStrip(b: Batch) {
-  const M = bmats();
-  const fh = STYLES.white.floor;
-  // middle: 3 storeys, blue roof, semicircular glass rotunda on the south face
-  {
-    const s = R(149, 381, 177, 394, { name: '南排楼（中）', floors: 4, style: 'strip', roof: 'blue', pitch: 'south', id: 'southM', rooms: 's', doors: [{ side: 'n', i: 4 }], ways: [{ side: 's', i: 1, w: 1.918 }], halls: [{ side: 's', k: -8.56 }], grade: '高一' });
-    const r = building(b, s);
-    const H = 4 * fh, cx = s.x - s.w * 0.36, fz = s.z + s.d / 2, rad = 4.6;
-    rotundaWalls(b);
-    b.add(new THREE.CylinderGeometry(rad + 0.6, rad + 0.6, 0.35, 40, 1, false, -Math.PI / 2, Math.PI), M.blueRoof, mat4(cx, r.top - 0.6, fz));
-    // entrance canopy on two columns, curved steps
-    b.add(new THREE.CylinderGeometry(rad + 1.4, rad + 1.4, 0.3, 40, 1, false, -Math.PI / 2, Math.PI), M.tileWhite, mat4(cx, fh - 0.2, fz));
-    for (const k of [-1, 1]) b.add(new THREE.CylinderGeometry(0.28, 0.28, fh - 0.3, 14), M.tileWhite, mat4(cx + k * 2.2, (fh - 0.3) / 2, fz + rad + 1.0));
-    for (let i = 0; i < 3; i++) b.add(new THREE.CylinderGeometry(rad + 2.2 - i * 0.4, rad + 2.2 - i * 0.4, 0.15, 40, 1, false, -Math.PI / 2, Math.PI), M.granite, mat4(cx, 0.075 + i * 0.15, fz), { uv: 'box', uvScale: 2.4 });
-    // red horizontal banners on the facade either side of the rotunda
-    b.add(new THREE.PlaneGeometry(9.5, 0.9), banner('蓄建瓴势 秣马厉兵 折桂蟾宫', false), mat4(s.x + s.w * 0.22, fh * 1.95, fz + 0.42), { cast: false });
-    b.add(new THREE.PlaneGeometry(9.5, 0.9), banner('树凌云志 卧薪尝胆 决战高考', false), mat4(s.x - s.w * 0.5 - 9.5, fh * 1.95, wz(392) + 0.42), { cast: false });
-    // honour-roll board on the ground floor
-    b.add(new THREE.BoxGeometry(7, 1.0, 0.1), std({ color: 0xb3140e, roughness: 0.6, snow: 0 }), mat4(s.x + s.w * 0.22, fh * 1.25, fz + 0.4));
-  }
-  // east: 4 storeys, red vertical slogans, external spiral stair tower, rooftop tanks
-  {
-    const sx0 = 179, sy0 = 384, sx1 = 207, sy1 = 397;
-    const s = R(sx0, sy0, sx1, sy1, { name: '南排楼（东）', floors: 5, style: 'strip', id: 'southE', rooms: 's', doors: [{ side: 'n', i: 4 }], ways: [{ side: 's', i: 4, w: 1.918 }], halls: [{ side: 's', k: 1.71 }], grade: '高一' });
-    const r = building(b, s);
-    const H = 5 * fh, fz = s.z + s.d / 2;
-    const slogans = ['誓圆人生梦想 载奋斗创太中辉煌', '力向名校进军 百炼成钢 唱出青春无悔', '珍惜时间只争朝夕 成功迎而来', '坚定信念不畏险阻 为梦想全力以赴'];
-    const xs = [-0.38, -0.2, 0.22, 0.38];
-    slogans.forEach((t, i) => b.add(new THREE.PlaneGeometry(1.3, H - 3), banner(t, true), mat4(s.x + xs[i] * s.w, H / 2 + 0.6, fz + 0.4), { cast: false }));
-    stairTower(b, [0.612, 1, 2, 3, 4].map((v, f) => f ? f * fh + 0.03 : v), H); // same floors as in plan.ts
-    for (const k of [-1.5, 1.5]) b.add(new THREE.CylinderGeometry(1.0, 1.0, 1.8, 18), M.tank, mat4(s.x + s.w * 0.15 + k, r.top + 0.5, s.z - 2));
   }
 }
 
