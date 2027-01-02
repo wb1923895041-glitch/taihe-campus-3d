@@ -56,6 +56,10 @@ export class DepthRenderPass extends RenderPass {
   }
 }
 
+/** Where the sharp shadow map counts: middle (x, z), radius, and how much of it is shown. The photo look and the plain, which draws its own shadows
+    everywhere else, go by the same patch, so that one takes over where the other ends. */
+export const sharpArea = { at: { value: new THREE.Vector4(0, 0, 1e9, 1) } };
+export const SHARP_GLSL = /* glsl */ `uniform vec4 uSharp; float sharpAt(vec2 q){ return uSharp.w * (1.0 - smoothstep(uSharp.z * 0.6, uSharp.z, length(q - uSharp.xy))); }`;
 const PW = cut(2560), PH = cut(1440), DW = cut(2048), DH = cut(1152), WIDE = cut(4096), FOLK = cut(2048);
 
 /**
@@ -254,17 +258,19 @@ export class PhotoPass extends Pass {
           float rx = abs(w.x + 201.0); if (rx < 10.9) { float tr = min(min(abs(rx - 3.4), abs(rx - 7.5)), 9.0), rut = abs(tr - 0.78) + (rough - 0.5) * 0.5; a *= mix(0.04, mix(0.42, 1.0, smoothstep(9.3, 10.4, rx + (rough - 0.5) * 1.6)), smoothstep(0.20, 0.55, rut)); } } // 国泰路: wheels keep the lanes open, slush between them, snow along the kerb
         return a;
       }
+      ${SHARP_GLSL}
       float shade(vec3 w, vec3 n, float leaf){
         float turn = ign(gl_FragCoord.xy) * 6.2831853, lit = 0.0, wlit = 0.0, folk = 0.0;
         vec4 a = nearM * vec4(w + dir * mix(0.06, 0.7, leaf) + n * mix(0.10, 0.0, leaf), 1.0), b = wideM * vec4(w + dir * mix(0.5, 1.2, leaf) + n * mix(0.35, 0.0, leaf), 1.0);
         // of the two maps only the one that counts here is read: the sharp one around the view, the wide one beyond, both where they meet
-        vec2 e = abs(a.xy - 0.5), f = abs(b.xy - 0.5); float edge = max(e.x, e.y), sharp = nearOn * (1.0 - smoothstep(0.44, 0.49, edge)); bool useNear = sharp > 0.0, useWide = sharp < 1.0, useFolk = folkOn > 0.5 && nearOn > 0.5 && edge < 0.499;
+        vec2 e = abs(a.xy - 0.5), f = abs(b.xy - 0.5); float edge = max(e.x, e.y), sharp = nearOn * (1.0 - smoothstep(0.44, 0.49, edge)) * sharpAt(w.xz); bool useNear = sharp > 0.0, useWide = sharp < 1.0, useFolk = folkOn > 0.5 && nearOn > 0.5 && edge < 0.499;
         for (int i = 0; i < 10; i++) {
           float t = float(i) * 2.3999632 + turn; vec2 o = vec2(cos(t), sin(t)) * sqrt((float(i) + 0.5) / 10.0);
           if (useNear) lit += textureLod(tNear, vec3(a.xy + o * 1.8 / nearSize, a.z), 0.0); if (useFolk) folk += a.z - 0.00006 <= texture2D(tFolk, a.xy + o * 1.3 / ${FOLK}.0).r ? 0.0 : 0.1; if (useWide) wlit += b.z - 0.0002 <= texture2D(tWide, b.xy + o * 1.5 / ${WIDE}.0).r ? 1.0 : 0.0;
         }
-        wlit = mix(wlit * 0.1, 0.8, smoothstep(0.46, 0.5, max(f.x, f.y)));
-        return mix(wlit, lit * 0.1, sharp) * (1.0 - folk);
+        /* beyond the town: no map, and what stands too small to be seen takes a fifth of the sun. By the distance from the eye alone, in the sharp map's patch too: else the patch is a bright spot that runs over the fields */
+        float out_ = smoothstep(0.46, 0.5, max(f.x, f.y)); wlit = mix(wlit * 0.1, 1.0, out_);
+        return mix(wlit, lit * 0.1, sharp) * mix(1.0, 0.8, out_ * smoothstep(90.0, 600.0, length(w - eye))) * (1.0 - folk);
       }
       /* where a ray from w meets something the screen shows: xy the spot, z 1 on a hit. thick: how deep things are taken to be */
       vec3 meet(vec3 w, vec3 r, float len, float thick, int n, float grow){
@@ -404,7 +410,7 @@ export class PhotoPass extends Pass {
         if (debug == 1) lit = mix(vec3(1.0, 0.0, 0.6), p.rgb, p.a);
         gl_FragColor = vec4(mix(base, clamp(lit, 0.0, 1.0), strength), 1.0);
       }`, { tDiffuse: { value: null }, tPaint: { value: this.paint.texture }, tRatio: { value: this.ratio.texture }, tDepth: { value: this.source.rt.depthTexture }, tFine: { value: this.paint.textures[1] }, tAO: { value: null }, tWide: { value: this.wide.depthTexture }, tNear: { value: null },
-        rim: { value: 1 }, relief: { value: 1 }, plush: { value: 1 }, fwd: { value: new THREE.Matrix4() }, autumn: { value: 0 }, winter: { value: 0 }, tFall: { value: this.fallen }, room: { value: new THREE.Vector3(1, 0, 1) }, round_: { value: this.round }, strength: { value: 1 }, debug: { value: 0 }, time: { value: 0 }, frame: { value: 0 }, nearOn: { value: 0 }, nearSize: { value: 4096 }, nearM: { value: new THREE.Matrix4() }, wideM: { value: this.wideMat }, view: { value: new THREE.Matrix4() },
+        rim: { value: 1 }, relief: { value: 1 }, plush: { value: 1 }, fwd: { value: new THREE.Matrix4() }, autumn: { value: 0 }, winter: { value: 0 }, tFall: { value: this.fallen }, room: { value: new THREE.Vector3(1, 0, 1) }, round_: { value: this.round }, strength: { value: 1 }, debug: { value: 0 }, time: { value: 0 }, frame: { value: 0 }, nearOn: { value: 0 }, nearSize: { value: 4096 }, nearM: { value: new THREE.Matrix4() }, wideM: { value: this.wideMat }, uSharp: sharpArea.at, view: { value: new THREE.Matrix4() },
         dir: { value: this.light.dir }, sunC: { value: this.light.sun }, skyC: { value: this.light.sky }, horizon: { value: this.light.horizon }, zenith: { value: this.light.zenith }, lamps: { value: 0 }, inv: this.project.uniforms.inv, eye: this.project.uniforms.eye, tFolk: { value: null }, folkOn: { value: 0 }, tMirror: waterUniforms.tMirror, mirrorM: waterUniforms.mirrorM, mirrorGain: waterUniforms.mirrorGain, fountainAt: waterUniforms.fountainAt, jetsOn: waterUniforms.jetsOn, rain: waterUniforms.rain, soaked: waterUniforms.soaked, mist: waterUniforms.mist, fogC: waterUniforms.fogC, ...this.bounce.uniforms, ...lampUniforms, ...dayBack.uniforms });
   }
   private views: PhotoView[] = []; private shot!: THREE.WebGLRenderTarget; private bake: THREE.ShaderMaterial | null = null;
@@ -514,7 +520,7 @@ export class SettlePass extends Pass {
       gl_FragColor = vec4(max(rgb((y * wa + h * wb) / (wa + wb)), 0.0), 1.0); }`,
     { marks: { value: null }, now: { value: null }, past: { value: null }, tDepth: { value: null }, inv: { value: new THREE.Matrix4() }, before: { value: new THREE.Matrix4() }, k: { value: 1 }, still: { value: 0 }, fresh: { value: 1 } });
   private show = raw(`uniform sampler2D t; varying vec2 vUv; void main(){ gl_FragColor = vec4(texture2D(t, vUv).rgb, 1.0); }`, { t: { value: null } });
-  private last = new THREE.Matrix4(); private lastP = new THREE.Matrix4(); private seen = new THREE.Matrix4(); private seeing = new THREE.Matrix4(); private lastAt = new THREE.Vector3(); still = 0; private fresh = true; private step = 0;
+  private last = new THREE.Matrix4(); private lastP = new THREE.Matrix4(); private seen = new THREE.Matrix4(); private seeing = new THREE.Matrix4(); private lastAt = new THREE.Vector3(); private pace = new THREE.Vector3(); still = 0; private fresh = true; private step = 0;
   constructor(private camera: THREE.PerspectiveCamera, private source: DepthRenderPass) { super(); }
   override setSize(w: number, h: number) { this.a.setSize(w, h); this.b.setSize(w, h); this.still = 0; this.fresh = true; }
   /** the eye has been put elsewhere by so much, and all it sees with it: what was drawn still stands in the same place of the picture */
@@ -524,7 +530,7 @@ export class SettlePass extends Pass {
     const c = this.camera, w = this.a.width, h = this.a.height; c.updateMatrixWorld(); if (c.view) c.clearViewOffset();
     let moved = 0; for (let i = 0; i < 16; i++) moved = Math.max(moved, Math.abs(c.matrixWorld.elements[i] - this.last.elements[i]) * (i > 11 ? 0.02 : 1), Math.abs(c.projectionMatrix.elements[i] - this.lastP.elements[i]));
     this.still = moved > 2e-5 ? 0 : this.still + 1; this.last.copy(c.matrixWorld); this.lastP.copy(c.projectionMatrix);
-    const at = new THREE.Vector3().setFromMatrixPosition(c.matrixWorld); if (at.distanceToSquared(this.lastAt) > 25) this.fresh = true; this.lastAt.copy(at); // a jump, not a step
+    const at = new THREE.Vector3().setFromMatrixPosition(c.matrixWorld); const step = at.clone().sub(this.lastAt); if (step.distanceTo(this.pace) > 5 + this.pace.length() * 0.6) this.fresh = true; this.pace.copy(step); this.lastAt.copy(at); // a jump, not a step: a jet does ten metres from one picture to the next, and without the past all its pictures shimmered
     this.seen.copy(this.seeing); this.seeing.multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse);
     const halton = (i: number, b: number) => { let f = 1, r = 0; while (i) { f /= b; r += f * (i % b); i = Math.floor(i / b); } return r; }, i = this.step++ % 32 + 1;
     c.setViewOffset(w, h, halton(i, 2) - 0.5, halton(i, 3) - 0.5, w, h);

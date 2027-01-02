@@ -27,7 +27,7 @@ const vertexShader = /* glsl */ `${HAS} attribute vec3 zone; attribute vec2 hub;
     if (abs(zone.x - 15.0) < 0.5 ? vIn < 0.5 : vIn > 0.5 && (abs(zone.x - 5.0) < 1.5 || zone.x > 9.5 && zone.x < 13.5) || zone.x > 5.5 && abs(zone.x - 12.0) > 0.5 && abs(zone.x - 14.0) > 0.5 && abs(zone.x - 33.0) > 0.5 && !has(zone.z, state.z, mod(state.w, 2.0))) gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }`;
 
 /** light and mirror image of the street for something shiny */
-const SHINE = /* glsl */ `uniform vec3 horizon, zenith;
+const SHINE = /* glsl */ `uniform vec3 zenith;
   float n1(float x){ float i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f); return mix(fract(sin(i * 91.3) * 4375.5), fract(sin((i + 1.0) * 91.3) * 4375.5), f); }
   vec3 street(vec3 r, float y){ // what a polished surface at height y sees in direction r
     float a = atan(r.z, r.x) * 6.0, town = 0.09 + 0.16 * n1(a) * n1(a * 2.7 + 4.0), blur = 0.035; vec3 sky = mix(horizon, zenith, 1.0 - exp(-max(r.y, 0.0) * 3.2)) + sunC * 0.10 * pow(max(dot(r, dir), 0.0), 12.0);
@@ -71,7 +71,7 @@ const TAIL = /* glsl */ `{ float hurt = max(vHurt.x, vHurt.y); hurt *= WORN * sm
       else base = vec3(0.30, 0.22, 0.03);
       vec3 soft = skyC * mix(0.30, 0.95, n.y * 0.5 + 0.5) + sunC * 0.16 + lamps * 0.05; body = base * soft + vec3(0.62, 0.80, 0.95) * own * mix(0.75, 0.16, clamp(lamps * 2.2, 0.0, 1.0)) * 0.55; }
     else if (inner > 0.0) body = vec3(inner) * vec3(1.0, 0.97, 0.92) * (skyC * mix(0.55, 0.30, n.y * 0.5 + 0.5) + sunC * 0.09 + lamps * 0.04) * mix(1.0, 0.75, clamp(gap, 0.0, 1.0)); // roof lining, pillars and door panels
-    body += glow; float air = (1.0 - exp(-max(length(vW - eye) - mix(260.0, 110.0, winter), 0.0) * mix(0.00042, 0.0011, winter))) * 0.85; body = mix(body, horizon, air);
+    body += glow; /* the air lies on it in film() */
     gl_FragColor = vec4(finish(body, vW) * gone, gone); }`;
 const CABIN = (c: CarSpec) => `const vec3 SEAT = vec3(${c.name === 'bus' ? '0.030, 0.055, 0.115' : c.name === 'sport' ? '0.060, 0.012, 0.013' : '0.042, 0.040, 0.038'}); const float ASPECT = ${c.name === 'bus' ? '3.2' : '3.6'}, LOW = ${c.name === 'bus' ? '1.05' : '9.0'}, WORN = ${c.name === 'bus' ? '0.55' : '1.0'}; // up to where and how much the paint comes off in a crash\n`;
 

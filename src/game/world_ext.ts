@@ -3,7 +3,7 @@ import { pack } from '../core/pack';
 import { LIVE_LIGHT, type LivePass } from '../core/live';
 import { T } from '../core/textures';
 import { TOWN_BLOCKS } from '../world/city';
-import { countryBlocks, countryHouse, inRiver } from '../world/plain';
+import { countryBlocks, countryHouse, inRiver } from '../world/solid';
 import { AIRBASE, airbaseAt, HIGHWAY_BOOSTS, HIGHWAY_RAMPS, HIGHWAY_SEGMENTS, RAIL, RING_BOUNDS, WORLD_LIMIT, junction, railAt } from '../world/roadplan';
 import type { Physics } from './physics';
 
@@ -18,6 +18,11 @@ import type { Physics } from './physics';
 
 const BLEND = { transparent: true, toneMapped: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor } as const;
 const VERT = /* glsl */ `varying vec3 vN, vW, vL; varying vec2 vUv; void main(){ vL = position; vUv = uv; mat4 M = modelMatrix; vN = mat3(M) * normal; vec4 w = M * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`;
+/** Lines, rails and posts narrower than a point of the picture turn up in one picture and not in the next: from the air the ring road sparkled. They fade as they
+    get narrower than that (`uThin`: width in metres, 0 never); lamps at night only by half. */
+const THIN = /* glsl */ `uniform float uThin; float seen(vec3 w, float shines){ if (uThin <= 0.0) return 1.0; float px = length(w - eye) * pinv[1][1] * 2.0 / res.y, k = clamp(1.6 * uThin / px - 0.15, 0.0, 1.0); return mix(k, max(k, 0.5), step(1.0, shines) * clamp(lamps, 0.0, 1.0)); }`;
+/** What lies flat on something else, a centimetre above it: `n` layers up. From afar the depth cannot tell them apart, and road and paint came through one another in dots. */
+const lies = <M extends THREE.Material>(m: M, n = 1): M => { m.polygonOffset = true; m.polygonOffsetFactor = -0.5 * n; m.polygonOffsetUnits = -8 * n; return m; };
 const IVERT = /* glsl */ `varying vec3 vN, vW, vL; varying vec2 vUv; void main(){ vL = position; vUv = uv; mat4 M = modelMatrix * instanceMatrix; vN = mat3(M) * normal; vec4 w = M * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`;
 
 const SIDE = 40;
@@ -390,6 +395,7 @@ export class WorldExpansion {
       uvScale?: [number, number];
       doubleSide?: boolean;
       depthWrite?: boolean;
+      thin?: number;
     } = {},
   ) {
     const col = new THREE.Color(color);
@@ -407,13 +413,14 @@ export class WorldExpansion {
         uEm: { value: opts.emissive ?? 0 },
         uNightEm: { value: opts.nightEmissive ?? 0 },
         uAlpha: { value: opts.alpha ?? 1 },
+        uThin: { value: opts.thin ?? 0 },
       },
       vertexShader: VERT,
-      fragmentShader: `${LIVE_LIGHT} varying vec3 vN, vW; varying vec2 vUv;
+      fragmentShader: `${LIVE_LIGHT} ${THIN} varying vec3 vN, vW; varying vec2 vUv;
         uniform vec3 uCol; uniform sampler2D uMap; uniform vec2 uUvScale;
         uniform float uHasMap, uMet, uRough, uEm, uNightEm, uAlpha;
         void main(){
-          float g = hidden(0.04); if (g <= 0.01) discard;
+          float g = hidden(0.04) * seen(vW, uNightEm); if (g <= 0.01) discard;
           vec3 n = normalize(vN);
           vec3 v = normalize(eye - vW);
           vec4 tex = uHasMap > 0.5 ? texture2D(uMap, vUv * uUvScale) : vec4(1.0);
@@ -445,7 +452,7 @@ export class WorldExpansion {
   }
 
   /** Instanced LIVE_LIGHT PBR material for guardrails, lamp posts, runway lights & approach strobes */
-  private instMat(color: string, pulseFreq = 0, emissive = 0.2, nightEmissive = 0, metal = 0.35) {
+  private instMat(color: string, pulseFreq = 0, emissive = 0.2, nightEmissive = 0, metal = 0.35, thin = 0) {
     const col = new THREE.Color(color);
     return new THREE.ShaderMaterial({
       uniforms: {
@@ -455,12 +462,13 @@ export class WorldExpansion {
         uEm: { value: emissive },
         uNightEm: { value: nightEmissive },
         uMet: { value: metal },
+        uThin: { value: thin },
       },
       vertexShader: IVERT,
-      fragmentShader: `${LIVE_LIGHT} varying vec3 vN, vW;
+      fragmentShader: `${LIVE_LIGHT} ${THIN} varying vec3 vN, vW;
         uniform vec3 uCol; uniform float uPulse, uEm, uNightEm, uMet;
         void main(){
-          float g = hidden(0.04); if (g <= 0.01) discard;
+          float g = hidden(0.04) * seen(vW, uNightEm); if (g <= 0.01) discard;
           float p = uPulse > 0.0 ? (0.42 + 0.58 * sin(time * uPulse + vW.z * 0.045 + vW.x * 0.045)) : 1.0;
           vec3 n = normalize(vN);
           vec3 v = normalize(eye - vW);
@@ -478,10 +486,10 @@ export class WorldExpansion {
 
   private buildHighways() {
     const asphaltMat = this.pbrMat('#9fa6b0', { map: this.asphaltTex, rough: 0.82, metal: 0.06, doubleSide: true });
-    const shoulderMat = this.pbrMat('#b8bec7', { map: this.concreteTex, rough: 0.86, metal: 0.05, doubleSide: true });
-    const yellowMat = this.pbrMat('#facc15', { rough: 0.48, metal: 0.05, emissive: 0.08, nightEmissive: 0.14, doubleSide: true });
-    const whiteMat = this.pbrMat('#f1f5f9', { rough: 0.5, metal: 0.04, emissive: 0.06, nightEmissive: 0.1, doubleSide: true });
-    const steelRailMat = this.pbrMat('#b0bac6', { metal: 0.78, rough: 0.34, doubleSide: true });
+    const shoulderMat = lies(this.pbrMat('#b8bec7', { map: this.concreteTex, rough: 0.86, metal: 0.05, doubleSide: true }));
+    const yellowMat = lies(this.pbrMat('#facc15', { rough: 0.48, metal: 0.05, emissive: 0.08, nightEmissive: 0.14, doubleSide: true, thin: 0.22 }), 2);
+    const whiteMat = lies(this.pbrMat('#f1f5f9', { rough: 0.5, metal: 0.04, emissive: 0.06, nightEmissive: 0.1, doubleSide: true, thin: 0.24 }), 2);
+    const steelRailMat = this.pbrMat('#b0bac6', { metal: 0.78, rough: 0.34, doubleSide: true, thin: 0.36 });
 
     const dashMats: THREE.Matrix4[] = [];
     const railPostMats: THREE.Matrix4[] = [];
@@ -571,7 +579,7 @@ export class WorldExpansion {
 
     // Instanced dashed lane markings
     if (dashMats.length) {
-      const im = new THREE.InstancedMesh(new THREE.BoxGeometry(0.22, 0.018, 7.2), this.instMat('#f1f5f9', 0, 0.08, 0.14, 0.05), dashMats.length);
+      const im = new THREE.InstancedMesh(new THREE.BoxGeometry(0.22, 0.018, 7.2), lies(this.instMat('#f1f5f9', 0, 0.08, 0.14, 0.05, 0.22), 3), dashMats.length);
       dashMats.forEach((m, i) => im.setMatrixAt(i, m));
       im.instanceMatrix.needsUpdate = true;
       this.group.add(im);
@@ -579,7 +587,7 @@ export class WorldExpansion {
 
     // Instanced steel guardrail I-beam posts
     if (railPostMats.length) {
-      const im = new THREE.InstancedMesh(new THREE.BoxGeometry(0.14, 0.96, 0.14), this.instMat('#64748b', 0, 0.02, 0, 0.72), railPostMats.length);
+      const im = new THREE.InstancedMesh(new THREE.BoxGeometry(0.14, 0.96, 0.14), this.instMat('#64748b', 0, 0.02, 0, 0.72, 0.14), railPostMats.length);
       railPostMats.forEach((m, i) => im.setMatrixAt(i, m));
       im.instanceMatrix.needsUpdate = true;
       this.group.add(im);
@@ -587,7 +595,7 @@ export class WorldExpansion {
 
     // Instanced amber/cyan roadside delineator reflectors (glow brightly at night)
     if (reflectorMats.length) {
-      const im = new THREE.InstancedMesh(new THREE.BoxGeometry(0.12, 0.22, 0.08), this.instMat('#38bdf8', 2.2, 0.45, 1.85, 0.2), reflectorMats.length);
+      const im = new THREE.InstancedMesh(new THREE.BoxGeometry(0.12, 0.22, 0.08), this.instMat('#38bdf8', 2.2, 0.45, 1.85, 0.2, 0.2), reflectorMats.length);
       reflectorMats.forEach((m, i) => im.setMatrixAt(i, m));
       im.instanceMatrix.needsUpdate = true;
       this.group.add(im);
@@ -595,8 +603,8 @@ export class WorldExpansion {
 
     // Instanced modern double-arm median highway streetlamps (pole + cross-arm + warm LED heads)
     if (lampPoleMats.length) {
-      const poleMat = this.instMat('#94a3b8', 0, 0.02, 0, 0.82);
-      const headMat = this.instMat('#fef3c7', 0, 0.35, 3.2, 0.2);
+      const poleMat = this.instMat('#94a3b8', 0, 0.02, 0, 0.82, 0.2);
+      const headMat = this.instMat('#fef3c7', 0, 0.35, 3.2, 0.2, 0.4);
       const poles = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.11, 0.22, 10.4, 8), poleMat, lampPoleMats.length);
       const arms = new THREE.InstancedMesh(new THREE.BoxGeometry(5.6, 0.14, 0.16), poleMat, lampPoleMats.length);
       const heads = new THREE.InstancedMesh(new THREE.BoxGeometry(0.95, 0.16, 0.42), headMat, lampHeadMats.length);
@@ -678,15 +686,15 @@ export class WorldExpansion {
     const rx = AIRBASE.runwayX, z0 = AIRBASE.runwayZMin, z1 = AIRBASE.runwayZMax;
     const rLen = z1 - z0, rMid = (z0 + z1) * 0.5, rw = AIRBASE.runwayW;
 
-    const tarmac = this.pbrMat('#8f97a3', { map: this.asphaltTex, rough: 0.84, metal: 0.06, uvScale: [rw / 6, rLen / 6] });
+    const tarmac = lies(this.pbrMat('#8f97a3', { map: this.asphaltTex, rough: 0.84, metal: 0.06, uvScale: [rw / 6, rLen / 6] }));
     const concrete = this.pbrMat('#c2c7ce', { map: this.concreteTex, rough: 0.86, metal: 0.04, uvScale: [16, 72] });
     const bldgConcrete = this.pbrMat('#d2d6dc', { map: this.concreteTex, rough: 0.82, metal: 0.05, uvScale: [2.5, 6] });
     const corrugWall = this.pbrMat('#b4c0cf', { map: this.corrugTex, rough: 0.44, metal: 0.65, uvScale: [8, 2] });
     const corrugRoof = this.pbrMat('#344e73', { map: this.corrugTex, rough: 0.36, metal: 0.72, uvScale: [10, 4] });
     const darkSteel = this.pbrMat('#1e293b', { metal: 0.82, rough: 0.28 });
     const brightSteel = this.pbrMat('#cbd5e1', { metal: 0.88, rough: 0.22 });
-    const whitePaint = this.pbrMat('#f8fafc', { rough: 0.52, metal: 0.04, emissive: 0.08, nightEmissive: 0.12 });
-    const yellowPaint = this.pbrMat('#facc15', { rough: 0.45, metal: 0.08, emissive: 0.1, nightEmissive: 0.18 });
+    const whitePaint = this.pbrMat('#f8fafc', { rough: 0.52, metal: 0.04, emissive: 0.08, nightEmissive: 0.12 }), edgeLine = lies(this.pbrMat('#f8fafc', { rough: 0.52, metal: 0.04, emissive: 0.08, nightEmissive: 0.12, thin: 0.95 }), 2);
+    const yellowPaint = this.pbrMat('#facc15', { rough: 0.45, metal: 0.08, emissive: 0.1, nightEmissive: 0.18 }), taxiLine = lies(this.pbrMat('#facc15', { rough: 0.45, metal: 0.08, emissive: 0.1, nightEmissive: 0.18, thin: 0.42 }), 2);
     const hangarGlow = this.pbrMat('#fef3c7', { rough: 0.3, emissive: 0.75, nightEmissive: 1.4 });
     const atcGlass = this.pbrMat('#34d399', { metal: 0.92, rough: 0.08, alpha: 0.58, emissive: 0.12, nightEmissive: 0.45, doubleSide: true });
     const redLight = this.pbrMat('#ef4444', { emissive: 2.2, nightEmissive: 1.4 });
@@ -714,10 +722,10 @@ export class WorldExpansion {
       [rx + rw * 0.5 + 32, 540],
       [rx + rw * 0.5 + 4, 540],
     ];
-    this.group.add(new THREE.Mesh(buildRibbonGeo(taxiLinePts, -0.22, 0.22, 0.062, 1, 8), yellowPaint));
+    this.group.add(new THREE.Mesh(buildRibbonGeo(taxiLinePts, -0.22, 0.22, 0.062, 1, 8), taxiLine));
     // Hold-short double yellow bars at runway entry
     for (const dx of [0, 0.9]) {
-      const hs = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.02, 14), yellowPaint);
+      const hs = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.02, 14), taxiLine);
       hs.position.set(rx + rw * 0.5 + 4 + dx, 0.064, 540);
       this.group.add(hs);
     }
@@ -725,7 +733,7 @@ export class WorldExpansion {
     // 3. Weathered Dark Tire-Rubber Touchdown Skid Zones (both ends)
     const skidTex = makeRubberSkidTex();
     if (skidTex) {
-      const skidMat = this.pbrMat('#ffffff', { map: skidTex, rough: 0.92, alpha: 0.82, depthWrite: false });
+      const skidMat = lies(this.pbrMat('#ffffff', { map: skidTex, rough: 0.92, alpha: 0.82, depthWrite: false }), 2);
       for (const sz of [z0 + 220, z1 - 220]) {
         const skid = new THREE.Mesh(new THREE.PlaneGeometry(24, 150).rotateX(-Math.PI / 2), skidMat);
         skid.position.set(rx, 0.056, sz);
@@ -739,12 +747,12 @@ export class WorldExpansion {
     if (tex36 && tex18) {
       const n36 = new THREE.Mesh(
         new THREE.PlaneGeometry(15, 22).rotateX(-Math.PI / 2),
-        this.pbrMat('#ffffff', { map: tex36, rough: 0.55, alpha: 0.95, emissive: 0.08, depthWrite: false }),
+        lies(this.pbrMat('#ffffff', { map: tex36, rough: 0.55, alpha: 0.95, emissive: 0.08, depthWrite: false }), 3),
       );
       n36.position.set(rx, 0.064, z1 - 62);
       const n18 = new THREE.Mesh(
         new THREE.PlaneGeometry(15, 22).rotateX(-Math.PI / 2),
-        this.pbrMat('#ffffff', { map: tex18, rough: 0.55, alpha: 0.95, emissive: 0.08, depthWrite: false }),
+        lies(this.pbrMat('#ffffff', { map: tex18, rough: 0.55, alpha: 0.95, emissive: 0.08, depthWrite: false }), 3),
       );
       n18.position.set(rx, 0.064, z0 + 62);
       n18.rotation.y = Math.PI;
@@ -753,12 +761,12 @@ export class WorldExpansion {
 
     // 5. ICAO Runway Markings: Side Edge Stripes, Piano Keys, Aiming Point Blocks & Dashed Centerline
     for (const side of [-1, 1]) {
-      const edge = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.02, rLen - 8), whitePaint);
+      const edge = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.02, rLen - 8), edgeLine);
       edge.position.set(rx + side * (rw * 0.5 - 1.8), 0.06, rMid);
       this.group.add(edge);
       // Bold Aiming Point Blocks (6m × 45m) at both touchdown zones
       for (const az of [z0 + 185, z1 - 185]) {
-        const aim = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.02, 44), whitePaint);
+        const aim = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.02, 44), edgeLine);
         aim.position.set(rx + side * 11.2, 0.062, az);
         this.group.add(aim);
       }
@@ -772,7 +780,7 @@ export class WorldExpansion {
         keys.push(_m.clone());
       }
     }
-    const keyIm = new THREE.InstancedMesh(new THREE.BoxGeometry(1.75, 0.02, 28), this.instMat('#f8fafc', 0, 0.1, 0.14, 0.04), keys.length);
+    const keyIm = new THREE.InstancedMesh(new THREE.BoxGeometry(1.75, 0.02, 28), lies(this.instMat('#f8fafc', 0, 0.1, 0.14, 0.04, 1.2), 2), keys.length);
     keys.forEach((m, i) => keyIm.setMatrixAt(i, m));
     keyIm.instanceMatrix.needsUpdate = true;
     this.group.add(keyIm);
@@ -782,7 +790,7 @@ export class WorldExpansion {
       _m.makeTranslation(rx, 0.062, z);
       cl.push(_m.clone());
     }
-    const clIm = new THREE.InstancedMesh(new THREE.BoxGeometry(1.1, 0.02, 22), this.instMat('#f8fafc', 0, 0.1, 0.14, 0.04), cl.length);
+    const clIm = new THREE.InstancedMesh(new THREE.BoxGeometry(1.1, 0.02, 22), lies(this.instMat('#f8fafc', 0, 0.1, 0.14, 0.04, 1.2), 2), cl.length);
     cl.forEach((m, i) => clIm.setMatrixAt(i, m));
     clIm.instanceMatrix.needsUpdate = true;
     this.group.add(clIm);
@@ -797,8 +805,8 @@ export class WorldExpansion {
         edgeLights.push(_m.makeTranslation(ex, 0.62, z).clone());
       }
     }
-    const ebIm = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.14, 0.2, 0.5, 6), this.instMat('#334155', 0, 0, 0, 0.6), edgeBases.length);
-    const elIm = new THREE.InstancedMesh(new THREE.SphereGeometry(0.36, 8, 6), this.instMat('#fef08a', 2.6, 1.4, 2.2, 0.1), edgeLights.length);
+    const ebIm = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.14, 0.2, 0.5, 6), this.instMat('#334155', 0, 0, 0, 0.6, 0.35), edgeBases.length);
+    const elIm = new THREE.InstancedMesh(new THREE.SphereGeometry(0.36, 8, 6), this.instMat('#fef08a', 2.6, 1.4, 2.2, 0.1, 0.7), edgeLights.length);
     edgeBases.forEach((m, i) => ebIm.setMatrixAt(i, m));
     edgeLights.forEach((m, i) => elIm.setMatrixAt(i, m));
     ebIm.instanceMatrix.needsUpdate = true;
