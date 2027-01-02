@@ -110,7 +110,7 @@ class Rows {
     const want: [string, number, number, number][] = []; if (on) for (let j = Math.floor((pz - STANDS) / TILE); j <= (pz + STANDS) / TILE; j++) for (let i = Math.floor((px - STANDS) / TILE); i <= (px + STANDS) / TILE; i++) { const d = Math.hypot((i + 0.5) * TILE - px, (j + 0.5) * TILE - pz); if (d < STANDS + 8) want.push([i + '/' + j, i, j, d]); }
     const keep = new Set(want.map(w => w[0])); for (const [k, t] of this.tiles) if (!keep.has(k)) { this.drop(t); this.tiles.delete(k); changed = true; }
     for (const [k, , , d] of want) for (const m of this.tiles.get(k) ?? []) if (m.geometry !== this.shapes.tall) { const g = d < 34 ? this.shapes.low : this.shapes.far; if (m.geometry !== g) { m.geometry = g; changed = true; } }
-    let left = all ? 1e9 : 3; for (const [k, i, j] of want.sort((a, b) => a[3] - b[3])) { if (this.tiles.has(k)) continue; if (!left--) break; this.tiles.set(k, this.sow(i, j, near)); changed = true; } return changed;
+    let left = all ? 1e9 : 3; const end = performance.now() + 2; for (const [k, i, j] of want.sort((a, b) => a[3] - b[3])) { if (this.tiles.has(k)) continue; if (!left-- || !all && left < 2 && performance.now() > end) break; /* one at least, more while there is time in this picture */ this.tiles.set(k, this.sow(i, j, near)); changed = true; } return changed;
   }
   private drop(t: THREE.InstancedMesh[]) { for (const m of t) { this.group.remove(m); m.dispose(); } }
   private sow(i: number, j: number, near: Leaf[]) {

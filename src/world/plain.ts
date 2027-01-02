@@ -40,6 +40,11 @@ const off = (f: (t: number) => number, along: number, across: number) => { const
 /** half widths: water, foot of the bank, all of it */
 export const RIVERS: [number, number, number][] = [[68, 116, 150], [30, 58, 80]];
 export const riverAt = (x: number, z: number): [number, number] => { const a = off(river1, x, z), b = off(river2, x, z); return a < b * 1.8 ? [a, 0] : [b, 1]; };
+/** the water of a river, along the same winding line as `shore` in the shader, and not on a bridge (the road to the south and north has them) */
+export const inRiver = (x: number, z: number) => {
+  z = home(z); const k = Math.abs(z - 3700) < 1300 ? 0 : Math.abs(z + 8300) < 1300 ? 1 : -1; if (k < 0) return false; x = home(x); const w = RIVERS[k][0], d = off(k ? river2 : river1, x, z); if (d > w * 1.25 + 4) return false;
+  return d < w + (N(x * 0.013, z * 0.013, 69) - 0.5) * w * 0.5 + (N(x * 0.09, z * 0.09, 70) - 0.5) * 7 - 1 && Math.abs(x - northSouth(z)) > 7.4;
+};
 /** is that spot taken by a river, the highway or a main road (with their trees)? */
 export const taken = (x: number, z: number, room = 0) => { x = home(x); z = home(z); const [d, k] = riverAt(x, z); return d < RIVERS[k][2] + room || off(motorway, x, z) < 26 + room || off(eastWest, x, z) < 18 + room || off(northSouth, z, x) < 18 + room; };
 export const mainRoads = { eastWest, northSouth, motorway, river1, river2 };
@@ -73,8 +78,10 @@ function cell(i: number, j: number): Leaf[] {
 const kept = new Map<string, Leaf[]>();
 const cellOf = (i: number, j: number) => { const k = i + '/' + j; let c = kept.get(k); if (!c) { if (kept.size > 900) kept.clear(); kept.set(k, c = cell(i, j)); } return c; };
 /** the pieces of land within `reach` metres of a place in the world */
-export function leavesNear(x: number, z: number, reach: number): Leaf[] {
-  const [px, pz] = bend(x, z), out: Leaf[] = [];
+export const leavesNear = (x: number, z: number, reach: number) => leavesBy(...bend(x, z), reach);
+/** the same round a place of the pattern */
+function leavesBy(px: number, pz: number, reach: number): Leaf[] {
+  const out: Leaf[] = [];
   for (let j = Math.floor((pz - reach) / ROW) - 1; j <= Math.floor((pz + reach) / ROW) + 1; j++) for (let i = Math.floor((px - reach) / COL) - 1; i <= Math.floor((px + reach) / COL) + 1; i++)
     for (const l of cellOf(i, j)) if (Math.hypot(Math.max(l.r[0] - px, 0, px - l.r[2]), Math.max(l.r[1] - pz, 0, pz - l.r[3])) < reach) out.push(l);
   return out;
@@ -101,11 +108,39 @@ export function housesOf(l: Leaf): House[] {
   }
   return out;
 }
+/* A wheel asks what stands at 16 000 places of every piece of ground it is given (physics.ts): to go through the pieces of land each time
+   took 80 ms, a jolt every second or two on the way across the fields. So it is kept by blocks of the pattern, and most blocks have nothing. */
+const BLOCK = 32, EDGE = 1, blocks = new Map<string, Block>();
+interface Block { homes: Pick<House, 'x' | 'z' | 'w' | 'd' | 'h' | 'roof' | 'wing'>[]; trunks: [number, number][] }
+/** what reaches into that block, or comes within EDGE metres of it */
+function blockAt(i: number, j: number): Block {
+  const k = i + '/' + j; let o = blocks.get(k); if (o) return o; if (blocks.size > 2000) blocks.clear(); const x0 = i * BLOCK - EDGE, z0 = j * BLOCK - EDGE, side = BLOCK + 2 * EDGE, x1 = x0 + side, z1 = z0 + side, lie = leavesBy(x0 + side / 2, z0 + side / 2, side);
+  blocks.set(k, o = { homes: lie.flatMap(l => l.use === 'village' || l.use === 'works' ? standing(l) : l.use === 'tunnels' ? tunnelsOf(l) : []).filter(p => p.x + p.w > x0 && p.x - p.w < x1 && p.z + Math.max(p.d, p.wing ? 12 : 0) > z0 && p.z - p.d < z1),
+    trunks: lie.flatMap(trunksOf).filter(t => t[0] > x0 && t[0] < x1 && t[1] > z0 && t[1] < z1) }); return o;
+}
+/** the plastic tunnels of a piece of land, as farmland.ts puts them up */
+function tunnelsOf(l: Leaf): Block['homes'] {
+  const w = l.r[2] - l.r[0], d = l.r[3] - l.r[1], turned = (w > d) !== (H(l.a, l.b, 10) < 0.18), wide = turned ? d : w, long = turned ? w : d, out: Block['homes'] = [];
+  for (let k = 1; (k + 1) * 10 < wide - 8; k++) for (let m = 0; (m + 1) * 62 < long - 12; m++) { if (H(l.a * 131 + k, m + l.b * 57, 18) <= 0.12) continue; const a = (k + 0.5) * 10, b = m * 62 + 32.5, px = l.r[0] + (turned ? b : a), pz = l.r[1] + (turned ? a : b), [x, z] = unbend(px, pz); if (taken(x, z, 30) || farmed(x, z) < 60 || used(x, z, 30)) continue;
+    out.push({ x: px, z: pz, w: turned ? 29 : 3.6, d: turned ? 3.6 : 29, h: 2.1, roof: 2, wing: false }); }
+  return out;
+}
+const rooted = new Map<string, [number, number][]>();
+/** the trees of a piece of land that farmland.ts puts up */
+function trunksOf(l: Leaf) { let o = rooted.get(l.key); if (!o) { if (rooted.size > 400) rooted.clear(); rooted.set(l.key, o = treesOf(l).filter(([px, pz]) => { const [x, z] = unbend(px, pz); return farmed(x, z) >= 12 && !taken(x, z, 2) && !used(x, z, 5); }).map(t => [t[0], t[1]])); } return o; }
+const blockBy = (px: number, pz: number) => blockAt(Math.floor(px / BLOCK), Math.floor(pz / BLOCK));
+/** does a house, a plastic tunnel or the trunk of a tree stand in the way out there? */
+export function countryBlocks(x: number, z: number, pad = 0): boolean {
+  if (farmed(x, z) < 0) return false; const [px, pz] = bend(x, z); return houseBy(px, pz, pad) > 0 || blockBy(px, pz).trunks.some(t => Math.hypot(t[0] - px, t[1] - pz) < TRUNK);
+}
+const TRUNK = 0.34;
 /** the height of the country house at a place in the world, 0 where there is none */
 export function countryHouse(x: number, z: number, pad = 0): number {
   if (farmed(x, z) < 0) return 0; // the town
-  const [px, pz] = bend(x, z); let h = 0;
-  for (const l of leavesNear(x, z, 1)) if (l.use === 'village' || l.use === 'works') for (const o of standing(l)) {
+  const [px, pz] = bend(x, z); return houseBy(px, pz, pad);
+}
+function houseBy(px: number, pz: number, pad: number) {
+  let h = 0; for (const o of blockBy(px, pz).homes) {
     if (Math.abs(px - o.x) < o.w + pad && Math.abs(pz - o.z) < o.d + pad) h = Math.max(h, o.h + (o.roof === 2 ? 0.6 : 1.6));
     if (o.wing && Math.abs(px - o.x + o.w - 2) < 2 + pad && Math.abs(pz - o.z - 8) < 4 + pad) h = Math.max(h, 3);
   }
