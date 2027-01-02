@@ -5,6 +5,7 @@
    and rows of trees, is made up after the kind of plain it is: flat, cut by straight canals into narrow strips. */
 import { wx, wz } from './layout';
 import { REAL_GLSL } from './landglsl';
+import { SHARP_GLSL } from '../core/photoproject';
 import { TOWN_BLOCKS } from './city';
 import { AIRBASE, RING_BOUNDS, WORLD_SPAN, inTheWay } from './roadplan';
 
@@ -100,6 +101,7 @@ const f = (n: number) => n.toFixed(4);
 export const PLAIN_GLSL = /* glsl */ `
 ${REAL_GLSL}
 uniform vec3 uFarSun; uniform float uAutumn, uSnowed; uniform vec4 uShadeBox;
+${SHARP_GLSL}
 float H(int x, int y, uint s){ uint h = uint(x) * 0x9e3779b1u ^ uint(y) * 0x85ebca77u ^ s * 0xc2b2ae3du; h = (h ^ (h >> 15u)) * 0x2c1b3c6du; h = (h ^ (h >> 12u)) * 0x297a2d39u; h ^= h >> 15u; return float(h >> 8u) / 16777216.0; }
 float pn(vec2 p, uint s){ vec2 i = floor(p), f = p - i; f = f * f * (3.0 - 2.0 * f); ivec2 k = ivec2(i); return mix(mix(H(k.x, k.y, s), H(k.x + 1, k.y, s), f.x), mix(H(k.x, k.y + 1, s), H(k.x + 1, k.y + 1, s), f.x), f.y); }
 vec2 bend(vec2 q){ return q + vec2(140.0 * sin(q.y / ${f(B[0])} + 0.7) + 60.0 * sin(q.y / ${f(B[1])} + 2.1 + q.x / ${f(B[2])}), 120.0 * sin(q.x / ${f(B[3])} + 1.3) + 50.0 * sin(q.x / ${f(B[4])} + 0.4 + q.y / ${f(B[5])})); }
@@ -150,7 +152,7 @@ vec3 onIt(vec3 c, vec3 turf, vec2 at, vec2 q, vec2 dx, vec2 dy, float px, vec2 c
 
 vec3 plainAt(vec2 q, vec2 dqx, vec2 dqy, out float wet, out float smoothly){
   wet = 0.0; smoothly = 0.0; vec2 qs = q; q -= ${f(WORLD_SPAN)} * floor(q / ${f(WORLD_SPAN)} + 0.5); /* the place within the middle span */ vec2 p = bend(q), fw = abs(dqx) + abs(dqy); float px = max(max(fw.x, fw.y) * 0.75, 0.004), fine = max(min(length(dqx), length(dqy)), 0.004);
-  vec2 cot = uFarSun.xz / max(uFarSun.y, 0.22); vec4 sb = uShadeBox; float drawn = 1.0 - smoothstep(sb.w * 0.8, sb.w * 0.95, max(abs(qs.x - sb.x), abs(qs.y - sb.z))); /* nearby the real shadows fall */
+  vec2 cot = uFarSun.xz / max(uFarSun.y, 0.22); vec4 sb = uShadeBox; vec2 so = (qs - sb.xz) / (2.0 * sb.w), sf = normalize(uFarSun.xz + 1e-5); float drawn = 1.0 - sharpAt(qs) * (1.0 - smoothstep(0.44, 0.49, max(abs(so.x * sf.y - so.y * sf.x), abs(dot(so, sf)) * uFarSun.y))); /* where the real shadows fall (same rim as in shade() of the photo look) the ground draws none */
   int j = int(floor(p.y / ${f(ROW)})); if (p.y < rowAt(j)) j--; else if (p.y >= rowAt(j + 1)) j++;
   int i = int(floor(p.x / ${f(COL)})); if (p.x < colAt(i, j)) i--; else if (p.x >= colAt(i + 1, j)) i++;
   { ivec2 w = ivec2(turnOf(i, ${COLS}), turnOf(j, ${ROWS})); p -= vec2(ivec2(i, j) - w) * vec2(${f(COL)}, ${f(ROW)}); i = w.x; j = w.y; }

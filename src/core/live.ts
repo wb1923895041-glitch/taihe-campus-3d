@@ -5,7 +5,7 @@ import { BOUNCE_GLSL } from './bounce';
 import { ROOM_FILM, roomView } from './roomlight';
 import { LAMP_GLSL, lampUniforms } from './lamplight';
 import { MIST_GLSL, waterUniforms } from './water';
-import type { DepthRenderPass, PhotoPass } from './photoproject';
+import { type DepthRenderPass, type PhotoPass, SHARP_GLSL, sharpArea } from './photoproject';
 
 /* Everything that moves (people, falling water) is drawn over the finished, settled picture with its own edge smoothing,
    in the same light and through the same film curve as the relit campus.
@@ -18,16 +18,20 @@ import type { DepthRenderPass, PhotoPass } from './photoproject';
 /** light arriving at a spot, and the way from light to screen colour; shared by all live materials */
 export const LIVE_LIGHT = /* glsl */ `
   precision highp float; precision highp sampler2DShadow;
-  uniform sampler2D tDepth, tWide; uniform sampler2DShadow tNear; uniform mat4 nearM, wideM, pinv; uniform vec3 eye, dir, sunC, skyC; uniform float lamps, nearOn, winter, cinema, wet; uniform vec2 res; uniform float time;
-  ${BOUNCE_GLSL} ${LAMP_GLSL} ${MIST_GLSL}
+  uniform sampler2D tDepth, tWide; uniform sampler2DShadow tNear; uniform mat4 nearM, wideM, pinv; uniform vec3 eye, dir, sunC, skyC, horizon; uniform float lamps, nearOn, winter, cinema, wet; uniform vec2 res; uniform float time;
+  ${BOUNCE_GLSL} ${LAMP_GLSL} ${MIST_GLSL} ${SHARP_GLSL}
   float hidden(float soft){ // is this bit behind the campus?
     float d = texture2D(tDepth, gl_FragCoord.xy / res).r; vec4 a = pinv * vec4(0.0, 0.0, d * 2.0 - 1.0, 1.0), b = pinv * vec4(0.0, 0.0, gl_FragCoord.z * 2.0 - 1.0, 1.0);
-    return smoothstep(0.0, soft, b.z / b.w - a.z / a.w + 0.012); }
+    vec4 o = pinv * vec4(0.0, 0.0, -1.0, 1.0); float z = b.z / b.w; /* far out the depth is told in steps of half a metre and more: the ring road, a hand above the ground, came and went in black dashes */
+    return smoothstep(0.0, soft, z - a.z / a.w + 0.012 + z * z * 4e-7 / max(-o.z / o.w, 0.05)); }
   float sunny3(vec3 w, vec3 n){
     vec4 a = nearM * vec4(w + dir * 0.05 + n * 0.03, 1.0), b = wideM * vec4(w + dir * 0.6 + n * 0.1, 1.0); float lit = 0.0;
     for (int i = 0; i < 4; i++) lit += textureLod(tNear, vec3(a.xy + (vec2(float(i % 2), float(i / 2)) - 0.5) / 2600.0, a.z), 0.0) * 0.25;
-    vec2 e = abs(a.xy - 0.5); vec2 f = abs(b.xy - 0.5); float wide = mix(b.z - 0.0002 <= textureLod(tWide, b.xy, 0.0).r ? 1.0 : 0.0, 1.0, smoothstep(0.46, 0.5, max(f.x, f.y))); /* the wide map ends some 1400 m out: open sun beyond it, not stripes */ return mix(wide, lit, nearOn * (1.0 - smoothstep(0.44, 0.49, max(e.x, e.y)))); }
+    vec2 e = abs(a.xy - 0.5); vec2 f = abs(b.xy - 0.5); float wide = mix(b.z - 0.0002 <= textureLod(tWide, b.xy, 0.0).r ? 1.0 : 0.0, 1.0, smoothstep(0.46, 0.5, max(f.x, f.y))); /* the wide map ends some 1400 m out: open sun beyond it, not stripes */ return mix(wide, lit, nearOn * (1.0 - smoothstep(0.44, 0.49, max(e.x, e.y))) * sharpAt(w.xz)); }
   vec3 film(vec3 lit){
+    { vec4 v = pinv * vec4(gl_FragCoord.xy / res * 2.0 - 1.0, gl_FragCoord.z * 2.0 - 1.0, 1.0); vec3 q = v.xyz / v.w; float dist = length(q);
+      if (dist > 200.0) { /* the same haze as over the campus (photoproject.ts): without it the ring road lay black on the pale plain */ float y = max(eye.y + dot(viewMatrix[1].xyz, q), 0.0), high = smoothstep(30.0, 130.0, eye.y), thin = max(eye.y - y, 1.0) / 1400.0; thin = mix(1.0, (exp(-y / 1400.0) - exp(-eye.y / 1400.0)) / thin, smoothstep(150.0, 600.0, eye.y)) * mix(1.0, 0.5, smoothstep(200.0, 1000.0, eye.y));
+        lit = mix(lit, horizon, smoothstep(200.0, 320.0, dist) * (1.0 - exp(-max(thin, 0.0) * (max(dist - mix(260.0, 110.0, winter), 0.0) * mix(0.00042 * (1.0 - 0.4 * high), 0.0011, winter) + (dist - 60.0) * 0.00065 * (1.0 - 0.85 * high) * (1.0 - winter)))) * 0.85); } }
     if (mist > 0.0) { vec4 v = pinv * vec4(gl_FragCoord.xy / res * 2.0 - 1.0, gl_FragCoord.z * 2.0 - 1.0, 1.0); lit = mix(lit, fogC, misty(eye.y, 0.0, length(v.xyz / v.w))); }
     lit = max(lit, 0.0); vec3 hi = max(lit - 0.55, 0.0); lit = min(lit, 0.55) + 0.45 * (1.0 - exp(-hi / 0.45)); lit = pow(lit, vec3(1.0 / 2.2));
     float luma = dot(lit, vec3(0.2126, 0.7152, 0.0722));
@@ -54,7 +58,7 @@ export class LivePass extends Pass {
     fragmentShader: `uniform sampler2D a, b; varying vec2 vUv; void main(){ vec4 l = texture2D(b, vUv); gl_FragColor = vec4(texture2D(a, vUv).rgb * (1.0 - l.a) + l.rgb, 1.0); }` });
   constructor(private source: DepthRenderPass, private camera: THREE.PerspectiveCamera, private photo: PhotoPass) {
     super(); const L = photo.light, v = (x: any) => ({ value: x });
-    this.uniforms = { tDepth: v(null), tWide: v(null), tNear: v(null), nearM: v(new THREE.Matrix4()), wideM: v(photo.wideMatrix), pinv: v(new THREE.Matrix4()), eye: v(new THREE.Vector3()), dir: v(L.dir), sunC: v(L.sun), skyC: v(L.sky), lamps: v(0), nearOn: v(0), winter: v(0), cinema: v(0), wet: v(0), res: v(new THREE.Vector2()), time: v(0), roomE: roomView.e, roomX: roomView.exposure, mist: waterUniforms.mist, fogC: waterUniforms.fogC, ...photo.bounce.uniforms, ...lampUniforms };
+    this.uniforms = { tDepth: v(null), tWide: v(null), tNear: v(null), nearM: v(new THREE.Matrix4()), wideM: v(photo.wideMatrix), pinv: v(new THREE.Matrix4()), eye: v(new THREE.Vector3()), dir: v(L.dir), sunC: v(L.sun), skyC: v(L.sky), horizon: v(L.horizon), uSharp: sharpArea.at, lamps: v(0), nearOn: v(0), winter: v(0), cinema: v(0), wet: v(0), res: v(new THREE.Vector2()), time: v(0), roomE: roomView.e, roomX: roomView.exposure, mist: waterUniforms.mist, fogC: waterUniforms.fogC, ...photo.bounce.uniforms, ...lampUniforms };
     this.scene.matrixWorldAutoUpdate = true;
   }
   override setSize(w: number, h: number) { this.rt.setSize(w, h); }
