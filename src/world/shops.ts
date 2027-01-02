@@ -78,6 +78,9 @@ const tex = (c: HTMLCanvasElement) => { const t = new THREE.CanvasTexture(c); t.
 /** The same pictures for the shops out in the county (facades.ts): signs, rooms, what stands in the plane of the front */
 export const shopPictures = { tSigns: { value: null as THREE.Texture | null }, tRooms: { value: null as THREE.Texture | null }, tPanes: { value: null as THREE.Texture | null } };
 /** which front goes with which sign, one digit each */
+/** two letters for the sign across the pavement, in the order of SIGNS; '' has none */
+const SHORT = ['超市', '文具', '早餐', '水果', '理发', '五金', '药房', '汤馆', '板面', '奶茶', '书店', '打印', '服装', '鞋店', '眼镜', '面馆', '烫菜', '小吃', '住宿', '手机', '车行', '粮油', '烟酒', '母婴', '蛋糕', '快餐', '卤菜', '干洗', '出租', '建材', '家电', '棋牌'];
+export const BLADES = SIGNS.map((s, i) => [SHORT[i], s[2], s[3]] as const);
 export const TRADES = SIGNS.map(s => s[4]), ROOM = { vp: 1 - VP[1] / 512, deep: 1 / BACK - 1 };
 
 /** Behind the glass the ray goes on into the shop (3.8 x 2.8 m, 3.6 m deep) and picks its spot from the drawn room. */

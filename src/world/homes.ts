@@ -6,6 +6,7 @@ import { H, farmed, used } from './plain';
 import { KIND, type Looks, OUT, gableRoof, heater, houseFar, houseNear, houseRoofs, houseWalls, packed, towerUnit } from './facades';
 import { CELL, FAST, LINES, TILE, type Tile, arrivals, cellAtPlace, gapTo, houseAt, inTown, keep, land, linesNear, tile } from './taihe';
 import { WORLD_SPAN, shortWay } from './roadplan';
+import { Closeup } from './homeparts';
 
 export const BLOCK = CELL * 2;
 const HALF = WORLD_SPAN / 2, srgb = (r: number, g: number, b: number, k = 1) => new THREE.Color().setRGB(Math.min(1, r * k), Math.min(1, g * k), Math.min(1, b * k), THREE.SRGBColorSpace);
@@ -24,9 +25,10 @@ const TALL = 6;
 export class Homes {
   readonly group = new THREE.Group(); changed = false; private up = new Map<string, Block>(); private high = new Map<string, THREE.InstancedMesh[]>(); private at = new THREE.Vector3(1e9, 0, 0); private seen = -1; private want: [number, number, number][] = [];
   private box = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0); private walls = houseWalls(); private tiles = houseRoofs(); private shape = { near: houseNear(), far: houseFar(), tower: towerUnit(), roof: gableRoof(true), plainRoof: gableRoof(false), heater: heater() };
+  private closeup = new Closeup();
   /** `bare`: for bridges and viaducts */
-  constructor(private bare: THREE.Material) { this.group.name = 'homes'; for (const [g, m] of [[this.shape.near, this.walls], [this.shape.roof, this.tiles]] as const) { const first = new THREE.InstancedMesh(g, m, 1); first.setMatrixAt(0, new THREE.Matrix4().makeScale(0, 0, 0)); first.setColorAt(0, new THREE.Color()); first.frustumCulled = false; this.group.add(first); /* so that its shader is made with the others, not when the first house comes into sight */ } }
-  reset() { for (const b of this.up.values()) this.drop(b.meshes); for (const m of this.high.values()) this.drop(m); this.up.clear(); this.high.clear(); this.at.set(1e9, 0, 0); this.changed = true; }
+  constructor(private bare: THREE.Material) { this.group.name = 'homes'; this.group.add(this.closeup.group); for (const [g, m] of [[this.shape.near, this.walls], [this.shape.roof, this.tiles], [this.box, this.closeup.paint]] as const) { const first = new THREE.InstancedMesh(g, m, 1); first.setMatrixAt(0, new THREE.Matrix4().makeScale(0, 0, 0)); first.setColorAt(0, new THREE.Color()); first.frustumCulled = false; this.group.add(first); /* so that its shader is made with the others, not when the first house comes into sight */ } }
+  reset() { this.closeup.clear(); for (const b of this.up.values()) this.drop(b.meshes); for (const m of this.high.values()) this.drop(m); this.up.clear(); this.high.clear(); this.at.set(1e9, 0, 0); this.changed = true; }
 
   /** `reach`: how far houses are wanted, metres; `high`: metres the eye is above 900, from where they are finer than a picture point */
   update(eye: THREE.Vector3, reach: number, high: number, all = false) {
@@ -39,6 +41,7 @@ export class Homes {
       keep(tiles); tiles.sort((a, b) => this.gap(eye, a[0] * TILE - HALF, a[1] * TILE - HALF, TILE) - this.gap(eye, b[0] * TILE - HALF, b[1] * TILE - HALF, TILE)); const stay = new Set(tiles.map(([i, j]) => i + '/' + j)); for (const [k, m] of this.high) if (!stay.has(k)) { this.drop(m); this.high.delete(k); this.changed = true; }
       for (const [i, j] of tiles) { const k = i + '/' + j; if (this.high.has(k)) continue; const t = tile(i, j); if (t) { this.high.set(k, this.towers(t, i, j)); if (!all) break; } }
     }
+    if (this.closeup.update(eye)) this.changed = true;
     let left = all ? 1e9 : 1; for (const [i, j, d0] of this.want) { const k = i + '/' + j; let b = this.up.get(k); if (!b) { if (!left) continue; const t = tile(Math.floor(i / 5), Math.floor(j / 5)); if (!t) continue; left--; this.up.set(k, b = this.raise(t, i, j)); }
       const off = Math.hypot(d0 > 1500 ? d0 : this.gap(eye, b.x, b.z, BLOCK), high + Math.min(eye.y, 900) * 0.7), near = off < (b.near ? 620 : 540), close = off < (b.close ? 520 : 440); if (close !== b.close) { b.close = close; for (const m of b.bits) m.visible = close; this.changed = true; } if (near !== b.near) { b.near = near; for (const [m, g] of b.plain) { const full = m.userData.full as THREE.BufferGeometry; m.geometry = near ? full : g; } this.changed = true; } }
   }
@@ -50,18 +53,10 @@ export class Homes {
   /** the houses, yards, parapets and viaducts of a square kilometre */
   private raise(t: Tile, i: number, j: number): Block {
     const X = i * BLOCK - HALF, Z = j * BLOCK - HALF, ti = Math.floor(i / 5), tj = Math.floor(j / 5), tx = ti * TILE - HALF, tz = tj * TILE - HALF, c0 = (i - ti * 5) * 2, r0 = (j - tj * 5) * 2, [walls, roofs, bits, caps, suns, rails] = Array.from({ length: 6 }, () => new Heap());
-    for (const c of [0, 1, 10, 11]) { const cell = r0 * 10 + c0 + c, streets = streetsOf(tx + (cell % 10) * CELL, tz + Math.floor(cell / 10) * CELL); for (let n = t.from[cell]; n < t.from[cell + 1]; n++) { const h = t.h[n], f = t.floors[n]; if (!h || f >= TALL) continue;
-      const x = tx + t.x[n], z = tz + t.z[n], qx = Math.round(t.x[n] * 4), qz = Math.round(t.z[n] * 4), turn = t.turn[n], w = t.a[n] * 2, d = t.b[n] * 2, lot = H(qx, qz, 92), k = 0.82 + 0.3 * lot, u = H(qx, qz, 81), v = H(qx, qz, 82), R = ROOFS[t.roof[n]], tone = srgb(R[0], R[1], R[2], 0.84 + 0.3 * H(qx, qz, 83));
-      const pitched = (rise: number, kind: number) => { const o = 0.45, slope = rise / (d / 2); roofs.add(x, h - o * slope, z, turn, w + 0.6, rise + o * slope, d + 2 * o, tone, { kind, lot }); };
-      if (t.works[n]) { const rise = Math.min(4, d * 0.06); walls.add(x, 0, z, turn, w, h, d, u < 0.5 ? srgb(0.72, 0.73, 0.72, k) : u < 0.75 ? srgb(0.56, 0.64, 0.71, k) : srgb(0.75, 0.72, 0.65, k), { kind: KIND.WORKS, floors: 1, lot, rise }); pitched(rise, 1); continue; }
-      const street = f < 6 && Math.max(w, d) > 5 ? facing(streets, x, z, turn, w / 2, d / 2, v) : 0;
-      if (street || f > 2) { // on the street, or flats: a flat roof behind a parapet, heaters in rows on it
-        const block = f > 2 && !street, [T, W, D] = street === 2 ? [turn + Math.PI, w, d] : street === 3 ? [turn - Math.PI / 2, d, w] : street === 4 ? [turn + Math.PI / 2, d, w] : [turn, w, d], rim = 0.6 + 0.4 * u, peak = f < 3 && street < 3 && t.roof[n] !== 2, rise = Math.min(d, 11) * 0.28;
-        const kind = f > 2 ? (d > 15 || v > 0.85 ? KIND.OFFICE : W < 15 && f < 5 ? KIND.TILED : KIND.FLATS) : u < 0.5 ? KIND.TILED : u < 0.7 ? KIND.BRICK : KIND.PAINT, look: Looks = { kind, floors: f, lot, out: street ? OUT.SIGNS : OUT.NONE, rim: peak ? 0 : rim, rise: peak ? rise : 0 };
-        walls.add(x, 0, z, T, W, peak ? h : h + rim, D, tint(pickOf(kind === KIND.TILED ? TILED : kind === KIND.PAINT ? PAINT : OLD, H(qx, qz, 84)), k), look); if (peak) pitched(rise, t.roof[n] === 3 ? 1 : 0); else this.top(caps, suns, x, z, turn, w, h, d, f, lot, block || f > 2);
-        if (street && apart > 1) { const deep = Math.min(apart + 0.4, 6), o = D / 2 + deep / 2; bits.add(x - Math.sin(T) * o, -0.04, z + Math.cos(T) * o, T, W, 0.08, deep, tone, { kind: KIND.FLOOR, lot, floors: 2 }); } continue; } // the pavement before the shops
-      const flat = t.roof[n] === 2, sheet = t.roof[n] === 3, kind = sheet && v < 0.5 ? KIND.RENDER : u < 0.34 ? KIND.TILED : u < 0.62 ? KIND.BRICK : u < 0.80 ? KIND.RENDER : KIND.PAINT, rise = flat ? 0 : sheet ? Math.min(d, 16) * 0.10 : Math.min(d, d > 13 ? 8 : 9.5) * 0.27, rim = flat ? 0.5 : 0, colour = tint(pickOf(kind === KIND.TILED ? TILED : kind === KIND.RENDER ? RENDER : PAINT, H(qx, qz, 84)), k);
-      walls.add(x, 0, z, turn, w, h + rim, d, colour, { kind, floors: f, lot, rise, rim, out: w < 6 ? OUT.NONE : f === 2 && v < 0.42 ? OUT.GALLERY : flat ? OUT.EAVES : OUT.NONE }); if (flat) this.top(caps, suns, x, z, turn, w, h, d, f, lot, false); else pitched(rise, sheet ? 1 : 0); }
+    for (const c of [0, 1, 10, 11]) { const cell = r0 * 10 + c0 + c;
+      for (const o of housesOf(t, ti, tj, cell)) { const { x, z, turn, w, h, d, look, lot } = o, rim = look.rim ?? 0; walls.add(x, 0, z, turn, w, h + rim, d, o.colour, look);
+        if (o.roof >= 0) { const out = EAVE, slope = look.rise! / (d / 2); roofs.add(x, h - out * slope, z, turn, w + o.verge * 2, look.rise! + out * slope, d + 2 * out, o.tone, { kind: o.roof, lot }); } else this.top(caps, suns, x, z, o.back ? turn + Math.PI : turn, w, h, d, look.floors ?? 1, lot, o.block);
+        if (o.pave > 1) { const deep = Math.min(o.pave + 0.4, 6), q = d / 2 + deep / 2; bits.add(x - Math.sin(turn) * q, -0.04, z + Math.cos(turn) * q, turn, w, 0.08, deep, o.tone, { kind: KIND.FLOOR, lot: o.ground, floors: 2 }); } } // the pavement before the shops
       for (const y of yardsOf(t, ti, tj, cell)) this.yard(bits, roofs, y); }
     for (const [x0, z0, x1, z1, kind] of linesNear(X + CELL, Z + CELL, CELL)) { const mx = (x0 + x1) / 2, mz = (z0 + z1) / 2; if (mx < X || mx >= X + BLOCK || mz < Z || mz >= Z + BLOCK) continue; const l = Math.hypot(x1 - x0, z1 - z0), turn = Math.atan2(z1 - z0, x1 - x0), grey = srgb(0.66, 0.655, 0.635);
       if (kind === FAST) { rails.add(mx, 8.6, mz, turn, l + 1.5, 1.5, 11.5, grey); for (const s of [-1, 1]) rails.add(mx - Math.sin(turn) * 5.7 * s, 10.1, mz + Math.cos(turn) * 5.7 * s, turn, l + 1.5, 1.1, 0.3, grey); for (let a = 16; a < l + 16; a += 32) { const q = Math.min(a, l) / l; rails.add(x0 + (x1 - x0) * q, 0, z0 + (z1 - z0) * q, turn, 2.6, 8.6, 5.4, grey); } }
@@ -85,13 +80,42 @@ export class Homes {
   }
   private towers(t: Tile, i: number, j: number) {
     const X = i * TILE - HALF, Z = j * TILE - HALF, walls = new Heap(), slabs = new Heap(), caps = new Heap(), out: THREE.InstancedMesh[] = [], none = new Heap();
-    for (let n = 0; n < t.n; n++) { const f = t.floors[n]; if (f < TALL || !t.h[n]) continue; const u = H(Math.round(t.x[n] / 260), Math.round(t.z[n] / 260), 81), k = 0.9 + 0.14 * H(Math.round(t.x[n] * 4), Math.round(t.z[n] * 4), 92), x = X + t.x[n], z = Z + t.z[n], w = t.a[n] * 2, d = t.b[n] * 2, turn = t.turn[n], h = t.h[n]; // one estate, one colour
-      const fresh = f > 6 && w / d < 7, lot = (Math.floor(u * 97) % 32 * 8 + 3) / 256, c = Math.cos(turn), s = Math.sin(turn), rim = f > 9 ? 1.4 : 0.9;
-      if (!fresh) { slabs.add(x, 0, z, turn, w, h + rim, d, tint(pickOf(OLD, u), k), { kind: d > 17 ? KIND.OFFICE : KIND.FLATS, floors: f, lot, rim }); this.top(caps, none, x, z, turn, w, h, d, f, u, true); continue; }
-      const units = Math.max(1, Math.round(w / 24)); for (let q = 0; q < units; q++) { const o = ((q + 0.5) / units - 0.5) * w, a = x + c * o, b = z + s * o; walls.add(a, 0, b, turn, w / units, h + rim, d, tint(pickOf(NEW, u), k), { kind: KIND.TOWER, floors: f, lot, rim });
-        const e = -d * 0.14; caps.add(a - s * e, h, b + c * e, turn, Math.min(9, w / units * 0.38), f > 15 ? 5.6 : 4, Math.min(d * 0.5, 7), tint(pickOf(NEW, u), k * 0.95), { kind: KIND.BOX, lot, rim: 0.6 }); } }
+    for (let n = 0; n < t.n; n++) for (const o of tallOf(t, X, Z, n)) { const { x, z, turn, w, h, d, look, lot } = o, c = Math.cos(turn), s = Math.sin(turn), f = look.floors!;
+      if (look.kind !== KIND.TOWER) { slabs.add(x, 0, z, turn, w, h + look.rim!, d, o.colour, look); this.top(caps, none, x, z, turn, w, h, d, f, o.ground, true); continue; }
+      walls.add(x, 0, z, turn, w, h + look.rim!, d, o.colour, look); const e = -d * 0.14; caps.add(x - s * e, h, z + c * e, turn, Math.min(9, w * 0.38), f > 15 ? 5.6 : 4, Math.min(d * 0.5, 7), o.tone, { kind: KIND.BOX, lot, rim: 0.6 }); }
     this.put(this.shape.tower, this.walls, walls, out); this.put(this.shape.far, this.walls, slabs, out); this.put(this.shape.far, this.walls, caps, out); return out;
   }
+}
+
+/* ---- houses ---- */
+/** how far tiles stand out over the walls */
+export const EAVE = 0.45;
+/** a house as it is built on an outline, or one family's part of a long row on a street; its front is local +z */
+export interface House { x: number; z: number; turn: number; w: number; h: number; d: number; colour: THREE.Color; look: Looks; lot: number; /** -1 flat, 0 tiles, 1 sheets */ roof: number; tone: THREE.Color; /** metres the roof stands over the gables */ verge: number; /** metres of pavement before its shops */ pave: number; ground: number; /** the front looks north */ back: boolean; block: boolean }
+/** the houses on the outlines of one cell of 510 m, up to five storeys */
+export function housesOf(t: Tile, ti: number, tj: number, cell: number): House[] {
+  const out: House[] = [], tx = ti * TILE - HALF, tz = tj * TILE - HALF, streets = streetsOf(tx + (cell % 10) * CELL, tz + Math.floor(cell / 10) * CELL); for (let n = t.from[cell]; n < t.from[cell + 1]; n++) { const h = t.h[n], f = t.floors[n]; if (!h || f >= TALL) continue;
+    const x = tx + t.x[n], z = tz + t.z[n], qx = Math.round(t.x[n] * 4), qz = Math.round(t.z[n] * 4), turn = t.turn[n], w = t.a[n] * 2, d = t.b[n] * 2, lot = H(qx, qz, 92), k = 0.82 + 0.3 * lot, u = H(qx, qz, 81), v = H(qx, qz, 82), R = ROOFS[t.roof[n]], tone = srgb(R[0], R[1], R[2], 0.84 + 0.3 * H(qx, qz, 83)), own = { x, z, turn, w, h, d, lot, roof: -1, tone, verge: 0.3, pave: 0, ground: lot, back: false, block: false };
+    if (t.works[n]) { out.push({ ...own, roof: 1, colour: u < 0.5 ? srgb(0.72, 0.73, 0.72, k) : u < 0.75 ? srgb(0.56, 0.64, 0.71, k) : srgb(0.75, 0.72, 0.65, k), look: { kind: KIND.WORKS, floors: 1, lot, rise: Math.min(4, d * 0.06) } }); continue; }
+    const street = f < 6 && Math.max(w, d) > 5 ? facing(streets, x, z, turn, w / 2, d / 2, v) : 0, pave = street ? apart : 0;
+    if (street || f > 2) { // on the street, or flats: a flat roof behind a parapet, heaters in rows on it
+      const [T, W, D] = street === 2 ? [turn + Math.PI, w, d] : street === 3 ? [turn - Math.PI / 2, d, w] : street === 4 ? [turn + Math.PI / 2, d, w] : [turn, w, d], parts = street && W > 13 && !(f > 2 && D > 15) ? Math.round(W / (7.5 + 4 * u)) : 1, c = Math.cos(T), s = Math.sin(T); let from = -W / 2; // a row of shops was built family by family
+      for (let i = 0; i < parts; i++) { const q = (e: number) => parts < 2 ? H(qx, qz, e) : H(qx * 7 + i, qz - i * 3, e), to = i === parts - 1 ? W / 2 : -W / 2 + W * (i + 1 + (H(qx + i, qz, 89) - 0.5) * 0.3) / parts, wide = to - from, mid = (from + to) / 2, mine = q(92), a = q(81), b = q(82); from = to;
+        const fl = parts < 2 ? f : Math.max(1, Math.min(5, f + (q(93) < 0.26 ? 1 : 0))), high = parts < 2 ? h : (fl === 1 ? 3.7 : fl * 3.1 + 0.4) + 0.5 * (q(94) - 0.3), set = parts < 2 ? 0 : q(95) * 0.45, deep = D - set, peak = fl < 3 && (parts > 1 ? q(96) < 0.4 && street < 3 : street < 3 && t.roof[n] !== 2), rim = 0.5 + 0.6 * q(97), red = ROOFS[q(98) < 0.7 ? 1 : 0];
+        const kind = fl > 2 ? (D > 15 || b > 0.85 ? KIND.OFFICE : wide < 15 && fl < 5 ? (a < 0.62 ? KIND.TILED : a < 0.8 ? KIND.PAINT : KIND.FLATS) : KIND.FLATS) : a < 0.5 ? KIND.TILED : a < 0.66 ? KIND.BRICK : a < 0.8 ? KIND.RENDER : KIND.PAINT;
+        out.push({ ...own, x: x + c * mid + s * set / 2, z: z + s * mid - c * set / 2, turn: T, w: wide, h: high, d: deep, lot: mine, roof: peak ? (t.roof[n] === 3 ? 1 : 0) : -1, tone: parts < 2 ? tone : srgb(red[0], red[1], red[2], 0.84 + 0.3 * q(83)), verge: parts < 2 ? 0.3 : 0.05, pave: pave > 1 ? pave + set : 0, back: street === 2, block: fl > 2 && parts < 2,
+          colour: tint(pickOf(kind === KIND.TILED ? TILED : kind === KIND.PAINT ? PAINT : kind === KIND.RENDER ? RENDER : OLD, q(84)), 0.82 + 0.3 * mine), look: { kind, floors: fl, lot: mine, out: street ? OUT.SIGNS : OUT.NONE, rim: peak ? 0 : rim, rise: peak ? Math.min(deep, 11) * 0.28 : 0 } }); } continue; }
+    const flat = t.roof[n] === 2, sheet = t.roof[n] === 3, kind = sheet && v < 0.5 ? KIND.RENDER : u < 0.34 ? KIND.TILED : u < 0.62 ? KIND.BRICK : u < 0.80 ? KIND.RENDER : KIND.PAINT, rise = flat ? 0 : sheet ? Math.min(d, 16) * 0.10 : Math.min(d, d > 13 ? 8 : 9.5) * 0.27;
+    out.push({ ...own, roof: flat ? -1 : sheet ? 1 : 0, colour: tint(pickOf(kind === KIND.TILED ? TILED : kind === KIND.RENDER ? RENDER : PAINT, H(qx, qz, 84)), k), look: { kind, floors: f, lot, rise, rim: flat ? 0.5 : 0, out: w < 6 ? OUT.NONE : f === 2 && v < 0.42 ? OUT.GALLERY : flat ? OUT.EAVES : OUT.NONE } }); }
+  return out;
+}
+
+/** an outline of six storeys and more: a slab from the nineties, or a new tower of one or more stairs, each a `House` of kind TOWER */
+export function tallOf(t: Tile, X: number, Z: number, n: number): House[] {
+  const f = t.floors[n]; if (f < TALL || !t.h[n]) return []; const u = H(Math.round(t.x[n] / 260), Math.round(t.z[n] / 260), 81), k = 0.9 + 0.14 * H(Math.round(t.x[n] * 4), Math.round(t.z[n] * 4), 92), x = X + t.x[n], z = Z + t.z[n], w = t.a[n] * 2, d = t.b[n] * 2, turn = t.turn[n], h = t.h[n]; // one estate, one colour
+  const fresh = f > 6 && w / d < 7, lot = (Math.floor(u * 97) % 32 * 8 + 3) / 256, c = Math.cos(turn), s = Math.sin(turn), rim = f > 9 ? 1.4 : 0.9, own = { turn, h, d, lot, roof: -1, tone: tint(pickOf(NEW, u), k * 0.95), verge: 0, pave: 0, ground: u, back: false, block: true };
+  if (!fresh) return [{ ...own, x, z, w, colour: tint(pickOf(OLD, u), k), look: { kind: d > 17 ? KIND.OFFICE : KIND.FLATS, floors: f, lot, rim } }];
+  const units = Math.max(1, Math.round(w / 24)); return Array.from({ length: units }, (_, q) => { const o = ((q + 0.5) / units - 0.5) * w; return { ...own, x: x + c * o, z: z + s * o, w: w / units, colour: tint(pickOf(NEW, u), k), look: { kind: KIND.TOWER, floors: f, lot, rim } }; });
 }
 
 /* ---- streets and yards ---- */
