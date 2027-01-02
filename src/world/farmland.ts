@@ -65,13 +65,14 @@ function crown(n: number, slim: boolean, detail: number) {
 /** leaves in clumps with gaps between them, marked for the relighting as the trees of the campus are */
 function foliage(): THREE.MeshStandardMaterial {
   const m = std({ roughness: 0.95, vertexColors: true, side: THREE.DoubleSide }); m.fog = false; const prev = m.onBeforeCompile;
-  m.onBeforeCompile = (sh, r) => { prev.call(m, sh, r); sh.uniforms.uLeafSun = leafSun; sh.uniforms.uAutumn = plainUniforms.uAutumn;
+  m.onBeforeCompile = (sh, r) => { prev.call(m, sh, r); sh.uniforms.uLeafSun = leafSun; sh.uniforms.uAutumn = plainUniforms.uAutumn; sh.uniforms.uSnowed = plainUniforms.uSnowed;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vOwn; varying float vBark;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvOwn = position; vBark = color.r < 0.0 ? 1.0 : 0.0;');
-    sh.fragmentShader = 'uniform vec3 uLeafSun; uniform float uAutumn; varying vec3 vOwn; varying float vBark; float leafGrain = 1.0;\n' + sh.fragmentShader
+    sh.fragmentShader = 'uniform vec3 uLeafSun; uniform float uAutumn, uSnowed; varying vec3 vOwn; varying float vBark; float leafGrain = 1.0;\n' + sh.fragmentShader
       .replace('#include <color_fragment>', `#include <color_fragment>
         if (vBark > 0.5) diffuseColor.rgb = vec3(0.17, 0.145, 0.115); else {
           float ca = dot(normalize(vViewPosition), normalize(vNormal)), dist_ = length(vViewPosition), near_ = 1.0 - smoothstep(160.0, 420.0, dist_); vec3 g3 = vSnowP * 2.3;
           float g1 = snowNoise(g3.xy + g3.z * 1.7), g2 = snowNoise(g3.zy * 2.6 + g3.x * 1.3), big_ = snowNoise(vSnowP.xz * 0.55 + vSnowP.y * 0.8); leafGrain = g1 * 0.6 + g2 * 0.4;
+          if (uSnowed > 0.0) { if (leafGrain < mix(0.44, 0.52, near_)) discard; diffuseColor.rgb = vec3(0.235, 0.205, 0.175); } // bare twigs in winter
           if (near_ > 0.0 && leafGrain < 0.30 * near_ + 0.16 * near_ * (1.0 - abs(ca))) discard;
           diffuseColor.rgb *= mix(1.0, 0.45 + 1.10 * leafGrain, 0.4 + 0.6 * near_) * (0.82 + 0.36 * big_); if (uAutumn > 0.5) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.30, 0.19, 0.045) * (0.5 + leafGrain), 0.65); }`)
       .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize(vNormal); nonPerturbedNormal = normal;')
