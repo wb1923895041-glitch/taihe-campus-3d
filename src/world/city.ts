@@ -22,8 +22,9 @@ const HIGH: [number, number, number, number, number][] = [
   [65, 0, 105, 13, 26], [115, 0, 150, 13, 24], [55, 38, 100, 53, 26], [107, 35, 150, 50, 24], [55, 80, 100, 95, 26],
   [103, 78, 147, 93, 24], [52, 125, 97, 140, 22], [100, 125, 145, 140, 22], [50, 170, 100, 186, 18], [50, 215, 120, 233, 20],
   // N compound west of the sports ground
-  [180, 8, 210, 24, 26], [215, 5, 250, 22, 28], [185, 45, 215, 62, 24], [240, 45, 275, 62, 26], [180, 80, 220, 97, 24],
-  [235, 80, 275, 97, 26], [175, 117, 215, 135, 22], [225, 117, 270, 135, 24],
+  // where they stand on the ground: on the satellite tile the roofs lean some 18 m to the north of it
+  [180, 26, 210, 42, 26], [215, 23, 250, 40, 28], [185, 63, 215, 80, 24], [240, 63, 275, 80, 26], [180, 98, 220, 115, 24],
+  [235, 98, 275, 115, 26], [173, 135, 215, 153, 22], [226, 135, 267, 153, 25],
 ];
 const MID: [number, number, number, number, number, string][] = [
   [156, 176, 186, 220, 6, 'cityC'], [196, 187, 220, 206, 1, 'cityA'], [226, 214, 262, 230, 4, 'cityD'], [224, 240, 262, 254, 4, 'cityB'], [226, 162, 262, 182, 3, 'cityB'],
@@ -149,14 +150,14 @@ export function buildCity(root: THREE.Group) {
   const silTop = sil.clone(); silTop.color.set(0x9aa1a7); silTop.onBeforeCompile = sil.onBeforeCompile; silTop.customProgramCacheKey = () => 'silhouette';
   const TOWN = PAL.slice(0, 8); // the ninth is the white of the flats beside the north lane
   const fronts = new StreetFronts(near), houses: [Box, number, number][] = [], ledge = patch(std({ color: 0x6f6c66, roughness: 0.92 }), 'felt', oldFelt);
-  const put = (bx: Box, floors: number, style: string, _roofKind?: 'blue' | 'red' | 'grey' | 'flat', resi = style !== 'shop') => {
+  const put = (bx: Box, floors: number, style: string, _roofKind?: 'blue' | 'red' | 'grey' | 'flat', resi = style !== 'shop', white = false) => {
     if (style !== 'ghost') placed.push(bx);
     const [sx0, sy0, sx1, sy1] = bx;
     const x = wx((sx0 + sx1) / 2), z = wz((sy0 + sy1) / 2), w = sx1 - sx0, d = sy1 - sy0;
     const H = floors * (style === 'shop' ? 4 : 3);
     const ghost = style === 'ghost', target = ghost ? new Batch() : Math.hypot(x, z) > 560 ? far : near; // a ghost only draws its random numbers, so that the rest of the town stays as it was
     const body = new THREE.BoxGeometry(w, H, d), uv = body.attributes.uv, nor = body.attributes.normal; for (let i = 0; i < uv.count; i++) { const len = Math.abs(nor.getX(i)) > 0.5 ? d : w; uv.setXY(i, uv.getX(i) * len, len); }
-    target.add(body, style === 'dorm' ? PAL[8] : pick(TOWN), mat4(x, H / 2, z));
+    const paint = style === 'dorm' ? PAL[8] : pick(TOWN); target.add(body, white ? PAL[8] : paint, mat4(x, H / 2, z));
     if (!ghost) TOWN_BLOCKS.push([x - w / 2, z - d / 2, x + w / 2, z + d / 2, H]);
     if (target === near) houses.push([bx, floors, H]);
     target.add(crate(w + 0.4, 0.8, d + 0.4), target === near ? ledge : silTop, mat4(x, H + 0.4, z), { cast: false });
@@ -167,7 +168,7 @@ export function buildCity(root: THREE.Group) {
     else towerDetail(target, x, z, w, d, floors, style === 'shop' ? 4 : 3, resi, 0, style === 'dorm');
   };
 
-  for (const [a, b2, c, d, f] of HIGH) put([a, b2, c, d], f, pick(['cityA', 'cityA', 'cityC']));
+  for (const [a, b2, c, d, f] of HIGH) put([a, b2, c, d], f, pick(['cityA', 'cityA', 'cityC']), undefined, true, a > 170); // those north of the school are white (photographs from the park and from the hall)
   for (const [a, b2, c, d, f, st] of MID) put([a, b2, c, d], f, st, f <= 3 ? pick(['blue', 'grey']) : 'flat');
   { const at = rowAt(); put([328, 225.2, 349, 237], 6, 'dorm', 'flat'); goOn(at); } // the west half of the second block of flats beside the lane (satellite tile): white and six storeys like the first
   // east six-storey slabs (rows E–W)

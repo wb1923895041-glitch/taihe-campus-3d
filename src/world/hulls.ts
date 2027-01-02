@@ -13,6 +13,8 @@ export type Hull = {
   holes: Record<Side, Hole[]>;
   /** the side the big rooms look out of */
   rooms?: Side;
+  /** the window bay with the stairs, where it is known (otherwise they are at an end of the row) */
+  stairAt?: number;
   /** outer steps are made with the door (false where the building has its own porch) */
   steps?: boolean; porch?: number;
   grade?: string;
