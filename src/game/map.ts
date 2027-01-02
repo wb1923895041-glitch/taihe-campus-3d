@@ -110,7 +110,6 @@ export class CityMap {
     g.save(); g.translate(cx, cy); g.rotate(look); g.scale(scale / K, scale / K); g.drawImage(this.base, -px(x), -px(z)); g.restore(); this.roads(g, at, scale);
     this.line(g, way, at, 4.5);
     for (const b of blips) this.sight(g, b, at);
-    if (land && afar) { g.save(); g.font = '12px sans-serif'; g.textAlign = 'right'; g.textBaseline = 'bottom'; g.lineWidth = 3; g.strokeStyle = 'rgba(16,24,40,.7)'; const t = '© OpenStreetMap contributors · Overture Maps · Shi et al. (CC BY 4.0)'; g.strokeText(t, w - 10, h - 8); g.fillStyle = '#e8ecef'; g.fillText(t, w - 10, h - 8); g.restore(); } // the licence of the map asks for it
     for (const b of blips) { let [bx, by] = at(b.x, b.z); const m = 9, out = bx < m || by < m || bx > w - m || by > h - m; if (out && b.kind !== 'goal' && b.kind !== 'pin' && b.kind !== 'event') continue; if (out) { const f = Math.min((bx > cx ? w - m - cx : cx - m) / Math.max(Math.abs(bx - cx), 1e-3), (by > cy ? h - m - cy : cy - m) / Math.max(Math.abs(by - cy), 1e-3)); bx = cx + (bx - cx) * f; by = cy + (by - cy) * f; } this.pin(g, bx, by, b); }
     this.arrow(g, cx, cy, look - heading, 8);
     const [nx, ny] = [cx - s * -200, cy - k * 200], f = Math.min((w / 2 - 11) / Math.max(Math.abs(nx - cx), 1e-3), (ny > cy ? h - 11 - cy : cy - 11) / Math.max(Math.abs(ny - cy), 1e-3)); g.font = '700 12px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineWidth = 3; g.strokeStyle = 'rgba(12,16,24,.85)'; g.fillStyle = '#fff'; g.strokeText('北', cx + (nx - cx) * f, cy + (ny - cy) * f); g.fillText('北', cx + (nx - cx) * f, cy + (ny - cy) * f);
@@ -138,6 +137,7 @@ export class CityMap {
       if (!best || least > 400) continue; taken.push(best.slice(2)); g.lineWidth = 4; g.strokeStyle = 'rgba(16,24,40,.85)'; g.strokeText(p.name, best[0], best[1]); g.fillStyle = '#fff'; g.fillText(p.name, best[0], best[1]);
     }
     for (const b of blips) this.sight(g, b, at);
+    if (land && afar) { g.save(); g.font = '12px sans-serif'; g.textAlign = 'right'; g.textBaseline = 'bottom'; g.lineWidth = 3; g.strokeStyle = 'rgba(16,24,40,.7)'; const t = '© OpenStreetMap contributors · Overture Maps · Shi et al. (CC BY 4.0)'; g.strokeText(t, w - 10, h - 8); g.fillStyle = '#e8ecef'; g.fillText(t, w - 10, h - 8); g.restore(); } // the licence of the map asks for it
     for (const b of blips) this.pin(g, ...at(b.x, b.z), b, 7); this.arrow(g, ...at(x, z), -heading, 11);
     if (gone && (() => { const [a, b] = at(0, 0); return a < 20 || b < 20 || a > w - 20 || b > h - 20; })()) { const dx = shortWay(-x), dz = shortWay(-z), d = Math.hypot(dx, dz), a = Math.atan2(dx, -dz), r = Math.min(w, h) / 2 - 46, X = w / 2 + dx / d * r, Y = h / 2 + dz / d * r; this.arrow(g, X, Y, a, 9); g.lineWidth = 4; g.strokeStyle = 'rgba(16,24,40,.85)'; g.fillStyle = '#ffcf3f'; const T = `太和中学　${Math.round(d / 1000)} 公里`, ty = Y + (dz > 0 ? -20 : 20), tx = Math.max(70, Math.min(w - 70, X)); g.strokeText(T, tx, ty); g.fillText(T, tx, ty); }
   }
