@@ -39,11 +39,11 @@ function boards() {
 const R = (sx0: number, sy0: number, sx1: number, sy1: number, rest: Omit<BuildingSpec, 'x' | 'z' | 'w' | 'd'>): BuildingSpec => ({ x: wx((sx0 + sx1) / 2), z: wz((sy0 + sy1) / 2), w: sx1 - sx0, d: sy1 - sy0, ...rest });
 
 export function southStrip(b: Batch) {
-  const M = bmats(), fh = STYLES.strip.floor, tile = { uv: 'box', uvScale: 6 } as const, white = wallMat('strip');
+  const M = bmats(), fh = STYLES.strip.floor, tile = { uv: 'box', uvScale: 6 } as const, white = wallMat('strip'), pane = std({ color: 0x24405f, roughness: 0.12, metalness: 0.35, envMapIntensity: 0.9, snow: 0 });
   const box = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, m: THREE.Material = white, o: object = tile) => b.add(new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0), m, mat4((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2), o);
   const sheet = (x: number, y: number, z: number, w: number, h: number, m: THREE.Material, ry = 0) => { b.add(new THREE.BoxGeometry(w + 0.08, h + 0.08, 0.04), M.darkRail, mat4(x, y, z - 0.03, ry), { cast: false }); b.add(new THREE.PlaneGeometry(w, h), m, mat4(x, y, z, ry), { cast: false }); };
   /** glass over the piers of the top storey: one band from end to end there */
-  const joinPanes = (xs: number[], z: number, f: number) => { for (const x of xs) { const y = f * fh + fh * STYLES.strip.sill, h = fh * STYLES.strip.winH; box(x - 0.2, y + 0.03, z, x + 0.2, y + h - 0.03, z + 0.03, M.darkGlass, { cast: false }); for (const k of [0.02, 0.72, 0.98]) box(x - 0.2, y + k * h - 0.03, z + 0.01, x + 0.2, y + k * h + 0.03, z + 0.05, M.rail, { cast: false }); box(x - 0.025, y, z + 0.01, x + 0.025, y + h, z + 0.05, M.rail, { cast: false }); } };
+  const joinPanes = (xs: number[], z: number, f: number) => { for (const x of xs) { const y = f * fh + fh * STYLES.strip.sill, h = fh * STYLES.strip.winH; box(x - 0.2, y + 0.03, z, x + 0.2, y + h - 0.03, z + 0.03, pane, { cast: false }); for (const k of [0.02, 0.72, 0.98]) box(x - 0.2, y + k * h - 0.03, z + 0.01, x + 0.2, y + k * h + 0.03, z + 0.05, M.rail, { cast: false }); box(x - 0.025, y, z + 0.01, x + 0.025, y + h, z + 0.05, M.rail, { cast: false }); } };
   const pier = (s: BuildingSpec, i: number) => { const len = s.w - 0.6, n = Math.round(len / STYLES.strip.bay); return s.x - len / 2 + i * len / n; };
   const cards = honours(), D = ROTUNDA.drum;
 
@@ -55,7 +55,7 @@ export function southStrip(b: Batch) {
     for (const k of [0.28, 0.6]) b.add(new THREE.CylinderGeometry(0.022, 0.022, s.w, 6).rotateZ(Math.PI / 2), M.steel, mat4(s.x, y + 0.55 + k, z1 + 0.08), trim);
     for (let x = x0 + 0.1; x < x1; x += 1.45) b.add(new THREE.CylinderGeometry(0.02, 0.02, 0.6, 6), M.steel, mat4(x, y + 0.85, z1 + 0.08), trim);
     const wall = std({ color: 0xdedfdc, roughness: 0.75 }); box(x0 + 0.15, y, z0 + 0.15, x1 - 0.1, top, w, wall, { uv: 'box', uvScale: 6 });
-    for (const k of [0.34, 0.86]) { const x = x0 + s.w * k; box(x - 1.35, y + 0.95, w, x + 1.35, y + 2.45, w + 0.05, M.tileWhite, trim); for (let i = 0; i < 3; i++) for (const [a, c] of [[1.02, 1.88], [1.95, 2.38]]) box(x - 1.28 + i * 0.87, y + a, w + 0.03, x - 0.46 + i * 0.87, y + c, w + 0.065, M.darkGlass, trim); }
+    for (const k of [0.34, 0.86]) { const x = x0 + s.w * k; box(x - 1.35, y + 0.95, w, x + 1.35, y + 2.45, w + 0.05, M.tileWhite, trim); for (let i = 0; i < 3; i++) for (const [a, c] of [[1.02, 1.88], [1.95, 2.38]]) box(x - 1.28 + i * 0.87, y + a, w + 0.03, x - 0.46 + i * 0.87, y + c, w + 0.065, pane, trim); }
     for (const [k, h] of [[0.6, 1.05], [0.14, 0.55]]) { const x = x0 + s.w * k; box(x - h - 0.06, y, w, x + h + 0.06, y + 2.5, w + 0.03, M.pipe, trim); box(x - h, y + 0.04, w, x + h, y + 2.43, w + 0.06, wall, trim); if (h > 1) box(x - 0.015, y + 0.04, w + 0.05, x + 0.015, y + 2.43, w + 0.065, M.darkRail, trim); }
     sheetRoof(b, M.rustRoof, s.x, top, (z0 + w) / 2 + 0.1, s.w + 0.7, w - z0 + 1.1, 1.35, false, 'gable');
     joinPanes([1, 2, 3].map(i => pier(s, i)), z1 + 0.005, 3);
@@ -86,7 +86,7 @@ export function southStrip(b: Batch) {
     // white panel standing out over an open corner, on one pillar
     const q0 = px, q1 = -36.15, f0 = fz + 0.05, f1 = fz + 0.75, r = 0.78, mx = (q0 + q1) / 2 - 0.1, my = 10.45, g = new THREE.Shape(); g.moveTo(q0, 8.3); g.lineTo(q1, 8.3); g.lineTo(q1, top + 0.1); g.lineTo(q0 - 2.2, top + 0.1); g.quadraticCurveTo(q0 - 2.5, top - 0.55, q0 - 3.4, top - 0.6); g.lineTo(q0 - 3.4, 12.2); g.lineTo(q0, 12.2); g.closePath();
     const o = new THREE.Path(); o.absarc(mx, my, r, 0, Math.PI * 2, true); g.holes.push(o); b.add(new THREE.ExtrudeGeometry(g, { depth: f1 - f0, bevelEnabled: false, curveSegments: 28 }), white, mat4(0, 0, f0), tile);
-    b.add(new THREE.CircleGeometry(r + 0.02, 32), M.darkGlass, mat4(mx, my, f1 - 0.2), trim); b.add(new THREE.TorusGeometry(r, 0.05, 8, 40), M.rail, mat4(mx, my, f1 - 0.12), trim); for (const t of [0, Math.PI / 2]) b.add(new THREE.BoxGeometry(2 * r, 0.06, 0.06).rotateZ(t), M.rail, mat4(mx, my, f1 - 0.15), trim);
+    b.add(new THREE.CircleGeometry(r + 0.02, 32), pane, mat4(mx, my, f1 - 0.2), trim); b.add(new THREE.TorusGeometry(r, 0.05, 8, 40), M.rail, mat4(mx, my, f1 - 0.12), trim); for (const t of [0, Math.PI / 2]) b.add(new THREE.BoxGeometry(2 * r, 0.06, 0.06).rotateZ(t), M.rail, mat4(mx, my, f1 - 0.15), trim);
     box(-38.55, 0, fz + 0.05, -37.95, 8.3, fz + 0.7); box(x1, 8.3, fz - 4.2, q1, top, fz + 0.1);
     for (let f = 1; f < 3; f++) { box(x1, f * fh - 0.2, fz - 4.2, q1, f * fh, fz - 0.3); for (const h of [0.35, 0.7, 1.05]) b.add(new THREE.CylinderGeometry(0.022, 0.022, q1 - x1, 6).rotateZ(Math.PI / 2), M.rail, mat4((x1 + q1) / 2, f * fh + h, fz - 0.4), trim); }
     pictured.push({ x: s.x + 0.6, z: s.z + 0.4, w: s.w + 2.6, h: 16.4, d: s.d + 1.8 });
