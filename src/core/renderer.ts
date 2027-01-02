@@ -89,6 +89,8 @@ export class Renderer {
     this.gtao.updateGtaoMaterial({ radius: 2.2, distanceExponent: 1.4, thickness: 3, scale: 1.0, samples: 16, distanceFallOff: 1, screenSpaceRadius: false });
     this.gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 16 });
     this.gtao.setGBuffer(this.renderPass.rt.depthTexture!); // the real depth, with every gap between leaves; also saves drawing the scene twice
+    // `applyQuality` goes from 16 samples to 8 and back in the middle of the game: both shaders are made with the others and kept, or the picture stops for 50 ms just when the card is behind
+    const ao = this.gtao.gtaoMaterial; Object.assign(this.gtao, { both: [16, 8].map(n => { const m = ao.clone(); m.uniforms = ao.uniforms; m.defines.SAMPLES = n; return m; }) });
     this.composer.addPass(this.gtao);
 
     this.bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.22, 0.45, 3.2);

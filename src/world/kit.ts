@@ -86,6 +86,7 @@ const BOOK_COLS = 5, BOOK_ROWS = 2, GLOW = { lamp: 1.8, screen: 0.42 }; // as br
 
 /** bytes for the graphics card in one picture while a house is being raised */
 export const ENOUGH = 6e6;
+const blank = () => { const t = new THREE.DataTexture(new Uint8Array(4), 1, 1); t.colorSpace = THREE.SRGBColorSpace; return t; };
 export class Kit {
   readonly group = new THREE.Group(); readonly lights: RoomLight;
   private photos: RoomPhotos; private looks = new Map<Look, THREE.Material>(); private surfaces = new Map<Surface, THREE.Material>(); private lit: THREE.MeshStandardMaterial[] = [];
@@ -324,6 +325,15 @@ export class Kit {
         vec3 sky = mix(low, up, 1.0 - exp(-max(q.y, 0.0) * 3.2)) * (q.y > 0.0 ? 1.0 : 0.45) * 0.42 / max(ex, 0.05); gl_FragColor = vec4(mix(sky, own, within) * f, f * 0.9 + 0.02); }` });
     this.surfaces.set(name, m); return m;
   }
+  /** One of everything the rooms are made of, a piece at a time, for `warm`: a shader that is only asked for when its room comes into sight stops the picture for some 90 ms on a real graphics card. */
+  *samples(): Generator<THREE.Mesh> {
+    const box = new THREE.BoxGeometry(), names: Record<Surface, 1> = { floor: 1, corridorFloor: 1, wall: 1, corridorWall: 1, ceiling: 1, door: 1, stair: 1, frame: 1, rail: 1, plain: 1, lamp: 1, mirror: 1, wc: 1, glass: 1, oak: 1, cloth: 1, steel: 1, stone: 1, glow: 1 };
+    const one = (m: THREE.Mesh) => { m.receiveShadow = true; return m; };
+    for (const n of Object.keys(names) as Surface[]) yield one(new THREE.Mesh(box, this.surface(n)));
+    for (const m of this.looks.values()) yield one(new THREE.InstancedMesh(box, m, 1));
+    yield one(new THREE.Mesh(box, this.plate ??= this.textured(blank())));
+  }
+  /** never shown; while it is there the shader of all plates and boards is kept */ private plate: THREE.Material | null = null;
   /** door plates and notice boards: a colour picture on plain uvs */
   textured(map: THREE.Texture, p: THREE.MeshStandardMaterialParameters = {}) { return this.finish(this.std('plate', { map, roughness: 0.5, ...p }), false); }
 }
