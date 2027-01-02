@@ -162,9 +162,9 @@ const goldText = (text: string, vertical: boolean) => {
 /* 综合楼: grey slab north of the park; the whole top storey of the south face is one blue glass band. */
 function zonghe(b: Batch) {
   const M = bmats(), { sx0, sy0, sx1, sy1 } = ZONGHE, wall = wallMat('zhGrey');
-  const DOOR = 10; // near the east end: red steps under the last windows in the photograph from the park, and in the drone picture of 2021
-  const s = R(sx0, sy0, sx1, sy1, { name: '综合楼', floors: 5, style: 'zhGrey', plain: true, capped: true, blank: { side: 's', from: 12 }, id: 'zonghe', use: 'office', rooms: 's', doors: [{ side: 's', i: DOOR }], steps: false,
-    pairs: { side: 's', shift: i => i === 5 || i < 1 || i > 11 ? 0 : (i > 5) === (i % 2 === 0) ? 0.28 : -0.28 } }); // in twos, with a single one in the sixth bay (photograph from the park)
+  const DOOR = 8; // near the east end: red steps under the last windows in the photograph from the park, and in the drone picture of 2021
+  const s = R(sx0, sy0, sx1, sy1, { name: '综合楼', floors: 5, style: 'zhGrey', plain: true, capped: true, blank: { side: 's', from: 9 }, id: 'zonghe', use: 'office', rooms: 's', doors: [{ side: 's', i: DOOR }], steps: false, stairAt: 2, // behind the window that stands alone
+    pairs: { side: 's', n: 10, shift: i => [-0.41, -0.98, -0.75, -0.34, -0.83, -0.07, -0.56, 0.25, -0.19][i] ?? 0 } }); // nine wide windows: two, one, two, two, two, measured in the photograph from the park
   const w = R(154, 243, sx0, sy1 - 1.5, { name: '综合楼（西翼）', floors: 6, style: 'zhGrey', id: 'zongheW', use: 'office', rooms: 's', doors: [{ side: 's', i: 2 }] });
   const fh = STYLES.zhGrey.floor, H = 5 * fh, top = 5.4, fz = s.z + s.d / 2;
   // main body without a parapet at floor 5: the tall glazed storey sits straight on it
@@ -185,14 +185,14 @@ function zonghe(b: Batch) {
   raised(b.add.bind(b), new THREE.PlaneGeometry(1.7, 5.4), goldText('综合楼', true), mat4(nx, H - 3.6, fz + 0.03), 0.09);
   pictured.push({ x: s.x, y: 4.6, z: fz + 1.1, w: s.w + 1, h: H + 2, d: 2.4 }); // the pictures show a white cornice and a separate name wall that are not there
   // entrance: canopy on two piers, red steps
-  const ex = s.x - s.w / 2 + 0.3 + (DOOR + 0.5) * (s.w - 0.6) / 13;
-  b.add(new THREE.BoxGeometry(11, 0.55, 4.2), wall, mat4(ex, 4.1, fz + 2.1), { uv: 'box', uvScale: 6 });
-  for (let k = -4.2; k <= 4.21; k += 1.2) if (Math.abs(k) > 1) b.add(new THREE.BoxGeometry(0.07, 3.1, 0.08), M.steel, mat4(ex + k, 2.2, fz + 0.2), { cast: false });
-  for (const k of [-4.8, 4.8]) b.add(new THREE.BoxGeometry(0.8, 4, 0.8), wall, mat4(ex + k, 2, fz + 3.6), { uv: 'box', uvScale: 6 });
+  const ex = s.x - s.w / 2 + 0.3 + (DOOR + 0.5) * (s.w - 0.6) / 10;
+  b.add(new THREE.BoxGeometry(9, 0.55, 4.2), wall, mat4(ex, 4.1, fz + 2.1), { uv: 'box', uvScale: 6 });
+  for (let k = -4.2; k <= 4.21; k += 1.2) if (Math.abs(k) > 1.7) b.add(new THREE.BoxGeometry(0.07, 3.1, 0.08), M.steel, mat4(ex + k, 2.2, fz + 0.2), { cast: false });
+  for (const k of [-3.9, 3.9]) b.add(new THREE.BoxGeometry(0.8, 4, 0.8), wall, mat4(ex + k, 2, fz + 3.6), { uv: 'box', uvScale: 6 });
   for (const k of [-1, 1]) b.add(new THREE.BoxGeometry(2.4, 3.1, 0.12), lobbyGlass(), mat4(ex + k * 3.0, 2.2, fz + 0.12)); b.add(new THREE.BoxGeometry(3.6, 0.7, 0.12), lobbyGlass(), mat4(ex, 3.4, fz + 0.12));
-  for (let i = 0; i < 4; i++) b.add(new THREE.BoxGeometry(12 + i * 0.8, 0.15, 4.4 + i * 0.36), redStone(), mat4(ex, 0.6 - 0.075 - i * 0.15, fz + 2.2 + i * 0.18), { cast: false });
+  for (let i = 0; i < 4; i++) b.add(new THREE.BoxGeometry(9.8 + i * 0.8, 0.15, 4.4 + i * 0.36), redStone(), mat4(ex, 0.6 - 0.075 - i * 0.15, fz + 2.2 + i * 0.18), { cast: false });
   // red dado strip low on the south face, as in the drone footage
-  for (const [a, c] of [[s.x - s.w / 2 + 0.6, ex - 6.4], [ex + 6.4, s.x + s.w / 2 - 0.6]]) b.add(new THREE.BoxGeometry(c - a, 0.9, 0.1), M.redSign, mat4((a + c) / 2, 3.05, fz + 0.36), { cast: false });
+  for (const [a, c] of [[s.x - s.w / 2 + 0.6, ex - 5.3], [ex + 5.3, s.x + s.w / 2 - 0.6]]) b.add(new THREE.BoxGeometry(c - a, 0.9, 0.1), M.redSign, mat4((a + c) / 2, 3.05, fz + 0.36), { cast: false });
 }
 let _redStone: THREE.Material | null = null;
 const redStone = () => (_redStone ??= std({ color: 0x451d18, roughness: 0.55 }));
