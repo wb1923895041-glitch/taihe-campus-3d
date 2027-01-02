@@ -16,7 +16,7 @@ export const FEATS: Feat[] = [
   { id: 'drift1', kind: 'drift', name: '国泰路漂移段', unit: '米', ...at(14, 385), r: 24, goals: [15, 30, 50], tip: '看准车流空当再甩尾' },
   { id: 'bowl', kind: 'bowl', name: '巨型保龄球', unit: '个', ...at(LANE.sx, LANE.pins), r: 6, goals: [6, 9, 10], tip: '开车从南边冲过来，撞倒十个瓶子。越正中倒得越多' },
   { id: 'land', kind: 'land', name: '定点跳伞', unit: '分', ...at(0, 0), r: 0, goals: [40, 70, 92], tip: '从直升机上跳下来，落到红圈正中' },
-  { id: 'glide', kind: 'glide', name: '贴地滑翔', unit: '米', ...at(0, 0), r: 0, goals: [60, 150, 300], tip: '展开滑翔翼，离地面或楼顶不到 15 米往前飞' },
+  { id: 'glide', kind: 'glide', name: '贴地滑翔', unit: '米', ...at(0, 0), r: 0, goals: [60, 150, 300], tip: '张开翼装，离地面或楼顶不到 15 米往前飞' },
 ];
 /** those that have a place of their own */
 export const PLACED = FEATS.filter(f => f.kind !== 'land' && f.kind !== 'glide');

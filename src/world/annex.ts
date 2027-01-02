@@ -18,7 +18,7 @@ export const TOWER = { x: -20.32, z: 69.4, R: 2.4, r: 2.3, post: 0.3, from: -130
 export const BAY = { x: 37, z: -5, R: 3.6, r: 3.35, gap: 0.2, core: 1.35, from: -70 * D, sweep: 140 * D, open: 55 * D, edge: 1.0 };
 /** size and height from the photograph of the court and the satellite tile: some 8.5 m across, the shell starts some 5 m above the roof */
 export const DOME = { x: 40, z: -19, r: 4.0, base: 18.2, level: 18.3, wall: 5.2, shaft: { x: 37.7, z: -17.54, r: 1.2, post: 0.09, from: 125 * D, sweep: 290 * D } };
-export const LINK = { x: 77, z: 61, ry: -0.112, x0: -4, x1: 6, zc: 22, half: 2.7, rail: 2.65, column: [3.05, 3.55, 2.5], door: { z: { N: 20.95, S: 22.3 }, w: 1.5 } };
+export const LINK = { x: 77, z: 61, ry: -0.112, x0: -4.9, x1: 6.9, zc: 22, half: 2.7, rail: 2.65, column: [3.05, 3.55, 2.5], door: { z: { N: 20.95, S: 22.3 }, w: 1.5 } };
 
 /* ---------------- shapes ---------------- */
 type H = number | ((a: number) => number);

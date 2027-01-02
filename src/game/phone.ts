@@ -67,7 +67,7 @@ export const TELEPORTS: { name: string; spot: Spot; /** too far out for the plan
   { name: '西大门', spot: [58, 335.5] },
   { name: '西门爆破场', spot: [-4, 336] },
   { name: '状元湖', spot: [136, 320] },
-  { name: '综合楼', spot: [197, 266] },
+  { name: '综合楼', spot: [211, 266] },
   { name: '集会广场', spot: [272, 344] },
   { name: '新运动场', spot: [336, 122] },
   { name: '东大门', spot: [374, 262] },

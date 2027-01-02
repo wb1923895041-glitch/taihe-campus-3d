@@ -32,7 +32,7 @@ const SHARED = ['多媒体教室', '录播教室', '语音教室', '选修课教
 const ROMAN = ['一', '二', '三', '四', '五', '六'];
 
 /** Built masses that are not buildings to enter: survey-free world boxes [x, z, turn, half width, half depth, top]. */
-const MASSES: Slab[] = [[119, -27.3, 0, 6, 19.3, 22.8], ...[-23.5, 23.5].map((z): Slab => { const c = Math.cos(-0.112), s = Math.sin(-0.112); return [77 + c + s * z, 61 - s + c * z, -0.112, 5, 4.5, 19.5]; })];
+const MASSES: Slab[] = [[119, -27.3, 0, 6, 19.3, 22.8], ...[-23.5, 23.5].map((z): Slab => { const c = Math.cos(-0.112), s = Math.sin(-0.112); return [77 + c + s * z, 61 - s + c * z, -0.112, 5.9, 4.5, 19.5]; })];
 type Slab = [x: number, z: number, turn: number, w: number, d: number, top: number]; // centre, turn, half width, half depth, height
 /** what a building fills on the ground (the north wing leaves its court open) */
 const slabs = (b: Hull): Slab[] => { const top = b.floors * b.fh, part = (x: number, z: number, w: number, d: number): Slab => { const c = Math.cos(b.ry), s = Math.sin(b.ry); return [b.x + c * x + s * z, b.z - s * x + c * z, b.ry, w, d, top]; };
@@ -137,7 +137,7 @@ export function makePlan(h: Hull): Plan {
         for (const q of h.halls ?? []) if (q.side === sides[face] && (q.f ?? f) === f) { const p = face ? -q.k : q.k, k = T.findIndex((_, i) => p > E[i] && p < E[i + 1]); if (k >= 0) T[k] = 'hall'; }
         // stairs at the ends of the main row, where there is least daylight to lose; toilets next to them, or at the ends of the row behind the corridor
         const wide = (k: number) => E[k + 1] - E[k] > 3, back = !far && !deep && !two;
-        let first = n - 1; if (!wide(first) || (!glass(f1, 0) && glass(f1, n - 1) && wide(0))) first = 0;
+        let first = n - 1; if (!wide(first) || (!glass(f1, 0) && glass(f1, n - 1) && wide(0))) first = 0; if (!far && h.stairAt !== undefined) first = h.stairAt;
         const step = first ? -1 : 1; if (!far) { T[first] = 'stair'; if (n > 13) T[n - 1 - first] = 'stair'; }
         if (back) { if (!T[first + step]) T[first + step] = 'wc'; } else if (far && !deep) { const end = E[E.length - 1] > 0 && first ? n - 1 : 0, s = end ? -1 : 1, put = (k: number, s: number) => { for (let q = 0; q < 2; q++) { while (T[k]) k += s; T[k] = 'wc'; } }; put(end, s); if (n > 13) put(n - 1 - end, -s); }
         let no = far ? 20 : 0, i = 0, wcs = 0;
